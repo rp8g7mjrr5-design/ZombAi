@@ -13,8 +13,10 @@ class_name Gloam
 ##   only up close (SIGHT_DAY / SIGHT_NIGHT), then hunts them until they are LOSE_RADIUS away.
 ## - **A grab you can read.** In reach it raises its arms for GRAB_WINDUP (the telegraph), then
 ##   grabs whoever is still within GRAB_REACH for GRAB_DAMAGE through Vitals. Step back during
-##   the windup and it closes on air. A heavy blow during the windup staggers it and breaks
-##   the grab: hitting first is the answer, not a stat check.
+##   the windup and it closes on air. A heavy blow from a weapon you made (at least
+##   BREAK_POISE damage) during the windup staggers it and breaks the grab; a bare-handed
+##   haymaker only jolts it, so with empty hands stepping back is the answer (qa's night runs,
+##   2026-11-25: four haymakers used to stun-lock a walker before its grab ever closed).
 ## - **Goes down to a few blows**: KINDS.walker.hp is more than a grazer's (12), three spear
 ##   haymakers or about five bare-handed swings.
 ## - **Ember keeps them wary.** A walker never comes within FIRE_KEEPAWAY of a lit fire (the
@@ -59,6 +61,10 @@ const GRAB_REACH := 2.0 ## at the end of the windup, a player still this close i
 const GRAB_WINDUP := 0.9 ## arms up: the telegraph (Weapons.MAX_WINDUP for players is 0.9 too)
 const GRAB_RECOVER := 1.2 ## after a grab, hit or miss
 const STAGGER_SECONDS := 0.7 ## a heavy blow staggers it (and breaks a grab in its windup)
+## A heavy blow must hit this hard to break a grab in its windup: every crafted weapon's heavy
+## does (16 and up), bare hands' haymaker (9) doesn't (checked in test_gameplay_gloam.gd).
+## Outside the windup any heavy blow still staggers. The client mirrors it (ZombaiView.struck).
+const BREAK_POISE := 12.0
 
 ## Fire, metres: a walker turns away from a lit fire this close.
 const FIRE_KEEPAWAY := 6.0
@@ -346,7 +352,8 @@ static func id_of_key(key: Variant) -> int:
 
 
 ## A blow of `damage` from player `by` standing at `from` lands on walker `id`. A heavy blow
-## (`stagger`) staggers it and breaks a grab still in its windup; any blow turns it on whoever
+## (`stagger`) staggers it; in a grab's windup only one of at least BREAK_POISE does, and
+## breaks the grab (a weaker one leaves the grab coming). Any blow turns it on whoever
 ## struck it. At 0 hp it is gone. Returns {down: bool, broke_grab: bool} or {} for an unknown id.
 static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool) -> Dictionary:
 	var w := get_by_id(state, id)
@@ -361,8 +368,11 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	var broke := false
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
-	if stagger:
-		broke = str(w.state) == "grab" and now < float(w.grab_at)
+	var winding := str(w.state) == "grab" and now < float(w.grab_at)
+	if stagger and winding and damage < BREAK_POISE:
+		pass # bare hands: it shrugs the haymaker off and the grab still closes
+	elif stagger:
+		broke = winding
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
 	elif not str(w.state) in ["grab", "recover", "stagger"]:

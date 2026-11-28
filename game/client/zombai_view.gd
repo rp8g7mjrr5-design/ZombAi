@@ -69,8 +69,10 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		c.to = target
 		c.to_yaw = yaw
 		c.since = now
-		if str(c.state) == "stagger" and st != "stagger" and now - float(c.stagger_at) < STAGGER_HOLD:
-			st = "stagger" # a late update from before the blow: keep reeling
+		# A late update from before the blow: keep reeling. Never over a raised grab, though:
+		# the telegraph always shows (a death you can see coming).
+		if str(c.state) == "stagger" and not st in ["stagger", "grab"] and now - float(c.stagger_at) < STAGGER_HOLD:
+			st = "stagger"
 		if st != str(c.state):
 			if st == "grab":
 				windups += 1
@@ -92,7 +94,10 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 
 ## s2c_gloam_hits: a blow landed on `ids`; `downed` went down for good. Returns the moments,
 ## each {id, event}: "struck" for a walker still standing, "down" for one put down. A heavy
-## blow staggers at once (before the next s2c_gloam says so), so the hit reads on the frame.
+## blow staggers at once (before the next s2c_gloam says so), so the hit reads on the frame,
+## except on a walker with its arms raised: there only a crafted weapon's blow breaks the grab
+## (Gloam.BREAK_POISE) and the blow doesn't say which weapon, so it only jerks and the next
+## s2c_gloam (a fifth of a second) tells whether it reels or the grab still closes.
 func struck(kind: String, ids: Array, downed: Array, now: float) -> Array:
 	var events: Array = []
 	for raw in ids:
@@ -107,7 +112,7 @@ func struck(kind: String, ids: Array, downed: Array, now: float) -> Array:
 			continue
 		var c: Dictionary = walkers[id]
 		c.flinch_at = now
-		if kind == "heavy":
+		if kind == "heavy" and str(c.state) != "grab":
 			c.state = "stagger"
 			c.stagger_at = now
 		events.append({"id": id, "event": "struck"})
