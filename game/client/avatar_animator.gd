@@ -139,6 +139,12 @@ func swing(kind: String, windup: float, active: float, recovery: float) -> void:
 		action_args = {"kind": kind, "windup": windup, "active": active, "recovery": recovery}
 
 
+## A dodge (protocol v16) cuts the swing short: the arms ease back out of it, nothing snaps.
+func cancel_swing() -> void:
+	if action == "swing":
+		action = ""
+
+
 func craft() -> void:
 	if body == "move":
 		action = "craft"

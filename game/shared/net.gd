@@ -110,6 +110,11 @@ signal pack_layout_changed(places: Array)
 # --- protocol v15, carried by Net/Play: workbenches players set down ---
 ## Every workbench a player set down: [id, x, y, z, rot] per bench (Benches.to_wire).
 signal benches_changed(entries: PackedFloat32Array)
+# --- protocol v16, carried by Net/Play: the dodge ---
+## peer_id asks to dodge heading yaw (Dodge).
+signal dodge_requested(peer_id: int, yaw: float)
+## peer_id dodged heading yaw for seconds, or (to the dodger alone) was refused: seconds 0, reason.
+signal dodged(peer_id: int, yaw: float, seconds: float, reason: String)
 
 var last_ack_seq := -1
 var play: Node
