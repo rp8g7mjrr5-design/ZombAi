@@ -1929,3 +1929,181 @@ thread, so a normal frame would never show it) and fades out over 0.6 s after. W
 or less (Ashgrove) never show it.
 
 Next: thread the data warm-up so the cover is up for a second, not six.
+
+## 2026-11-26 — campfire-place-key
+
+Builder run, 2026-11-26 (client backlog item "Basics 2: campfires on screen and the place key").
+
+Why this item: the four basics, zombie survival is the one players feel most, and the server
+had placed campfires since v9 with nothing on the client. Owner PR #241 touches gathering and
+beach files; none of them are in this change. No protocol change.
+
+What shipped:
+- `client.gd` draws fires: `net.campfires_changed` -> `PlaceGhost.fires_from_wire` ->
+  `CampfireProps.sync(world.Campfires, ...)`, and `CampfireProps.follow` about once a second so
+  the 3 lights sit on the nearest fires. Re-synced after the island world is rebuilt.
+- `PlaceGhost` (`game/client/place_ghost.gd`): a see-through ring and logs from
+  `CampfireProps.parts` (stones and logs only), one node, two MultiMeshes, two unshaded
+  materials, never freed while playing. `reason_at` is `Campfires.check_spot` over the fires
+  the client was sent, so it goes red on a fire, a node, the bench, water and the edge.
+  It can't see owners, so "too_many" comes back from the server and `refuse()` holds the ghost
+  red for 1.2 s.
+- Key **B** (`place`, in `ControlsOverlay` and the F1 list). B shows the ghost, B or left-click
+  sets it down, right-click or Esc puts it away. Opening any window, or the pack losing its
+  campfire, cancels. While placing, every input tick carries the camera's yaw, so you turn to
+  aim and the server places it where the ghost stands (it uses the session's last yaw).
+- A fire that catches is answered by sound (`Sfx.kindle`, a 0.6 s whumph and crackle) and the
+  fire appearing, no words. Refusals show their line centre screen except within
+  `Vitals.COMBAT_SECONDS` of losing health (`in_fight()`, clean fight: sound and red only).
+  The bandage refusal uses the same rule now.
+
+Tried and changed:
+- First ghost alpha 0.38 with ash grey disappeared in the meadow grass at noon; now straw-pale
+  at 0.55 (still see-through). Shots: `/mnt/project-files/client/campfire-place/`.
+- Sending an extra `c2s_input` with the aim on confirm would shift prediction's seq labels
+  for one tick; dropped it in favour of sending the yaw every tick while placing.
+- The bot behaviour first built a `CampfireProps` node: `test_qa_art_lint` forbids art in bot
+  behaviours, so it checks the wire reading and the ghost rule only (drawing is unit tested).
+
+Notes to next self:
+- Placing reads `gather_prompt.pack` for the campfire count; if the pack moves elsewhere,
+  move `has_campfire()` with it.
+- The same ghost and key can place a workbench when gameplay's "workbench you build" lands
+  (`c2s_place("workbench")`): give `PlaceGhost` a kind and the bench's parts.
+- In the local 45 s bot test the /kindle bot (*_5) hadn't kindled yet, so `client_campfires`
+  saw no fires; CI's full run is the real check.
+
+## 2026-11-26 — world-map
+
+Owner asked for "a Map as well to pull up with M to show the world" (project thread, 2026-11-27 UTC).
+
+- `game/client/map_window.gd` (`MapWindow`): a full-screen Control that draws its own panel, the
+  painted sheet, the marks, your arrow, a north mark, a scale bar and the legend in `_draw`.
+  Marks are drawn as vectors over the sheet (not baked in), so they stay crisp at zoom 1 to 4.
+  `WorldMap.paint(px, marks := true)` gained the `marks` flag for this; the old call is unchanged.
+- The sheet is 768 px (about 4 m a pixel on the 3 km island). Painting cost on the dev container:
+  256 px 1.2 s, 512 px 3.5 s, 768 px about 8 s (scaled from 512, not timed). It runs on `WorkerThreadPool` 5 s after a world
+  config arrives (`prepare(PAINT_DELAY)`), so it never competes with washing ashore, and M opens
+  it at once if the sheet isn't started ("Drawing the map..." until done).
+- Thread safety: the worker only reads WorldGen and Terrain. `prepare()` builds the lazy tables
+  on the main thread first, and `_on_world_config` calls `map_window.settle()` before
+  `WorldGen.apply`, so a world change never swaps the layout under a running paint.
+- All colours and sizes are in the "Look" block at the top of the file and come from HudStyle and
+  Palette. The panel is `HudStyle.panel()` drawn with `draw_style_box`, and the title is a Label
+  that takes `HudStyle.title()` when that exists (the UI-style thread's leather satchel), so the
+  map follows the new style without edits.
+- Tried: 512 px with linear filtering; zoomed in, biome edges still stair-stepped, hence 768.
+- Test hook: `--open-map` (and `--open-map=2.5` to open zoomed on you) for screenshots.
+- Bot behaviour `client_world_map`: uv round trip, zoom keeps you under the cursor, arrow heading,
+  one mark per ruin and landmark.
+
+## 2026-11-26 — satchel-ui
+
+The owner said the inventory and menus looked basic. I mocked up three directions in the real
+client behind a temporary `AIMMO_UI_STYLE` switch (field journal parchment, leather satchel,
+ash-and-ember glass), shot pack (day and night), workbench and settings for each, and the owner
+picked the satchel. Shots: project files `ui-style/`.
+
+- `game/procgen/ui_skin.gd` (UiSkin): the leather nine-patch (384 px, 40 px margins, about
+  95 ms to build once at startup in GDScript) and the check-box icons. Colours in `palette.gd`
+  (`UI_LEATHER`, `LEATHER_THREAD`, `IRON_SHADE`, `IRON_LIT`); `LEATHER` was taken by the
+  character palette.
+- `HudStyle`: `panel()` is now the leather (a StyleBoxTexture); the old warm grey is
+  `flat_panel()`. `theme(true)` is the over-the-world theme (chat, top bar, dial, compass,
+  prompts, vitals, notice, perf) with flat panels. `title()`, `title_case()` and `slot_look()`
+  are new; every window title goes through `title()`.
+- Tried and dropped: the parchment journal (dark ink text needed its own colour set for every
+  label and glared at night) and the glass panel (clean but read as any game's menu).
+- The controls overlay grew past 720 px with the leather's padding; trimmed its margin to 12
+  and its row gap to 3.
+- Known: the pack window still uses the old 5-wide slot grid; the grid inventory with item
+  sizes (owner asked, Tarkov or ARC Raiders style mechanically) is the next PR.
+
+## 2026-11-28 — pack-crafting
+
+Owner request (2026-11-28, project thread): "basic crafting should be done from our inventory
+menu ... see our character in this menu looking back at us so we can see our gear." Fun: you
+open the pack on the beach, see three logs light the wooden axe row, press Craft, and the new
+axe glows in your grid and appears in your figure's hand in the same second.
+
+### What shipped
+- `client/craft_panel.gd` (`CraftPanel`): the craft column. Rows come from `CraftWindow.row()`
+  so the bench window and the pack never disagree. Order: hand recipes (`bench: false`) first,
+  then a quiet "At a workbench" header and the bench recipes, both in `RECIPE_ORDER` so rows
+  never jump. Parts as small icons with green/red have/need; a short word ("Carried", "At a
+  workbench") when something else holds a row back. One request at a time, a 3 s timeout like
+  the bench window. Success is quiet in the column (the chime, the toast and the gold glow on
+  the new stack already say it); a refusal shows the server's words in red.
+- `client/pack_preview.gd` (`PackPreview`): a SubViewportContainer with its own World3D, one
+  `Carved.skinned` figure on your saved look, a warm key and cool fill light, idle breathing from
+  `AvatarAnimator`, and `HeldItems.attach` with `held_for(pack)` (the weapon you swing, by
+  `Weapons.ORDER`, else your best tool, else a torch). Rendered only while the pack is open
+  (`UPDATE_DISABLED` otherwise). Drag to turn. Rebuilt only when the look changes.
+- `PackWindow` lays out [figure | grid | craft] (about 1,100 px wide at 1280x720), emits
+  `craft_requested`, and `step(delta, pos)` feeds the column where you stand. `client.gd` sends
+  it as `c2s_craft` and routes `craft_result` to both the column and the bench window.
+- No protocol or server change: crafting `bench: false` recipes anywhere was already allowed by
+  `Crafting.check`; only the client never offered it away from the bench.
+
+### Tried, didn't work
+- `Carved.build` then freeing its Label3D name tag: the headless dummy renderer logs
+  `Parameter "m" is null` on freeing any MeshInstance3D/Label3D, which fails the unit run.
+  Used `Carved.skinned` (no tag) and `expect_error` in the one test that builds the figure.
+  The bot behaviour never builds the figure for the same reason.
+
+### Next
+- The placeable workbench is the owner's third ask; it needs a protocol bump, and the owner's
+  thirst PR #252 holds the open bump (one bump PR at a time, docs/workstreams.md). Do it as soon
+  as #252 lands (backlog follow-up in client.d).
+- The figure could show worn gear once there is gear to wear (armour, a pack on the back).
+
+## 2026-11-28 — grass-no-pop-in
+
+Owner, 2026-11-28 (playtest screenshot): "I don't like how I can see the grass loading in."
+Fun: the meadow around you looks like it goes on, instead of a carpet that follows you with a
+hard edge and grows in when you turn.
+
+### What was wrong
+- Grass was a 24 m disc around a point 9 m ahead of the camera, full density to 17 m, then
+  every tuft shrank over the last 7 m. From the action camera that reads as a dense dark wall
+  ~30 m out, then bare painted turf.
+- The disc's centre was pinned ahead of the camera, so turning round moved it 18 m in one frame:
+  whole cells appeared at full size in the middle of the view.
+- The blade sheet's mipmaps were averaged (`generate_mipmaps`), which drops thin blades' alpha
+  under the 0.4 cut, so tufts a few dozen metres out vanished in the mip chain anyway.
+
+### What shipped (`game/procgen/grass.gd`)
+- Every tuft draws a rank (one more rng value per try, in INSTANCE_CUSTOM.x). The share of tufts
+  that stand at distance d is `visible_fraction(d) = (1 - smoothstep(FULL 12, RANGE 52, d))^2`;
+  the shader grows a tuft out of the ground as that share passes its rank (over a 0.1 band), so
+  the meadow thins gradually and walking toward grass thickens it a tuft at a time. Far tufts
+  stand up to 50% bigger and lose their dark roots (blend toward the ground's tone), so the
+  thin far meadow melts into the painted turf instead of reading as a band.
+- Far cells hold only the tufts that could stand there: `tier_cap(d)` picks the smallest of 13
+  rank caps over `visible_fraction(d - 2 m)` (0 past the range: no ground sampled at all). A cell
+  is rebuilt with a higher cap as it comes nearer; `cell()` is split into `samples()` (the slow
+  ground sampling, cached per cell) and `tufts()` (placement), so a tier rebuild costs ~0.4 ms
+  instead of 0.5-2.3 ms. Capped output is exactly the uncapped tufts ranked under the cap, same
+  order (tested), so nothing moves on a rebuild.
+- The centre eases after the camera (rate 1.5/s; snaps on a jump over RANGE). Cell building is a
+  time budget (1.5 ms a frame, at least one cell) instead of 2 cells a frame.
+- `coverage_mips()`: the blade sheet's mip levels are built by hand, a texel opaque if any texel
+  under it is, so far blades stay solid.
+
+### Cost
+- Client smoke render budget (llvmpipe): primitives noon 486k -> 516k, night 518k -> 549k
+  (+30k: ~11k tufts in range on the Ashgrove meadow against ~5k before). Draw calls, materials,
+  texture memory unchanged; software frame time within noise. Under the 560k ceiling, but with
+  only ~11k to spare at night; the baseline is reset to these frames.
+- On the live island meadow the MultiMesh holds ~8.6k tufts (was ~6.3k).
+
+### Tried and dropped
+- RANGE 58 with a linear falloff and 7 coarse tiers looked best (grass to the horizon of the
+  meadow) but put night at 560k primitives, on the ceiling. Squaring the falloff with bigger far
+  tufts kept most of the look for a third of the extra tufts.
+
+### Notes to next time
+- `tests/client_smoke/grass_shots.gd` shoots a meadow on the live island (settled noon/golden,
+  a quarter second after a 180 turn, 20 frames of a 6 m/s run). Use it for any grass change.
+- If the primitive ceiling gets tight, the cheapest lever is THIN (3.0 roughly halves the far
+  tufts again) or FULL; the near 12 m is what the eye reads.

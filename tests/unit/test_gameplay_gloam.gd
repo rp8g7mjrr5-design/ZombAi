@@ -160,8 +160,11 @@ func test_a_heavy_blow_breaks_the_grab_and_blows_put_it_down() -> void:
 	var r := Gloam.strike(g, int(w.id), 7, prey, 0.3, 4.0, false)
 	check_eq(bool(r.broke_grab), false, "a jab doesn't break it")
 	check_eq(str(w.state), "grab")
-	r = Gloam.strike(g, int(w.id), 7, prey, 0.4, 9.0, true)
-	check_eq(bool(r.broke_grab), true, "a haymaker does")
+	r = Gloam.strike(g, int(w.id), 7, prey, 0.35, Weapons.damage(Weapons.FISTS, "heavy"), true)
+	check_eq(bool(r.broke_grab), false, "nor does a bare-handed haymaker")
+	check_eq(str(w.state), "grab", "the arms stay up")
+	r = Gloam.strike(g, int(w.id), 7, prey, 0.4, Weapons.damage("wooden_spear", "heavy"), true)
+	check_eq(bool(r.broke_grab), true, "a wooden spear's heavy does")
 	check_eq(str(w.state), "stagger")
 	var all := _run(g, [_p(7, prey)], [], 0.4, Gloam.GRAB_WINDUP, false)
 	check(all.grabs.is_empty(), "no grab from the broken windup")
@@ -171,7 +174,7 @@ func test_a_heavy_blow_breaks_the_grab_and_blows_put_it_down() -> void:
 		blows += 1
 	check(Gloam.get_by_id(g, int(w.id)).is_empty(), "down and gone")
 	check_eq(int(g.downs), 1)
-	check(blows + 2 <= 6, "a handful of bare-handed blows: %d" % (blows + 2))
+	check(blows + 3 <= 7, "a handful of blows: %d" % (blows + 3))
 	check(Gloam.strike(g, int(w.id), 7, prey, 30.0, 9.0, true).is_empty(), "a downed walker can't be struck")
 
 
@@ -355,3 +358,32 @@ func test_hurt_by_walkers_knocks_down_fairly() -> void:
 	check(_flat(pos, WorldGen.spawn_point()) < 5.0, "you come to at spawn")
 	check(_flat(w.pos, pos) > Gloam.LOSE_RADIUS, "far from the walker")
 	srv.free()
+
+
+## qa's night runs (2026-11-25): bare-handed haymakers stun-locked a walker before its grab
+## ever closed. Now fists can't break the grab, every crafted weapon's heavy can.
+func test_only_a_crafted_weapon_breaks_the_grab() -> void:
+	check(Weapons.damage(Weapons.FISTS, "heavy") < Gloam.BREAK_POISE, "bare hands' haymaker is under the poise")
+	for id in Weapons.ORDER:
+		check(Weapons.damage(id, "heavy") >= Gloam.BREAK_POISE, "%s's heavy breaks a grab" % id)
+
+
+func test_haymakers_alone_take_a_grab() -> void:
+	var at := _field()
+	var g := Gloam.new_state()
+	var w := Gloam.rise(g, at, 0.0)
+	var prey := at + Vector3(1.0, 0, 0)
+	var t := 0.0
+	var next_hit := Weapons.hit_at(Weapons.FISTS, "heavy")
+	var grabs := 0
+	# A player stands their ground and throws haymakers back to back until it is down.
+	while not Gloam.get_by_id(g, int(w.id)).is_empty() and t < 20.0:
+		var r := Gloam.step(g, [_p(7, prey)], [], t, DT, true)
+		grabs += r.grabs.size()
+		if t >= next_hit:
+			Gloam.strike(g, int(w.id), 7, prey, t, Weapons.damage(Weapons.FISTS, "heavy"), true)
+			next_hit += Weapons.swing_seconds(Weapons.FISTS, "heavy")
+		t += DT
+	check(Gloam.get_by_id(g, int(w.id)).is_empty(), "it still goes down to fists")
+	check(grabs >= 1, "but not before it gets a grab in: %d" % grabs)
+	check(grabs * Gloam.grab_damage("walker") < Vitals.MAX_HP * 0.6, "and it doesn't take more than half your health: %d grabs" % grabs)
