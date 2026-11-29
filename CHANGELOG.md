@@ -2,7 +2,23 @@
 
 ## Week 01 — The Beach Pays Out
 
-The shore you wake on now has something to search, the whole coast washed something up, and you can craft from your pack anywhere.
+The shore you wake on now has something to search, the whole coast washed something up, and you can craft from your pack anywhere. You get thirsty, the ruins are guarded, a walker's grab is real, and you can build a workbench of your own right where you land.
+
+### Staying alive
+- **You get thirsty now.** Thirst comes on faster than hunger, about every twenty minutes on your feet, and a small waterskin mark appears beside the food mark when it does. Thirsty, your stamina comes back slower; parched, you weaken too (never past one bad fight from going down, the same as hunger, and the two never stack).
+- **Drink at the lakes and rivers.** Walk to fresh water and press **E** to drink your fill. The sea is salt: it won't help.
+- **Waterskins.** Craft one from 2 hide and 2 plant fibre, anywhere. Fill it at a lake or river, and press **F** away from water to take a long drink. **F** now eats or drinks, whichever you need more. (Protocol 14: the game updates itself.)
+- **The Zombai's grab is real now.** When a walker raises its arms, bare fists won't stop it: step back out of reach, or hit it with something you made. Any crafted club, spear or maul still breaks the grab with a heavy blow, so your first weapon really earns its place.
+- **The ruins are guarded.** Walk up to a ruin and the Zombai are already there, shuffling round the yard: one at a quiet farmstead by day, a whole pack at the castle by night. Clear a small ruin and it stays clear while you search it.
+
+### Your camp
+- **Build your own workbench.** Washed up far from Spawn Meadow? Knock a workbench together in your hands (4 ash wood, 4 pine wood, 2 stone), press **B** and set it down where your camp is. Stone tools and campfires are made right there, by you and anyone passing by.
+- Your workbench is saved: it is still standing after a restart or an update. Set a new one down and the old one is taken apart. A wipe clears it along with your pack.
+- Protocol v15: the game updates itself when you launch it.
+
+### The island
+- **The next island has real hills and new places to explore.** From the wipe on Thursday 3 December, every new island is built with biomes of its own: open meadows by the sea, broadleaf woods, **pine hills** that rise 15 to 40 metres with valleys between them, **marshes** of sedge, pools and drowned dead trees along the rivers and lakes, windswept moor, and taller crags around the snowy heart. Climb a hill and look back: you can finally see where you've been. The island you're on now stays exactly as it is until then, so nothing you've built will float.
+- **The camera stays out of the ruins and the wrecks.** Search the farmhouse, the barn, the shipwreck or the fisher's shack and the camera slides in front of the wall or hull instead of looking out from inside it.
 
 ### The beach
 - **The beach you wake on is worth a look.** Every shipwreck has a sea chest wedged in her hull and a sailor the sea brought in under a scrap of sail; every fishing shack has a sack inside the door and the shape under the sail by the back wall. Walk up, press E, and search them like a ruin's crates: food, bandages, torches, fibre, now and then a club or a spear. They fill again the next day.

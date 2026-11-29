@@ -1731,3 +1731,118 @@ stays Satchel). Built on top of the hunger PR (#245) because both touch `save_ch
 - The searched state is not saved: a restart refills every spot. That only ever helps players; save it if restarts become a farming trick.
 - Only the burned farmstead has loot spots, so only the grade 1 table is reachable today. Grades 2-4 are ready for the world stream's next set pieces.
 - The prompt uses the nearest spot by distance, not the one under the reticle; spots sit at least 1.5 m apart, so it reads fine at a farmstead.
+
+## 2026-11-27 — thirst
+
+**Split.** Step 3 was "thirst, warmth and rest". It ships as three PRs so each one stays small and testable; this is thirst. Warmth (the hide wrap, a held torch, the chill at night) and rest come next.
+
+**What shipped.** Thirst lives in `Needs` beside hunger, on the same tiers (fine, low, bad), but drains in 45 minutes (low after about 22). The two never stack: stamina comes back at the worse need's pace (`stamina_regen` takes the min), healing stops if either is bad, and health wears toward `HP_FLOOR` at one rate whether one or both are bad. A knockdown leaves both at least 50; a wipe fills both. Saved as `characters.thirst` (add-only migration 0008, default 100); the JSON store keeps it with the rest of the character.
+
+**Water.** `Needs.at_fresh_water(pos)`: within 3 m of a lake's edge or 5 m of a river's line (WorldGen). The sea, and Ashgrove, have none. `c2s_place("drink")` runs `Server.drink_request`: at fresh water you drink your fill and every empty waterskin fills; elsewhere one full waterskin gives +45 and comes back empty. New items `waterskin` and `full_waterskin` (recipe: 2 hide, 2 plant fibre, no bench; 1x2 in the grid pack; procedural icons).
+
+**Protocol 14, no new RPCs.** `s2c_needs` now carries `thirst`, and c2s_place takes "drink". An older client would go thirsty with no mark and no way to drink, so the bump tells it to update. Frozen `net_v13.gd` / `net_play_v13.gd`.
+
+**Client.** A second `NeedsIcon` (configured for "thirst", the full waterskin as its mark, "[F] Drink" hint) sits left of the hunger mark. F now sends `NeedsIcon.f_word(...)`: drink when thirst is the worse need and water is to hand, else eat. At a lake or river the prompt line offers "[E] Drink" (or "[E] Fill waterskins"). New procedural `Sfx.drink()`.
+
+**Tests.** `test_gameplay_thirst.gd` (17), protocol v14, hunger and v12 tests updated for the wider `to_wire`. Bot behaviour `gameplay_thirst` (bot *_2): `/vitals thirst 37`, `/place drink` (no water on Ashgrove), reload after reconnect.
+
+**Next time.** The bot test world has no fresh water, so the lake drink is covered by unit tests only. Warmth is next: the chill at night away from fire, the hide wrap, and a torch you can hold.
+
+## 2026-11-28 — ruin-guards
+
+**Fun:** walking up to a ruin is now a choice. You see the Zombai shuffling in the yard before you get there, the loot is behind them, and a cleared small ruin stays yours while you search it.
+
+**What shipped.** All in `game/shared/gloam.gd` (pure rules), so `server.gd` was untouched (the owner's thirst PR #252 has it open). `rise_near_players` first calls the new `rise_at_ruins(state, players, now, night, Ruins.all())`:
+- A ruin wakes when any player is within its radius + `GUARD_WAKE` (50 m). Waking fills it to `guard_cap(grade, night)` at once (day 1/2/3/4, night 2/4/5/7); after that one guard per `GUARD_EVERY_DAY` 60 s / `_NIGHT` 20 s while under cap.
+- Guards rise inside 0.85 of the pad's radius, on dry ground, never within `GUARD_MIN` 18 m of any player (beyond a night's 14 m sight) and never in the spawn's `SAFE_RADIUS`.
+- A guard carries `ruin: <id>` and a home halfway between where it rose and the pad's centre. After a noise or fire it keeps that home (open walkers still adopt the spot), so it drifts back to its ruin after a chase.
+- A ruin nobody is near is forgotten, so coming back finds it full again (its old guards crumble on the usual 70 m / 20 s rule).
+- Guards count against the players' own caps through `count_near`, so open ground beside a guarded ruin stays empty by day: "few in the open by day, thick round the ruins".
+- `MAX_WALKERS` 24 -> 32 to leave room for guards with 8 players at night. Guards are processed first.
+
+**Calls made.** 18 m rather than `RISE_MIN` 26 m: with 26 m a Quiet farmstead (radius 22) could never refill while you are anywhere near it, and a castle (radius 60) never at all while you fight in it. 18 m keeps them out of sight and still lets a big ruin bite back. The walker isn't saved, no wire change (the walker dict's new `ruin` key never goes on the wire), no protocol bump.
+
+**Tests.** `tests/unit/test_gameplay_ruin_guards.gd` on the live island config (1126, 3 km). No bot behaviour: CI's bot test plays Ashgrove, which has no ruins, so nothing there can exercise it; follow-up filed for qa's island phase. `tests/bot_test/test_night.py`'s sample log line updated to the new describe text (the check itself only reads the `gloam: on` prefix).
+
+**Not done / next.** Beach landmarks (wreck, shack) have no guards; they aren't `Ruins.all()` sites. The first-walker tuning item ("a real threat") is still open and pairs well with this: a guard at a grade 1 ruin is the first fight most players will now have.
+
+**What broke on the way.** First version counted guards with the plain 70 m `count_near` / crumble rule. On the castle (radius 60) a player at the wake edge is up to 160 m from a guard on the far side, so those guards crumbled after 20 s and the ruin churned, and open walkers rose beside it. Guards now carry their ruin's centre and wake ring (`ruin_pos`, `wake`): they stay, and count against your cap, while anyone is inside that ring (`_guards_near`).
+
+## 2026-11-28 — walker-grab
+
+**What:** qa's night runs saw four bare-handed haymakers put a walker down before its grab ever
+closed: the server staggered on every heavy blow (`server.gd` passes `stagger = kind == "heavy"`),
+and a haymaker every 0.92 s against a 0.7 s stagger was a stun-lock. Now `Gloam.strike` only lets
+a heavy blow of at least `Gloam.BREAK_POISE` (12) break a grab in its windup. Every crafted
+weapon's heavy is 16 or more, bare hands' is 9, so with empty hands the answer is to step back
+from the raised arms (the telegraph is unchanged at 0.9 s). Outside the windup any heavy blow
+still staggers, as before, so armed balance is untouched.
+
+**Why this way:** it is all in `game/shared/gloam.gd` and `game/client/zombai_view.gd`. The
+obvious fix (use each weapon's own `stagger` flag in `Server._land_swing`) touches `server.gd`,
+which the owner's open thirst PR #252 changes, so I stayed out of it. A damage threshold gives
+the same split (fists vs crafted) without knowing the weapon. Kept the night windup as is: a
+quicker one would make the telegraph less fair, and fists no longer breaking it is threat enough.
+
+**Client:** `ZombaiView.struck` used to predict a stagger on every heavy hit. On a walker with its
+arms raised it now only jerks it (s2c_gloam_hits doesn't carry the weapon) and the next s2c_gloam,
+at most 0.2 s later, says whether it reels. The stagger hold no longer hides a raised grab either,
+so the telegraph always shows. Cost: a club breaking a grab reads one update late (the jerk and
+the thwack are still instant).
+
+**Numbers:** in the unit sim a player standing still throwing haymakers now takes at least one
+grab (15) per walker and under 60 health. The bot test's night bots fight bare-handed, so expect
+more grabs and maybe a few knock-downs (counted, not failures).
+
+**Skipped from the item:** `c2s_dodge` (a protocol bump; the owner's PR #252 holds the v14 bump),
+and checking walkers don't crowd fresh players on a beach (`SAFE_RADIUS` is round the world
+spawn only; a fresh-player grace needs `server.gd`). Both are follow-ups.
+
+**Next self:** if the night bot test shows too many knock-downs, lower `GRAB_DAMAGE` before
+touching the poise. Once #252 lands, consider moving to the per-weapon `stagger` flag and sending
+the weapon in s2c_gloam_hits so the client can predict a broken grab on the frame.
+
+## 2026-11-29 — placeable-workbench
+
+**Item:** gameplay backlog "Basics 2: a workbench you build on the island" (top item; the owner
+asked for it too). On an island you wash up on a random beach while the one bench stands at
+`WorldGen.spawn_point()`, so the stone tier could be a kilometre away.
+
+**Fun:** the stone tier is a few minutes from the beach you wash up on, and your camp has a
+centre you built yourself.
+
+**What shipped:**
+- `game/shared/benches.gd` (`Benches`): pure rules like `Campfires`. Spot 2.4 m in front of you
+  (past `Workbench.FOOTPRINT`), dry ground, inside the edge, 5 m from any other bench (the spawn
+  one too), clear of nodes and lit fires. One per player: a new one moves yours (no refund; the
+  old one is "taken apart"), and your own never crowds you. `Benches.placed` is a static list
+  the running side last knew, which `Crafting.near_bench`, `bench_hint` and `Campfires.check_spot`
+  read, so client and server share one rule without passing state.
+- Recipe `workbench` (hand): 4 ash, 4 pine, 2 stone. Stone needs the wooden pickaxe, so the
+  ladder is pickaxe, stone, bench, stone tools. A 3x2 pack item, one to a stack.
+- Server: `c2s_place("workbench")` → `bench_request`, saved at once on the character
+  (`characters.bench` TEXT "x,y,z,rot", add-only migration 0009), restored at login
+  (`_restore_bench`, re-checking only edge and water), cleared by `WorldWipe.on_login`.
+  `s2c_benches` goes out at login (with the world state) and to everyone on each change.
+  Hidden dev `/bench` lends you one and sets it down through the real path (bots).
+- Protocol v15: `s2c_benches` on Net/Play; frozen `net_v14.gd` / `net_play_v14.gd` added.
+- Client: `PlacedBenches` builds a `Workbench.build({pos, rot})` per bench (lantern light off,
+  glass shares the meadow material, so no extra lights); the prompt, highlight, craft window and
+  pack recipes work at any of them. B sets down a workbench when you carry one (else a campfire);
+  `PlaceGhost` got a bench kind (planks, legs, logs, no glass) and `bench_reason_at`.
+- `Crafting.bench_hint` names the nearest bench and, 60 m or more from any, says you can make
+  your own and what it takes.
+
+**Why one-per-player and save-on-character:** a bench per character fits a column, needs no new
+table or world-level store, and survives Railway redeploys. Cost: after a restart a bench only
+reappears when its owner logs in again. A world-level table (load all at start) is the follow-up
+if that ever feels wrong.
+
+**Known gaps / next self:**
+- The client's ghost can't know your own bench after a reconnect unless the login's character
+  carries it (it does: `character.bench`), but a bench moved by another session of yours is not
+  tracked. The server decides anyway.
+- No shot of a placed bench at night yet; it is the spawn bench's own model, so its look is
+  already checked by the smoke tests. A smoke hook (`--place-bench`) would be a small qa item.
+- Benches are not `WorldSolids` (the camera may clip one placed against a slope). Follow-up.
+- Tested: unit tests, plus a short local bot test. CI runs the full bot test.

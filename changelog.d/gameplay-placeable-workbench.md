@@ -1,3 +1,0 @@
-- **Build your own workbench.** Washed up far from Spawn Meadow? Knock a workbench together in your hands (4 ash wood, 4 pine wood, 2 stone), press **B** and set it down where your camp is. Stone tools and campfires are made right there, by you and anyone passing by.
-- Your workbench is saved: it is still standing after a restart or an update. Set a new one down and the old one is taken apart. A wipe clears it along with your pack.
-- Protocol v15: the game updates itself when you launch it.
