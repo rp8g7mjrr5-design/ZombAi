@@ -67,6 +67,16 @@ func test_blows_flinch_stagger_and_put_down() -> void:
 	check_eq(v.state(5), "hunt", "a light blow doesn't stagger")
 	v.struck("heavy", [6], [], 1.0)
 	check_eq(v.state(6), "stagger", "a heavy blow staggers at once, before the next update")
+	# Arms raised: the blow doesn't say whether it was a weapon (Gloam.BREAK_POISE), so the
+	# view only jerks it and waits for the server.
+	var raised := ZombaiView.new()
+	raised.feed(_wire([[7, 14.0, 0.0, 0.0, "grab", 0.6]]), 1.0)
+	raised.struck("heavy", [7], [], 1.1)
+	check_eq(raised.state(7), "grab", "a raised grab isn't predicted broken")
+	check_near(raised.since_flinch(7, 1.2), 0.1, 0.001, "but it jerks")
+	raised.feed(_wire([[7, 14.0, 0.0, 0.0, "stagger"]]), 1.3)
+	raised.feed(_wire([[7, 14.0, 0.0, 0.0, "grab", 0.8]]), 1.4)
+	check_eq(raised.state(7), "grab", "a late update never hides a raised grab under a stagger")
 	ev = v.struck("heavy", [5], [5], 2.0)
 	check_eq(str(ev[0].event), "down")
 	check(not v.has(5) and v.bodies() == [5], "it's a body now")
