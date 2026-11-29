@@ -20,6 +20,7 @@ const DEFAULT_BINDS := {
 	"move_right": [KEY_D, KEY_RIGHT],
 	"interact": [KEY_E],
 	"use_bandage": [KEY_H],
+	"dodge": [KEY_SPACE],
 	"eat": [KEY_F],
 	"place": [KEY_B],
 	"free_look": [KEY_ALT],
@@ -53,6 +54,7 @@ const SECTIONS := [
 	["Doing", [
 		["Gather what you look at", ["interact", "click_use"]],
 		["Swing (light, heavy)", ["click_use", "click_heavy"]],
+		["Dodge (the way you move, or back)", ["dodge"]],
 		["Use the workbench", ["interact"]],
 		["Put on a bandage", ["use_bandage"]],
 		["Eat (cook raw meat with E at a lit campfire)", ["eat"]],

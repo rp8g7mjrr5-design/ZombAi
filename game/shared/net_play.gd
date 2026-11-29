@@ -302,3 +302,22 @@ func s2c_pack(places: Array) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_benches(entries: PackedFloat32Array) -> void:
 	_net().benches_changed.emit(entries)
+
+
+# --- protocol v16: the dodge (Dodge) ---
+
+## Dodge heading `yaw` (world: along (sin yaw, cos yaw), as c2s_input's facing): a short dash
+## (Dodge.DISTANCE in Dodge.DASH_SECONDS) that costs stamina and cancels your swing and any
+## gather. The client sends the way you hold the move keys, or straight back with none
+## (Dodge.heading). The server answers with s2c_dodge.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_dodge(yaw: float) -> void:
+	_net().dodge_requested.emit(_sender(), yaw)
+
+
+## Player `peer_id` dodges heading `yaw` for `seconds` (the dash): to the dodger and to
+## everyone in view. A refused dodge goes to the dodger alone with seconds 0 and a reason
+## (Dodge.REASONS: "busy", "winded", "tired", ...); `reason` is "" when it went.
+@rpc("authority", "call_remote", "reliable")
+func s2c_dodge(peer_id: int, yaw: float, seconds: float, reason: String) -> void:
+	_net().dodged.emit(peer_id, yaw, seconds, reason)

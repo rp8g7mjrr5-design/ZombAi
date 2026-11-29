@@ -176,6 +176,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 		thirst_icon.on_needs(needs))
 	net.attack_refused.connect(_on_attack_refused)
 	net.swing_begun.connect(_on_swing_begun)
+	net.dodged.connect(_on_dodged)
 	net.swing_landed.connect(_on_swing_landed)
 	net.look_changed.connect(_on_look)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -476,6 +477,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			# F drinks instead when thirst is the worse need and there is water to hand.
 			var me_pos: Vector3 = avatars[my_id].node.position if avatars.has(my_id) else Vector3.ZERO
 			net.play.c2s_place.rpc_id(1, NeedsIcon.f_word(needs_icon.hunger, thirst_icon.hunger, gather_prompt.pack, Needs.at_fresh_water(me_pos)))
+			get_viewport().set_input_as_handled()
+		elif event.is_action("dodge"):
+			# Space: dodge the way you hold the move keys, or straight back (Dodge.heading). The
+			# server moves you (Prediction eases you along) and s2c_dodge is the answer.
+			net.play.c2s_dodge.rpc_id(1, Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
 			get_viewport().set_input_as_handled()
 		elif event.is_action("use_bandage"):
 			# Put a bandage on (Server.use_bandage, carried by c2s_place). The health bar
@@ -1939,7 +1945,28 @@ func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
 	if peer_id == my_id:
 		_swing_until = _now() + (seconds if seconds > 0.0 else total)
 	# The whoosh comes with the blow, not the wind-up: the wind-up is the quiet telegraph.
-	get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout.connect(_whoosh.bind(peer_id, kind == "heavy"))
+	var token := int(avatars[peer_id].get("swing_token", 0)) + 1
+	avatars[peer_id].swing_token = token
+	get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+
+
+## The blow's whoosh, unless a dodge cut that swing short since (its token moved on).
+func _swing_whoosh(peer_id: int, heavy: bool, token: int) -> void:
+	if avatars.has(peer_id) and int(avatars[peer_id].get("swing_token", 0)) == token:
+		_whoosh(peer_id, heavy)
+
+
+## s2c_dodge (v16): someone in view, maybe you, dodged. Their swing is cut short (no blow, no
+## whoosh for it) and the dash itself is a light rush of air; the move comes in the snapshots.
+## A refused dodge (seconds 0) says nothing: no words in a fight (owner direction 10).
+func _on_dodged(peer_id: int, _yaw: float, seconds: float, reason: String) -> void:
+	if reason != "" or seconds <= 0.0 or not avatars.has(peer_id):
+		return
+	avatars[peer_id].swing_token = int(avatars[peer_id].get("swing_token", 0)) + 1
+	(avatars[peer_id].anim as AvatarAnimator).cancel_swing()
+	if peer_id == my_id:
+		_swing_until = 0.0
+	_whoosh(peer_id, false)
 
 
 ## The air moving as a blow comes through: yours flat, anyone else's from where they stand.

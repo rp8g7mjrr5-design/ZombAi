@@ -10,7 +10,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   1. /gloam: a walker bound to us rises 7 m in front ("A Zombai rises ...");
 ##   2. waits for it: it shambles up and grabs, and s2c_vitals drops by exactly one grab
 ##      (Gloam.grab_damage) within GRAB_WITHIN seconds;
-##   3. fights back with bare-handed haymakers, c2s_attack("heavy"), facing it, and asks
+##   3. dodges its next grab (protocol v16): when s2c_gloam shows the arms up again it sends
+##      c2s_dodge straight back (Dodge.heading with no keys held), hears s2c_dodge naming
+##      itself, and the grab closes on air: no health lost within the windup and a little more;
+##   4. fights back with bare-handed haymakers, c2s_attack("heavy"), facing it, and asks
 ##      /gloam status every few swings until the answer is "Your walker N is down."
 ##      within MAX_SWINGS haymakers.
 ## On the wire (v10): our walker shows in s2c_gloam while it stands, its arms-up "grab" state
@@ -28,8 +31,10 @@ const GRAB_WITHIN := 12.0 ## 7 m at 1.8 m/s by day, plus the windup, plus slack
 const SWINGS_PER_CHECK := 4
 const MAX_SWINGS := 10
 const SWING_TIMEOUT := 3.0
+const DODGE_WITHIN := 10.0 ## from the first grab to its next windup: recovery, a step, the windup
+const DODGE_SETTLE := 0.4 ## past the windup's end before the grab counts as missed
 
-enum Step { WAIT, SUMMON, GRAB, FIGHT, STATUS, DONE }
+enum Step { WAIT, SUMMON, GRAB, DODGE, FIGHT, STATUS, DONE }
 
 var _me := false
 var _step := Step.WAIT
@@ -53,6 +58,12 @@ var windup_seen := false ## our walker's "grab" state with time left, before the
 var wire_hits := 0 ## s2c_gloam_hits naming our walker for our blows
 var wire_downed := false
 var _down_at := -1.0
+var _dodge_from := 0.0 ## when the DODGE step began (the first grab)
+var _dodge_sent_at := -1.0
+var _dodge_clear_at := -1.0 ## the raised grab has closed by then
+var dodges := 0 ## s2c_dodge naming us, ours
+var dodge_refusals := {}
+var grabs_dodged := 0
 
 
 func setup(net: Node) -> void:
@@ -62,6 +73,7 @@ func setup(net: Node) -> void:
 	net.attack_refused.connect(_on_refused)
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_gloam_struck)
+	net.dodged.connect(_on_dodged)
 
 
 func on_login(reconnect: bool, _character: Dictionary) -> void:
@@ -131,6 +143,19 @@ func on_play(_delta: float) -> void:
 			elif bot.elapsed - _sent_at > ANSWER_TIMEOUT:
 				fail("no answer to /gloam")
 				_release(Step.DONE)
+		Step.DODGE:
+			if _dodge_clear_at >= 0.0 and bot.elapsed >= _dodge_clear_at:
+				grabs_dodged += 1 # no health lost while it closed: on air
+				_step = Step.FIGHT
+				_next_at = bot.elapsed + 0.2
+			elif _dodge_sent_at < 0.0 and bot.elapsed - _dodge_from > DODGE_WITHIN:
+				fail("walker %d never raised its arms again to dodge" % _walker)
+				_step = Step.FIGHT
+				_next_at = bot.elapsed + 0.2
+			elif _dodge_sent_at >= 0.0 and _dodge_clear_at < 0.0 and bot.elapsed - _dodge_sent_at > ANSWER_TIMEOUT:
+				fail("no s2c_dodge for our dodge")
+				_step = Step.FIGHT
+				_next_at = bot.elapsed + 0.2
 		Step.GRAB:
 			if bot.elapsed - _summoned_at > GRAB_WITHIN:
 				fail("walker %d never grabbed us in %.0f s" % [_walker, GRAB_WITHIN])
@@ -198,6 +223,12 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 		if absf(float(drop) - Gloam.grab_damage("walker")) > 1.0:
 			fail("a grab took %d health, not %d" % [drop, roundi(Gloam.grab_damage("walker"))])
 		grabs += 1
+		_step = Step.DODGE
+		_dodge_from = bot.elapsed
+	elif _step == Step.DODGE and _hp >= 0 and hp < _hp:
+		grabs += 1
+		if _dodge_sent_at >= 0.0:
+			fail("walker %d's grab landed through our dodge" % _walker)
 		_step = Step.FIGHT
 		_next_at = bot.elapsed + 0.2
 	elif _step == Step.FIGHT or _step == Step.STATUS:
@@ -240,6 +271,29 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			_down_at = -1.0
 		if str(w.state) == "grab" and float(w.windup_left) > 0.0 and _step == Step.GRAB:
 			windup_seen = true
+		if str(w.state) == "grab" and float(w.windup_left) > 0.15 and _step == Step.DODGE and _dodge_sent_at < 0.0:
+			_dodge_sent_at = bot.elapsed
+			_dodge_clear_at = -1.0
+			_pending_windup = float(w.windup_left)
+			bot.send_play("c2s_dodge", [Dodge.heading(Vector2.ZERO, _face)])
+
+
+var _pending_windup := 0.0
+
+
+func _on_dodged(peer: int, _yaw: float, seconds: float, reason: String) -> void:
+	if peer != bot.my_id or _step != Step.DODGE or _dodge_sent_at < 0.0 or _dodge_clear_at >= 0.0:
+		return
+	if reason != "":
+		dodge_refusals[reason] = int(dodge_refusals.get(reason, 0)) + 1
+		fail("our dodge from walker %d was refused: %s" % [_walker, reason])
+		_step = Step.FIGHT
+		_next_at = bot.elapsed + 0.2
+		return
+	dodges += 1
+	if seconds <= 0.0:
+		fail("s2c_dodge said we dodged for %.2f s" % seconds)
+	_dodge_clear_at = _dodge_sent_at + _pending_windup + DODGE_SETTLE
 
 
 func _on_gloam_struck(peer: int, _kind: String, ids: Array, downed: Array) -> void:
@@ -258,6 +312,9 @@ func on_finish() -> void:
 	stat("skipped", skipped)
 	stat("refusals", refusals)
 	stat("wire_seen", wire_seen)
+	stat("dodges", dodges)
+	stat("grabs_dodged", grabs_dodged)
+	stat("dodge_refusals", dodge_refusals)
 	stat("windup_seen", windup_seen)
 	stat("wire_hits", wire_hits)
 	stat("wire_downed", wire_downed)
@@ -267,5 +324,7 @@ func on_finish() -> void:
 		fail("walker %d grabbed us without its windup ever showing in s2c_gloam" % _walker)
 	if downs > 0 and (wire_hits == 0 or not wire_downed):
 		fail("walker %d went down but s2c_gloam_hits said hits=%d downed=%s" % [_walker, wire_hits, wire_downed])
+	if _me and summoned > 0 and grabs > 0 and skipped == 0 and grabs_dodged == 0:
+		fail("never dodged walker %d's grab" % _walker)
 	if _me and summoned > 0 and downs == 0 and skipped == 0:
 		fail("summoned a walker and never put it down")

@@ -139,6 +139,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.place_requested.connect(_on_place)
 	net.pack_move_requested.connect(_on_pack_move)
 	net.pack_drop_requested.connect(_on_pack_drop)
+	net.dodge_requested.connect(_on_dodge)
 	get_tree().set_auto_accept_quit(false)
 	print("[server] listening on port %d via %s, protocol v%d" % [port, transport, GameConfig.PROTOCOL_VERSION])
 	print("[server] world clock: ", WorldClock.describe(world_seconds()))
@@ -331,7 +332,12 @@ func _tick() -> void:
 		if not s.logged_in:
 			continue
 		var ch: Dictionary = s.character
-		var p := Movement.step(CharacterData.position(ch), s.move, GameConfig.TICK_DT)
+		var p: Vector3
+		var dodge: Dictionary = s.get("dodge", {})
+		if Dodge.is_dashing(dodge, now_seconds()) or (not dodge.is_empty() and float(dodge.done) < 1.0):
+			p = Dodge.advance(dodge, CharacterData.position(ch), now_seconds()) # the dash replaces the walk
+		else:
+			p = Movement.step(CharacterData.position(ch), s.move, GameConfig.TICK_DT)
 		ch.x = p.x
 		ch.y = p.y
 		ch.z = p.z
@@ -959,6 +965,13 @@ func _on_attack(id: int, kind: String, yaw: float) -> void:
 	attack_request(id, kind, yaw)
 
 
+## c2s_dodge(yaw): a dodge (protocol v16).
+func _on_dodge(id: int, yaw: float) -> void:
+	if not _play_allowed(id, "_last_dodge"):
+		return
+	dodge_request(id, yaw)
+
+
 ## c2s_set_look(look): the character-creation window saved a look (protocol v8).
 func _on_set_look(id: int, look: Dictionary) -> void:
 	if not _play_allowed(id, "_last_look"):
@@ -1431,6 +1444,7 @@ func unstuck_request(id: int) -> Dictionary:
 		s.character.z = spot.z
 		s.move = Vector2.ZERO
 		s.swing = {}
+		s.dodge = {}
 		s.unstuck_at = now
 		r = {"ok": true, "text": "Back in Spawn Meadow.", "wait": GameConfig.UNSTUCK_COOLDOWN}
 		print("[server] %s returned to Spawn Meadow from %s" % [s.character.name, pos])
@@ -1737,6 +1751,7 @@ func knock_down(id: int) -> void:
 	s.vitals = Vitals.full()
 	Needs.after_knockdown(s.character)
 	s.swing = {}
+	s.dodge = {}
 	s.knocked_down_at = now_seconds()
 	s.knockdowns = int(s.get("knockdowns", 0)) + 1
 	came_ashore(id) # you come to somewhere quiet, not into the same walkers
@@ -1795,6 +1810,36 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 	var secs := Weapons.swing_seconds(weapon, kind)
 	for other in players_in_view(CharacterData.position(s.character)):
 		_send(other, "s2c_swing", [id, weapon, kind, secs])
+	return {"ok": true, "reason": ""}
+
+
+## A dodge (c2s_dodge, protocol v16) heading `yaw`: refused (Dodge.check: "unknown", "busy",
+## "dead", "winded", "tired") with s2c_dodge(id, yaw, 0, reason) to the dodger alone.
+## Otherwise it spends Vitals' dodge stamina, cancels your swing (in its windup the blow never
+## lands; in recovery you are free at once) and any gather, and you dash Dodge.DISTANCE over
+## the next Dodge.DASH_SECONDS in _tick; everyone in view, you too, gets s2c_dodge. Your
+## facing doesn't change. Returns {ok, reason}.
+func dodge_request(id: int, yaw: float) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return {}
+	var s: Dictionary = sessions[id]
+	var now := now_seconds()
+	var why := Dodge.check(s.get("dodge", {}), vitals_of(id), yaw, now)
+	if why == "":
+		why = str(Vitals.spend(vitals_of(id), "dodge", now).reason)
+	if why != "":
+		_send(id, "s2c_dodge", [id, yaw if is_finite(yaw) else 0.0, 0.0, why])
+		return {"ok": false, "reason": why}
+	if GatherChannel.is_active(s.channel):
+		gather_cancel(id, "moved")
+	var cut: bool = not s.get("swing", {}).is_empty() and not bool(s.swing.landed)
+	s.swing = {}
+	s.dodge = Dodge.start(yaw, now)
+	s.dodges = int(s.get("dodges", 0)) + 1
+	_send_vitals_if_changed(id)
+	print("[combat] %s dodged%s" % [s.character.name, " out of a swing" if cut else ""])
+	for other in players_in_view(CharacterData.position(s.character)):
+		_send(other, "s2c_dodge", [id, float(s.dodge.yaw), Dodge.DASH_SECONDS, ""])
 	return {"ok": true, "reason": ""}
 
 
