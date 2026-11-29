@@ -14,9 +14,15 @@ extends Node3D
 ##
 ## One small node, two layers on two materials, built once and moved; nothing is created or
 ## freed while playing (art bible section 7).
+##
+## The same ghost shows a workbench you are about to set down (`kind` "workbench", Benches):
+## the bench's own planks, legs and logs (Workbench.parts), turned to face you, checked by
+## `bench_reason_at` (Benches.check_spot over the benches and fires the client was sent).
 
 const NODE_NAME := "PlaceGhost"
 const KINDS := ["stone", "log"] ## what the ghost shows of a fire: no flame, coal or ash
+const FIRE_LAYERS := ["FireStones", "FireLogs"]
+const BENCH_LAYERS := ["BenchWood", "BenchStone", "BenchLogs"] ## no lantern glass on a ghost
 const GOOD_ALPHA := 0.55
 const BAD_ALPHA := 0.55
 const REFUSED_SECONDS := 1.2 ## a server refusal keeps the ghost red this long
@@ -28,6 +34,8 @@ var _bad: StandardMaterial3D
 var _spot := Vector3.INF
 var _refused_left := 0.0
 var reason := "" ## why the spot is refused now ("" when good)
+var kind := Campfires.ITEM ## what is being set down: "campfire" or "workbench" (Benches.ITEM)
+var _rot := 0.0
 
 
 ## The ghost's tint for a refusal reason: pale ash when good, smoulder red when not.
@@ -62,13 +70,32 @@ static func ghost_parts(at: Vector3) -> Array:
 	return CampfireProps.parts({"id": 0, "pos": at}, "lit").filter(func(p): return KINDS.has(p.kind))
 
 
+## The bench ghost's parts at `at`, turned to `rot` (Workbench.parts without the lantern glass).
+static func bench_parts(at: Vector3, rot: float) -> Array:
+	return Workbench.parts({"pos": at, "rot": rot}).filter(func(p): return BENCH_LAYERS.has(p.layer))
+
+
+## Why a workbench can't go at `at` (a Benches.REFUSALS key), or "" when it can: Benches'
+## rules over the benches (Benches.placed) and fires the client was sent. `mine` is where your
+## own bench stands (Vector3.INF for none): it moves, so it never crowds you.
+static func bench_reason_at(fires: Array, at: Vector3, mine: Vector3 = Vector3.INF) -> String:
+	var st := Benches.new_state()
+	for b in Benches.placed:
+		var own: bool = mine != Vector3.INF and Vector2(b.pos.x - mine.x, b.pos.z - mine.z).length() < 0.5
+		st.benches["me" if own else "#%d" % int(b.id)] = {"id": int(b.id), "pos": b.pos, "rot": float(b.rot), "owner": ""}
+	var fire_at: Array = []
+	for f in fires:
+		fire_at.append(f.pos)
+	return Benches.check_spot(st, "me", at, fire_at)
+
+
 func setup() -> void:
 	name = NODE_NAME
 	visible = false
 	_good = _material(tint(""))
 	_bad = _material(tint("crowded"))
 	var meshes := CampfireProps._meshes()
-	for layer in ["FireStones", "FireLogs"]:
+	for layer in FIRE_LAYERS:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = meshes[layer]
@@ -81,16 +108,36 @@ func setup() -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 		_layers[layer] = mmi
+	var bench_meshes := Workbench._meshes()
+	var per_layer := {}
+	for p in bench_parts(Vector3.ZERO, 0.0):
+		per_layer[p.layer] = int(per_layer.get(p.layer, 0)) + 1
+	for layer in BENCH_LAYERS:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = bench_meshes[layer]
+		mm.instance_count = int(per_layer.get(layer, 0))
+		mm.visible_instance_count = 0
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = layer
+		mmi.multimesh = mm
+		mmi.material_override = _good
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+		_layers[layer] = mmi
 
 
 ## Stand the ghost at `spot`, tinted for `why` (a refusal from the server in the last
 ## REFUSED_SECONDS keeps it red).
-func show_at(spot: Vector3, why: String, delta: float = 0.0) -> void:
+## `what` is the kind being set down, `rot` the bench's turn (unused for a fire).
+func show_at(spot: Vector3, why: String, delta: float = 0.0, what: String = Campfires.ITEM, rot: float = 0.0) -> void:
 	_refused_left = maxf(_refused_left - delta, 0.0)
 	reason = why
 	visible = true
-	if _spot == Vector3.INF or _spot.distance_to(spot) > MOVE_EPS:
+	if _spot == Vector3.INF or _spot.distance_to(spot) > MOVE_EPS or what != kind or absf(rot - _rot) > 0.02:
 		_spot = spot
+		kind = what
+		_rot = rot
 		_lay_out(spot)
 	var mat := _good if why == "" and _refused_left <= 0.0 else _bad
 	for layer in _layers:
@@ -103,7 +150,7 @@ func refuse() -> void:
 
 
 func is_red() -> bool:
-	return visible and ((_layers.values()[0] as MultiMeshInstance3D).material_override == _bad)
+	return visible and ((_layers[FIRE_LAYERS[0]] as MultiMeshInstance3D).material_override == _bad)
 
 
 func drop() -> void:
@@ -117,7 +164,8 @@ func _lay_out(spot: Vector3) -> void:
 	var by := {}
 	for layer in _layers:
 		by[layer] = []
-	for p in ghost_parts(spot):
+	var ps := bench_parts(spot, _rot) if kind == Benches.ITEM else ghost_parts(spot)
+	for p in ps:
 		if by.has(p.layer):
 			by[p.layer].append(p.xform)
 	for layer in _layers:

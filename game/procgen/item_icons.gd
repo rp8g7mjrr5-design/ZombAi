@@ -152,6 +152,8 @@ static func tint(item: String) -> Color:
 			return Palette.BERRY.lightened(0.3)
 		"waterskin", "full_waterskin":
 			return Palette.WATERSKIN.lightened(0.3)
+		"workbench":
+			return Workbench.ASH_WOOD
 	return CLOTH
 
 
@@ -577,6 +579,23 @@ static func _recipe(item: String) -> Array:
 			if full:
 				out.append(_circle(Vector2(0.60, 0.40), 0.03, Palette.WATER_BEAD, {"outline": false, "shade": 0.0}))
 			return out
+		"workbench":
+			# A low work table seen from the front and a little above: three pale planed
+			# planks on two squat stone legs with a rail between, a stone-headed hammer and
+			# two chips on top. Plain wood and stone, like the Spawn Meadow bench.
+			var plank := Workbench.ASH_WOOD
+			return [
+				_box(Vector2(0.28, 0.70), Vector2(0.07, 0.15), 0.0, Workbench.BENCH_STONE, {"shade": 0.25, "round": 0.015}),
+				_box(Vector2(0.72, 0.70), Vector2(0.07, 0.15), 0.0, Workbench.BENCH_STONE, {"shade": 0.25, "round": 0.015}),
+				_box(Vector2(0.50, 0.68), Vector2(0.20, 0.025), 0.0, Workbench.ASH_WOOD_DARK, {"round": 0.01}),
+				_box(Vector2(0.50, 0.44), Vector2(0.38, 0.05), 0.0, plank.darkened(0.06), {"shade": 0.2, "round": 0.012}),
+				_box(Vector2(0.50, 0.52), Vector2(0.38, 0.045), 0.0, plank, {"shade": 0.2, "round": 0.012}),
+				_box(Vector2(0.50, 0.36), Vector2(0.36, 0.035), 0.0, plank.lightened(0.05), {"shade": 0.2, "round": 0.012}),
+				_capsule(Vector2(0.30, 0.30), Vector2(0.52, 0.24), 0.018, HANDLE),
+				_box(Vector2(0.55, 0.23), Vector2(0.06, 0.04), 0.3, STONE, {"shade": 0.3, "round": 0.01}),
+				_circle(Vector2(0.72, 0.29), 0.035, STONE_DARK, {"shade": 0.3}),
+				_circle(Vector2(0.80, 0.30), 0.025, STONE, {"shade": 0.3}),
+			]
 		FALLBACK:
 			return [
 				_circle(Vector2(0.50, 0.60), 0.27, CLOTH),

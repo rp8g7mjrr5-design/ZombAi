@@ -73,6 +73,10 @@ var gloam_on := false
 ## everyone on every change and at login.
 ## Not saved yet: a restart puts every fire out.
 var campfires := Campfires.new_state()
+## Workbenches players built and set down (Benches; protocol v15's s2c_benches). Each is saved
+## on its owner's character (characters.bench, migration 0009) and comes back when they log
+## in; Benches.placed mirrors this state so Crafting.near_bench counts every one.
+var benches := Benches.new_state()
 ## Ruin loot (Loot, step 2 of the survival plan): which loot spots were searched and when.
 ## `loot_spots` is RuinLayout.all_loot_spots() for the running world, `loot_ruins` Ruins.all().
 ## Not saved: a restart refills every spot.
@@ -156,6 +160,8 @@ func use_world(cfg: Dictionary) -> void:
 	wildlife = Wildlife.new_state()
 	gloam = Gloam.new_state()
 	campfires = Campfires.new_state()
+	benches = Benches.new_state()
+	Benches.publish([])
 	loot = Loot.new_state()
 	loot_ruins = Ruins.all()
 	loot_spots = RuinLayout.all_loot_spots()
@@ -405,6 +411,8 @@ func place_request(id: int, item: String) -> Dictionary:
 		return search_start(id)
 	if word == "drink" or Needs.is_drink(word):
 		return drink_request(id)
+	if word in [Benches.ITEM, "bench", "work_bench"]:
+		return bench_request(id)
 	if word != Campfires.ITEM:
 		return _refuse_place("unknown")
 	if Vitals.is_dead(vitals_of(id)):
@@ -434,6 +442,74 @@ func use_bandage(id: int) -> Dictionary:
 	if why == "":
 		take_item(id, Vitals.BANDAGE_ITEM, 1)
 	return {"ok": why == "", "reason": why, "text": Vitals.bandage_text(why), "fire_id": -1}
+
+
+## Player `id` sets down a workbench from their pack, in front of them (Benches.place). Their
+## old bench, if any, is taken away. On success one workbench leaves the pack, the bench is
+## saved on the character at once (it cost real work), and everyone gets s2c_benches.
+## Returns {ok, reason, text, fire_id: -1}.
+func bench_request(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var why := ""
+	if Vitals.is_dead(vitals_of(id)):
+		why = "down"
+	elif not Inventory.has(s.character.inventory, Benches.ITEM):
+		why = "no_item"
+	if why != "":
+		return {"ok": false, "reason": why, "text": Benches.refusal_text(why), "fire_id": -1}
+	var r := Benches.place(benches, str(s.character.name), CharacterData.position(s.character), float(s.get("yaw", 0.0)),
+		Campfires.positions(campfires))
+	if not r.ok:
+		return {"ok": false, "reason": str(r.reason), "text": Benches.refusal_text(str(r.reason)), "fire_id": -1}
+	take_item(id, Benches.ITEM, 1)
+	s.character.bench = Benches.to_save(r.bench)
+	if store != null and not store.save_character(s.character):
+		push_error("[server] failed to save %s's workbench: %s" % [s.character.name, store.last_error])
+	print("[bench] %s set down workbench %d at (%.1f, %.1f)%s, %d standing" % [s.character.name, int(r.bench.id),
+		r.bench.pos.x, r.bench.pos.z, " (moved)" if r.moved else "", Benches.count(benches)])
+	_benches_changed()
+	return {"ok": true, "reason": "", "text": BENCH_MOVED_TEXT if r.moved else BENCH_PLACED_TEXT, "fire_id": -1}
+
+
+## The hidden dev command /bench (bot test, dev servers only): lends you a workbench and sets
+## it down in front of you through bench_request (every rule applies; a refusal takes the
+## loan back). Returns the reply.
+func bench_command(id: int) -> String:
+	var s: Dictionary = sessions[id]
+	give_item(id, Benches.ITEM, 1)
+	var r := bench_request(id)
+	if not r.ok:
+		take_item(id, Benches.ITEM, 1)
+		return str(r.text)
+	return "A workbench stands in front of you (workbench %d)." % int(Benches.owned_by(benches, str(s.character.name)).id)
+
+
+const BENCH_PLACED_TEXT := "You set down your workbench. Stone tools and campfires are made here now."
+const BENCH_MOVED_TEXT := "You set down your workbench here and take the old one apart."
+
+
+## Puts the character's saved workbench back in the world at login (Benches.restore). A bench
+## the world can't hold any more (under water after a world change) is forgotten.
+func _restore_bench(ch: Dictionary) -> void:
+	var saved := str(ch.get("bench", ""))
+	if saved == "":
+		return
+	var had := Benches.count(benches)
+	var b := Benches.restore(benches, str(ch.name), saved)
+	if b.is_empty():
+		ch.bench = ""
+		return
+	if Benches.count(benches) != had:
+		_benches_changed(str(ch.name)) # the newcomer gets the list with the world state
+
+
+## Benches.placed follows the state, and everyone online gets the whole list.
+func _benches_changed(skip_name: String = "") -> void:
+	Benches.publish(Benches.list(benches))
+	var entries := Benches.to_wire(benches)
+	for pid in sessions:
+		if sessions[pid].logged_in and str(sessions[pid].character.name) != skip_name:
+			_send(pid, "s2c_benches", [entries])
 
 
 ## What the placer is told when a fire catches.
@@ -639,6 +715,7 @@ func _on_login(id: int, protocol: int, username: String, password: String) -> vo
 		push_error("[server] could not save %s after the wipe: %s" % [ch.name, store.last_error])
 	place_on_this_world(ch)
 	s.character = ch
+	_restore_bench(ch) # before the world state goes out, so the newcomer gets their own bench too
 	_relayout(ch) # an older save gets its grid places here (PackGrid)
 	s.yaw = ch.yaw
 	s.vitals = Vitals.full() # not saved: every login starts at full health
@@ -781,6 +858,10 @@ func _on_chat(id: int, text: String) -> void:
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
 		_send(id, "s2c_system", [kindle_command(id, ChatCommands.argument(clean))])
 		return
+	if ChatCommands.is_bench(clean):
+		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
+		_send(id, "s2c_system", [bench_command(id)])
+		return
 	if ChatCommands.is_lure(clean):
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
 		_send(id, "s2c_system", [lure_command(id)])
@@ -865,6 +946,8 @@ func _on_place(id: int, item: String) -> void:
 			word = "eat"
 		elif word == "drink" or Needs.is_drink(word):
 			word = "drink"
+		elif word in [Benches.ITEM, "bench", "work_bench"]:
+			word = Benches.ITEM
 		elif word != "cook":
 			word = Campfires.ITEM
 	_send(id, "s2c_place_result", [word, r.ok, str(r.reason), str(r.text)])
@@ -1181,6 +1264,8 @@ func _send_world_state(id: int) -> void:
 	_send(id, "s2c_nodes", [Gathering.depleted_ids(gathering, now_seconds())])
 	if Campfires.count(campfires) > 0:
 		_send(id, "s2c_campfires", [Campfires.to_wire(campfires, now_seconds())])
+	if Benches.count(benches) > 0:
+		_send(id, "s2c_benches", [Benches.to_wire(benches)])
 	sessions[id].inv_dirty = false
 
 

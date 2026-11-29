@@ -29,6 +29,9 @@ const DEFAULTS := {
 	## Stored as JSON text in characters.pack_layout (migration 0007); older saves have none
 	## and are packed top-left first at their next login.
 	"pack": [],
+	## The workbench this character set down (Benches.to_save: "x,y,z,rot", "" for none).
+	## Stored in characters.bench (migration 0009); older saves have none.
+	"bench": "",
 }
 
 
@@ -81,6 +84,7 @@ static func from_pg_row(row: Dictionary) -> Dictionary:
 		"hunger": row.get("hunger"),
 		"thirst": row.get("thirst"),
 		"pack": str(row.get("pack_layout", "")),
+		"bench": row.get("bench"),
 	})
 
 

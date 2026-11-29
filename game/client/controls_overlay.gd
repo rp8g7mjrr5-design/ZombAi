@@ -56,7 +56,7 @@ const SECTIONS := [
 		["Use the workbench", ["interact"]],
 		["Put on a bandage", ["use_bandage"]],
 		["Eat (cook raw meat with E at a lit campfire)", ["eat"]],
-		["Set down a campfire (B, then click)", ["place", "click_use"]],
+		["Set down a campfire or workbench (B, then click)", ["place", "click_use"]],
 	]],
 	["Talking and menus", [
 		["Chat", ["=Enter"]],

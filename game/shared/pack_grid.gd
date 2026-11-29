@@ -43,6 +43,7 @@ const SHAPES := {
 	"berries": [1, 1, 20],
 	"waterskin": [1, 2, 1],
 	"full_waterskin": [1, 2, 1],
+	"workbench": [3, 2, 1],
 }
 const DEFAULT_STACK := 10
 

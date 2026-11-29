@@ -42,6 +42,9 @@ const GLOAM_NAMES := ["gloam"]
 ## /kindle status reads the nearest (Server.kindle_command).
 const PLACE_NAMES := ["place", "setdown"]
 const KINDLE_NAMES := ["kindle"]
+## Hidden bot command for workbenches: /bench sets one down in front of you through the real
+## path (Server.bench_command lends you the item for it).
+const BENCH_NAMES := ["bench"]
 ## Hidden bot command for ruin loot: /loot searches the nearest loot spot at once, /loot refill
 ## (Server.loot_command).
 const LOOT_NAMES := ["loot"]
@@ -116,6 +119,11 @@ static func is_loot(text: String) -> bool:
 ## True for the hidden /kindle bot command.
 static func is_kindle(text: String) -> bool:
 	return is_command(text) and name_of(text) in KINDLE_NAMES
+
+
+## True for the hidden /bench bot command.
+static func is_bench(text: String) -> bool:
+	return is_command(text) and name_of(text) in BENCH_NAMES
 
 
 ## True for the hidden /lure bot command.

@@ -107,6 +107,9 @@ signal pack_move_requested(peer_id: int, item: String, index: int, x: int, y: in
 signal pack_drop_requested(peer_id: int, item: String, index: int)
 ## Your pack's layout (PackGrid places), sent with every s2c_inventory and after a move.
 signal pack_layout_changed(places: Array)
+# --- protocol v15, carried by Net/Play: workbenches players set down ---
+## Every workbench a player set down: [id, x, y, z, rot] per bench (Benches.to_wire).
+signal benches_changed(entries: PackedFloat32Array)
 
 var last_ack_seq := -1
 var play: Node
