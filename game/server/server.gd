@@ -370,13 +370,50 @@ func _tick_wildlife(now: float) -> Array:
 	return Wildlife.step(wildlife, player_positions(), now, GameConfig.TICK_DT, WorldClock.is_night(world_seconds()))
 
 
-## Every logged-in player as Gloam.step wants them: [{id, pos}].
+## Every logged-in player as Gloam.step wants them: [{id, pos}], plus `ashore` (where they
+## came ashore) while they are in their safe first minute (Gloam.in_grace). A grace that ran
+## out is ended for good, so walking back to your landing doesn't bring it back.
 func gloam_players() -> Array:
 	var out: Array = []
+	var now := now_seconds()
 	for id in sessions:
-		if sessions[id].logged_in:
-			out.append({"id": id, "pos": CharacterData.position(sessions[id].character)})
+		var s: Dictionary = sessions[id]
+		if not s.logged_in:
+			continue
+		var p := {"id": id, "pos": CharacterData.position(s.character)}
+		if in_ashore_grace(id, now):
+			p.ashore = s.ashore_pos
+		elif is_finite(float(s.get("ashore_at", -INF))):
+			end_ashore_grace(id)
+		out.append(p)
 	return out
+
+
+## Player `id` washes up here and now (a login, or coming to after a knock-down): their safe
+## first minute starts (Gloam.ASHORE_GRACE, Gloam.ASHORE_RADIUS).
+func came_ashore(id: int) -> void:
+	var s: Dictionary = sessions[id]
+	s.ashore_at = now_seconds()
+	s.ashore_pos = CharacterData.position(s.character)
+
+
+## Whether player `id` is still in their safe first minute ashore.
+func in_ashore_grace(id: int, now: float = now_seconds()) -> bool:
+	return ashore_grace_left(id, now) > 0.0
+
+
+func ashore_grace_left(id: int, now: float = now_seconds()) -> float:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return 0.0
+	var s: Dictionary = sessions[id]
+	return Gloam.grace_left(s.get("ashore_pos", Vector3.ZERO), float(s.get("ashore_at", -INF)),
+		CharacterData.position(s.character), now)
+
+
+## The safe first minute is over for player `id` (ran out, walked off, or struck a walker).
+func end_ashore_grace(id: int) -> void:
+	if sessions.has(id):
+		sessions[id].ashore_at = -INF
 
 
 ## Lit fires the walkers keep away from (Gloam.FIRE_KEEPAWAY): every placed campfire still
@@ -720,6 +757,7 @@ func _on_login(id: int, protocol: int, username: String, password: String) -> vo
 	s.yaw = ch.yaw
 	s.vitals = Vitals.full() # not saved: every login starts at full health
 	s.vitals_shown = Vitals.shown(s.vitals)
+	came_ashore(id) # a quiet first minute where you wash up (Gloam.in_grace)
 	_send(id, "s2c_login_result", [true, "Welcome to Ashgrove, %s!" % ch.name if is_new else "Welcome back, %s." % ch.name, id, ch])
 	_send(id, "s2c_world", [WorldGen.config()]) # v9: build this world before anything in it
 	_send(id, "s2c_world_time", [world_seconds()])
@@ -1140,7 +1178,8 @@ func _finish_channel(id: int, now: float) -> void:
 	s.last_gather = now
 	if got.depleted:
 		_node_changed(node_id, true, got.respawn)
-	Gloam.noise(gloam, pos, now, GATHER_NOISE) # chopping and mining carry
+	if not in_ashore_grace(id, now):
+		Gloam.noise(gloam, pos, now, GATHER_NOISE) # chopping and mining carry (not in your first minute ashore)
 	_gather_event(id, "done", node_id, {"item": got.item, "count": added, "tool": tool, "depleted": got.depleted, "audience": audience})
 	for extra in extras:
 		if int(extras[extra]) > 0:
@@ -1601,7 +1640,8 @@ func _finish_search(id: int, now: float) -> void:
 			if added > 0:
 				found[str(item)] = added
 		Loot.mark_searched(loot, k, now)
-	Gloam.noise(gloam, CharacterData.position(s.character), now, Loot.NOISE)
+	if not in_ashore_grace(id, now):
+		Gloam.noise(gloam, CharacterData.position(s.character), now, Loot.NOISE)
 	print("[loot] %s searched %s (%s): %s" % [s.character.name, k, spot.kind, str(found)])
 	for item in Inventory.ITEM_ORDER:
 		if found.has(item):
@@ -1699,6 +1739,7 @@ func knock_down(id: int) -> void:
 	s.swing = {}
 	s.knocked_down_at = now_seconds()
 	s.knockdowns = int(s.get("knockdowns", 0)) + 1
+	came_ashore(id) # you come to somewhere quiet, not into the same walkers
 	_send_vitals_if_changed(id)
 	_send(id, "s2c_system", [Vitals.KNOCKED_DOWN_TEXT])
 	print("[combat] %s was knocked down at %s and came to in Spawn Meadow" % [s.character.name, pos])
@@ -1808,8 +1849,12 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		print("[combat] %s's %s %s struck grazer %s" % [s.character.name, Weapons.label(str(sw.weapon)).to_lower(), sw.kind, hits])
 	if not walkers.is_empty():
 		print("[combat] %s's %s %s struck walker %s" % [s.character.name, Weapons.label(str(sw.weapon)).to_lower(), sw.kind, walkers])
-	# Fighting is loud: every swing draws the Gloam, hit or miss.
-	Gloam.noise(gloam, pos, now, SWING_NOISE)
+	# Striking a walker ends your safe first minute ashore: you picked the fight.
+	if not walkers.is_empty():
+		end_ashore_grace(id)
+	# Fighting is loud: every swing draws the Gloam, hit or miss (not in your first minute ashore).
+	if not in_ashore_grace(id, now):
+		Gloam.noise(gloam, pos, now, SWING_NOISE)
 	for other in players_in_view(pos):
 		if other == id or not hits.is_empty():
 			_send(other, "s2c_swing_hits", [id, str(sw.kind), hits])
@@ -1864,6 +1909,9 @@ func gloam_command(id: int, arg: String) -> String:
 	if arg.strip_edges().to_lower() == "status":
 		if int(s.get("gloam_summoned", -1)) >= 0:
 			return "Your walker %d is down." % int(s.gloam_summoned)
+		var left := ashore_grace_left(id)
+		if left > 0.0:
+			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds())
 	s.gloam_summoned = int(w.id)

@@ -32,6 +32,12 @@ class_name Gloam
 ##   GUARD_MIN of a player, so a small ruin you cleared stays clear while you search it. Open
 ##   ground stays thin: guards count against the players' own caps, so near a ruin nothing
 ##   else rises.
+## - **A safe first minute ashore** (basics 2). For ASHORE_GRACE seconds after you wash up
+##   (a login, or coming to after a knock-down) and while you stay within ASHORE_RADIUS of
+##   where you came ashore, no walker rises that near you and none takes notice of you: the
+##   server passes such a player with an `ashore` point (in_grace). The ones already about
+##   go on wandering. Strike one and the grace is over (the server ends it), so a fight you
+##   start is a real fight. A bound walker (/gloam) ignores the grace: it is a test.
 ##
 ## Players call them the Zombai (owner's name, `docs/vision.md`); the code kept "Gloam".
 ## On by default since the client draws them (2026-11-25); `--gloam=0` / AIMMO_GLOAM=0 turns
@@ -90,6 +96,9 @@ const GUARD_MIN := 18.0 ## a guard rises at least this far from every player (be
 const GUARD_PAD := 0.85 ## guards rise inside this fraction of the pad's radius
 const GUARD_EVERY_DAY := 60.0 ## seconds between refills of one ruin's guards
 const GUARD_EVERY_NIGHT := 20.0
+## Washing ashore: a player's first minute about their landing is quiet (in_grace).
+const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to after a knock-down)
+const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
 const SUMMON_DISTANCE := 7.0 ## /gloam raises a walker this far in front of you
 
 const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary"]
@@ -103,6 +112,35 @@ static func new_state(seed_extra: int = 0) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(WorldGen.config().seed) + 409 + seed_extra
 	return {"walkers": [], "next_id": 0, "rng": rng, "rise_at": {}, "guard_at": {}, "downs": 0}
+
+
+## Whether a player who came ashore at `ashore_pos` at `ashore_at` (seconds; -INF when they
+## never did or the grace was ended) and now stands at `pos` is still in their safe first
+## minute: under ASHORE_GRACE seconds since, and within ASHORE_RADIUS of the landing.
+static func in_grace(ashore_pos: Vector3, ashore_at: float, pos: Vector3, now: float) -> bool:
+	return grace_left(ashore_pos, ashore_at, pos, now) > 0.0
+
+
+## Seconds of the safe first minute left (0 once over), as in_grace counts it.
+static func grace_left(ashore_pos: Vector3, ashore_at: float, pos: Vector3, now: float) -> float:
+	if not is_finite(ashore_at) or now < ashore_at:
+		return 0.0
+	if _flat(pos).distance_to(_flat(ashore_pos)) > ASHORE_RADIUS:
+		return 0.0
+	return maxf(0.0, ASHORE_GRACE - (now - ashore_at))
+
+
+## Whether `p` (a player as step gets them) is in their safe first minute.
+static func ashore(p: Dictionary) -> bool:
+	return p.has("ashore")
+
+
+## Whether (x, z) is inside the safe ring of anyone in their first minute ashore.
+static func near_landing(x: float, z: float, players: Array) -> bool:
+	for p in players:
+		if ashore(p) and Vector2(x - p.ashore.x, z - p.ashore.z).length() < ASHORE_RADIUS:
+			return true
+	return false
 
 
 static func max_hp(kind: String) -> float:
@@ -165,7 +203,8 @@ static func noise(state: Dictionary, pos: Vector3, now: float, radius: float = N
 	return drawn
 
 
-## One tick. `players` is an Array of {id: int, pos: Vector3}; `fires` an Array of Vector3
+## One tick. `players` is an Array of {id: int, pos: Vector3, ashore?: Vector3} (ashore only
+## while the player is in their safe first minute: in_grace); `fires` an Array of Vector3
 ## (lit campfires and torches). Returns {grabs: [{walker, player, damage}], missed: [walker
 ## ids whose grab closed on air], crumbled: [ids]}.
 static func step(state: Dictionary, players: Array, fires: Array, now: float, dt: float, night: bool) -> Dictionary:
@@ -239,6 +278,8 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 	# Hunting: keep after the prey until it is out of reach of the senses.
 	if str(w.state) == "hunt":
 		var prey := _player(cands, int(w.prey))
+		if not prey.is_empty() and int(w.bound) < 0 and ashore(prey):
+			prey = {} # they came to somewhere quiet (a knock-down): it lost them
 		if prey.is_empty() or _flat(w.pos).distance_to(_flat(prey.pos)) > LOSE_RADIUS:
 			w.state = "drawn" if not prey.is_empty() else "wander"
 			w.target = prey.pos if not prey.is_empty() else w.home
@@ -250,8 +291,10 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				w.grab_at = now + GRAB_WINDUP
 				w.yaw = _yaw_to(w.pos, prey.pos)
 			return
-	# Not hunting: anyone close enough to see?
-	var seen := _nearest(w.pos, cands, INF if int(w.bound) >= 0 else sight(night))
+	# Not hunting: anyone close enough to see? (Not someone in their first minute ashore,
+	# unless this is a bound test walker.)
+	var noticed := cands if int(w.bound) >= 0 else cands.filter(func(p): return not ashore(p))
+	var seen := _nearest(w.pos, noticed, INF if int(w.bound) >= 0 else sight(night))
 	if not seen.is_empty():
 		w.state = "hunt"
 		w.prey = int(seen.id)
@@ -426,8 +469,8 @@ static func rise_near_players(state: Dictionary, players: Array, now: float, nig
 		if not state.rise_at.has(key):
 			state.rise_at[key] = now + every * rng.randf_range(0.5, 1.0) # nobody is met by one on login
 			continue
-		if now < float(state.rise_at[key]):
-			continue
+		if now < float(state.rise_at[key]) or ashore(p):
+			continue # first minute ashore: nothing rises for them (rise_spot keeps others' off too)
 		state.rise_at[key] = now + every
 		if count(state) >= MAX_WALKERS or count_near(state, p.pos) >= cap_near(p, players, night):
 			continue
@@ -517,7 +560,7 @@ static func guard_spot(r: Dictionary, players: Array, rng: RandomNumberGenerator
 		var d := sqrt(rng.randf()) * float(r.radius) * GUARD_PAD
 		var x: float = r.pos.x + cos(a) * d
 		var z: float = r.pos.z + sin(a) * d
-		if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or not good_ground(x, z):
+		if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or not good_ground(x, z) or near_landing(x, z, players):
 			continue
 		var too_close := false
 		for p in players:
@@ -538,7 +581,7 @@ static func rise_spot(pos: Vector3, players: Array, rng: RandomNumberGenerator) 
 		var r := rng.randf_range(RISE_MIN, RISE_MAX)
 		var x := pos.x + cos(a) * r
 		var z := pos.z + sin(a) * r
-		if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS:
+		if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or near_landing(x, z, players):
 			continue
 		if not good_ground(x, z):
 			continue
