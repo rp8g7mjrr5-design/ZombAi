@@ -291,3 +291,14 @@ func c2s_pack_drop(item: String, index: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_pack(places: Array) -> void:
 	_net().pack_layout_changed.emit(places)
+
+
+# --- protocol v15: workbenches players build and set down (Benches) ---
+
+## Every workbench a player set down, as a PackedFloat32Array of 5 values per bench
+## (Benches.to_wire): [id, x, y, z, rot] (int() the id; rot is the yaw Workbench.parts takes).
+## Sent at login when any stand, and to everyone whenever one is set down, moved or comes back
+## with its owner. A bench missing from the list is gone. c2s_place("workbench") sets yours down.
+@rpc("authority", "call_remote", "reliable")
+func s2c_benches(entries: PackedFloat32Array) -> void:
+	_net().benches_changed.emit(entries)

@@ -93,6 +93,8 @@ static func check_spot(state: Dictionary, owner: String, at: Vector3) -> String:
 			return "crowded"
 	if Crafting.workbench_xz().distance_to(_flat(at)) < BENCH_CLEARANCE:
 		return "bench"
+	if not Benches.nearest(at, BENCH_CLEARANCE).is_empty(): # a bench a player set down
+		return "bench"
 	if not ResourceNodes.near(at, NODE_CLEARANCE).is_empty():
 		return "node"
 	return ""

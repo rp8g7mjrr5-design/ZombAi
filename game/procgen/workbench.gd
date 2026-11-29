@@ -178,17 +178,18 @@ static func layout(s: Dictionary = {}) -> Dictionary:
 	return layers
 
 
-## The Workbench node WorldBuilder adds.
-static func build() -> Node3D:
+## The Workbench node WorldBuilder adds; with a spot ({pos, rot}), a bench a player set down
+## there (Benches; the client's PlacedBenches).
+static func build(s: Dictionary = {}) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Workbench"
-	var lay := layout()
+	var lay := layout(s)
 	var meshes := _meshes()
 	for l in LAYERS:
 		root.add_child(_multimesh(l, meshes[l], lay[l], l == GLASS_LAYER))
 	var omni := OmniLight3D.new()
 	omni.name = "Light"
-	omni.position = light_position()
+	omni.position = light_position(s)
 	omni.light_color = Lamps.FLAME
 	omni.light_energy = 0.0
 	omni.omni_range = LIGHT_RANGE
@@ -196,7 +197,7 @@ static func build() -> Node3D:
 	omni.shadow_enabled = false
 	omni.visible = false
 	root.add_child(omni)
-	root.add_child(_highlight_shell(meshes))
+	root.add_child(_highlight_shell(meshes, s))
 	return root
 
 
@@ -263,7 +264,7 @@ static func shell_layout(s: Dictionary = {}) -> Dictionary:
 	return out
 
 
-static func _highlight_shell(meshes: Dictionary) -> Node3D:
+static func _highlight_shell(meshes: Dictionary, s: Dictionary = {}) -> Node3D:
 	var shell := Node3D.new()
 	shell.name = "Highlight"
 	shell.visible = false
@@ -272,7 +273,7 @@ static func _highlight_shell(meshes: Dictionary) -> Node3D:
 	mat.set_shader_parameter("rim_color", NodeFx.HIGHLIGHT)
 	mat.set_shader_parameter("strength", 0.0)
 	shell.set_meta("material", mat)
-	var sl := shell_layout()
+	var sl := shell_layout(s)
 	for key in ["box", "log"]:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D

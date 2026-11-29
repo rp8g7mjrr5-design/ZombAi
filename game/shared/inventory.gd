@@ -46,11 +46,12 @@ const ITEMS := {
 	"berries": {"label": "berries"},
 	"waterskin": {"label": "waterskin"},
 	"full_waterskin": {"label": "full waterskin"},
+	"workbench": {"label": "workbench"},
 }
 const ITEM_ORDER := ["ash_wood", "pine_wood", "stone", "plant_fibre", "hide", "raw_meat",
 	"wooden_axe", "wooden_pickaxe", "stone_axe", "stone_pickaxe",
 	"wooden_club", "wooden_spear", "stone_maul", "stone_spear",
-	"bandage", "torch", "campfire", "cooked_meat", "berries", "waterskin", "full_waterskin"]
+	"bandage", "torch", "campfire", "cooked_meat", "berries", "waterskin", "full_waterskin", "workbench"]
 ## Items that are drawn (world's ItemIcons has them) but not moved into ITEMS yet. Empty
 ## today: the first hunt's hide and raw meat waited here until the grounded-tools pass
 ## (2026-11-26) moved them into ITEMS. Kept as the waiting room for the next one.

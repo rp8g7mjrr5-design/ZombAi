@@ -106,6 +106,10 @@ var fires: Array = [] ## the campfires the server last sent ({id, pos, left}, Ca
 var _fires_follow := 0.0 ## seconds since the fire lights last moved to the nearest fires
 var _hurt_at := -INF ## seconds (engine clock) you last lost health: a fight is on for Vitals.COMBAT_SECONDS
 var sfx_kindle: AudioStreamPlayer ## a campfire you set down catches
+var placed_benches: PlacedBenches ## the workbenches players set down (s2c_benches, protocol v15)
+var place_kind := Campfires.ITEM ## what B is setting down: "campfire" or "workbench" (Benches.ITEM)
+var my_bench := Vector3.INF ## where your own workbench stands, if you set one down
+var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
 
 
 func start(p_net: Node, args: Dictionary) -> void:
@@ -132,6 +136,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	place_ghost = PlaceGhost.new()
 	place_ghost.setup()
 	world.add_child(place_ghost)
+	placed_benches = PlacedBenches.new()
+	world.add_child(placed_benches)
 	camera = Camera3D.new()
 	camera.far = 600.0
 	camera.fov = 65.0
@@ -158,6 +164,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.craft_result.connect(_on_craft_result)
 	net.place_result.connect(_on_place_result)
 	net.campfires_changed.connect(_on_campfires)
+	net.benches_changed.connect(_on_benches)
 	net.roster_changed.connect(_on_roster)
 	net.unstuck_result.connect(_on_unstuck)
 	net.wildlife_changed.connect(_on_wildlife)
@@ -676,7 +683,11 @@ func _update_bench(delta: float, my_pos: Vector3) -> void:
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
-	Workbench.set_highlight(world.get_node_or_null("Workbench"), at_bench and free)
+	var lit := at_bench and free
+	var spawn_bench := world.get_node_or_null("Workbench")
+	var at_spawn := spawn_bench != null and Vector2(my_pos.x, my_pos.z).distance_to(Crafting.workbench_xz()) <= Crafting.BENCH_RANGE
+	Workbench.set_highlight(spawn_bench, lit and at_spawn)
+	placed_benches.set_highlight(my_pos, lit and not at_spawn)
 	if at_bench and free and Input.is_action_just_pressed("interact"):
 		craft_window.open(my_pos)
 		sfx_chime.play()
@@ -856,6 +867,9 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 		return
 	my_id = id
 	logged_in = true
+	placed_benches.sync([]) # this server's benches follow as s2c_benches
+	var saved := Benches.from_save(str(character.get("bench", "")))
+	my_bench = saved.pos if not saved.is_empty() else Vector3.INF
 	password_edit.text = ""
 	login_panel.visible = false
 	chat_panel.visible = true
@@ -1077,7 +1091,7 @@ func _on_world_config(config: Dictionary) -> void:
 	world.set_meta("world_config", WorldGen.config())
 	if old != null:
 		for child in old.get_children():
-			if child == grazers or child == zombai_figures or child == place_ghost or avatars.values().any(func(a): return a.node == child):
+			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or avatars.values().any(func(a): return a.node == child):
 				child.reparent(world, false)
 		remove_child(old)
 		old.free() # now, not at the end of the frame: nothing outside it points into it any more
@@ -1182,6 +1196,17 @@ func _on_craft_result(recipe_id: String, ok: bool, text: String) -> void:
 ## The answer to c2s_place (a bandage put on, from H). Success is told by the sound and the
 ## health bar filling (a clean fight: no words); a refusal says why, centre screen.
 func _on_place_result(item: String, ok: bool, reason: String, text: String) -> void:
+	if item == Benches.ITEM:
+		_place_sent = false
+		if ok:
+			# The bench standing there (s2c_benches) and the knock of wood are the answer.
+			my_bench = _bench_sent_at
+			_cancel_place()
+			sfx_craft.play()
+			gather_prompt.show_toast("Workbench set down", Benches.ITEM)
+			return
+		if placing:
+			place_ghost.refuse()
 	if item == Campfires.ITEM:
 		_place_sent = false
 		if ok:
@@ -1257,14 +1282,31 @@ func has_campfire() -> bool:
 	return int(gather_prompt.pack.get(Campfires.ITEM, 0)) > 0
 
 
+## What B sets down from this pack: a workbench you carry first (it is rare and you made it
+## to set it down), else a campfire; "" for nothing.
+static func place_kind_for(pack: Dictionary) -> String:
+	if int(pack.get(Benches.ITEM, 0)) > 0:
+		return Benches.ITEM
+	if int(pack.get(Campfires.ITEM, 0)) > 0:
+		return Campfires.ITEM
+	return ""
+
+
+## s2c_benches: every workbench players set down. Drawn by the world's PlacedBenches node.
+func _on_benches(entries: PackedFloat32Array) -> void:
+	placed_benches.sync(Benches.from_wire(entries))
+
+
 func _start_place() -> void:
 	if window_open() or chat_edit.has_focus():
 		return
-	if not has_campfire():
+	var what := place_kind_for(gather_prompt.pack)
+	if what == "":
 		if not in_fight():
 			notice_line.show_notice(Campfires.refusal_text("no_item"), true)
 		sfx_nope.play()
 		return
+	place_kind = what
 	placing = true
 	_place_sent = false
 
@@ -1279,33 +1321,50 @@ func _cancel_place() -> void:
 ## The spot the server will use: in front of you, the way you face (you turn to the camera
 ## while placing, and that yaw goes out with every input).
 func place_spot(my_pos: Vector3) -> Vector3:
-	return Campfires.spot_in_front(my_pos, ActionCamera.facing_yaw(cam.move_yaw()))
+	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
+	if place_kind == Benches.ITEM:
+		return Benches.spot_in_front(my_pos, yaw)
+	return Campfires.spot_in_front(my_pos, yaw)
+
+
+## Why what you are placing can't go at `spot` by the rules the client can see ("" if it can).
+func place_reason(spot: Vector3) -> String:
+	if place_kind == Benches.ITEM:
+		return PlaceGhost.bench_reason_at(fires, spot, my_bench)
+	return PlaceGhost.reason_at(fires, spot)
+
+
+func _place_refusal(why: String) -> String:
+	return Benches.refusal_text(why) if place_kind == Benches.ITEM else Campfires.refusal_text(why)
 
 
 func _confirm_place() -> void:
 	if not placing or _place_sent or not avatars.has(my_id):
 		return
-	var why := PlaceGhost.reason_at(fires, place_spot(avatars[my_id].node.position))
+	var spot := place_spot(avatars[my_id].node.position)
+	var why := place_reason(spot)
 	if why != "":
 		# The ghost is already red; say why unless a fight is on.
 		place_ghost.refuse()
 		if not in_fight():
-			notice_line.show_notice(Campfires.refusal_text(why), true)
+			notice_line.show_notice(_place_refusal(why), true)
 		sfx_nope.play()
 		return
 	# The aim is already on the server: while placing, every input carries the camera's yaw.
-	net.play.c2s_place.rpc_id(1, Campfires.ITEM)
+	net.play.c2s_place.rpc_id(1, place_kind)
+	_bench_sent_at = spot if place_kind == Benches.ITEM else Vector3.INF
 	_place_sent = true
 
 
 func _update_place(delta: float, my_pos: Vector3) -> void:
 	if not placing:
 		return
-	if window_open() or not has_campfire():
+	if window_open() or int(gather_prompt.pack.get(place_kind, 0)) <= 0:
 		_cancel_place()
 		return
 	var spot := place_spot(my_pos)
-	place_ghost.show_at(spot, PlaceGhost.reason_at(fires, spot), delta)
+	var rot := Benches.rot_for(ActionCamera.facing_yaw(cam.move_yaw()))
+	place_ghost.show_at(spot, place_reason(spot), delta, place_kind, rot)
 
 
 func _on_inventory(items: Dictionary) -> void:

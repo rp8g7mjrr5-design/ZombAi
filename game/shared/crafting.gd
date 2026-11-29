@@ -48,9 +48,12 @@ const RECIPES := {
 	# Thirst (Needs, step 3 of the survival plan): carry water away from the lakes and rivers.
 	# The hunt's hide and the scrub's fibre; no bench, so you can make one where you need it.
 	"waterskin": {"label": "waterskin", "needs": {"hide": 2, "plant_fibre": 2}, "makes": 1, "bench": false, "tool": false},
+	# A workbench of your own (Benches): made in your hands, set down with B wherever your camp
+	# is, so the stone tier is never a long walk from the beach you washed up on.
+	"workbench": {"label": "workbench", "needs": {"ash_wood": 4, "pine_wood": 4, "stone": 2}, "makes": 1, "bench": false, "tool": false},
 }
 const RECIPE_ORDER := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "bandage", "torch",
-	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "campfire", "waterskin"]
+	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "campfire", "waterskin", "workbench"]
 
 ## Plain words players type, to recipe ids. A bare "axe" or "pickaxe" means the wooden one.
 const WORDS := {
@@ -66,6 +69,7 @@ const WORDS := {
 	"torch": "torch", "torches": "torch",
 	"campfire": "campfire", "fire": "campfire", "camp_fire": "campfire",
 	"waterskin": "waterskin", "skin": "waterskin", "water_skin": "waterskin",
+	"workbench": "workbench", "bench": "workbench", "work_bench": "workbench",
 }
 
 
@@ -81,8 +85,19 @@ static func workbench_pos() -> Vector3:
 	return Vector3(xz.x, Terrain.height(xz.x, xz.y), xz.y)
 
 
+## Flat metres to the nearest workbench: the spawn one or any a player set down (Benches.placed).
+static func bench_distance(pos: Vector3) -> float:
+	var d := Vector2(pos.x, pos.z).distance_to(workbench_xz())
+	for b in Benches.placed:
+		d = minf(d, Vector2(pos.x - b.pos.x, pos.z - b.pos.z).length())
+	return d
+
+
+## At the spawn bench or at any workbench a player set down (Benches.placed).
 static func near_bench(pos: Vector3) -> bool:
-	return Vector2(pos.x, pos.z).distance_to(workbench_xz()) <= BENCH_RANGE
+	if Vector2(pos.x, pos.z).distance_to(workbench_xz()) <= BENCH_RANGE:
+		return true
+	return not Benches.nearest(pos, BENCH_RANGE).is_empty()
 
 
 static func is_recipe(id: String) -> bool:
@@ -164,10 +179,23 @@ static func needs_text(needs: Dictionary) -> String:
 
 
 ## "The workbench is 14 m to the north-east, at the heart of Spawn Meadow."
+## The nearest bench is a placed one when it is closer than the spawn bench. Far from any
+## (BUILD_HINT_FROM), the line says you can make your own.
 static func bench_hint(pos: Vector3) -> String:
-	var off := workbench_pos() - pos
+	var at := workbench_pos()
+	var placed := Benches.nearest(pos, Vector2(at.x - pos.x, at.z - pos.z).length())
+	var off: Vector3 = (placed.pos if not placed.is_empty() else at) - pos
 	var dist := roundi(Vector2(off.x, off.z).length())
-	return "The workbench is %d m to the %s, at the heart of Spawn Meadow." % [dist, Gathering.direction_name(off)]
+	var line := "The workbench is %d m to the %s, at the heart of Spawn Meadow." % [dist, Gathering.direction_name(off)]
+	if not placed.is_empty():
+		line = "The nearest workbench is %d m to the %s." % [dist, Gathering.direction_name(off)]
+	if dist >= BUILD_HINT_FROM:
+		line += " Or make your own: %s, in your hands." % needs_text(RECIPES.workbench.needs)
+	return line
+
+
+## Metres from the nearest bench past which bench_hint suggests making your own.
+const BUILD_HINT_FROM := 60
 
 
 ## The reply for a refused craft (reason from check()).
@@ -210,6 +238,8 @@ static func success(id: String, made: int, inv: Dictionary) -> String:
 			return "You weight your club with stone: a stone maul. Slow, wide and heavy."
 		"stone_spear":
 			return "You knap a stone point onto your spear: a stone spear."
+		"workbench":
+			return "You knock together a workbench. Press B to set it down where you want your camp."
 		"bandage":
 			return "You twist a bandage from plant fibre (%d in your pack). Press H to use one when you're hurt." % Inventory.count(inv, id)
 	return "You craft %s %s (%d in your pack)." % [article(id), r.label, Inventory.count(inv, id)]

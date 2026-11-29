@@ -51,7 +51,7 @@ static func near_bench(p: Vector3) -> bool:
 
 ## True once you have walked far enough from the bench that the open window closes.
 static func walked_away(p: Vector3) -> bool:
-	return Vector2(p.x, p.z).distance_to(Crafting.workbench_xz()) > Crafting.BENCH_RANGE + CLOSE_SLACK
+	return Crafting.bench_distance(p) > Crafting.BENCH_RANGE + CLOSE_SLACK
 
 
 ## One recipe as the window shows it, for a pack and a position:
