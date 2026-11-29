@@ -10,14 +10,17 @@ kingdom on generated maps with risk-graded ruins, the Zombai (our undead), build
 surviving on servers of up to about 100 players, each with its own rules. One-time buy.
 **Not an MMO.** Today's live Railway world is one such server, capped at 8: never break it.
 Since 2026-11-26 it runs a 3 km generated island (`AIMMO_WORLD=1126:2:3000`) that wipes on the
-first Thursday of each month (`AIMMO_WIPE=monthly`); players wash up on a random beach. CI's
+first Thursday of each month (`AIMMO_WIPE=monthly`); players wash up on a random beach. From the
+3 December wipe new islands use generator v3 (biomes and real hills, #262); the live v2 island
+never changes under anyone. CI's
 bot test still plays Ashgrove, so test island paths yourself.
 
 ## The current goal: the basics first (design bible, owner direction 9)
 Until these four play end to end in a real session, they come before any polish:
 1. **Character customization** on the carved body (clean carved, owner 2026-11-26): every saved Appearance choice shows,
    and a new player picks a look before they play.
-2. **Zombie survival:** the Zombai walker on screen and in the fight, hunger, the first night.
+2. **Zombie survival:** the Zombai walker on screen and in the fight, hunger and thirst,
+   a workbench you build, the first night.
 3. **A generated map** from a seed (roadmap Phase 1), big enough to explore, fast to load.
 4. **Landmarks with loot:** ruins seen from a distance, walked to, searched for loot worth
    the walk (crates, chests, bodies, graded by the ruin).

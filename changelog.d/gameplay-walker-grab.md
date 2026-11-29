@@ -1,1 +1,0 @@
-- **The Zombai's grab is real now.** When a walker raises its arms, bare fists won't stop it: step back out of reach, or hit it with something you made. Any crafted club, spear or maul still breaks the grab with a heavy blow, so your first weapon really earns its place.

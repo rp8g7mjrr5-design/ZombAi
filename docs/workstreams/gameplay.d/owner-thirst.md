@@ -1,1 +1,0 @@
-Tick (owner PR #252, thirst): in the owner's survival plan, thirst is done: drink at lakes and rivers, the waterskin (2 hide, 2 plant fibre), protocol v14. Still open from step 3: warmth and rest (hide wrap, a held torch, the chill at night; resting at a fire or bedroll). The placeable workbench (Basics 2) can take the next protocol bump now.

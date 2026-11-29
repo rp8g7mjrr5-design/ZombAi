@@ -1284,3 +1284,96 @@ whole hook.
   shot barely changes.
 - Camera solids for the wreck and shack are still open (separate item); searching inside the
   shack can put the camera in a wall until then.
+
+## 2026-11-28 — biomes-and-hills
+
+Owner, 2026-11-28, with a screenshot of the flat meadow by a landing: "The map feels really
+flat in my opinion. We need to have different types of biomes i think. Like forests and
+flatlands and others let think of some." The biome list was posted in the thread (meadows,
+broadleaf forest, pine hills, marsh, moor, rocky highlands, beaches) and built the same day.
+
+## What shipped
+- `WorldGen.ISLAND_HILLS` (3), now `LATEST`. `is_island()` is `gen >= ISLAND`; every
+  `_gen == ISLAND` became `>=`. `L.v` carries the version into `IslandGen`.
+- `IslandGen._land3` / `_biome3`: same shape, coast, lakes, rivers, landings, location plan,
+  roads and carts as v2; only the land and the biomes change. New noises on seed offsets 20 to
+  24 (hills, knolls, swell, fen, pool), built only for v3, so v2's noises and rng draws are
+  untouched. `test_version_two_islands_are_untouched` pins 1126:2:3000 (heights on a 40 x 40
+  grid, node count, biome hash, site count) to what main made before this PR.
+  - Base rise 8 m shore to heart, broad swells 1.2 m by the sea to 9 m inland.
+  - Pine hills: patches of a 1 km noise (inland 0.1+), billowed knolls at 200 m, 9 to 39 m.
+  - Marsh: fen noise, mostly within 30 to 160 m of a river or lake (strong fen anywhere),
+    inland 0.07 to 0.6, flattened to 1.0 m +- 2.4 m of pool noise: under the water is a pool.
+  - Crags at the heart: 16 + 46 m (v2: 12 + 30).
+  - Roads: only the small detail softens near a road now. v2's softening of the big relief
+    would cut 30 m trenches through the hills; on v3 the roads climb.
+  - Locations: `_site_ok`'s evenness check gets 0.28 x radius more slack on v3 (pads blend).
+    Every must-have still lands on seeds 1126, 7, 42, 3 and 99.
+  - Snow only where the heart is (`mount > 0.25`); a pine hill's crest above the snow line is
+    bare rock ("stone_hills").
+- Look: `Palette.PINE_FLOOR`, `MARSH`, `PEAT`; pine hills keep turf to slope 0.9 (rock above),
+  marsh goes to peat by the pools and gets no sand fringe. Props: pine hills keep every scatter
+  tree (pines to slope 1.4), marsh grows `snag` (a bare grey trunk and a broken limb, Trunks
+  layer, no new mesh or draw call, no rng draw) and a few ashes. Grass 0.3 on pine hills, 0.95
+  in marsh. Nodes: pine hills mostly pine and stone, marsh mostly scrub (fibre).
+- Wipes: `WorldWipe.same_kind` lets a v2 island keep running when the server is configured
+  for v3 (no surprise wipe), and `roll` (not first) moves every island to `WorldGen.LATEST`.
+  So the live world (Dockerfile still `1126:2:3000`) moves to v3 at Thursday 3 Dec's wipe with
+  no Railway change. The Dockerfile is left on 2 on purpose: changing it does nothing until
+  the wipe anyway, and the first-world path still honours it.
+- Numbers, seed 1126 (3 km): v2 land p50 5.5 m, p90 19 m; v3 p50 5.4 m, p90 33 m, steep
+  (slope > 0.8) 1% -> 7.5%. Biomes v3: meadow 24%, forest 21%, pine hills 16%, moor 10%,
+  stone 9%, marsh 6%, snow 2%, beach 12%. Layout build 170 ms both.
+- Tools: `tests/client_smoke/biome_maps.gd` (top-down maps and numbers per version) and
+  `biome_shots.gd` (the same views on v2 and v3, noon, golden, night).
+
+## What didn't work
+- First pass let the pine hills reach the snow line: white caps on hills all over the island.
+  Snow is now the heart's alone.
+- Marsh at 0.9 m +- 2.0 read as a lake from the ground; 1.0 +- 2.4 with the pool noise keeps
+  more hummocks. Software GL draws every pool white (the sea shader's sky term), like the lakes.
+- Pine hills looked bald: scatter pines stopped at slope 0.8 and the ground turned to rock at
+  0.55. Both are raised on pine hills only.
+
+## Known risks / notes to next week
+- An installed client older than this PR clamps gen 3 to 2 and would draw the wrong ground.
+  Clients self-update on launch and the wipe sends everyone off, so only a client left open
+  since before this release and re-logging without a restart is at risk. If it bites, bump the
+  protocol (owner PR #252 takes v14 first).
+- Steeper ground: nothing limits climbing today; grazers keep under 14 m.
+
+## 2026-11-28 — landmark-camera-solids
+
+Fun: searching a ruin or the wreck you woke beside, the camera slides in front of the wall or
+hull instead of showing you the inside of a stone or a black hull from within. Backlog item
+"Camera solids for the ruins and beach landmarks" (world), picked because it is world-only
+files and every open owner PR (#252 thirst: server, client.gd, crafting, net) stays untouched.
+
+### What shipped
+- `WorldSolids.landmark_solids()`: one solid per `RuinKit.parts(r)` part (every ruin with a
+  plan) and per `BeachProps.landmark_parts(lm, b)` part (every beach landmark), added to
+  `all()` after the workbench, so the existing test's order and the camera's `near()` are
+  unchanged for everything else. Ashgrove has none.
+- `part_solid(source, xform, mesh)`: the mesh's vertex AABB under the part's transform, cut by
+  `box_columns` into cells about `CELL_SIZE` (0.8 m) along each edge's plan length (an upright
+  edge is not cut, a column has its own height), at most 16 per axis. One column per cell
+  holding its eight corners, so the union holds the whole box and so every vertex (the kit's
+  meshes are all unit box, cylinder and sphere, inside their AABB). Why not `solid_of`: one
+  column per part round its centre makes a 5 m wall a 2.5 m-radius invisible pillar and the
+  camera would pull in a metre off the wall. Cells keep a 0.5 m wall's columns under 0.45 m.
+- Parts under 0.3 m every way (ropes, boots) get none. Base = the part's lowest corner under
+  its centre.
+- `tests/unit/test_world_landmark_solids.gd`: every vertex of every landmark part inside its
+  solid on seed 1126, order matches, Ashgrove empty, a long wall cut thin (clear half a metre
+  off its face, past its end and above), no column wider than a metre, the camera arm stops in
+  front of a wall, and a sweep of camera spots round the real landmarks never ends inside one.
+
+### Not done / notes to next self
+- No bot behaviour: nothing a player does or sends changed; the camera is client-only and
+  `client_camera_solids.gd` already reads every `WorldSolids` kind.
+- Coast dressing (`CoastDress.parts()`) is left out on purpose (follow-up in the backlog note).
+- Cost on seed 1126: 955 solids, 2694 columns, built in 17 ms inside the existing
+  `WorldSolids.all()` warm-up in `WorldBuilder.build()`. The lying mast (6.5 m) raises
+  `_max_reach` to 6.5 m, so `near()` reads a cell or so more per query; negligible.
+- Players still walk through walls (no movement collision); that is a gameplay question, not
+  this item.
