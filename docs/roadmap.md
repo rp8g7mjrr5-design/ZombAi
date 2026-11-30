@@ -92,6 +92,9 @@ budget; the world builds in under 3 s.
   tree screen in the Satchel style; design bible direction 5). Every item has a job; no item ships without the system that uses it.
 - The Zombai: the walker and the hound, drawn by noise, with clear telegraphs; torches and
   ember-fire hurt them.
+- **Combat milestone 1, "Hold your ground"** (owner-approved 2026-11-30, with night rounds):
+  a block and parry, a four-slot hand bar, weapon wear and repair, the sprinter;
+  `docs/research/combat_plan.md`. Its milestone 2 brings a short bow forward to Week 04.
 - **Night rounds:** waves until dawn, each a bit tougher, with a short lull between; the round
   number and days survived on screen; rounds only come for players who are online.
 - Death drops a couple of items from your pack in a sack where you fell; respawn in under a minute.

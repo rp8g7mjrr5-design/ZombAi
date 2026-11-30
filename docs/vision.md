@@ -177,6 +177,7 @@ another game's names for its zombies).
 - **Combat:** the action combat already on `main` (aimed light and heavy swings, block, dodge on
   stamina), extended with bows and crossbows, against the Zombai and wildlife. PvP and friendly fire are
   server rules, off by default (section "Server rules").
+  How it works and the first milestone (owner-approved, 2026-11-30): `docs/research/combat_plan.md`.
 - **Building:** snap-grid timber and stone (foundations, walls, doors, roofs, palisades, gates),
   chests, an ember hearth, a bedroll. Tiers: wood, stone, iron-bound. Defences you loot and
   craft toward: spiked barricades, pit traps, arrow slits, a gatehouse, braziers that burn
