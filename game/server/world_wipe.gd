@@ -80,6 +80,7 @@ static func on_login(store: PlayerStore, ch: Dictionary, world: Dictionary) -> b
 	ch.inventory = inv
 	ch.pack = [] # an empty pack on the new island
 	ch.bench = "" # and no workbench yet (Benches): it stood on the old one
+	ch.sack = "" # nor a dropped sack (Sacks): it lay on the old island too
 	var key := hash(str(ch.get("name", "")).to_lower()) & 0x7FFFFFFF
 	var p := Terrain.clamp_to_world(WorldGen.landing_for(key))
 	ch.x = p.x

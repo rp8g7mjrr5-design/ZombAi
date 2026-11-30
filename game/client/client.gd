@@ -107,6 +107,7 @@ var _fires_follow := 0.0 ## seconds since the fire lights last moved to the near
 var _hurt_at := -INF ## seconds (engine clock) you last lost health: a fight is on for Vitals.COMBAT_SECONDS
 var sfx_kindle: AudioStreamPlayer ## a campfire you set down catches
 var placed_benches: PlacedBenches ## the workbenches players set down (s2c_benches, protocol v15)
+var dropped_sack: DroppedSack ## the sack you dropped when knocked down (s2c_sack, protocol v17)
 var place_kind := Campfires.ITEM ## what B is setting down: "campfire" or "workbench" (Benches.ITEM)
 var my_bench := Vector3.INF ## where your own workbench stands, if you set one down
 var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
@@ -138,6 +139,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	world.add_child(place_ghost)
 	placed_benches = PlacedBenches.new()
 	world.add_child(placed_benches)
+	dropped_sack = DroppedSack.new()
+	world.add_child(dropped_sack)
 	camera = Camera3D.new()
 	camera.far = 600.0
 	camera.fov = 65.0
@@ -165,6 +168,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.place_result.connect(_on_place_result)
 	net.campfires_changed.connect(_on_campfires)
 	net.benches_changed.connect(_on_benches)
+	net.sack_changed.connect(_on_sack)
 	net.roster_changed.connect(_on_roster)
 	net.unstuck_result.connect(_on_unstuck)
 	net.wildlife_changed.connect(_on_wildlife)
@@ -731,10 +735,13 @@ func _update_search(my_pos: Vector3) -> void:
 		return
 	if int(gather_prompt.pack.get("raw_meat", 0)) > 0 and at_lit_fire(my_pos):
 		return # the cook prompt has this E
-	var spot := Loot.nearest(loot_spots(), my_pos)
+	# Your own sack first, as the server does (search_start): it is what you walked back for.
+	var spot := Loot.nearest([own_sack_spot()], my_pos) if not own_sack_spot().is_empty() else {}
+	if spot.is_empty():
+		spot = Loot.nearest(loot_spots(), my_pos)
 	if spot.is_empty():
 		return
-	var k := Loot.key(spot)
+	var k := Sacks.SPOT_KEY if str(spot.kind) == Sacks.KIND else Loot.key(spot)
 	if _searched.has(k) and now - float(_searched[k]) < Loot.REFILL:
 		gather_prompt.show_hint("Searched", true)
 		return
@@ -771,7 +778,15 @@ func loot_spots() -> Array:
 	if cfg != _loot_cfg:
 		_loot_cfg = cfg
 		_loot_spots = RuinLayout.all_loot_spots()
+	var own := own_sack_spot()
+	if not own.is_empty():
+		return [own] + _loot_spots
 	return _loot_spots
+
+
+## Your dropped sack as a Loot spot (DroppedSack.spot), or {} when none lies out.
+func own_sack_spot() -> Dictionary:
+	return dropped_sack.spot() if dropped_sack != null else {}
 
 
 ## Whether `pos` is within Campfires.WARM_RADIUS of a fire the server says is burning.
@@ -874,6 +889,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	my_id = id
 	logged_in = true
 	placed_benches.sync([]) # this server's benches follow as s2c_benches
+	dropped_sack.sync(PackedFloat32Array()) # and your sack, if one lies out, as s2c_sack
 	var saved := Benches.from_save(str(character.get("bench", "")))
 	my_bench = saved.pos if not saved.is_empty() else Vector3.INF
 	password_edit.text = ""
@@ -1097,7 +1113,7 @@ func _on_world_config(config: Dictionary) -> void:
 	world.set_meta("world_config", WorldGen.config())
 	if old != null:
 		for child in old.get_children():
-			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or avatars.values().any(func(a): return a.node == child):
+			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or child == dropped_sack or avatars.values().any(func(a): return a.node == child):
 				child.reparent(world, false)
 		remove_child(old)
 		old.free() # now, not at the end of the frame: nothing outside it points into it any more
@@ -1223,7 +1239,9 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 		if placing:
 			place_ghost.refuse() # red for a moment, so you see this spot won't do
 	if item == "search":
-		if ok and not _search.is_empty():
+		if str(_search.get("key", "")) == Sacks.SPOT_KEY:
+			pass # your own sack is never "searched": s2c_sack says whether anything is left
+		elif ok and not _search.is_empty():
 			_searched[str(_search.key)] = _now()
 		elif reason == "empty" and not _search.is_empty():
 			_searched[str(_search.key)] = _now()
@@ -1301,6 +1319,12 @@ static func place_kind_for(pack: Dictionary) -> String:
 ## s2c_benches: every workbench players set down. Drawn by the world's PlacedBenches node.
 func _on_benches(entries: PackedFloat32Array) -> void:
 	placed_benches.sync(Benches.from_wire(entries))
+
+
+## s2c_sack (v17): the sack you dropped when knocked down, drawn where you fell (DroppedSack),
+## or gone once you took it all back.
+func _on_sack(entries: PackedFloat32Array) -> void:
+	dropped_sack.sync(entries)
 
 
 func _start_place() -> void:

@@ -181,6 +181,7 @@ another game's names for its zombies).
   chests, an ember hearth, a bedroll. Tiers: wood, stone, iron-bound. Defences you loot and
   craft toward: spiked barricades, pit traps, arrow slits, a gatehouse, braziers that burn
   the Zombai, a bell to warn the others.
+  How it works and the first milestone (owner-approved, 2026-11-29): `docs/research/base_building_plan.md`.
 - **Claimed land:** a faction stakes its land with a **claim marker** (a banner or boundary stone,
   final look to world). The claim sets where you can build, and grows as you build it up (more
   plots as your hold gets bigger). It sets the base's footprint and its threat, and on a server

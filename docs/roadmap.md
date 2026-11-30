@@ -105,6 +105,7 @@ spawns for a player who is offline.
 ## Phase 3: A roof, a wall, and the first invasion
 **Goal:** the heart of the game (owner, 2026-11-24): build a base with friends and hold it when
 the Zombai come for it.
+The plan and its first milestone, "A roof over your head" (owner-approved 2026-11-29): `docs/research/base_building_plan.md`.
 - A **claim marker** that stakes your land and grows as you build it up.
 - Snap-grid timber and stone building, doors, palisades and gates, chests, an ember hearth that
   stops the Zombai rising inside, a bedroll respawn. Saved and restored through every restart.

@@ -1318,6 +1318,8 @@ func _send_world_state(id: int) -> void:
 		_send(id, "s2c_campfires", [Campfires.to_wire(campfires, now_seconds())])
 	if Benches.count(benches) > 0:
 		_send(id, "s2c_benches", [Benches.to_wire(benches)])
+	if not sack_of(id).is_empty():
+		_send_sack(id) # v17: the sack you dropped and haven't fetched yet
 	sessions[id].inv_dirty = false
 
 
@@ -1598,10 +1600,15 @@ func search_start(id: int) -> Dictionary:
 	if GatherChannel.is_active(s.channel) or not s.get("search", {}).is_empty():
 		return {"ok": false, "reason": "busy", "text": Loot.text("busy"), "fire_id": -1}
 	var pos := CharacterData.position(s.character)
+	var now := now_seconds()
+	# Your own sack from a knock-down (Sacks) comes first: it is what you walked back for.
+	var own := Sacks.spot(sack_of(id))
+	if not own.is_empty() and not Loot.nearest([own], pos).is_empty():
+		s.search = {"key": Sacks.SPOT_KEY, "spot": own, "from": pos, "due": now + Loot.SEARCH_SECONDS}
+		return {"ok": true, "reason": "", "text": Loot.text("begin", Sacks.KIND), "fire_id": -1, "seconds": Loot.SEARCH_SECONDS}
 	var spot := Loot.nearest(loot_spots, pos)
 	if spot.is_empty():
 		return {"ok": false, "reason": "none", "text": Loot.text("none"), "fire_id": -1}
-	var now := now_seconds()
 	var k := Loot.key(spot)
 	if Loot.is_empty(loot, k, now):
 		return {"ok": false, "reason": "empty", "text": Loot.text("empty", str(spot.kind)), "fire_id": -1}
@@ -1647,7 +1654,9 @@ func _finish_search(id: int, now: float) -> void:
 	var spot: Dictionary = sr.spot
 	var k := str(sr.key)
 	var found := {}
-	if not Loot.is_empty(loot, k, now):
+	if k == Sacks.SPOT_KEY:
+		found = _empty_sack_into_pack(id)
+	elif not Loot.is_empty(loot, k, now):
 		var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng)
 		for item in rolled:
 			var added := give_item(id, str(item), int(rolled[item]))
@@ -1733,9 +1742,11 @@ func hurt(id: int, amount: float, blocking: bool = false) -> Dictionary:
 	return r
 
 
-## Fair failure: player `id` hit 0 health. Any gather stops, they come to at once on the
-## Spawn Meadow arc (unstuck_spot), full, with their pack untouched, and are told so.
-## Doesn't touch the Return to Spawn Meadow cooldown.
+## Player `id` hit 0 health. Any gather stops and they drop a couple of things in a sack
+## where they fell (Sacks.pick; never tools or weapons), merged with any sack still lying out,
+## saved at once and shown to them alone (s2c_sack). They come to at once, full, a short walk
+## off (Sacks.come_to_spot on an island; the Spawn Meadow arc, unstuck_spot, on Ashgrove), and
+## are told so. Doesn't touch the Return to Spawn Meadow cooldown.
 func knock_down(id: int) -> void:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return
@@ -1743,7 +1754,19 @@ func knock_down(id: int) -> void:
 	var pos := CharacterData.position(s.character)
 	if GatherChannel.is_active(s.channel):
 		gather_cancel(id, "moved")
-	var spot := unstuck_spot(id)
+	if not s.get("search", {}).is_empty():
+		search_cancel(id, "dead")
+	var dropped := Sacks.pick(s.character.inventory)
+	for item in dropped.keys():
+		if not take_item(id, str(item), int(dropped[item])):
+			dropped.erase(item)
+	var old := sack_of(id)
+	var items := Sacks.merge(old.get("items", {}), dropped)
+	if not items.is_empty():
+		s.character.sack = Sacks.to_save({"pos": Terrain.clamp_to_world(pos), "items": items})
+		if store != null and not store.save_character(s.character):
+			push_error("[server] failed to save %s's dropped sack: %s" % [s.character.name, store.last_error])
+	var spot := come_to_spot(id, pos)
 	s.character.x = spot.x
 	s.character.y = spot.y
 	s.character.z = spot.z
@@ -1757,7 +1780,58 @@ func knock_down(id: int) -> void:
 	came_ashore(id) # you come to somewhere quiet, not into the same walkers
 	_send_vitals_if_changed(id)
 	_send(id, "s2c_system", [Vitals.KNOCKED_DOWN_TEXT])
-	print("[combat] %s was knocked down at %s and came to in Spawn Meadow" % [s.character.name, pos])
+	_send_sack(id)
+	print("[combat] %s was knocked down at %s, dropped %s (sack holds %d) and came to at %s" % [s.character.name, pos,
+		str(dropped), Sacks.total(sack_of(id)), spot])
+
+
+## Where player `id` comes to after falling at `fall`: on an island, Sacks.come_to_spot (a near
+## beach landing, or dry ground outside any ruin a short walk off); on Ashgrove, or when nothing
+## fits, the Spawn Meadow arc (unstuck_spot).
+func come_to_spot(id: int, fall: Vector3) -> Vector3:
+	if WorldGen.is_kingdom():
+		var ok := func(p: Vector3) -> bool: return Gloam.good_ground(p.x, p.z) and Ruins.at(p).is_empty()
+		var at := Sacks.come_to_spot(fall, WorldGen.landings(), ok, func(x: float, z: float) -> float: return Terrain.height(x, z))
+		if at != Vector3.INF:
+			return Terrain.clamp_to_world(at)
+	return unstuck_spot(id)
+
+
+## Player `id`'s sack from a knock-down (Sacks.from_save of characters.sack): {pos, items} or {}.
+func sack_of(id: int) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return {}
+	return Sacks.from_save(str(sessions[id].character.get("sack", "")))
+
+
+## s2c_sack (v17) to player `id` alone: where their sack lies and how much is in it, or empty.
+func _send_sack(id: int) -> void:
+	_send(id, "s2c_sack", [Sacks.to_wire(sack_of(id))])
+
+
+## Player `id` opened their own sack: what their pack has room for comes back (give_item), the
+## rest stays in it. Saved at once either way. Returns {item: qty} taken back.
+func _empty_sack_into_pack(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var sack := sack_of(id)
+	var got := {}
+	if sack.is_empty():
+		return got
+	var left := {}
+	for item in Inventory.ITEM_ORDER + sack.items.keys():
+		if not sack.items.has(item) or got.has(item) or left.has(item):
+			continue
+		var want := int(sack.items[item])
+		var added := give_item(id, str(item), want)
+		if added > 0:
+			got[item] = added
+		if want - added > 0:
+			left[item] = want - added
+	s.character.sack = Sacks.to_save({"pos": sack.pos, "items": left})
+	if store != null and not store.save_character(s.character):
+		push_error("[server] failed to save %s after opening their sack: %s" % [s.character.name, store.last_error])
+	_send_sack(id)
+	return got
 
 
 ## --- The first swing (protocol v7, roadmap Milestone 2 "First blood") ---

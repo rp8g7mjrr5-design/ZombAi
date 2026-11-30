@@ -58,10 +58,11 @@ const BANDAGE_TEXTS := {
 	"dead": "",
 	"no_item": "You have no bandage. Twist one from 3 plant fibre (scrub).",
 }
-## Fair failure (roadmap Milestone 2): at 0 health you are knocked down and come to at once
-## in Spawn Meadow, full, with everything you carried. No corpse run,
-## no lost pack, no timer: losing costs the walk back, which is the lesson, not a punishment.
-const KNOCKED_DOWN_TEXT := "You were knocked down. You come to in Spawn Meadow with everything you carried."
+## At 0 health you are knocked down and come to at once, full, a short walk off. Since
+## Basics 2's "a knock-down costs something" (Sacks) a couple of things you carried lie in a
+## sack where you fell, never your tools: the walk back is the cost. The client treats this
+## exact line as the fade (a clean fight: no words), so it never changes with what dropped.
+const KNOCKED_DOWN_TEXT := "You were knocked down. What you dropped lies in a sack where you fell."
 
 
 ## A fresh, full state.

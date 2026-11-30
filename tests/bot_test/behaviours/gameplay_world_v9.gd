@@ -70,6 +70,8 @@ func _on_fires(entries: PackedFloat32Array) -> void:
 
 
 func _on_place_result(item: String, ok: bool, reason: String, text: String) -> void:
+	if item != Campfires.ITEM:
+		return # another behaviour's c2s_place (gameplay_sack opens its sack with "search")
 	if _place_sent_at < 0.0:
 		fail("s2c_place_result (%s, %s) with no c2s_place sent" % [item, reason])
 		return
