@@ -466,7 +466,7 @@ func _check_payout() -> void:
 		fail("gather done but no s2c_gather_result")
 	var item := _item
 	var before := _pack_before
-	var done_at := bot.elapsed
+	var done_at: float = bot.elapsed
 	bot.get_tree().create_timer(1.0).timeout.connect(func():
 		# A knock-down in this window (gameplay_vitals' /hurt 1000, or a walker) drops part of
 		# the pack in a sack (Sacks.pick), so the stack can shrink below `before`: skip.
