@@ -50,9 +50,15 @@ const HP_REGEN_CAP := 0.5
 const BANDAGE_HEAL := 35.0
 const BANDAGE_SECONDS := 4.0
 const BANDAGE_ITEM := "bandage"
+## The better bandage (2026-11-30, "fighting pays into crafting"): a clean cloth pad, bound
+## with fibre. Cloth comes off the walkers you put down, or from plant fibre at a bench. It
+## heals twice as much in the same time, so one goes on mid-fight and nearly fills you.
+const CLOTH_BANDAGE_ITEM := "cloth_bandage"
+const CLOTH_BANDAGE_HEAL := 70.0
 ## What a player is told about a bandage (use_check's reasons, and success).
 const BANDAGE_TEXTS := {
 	"": "You bind your wounds with a bandage.",
+	"cloth": "You bind your wounds with clean cloth.",
 	"full": "You're not hurt.",
 	"busy": "Your last bandage is still doing its work.",
 	"dead": "",
@@ -197,11 +203,30 @@ static func bandage_check(v: Dictionary) -> String:
 
 ## Puts a bandage on: BANDAGE_HEAL is healed over the next BANDAGE_SECONDS (tick). Returns
 ## bandage_check's reason; "" means it went on.
-static func apply_bandage(v: Dictionary) -> String:
+static func apply_bandage(v: Dictionary, heal: float = BANDAGE_HEAL) -> String:
 	var why := bandage_check(v)
 	if why == "":
-		v.heal_left = BANDAGE_HEAL
+		v.heal_left = heal
 	return why
+
+
+## How much the bandage `item` heals (0 for anything that isn't one).
+static func bandage_heal(item: String) -> float:
+	match item:
+		BANDAGE_ITEM:
+			return BANDAGE_HEAL
+		CLOTH_BANDAGE_ITEM:
+			return CLOTH_BANDAGE_HEAL
+	return 0.0
+
+
+## Which bandage H puts on, or "" with none: the cloth one when you're hurt by more than a
+## plain bandage heals (or it is all you have), else the plain one, so a scratch never eats
+## the good one.
+static func pick_bandage(v: Dictionary, has_plain: bool, has_cloth: bool) -> String:
+	if has_cloth and (not has_plain or float(v.max_hp) - float(v.hp) > BANDAGE_HEAL):
+		return CLOTH_BANDAGE_ITEM
+	return BANDAGE_ITEM if has_plain else ""
 
 
 static func bandage_text(reason: String) -> String:

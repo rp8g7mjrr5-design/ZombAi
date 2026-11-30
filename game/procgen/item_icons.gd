@@ -140,8 +140,10 @@ static func tint(item: String) -> Color:
 			return STONE.lightened(0.2)
 		"wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear":
 			return Palette.WORKED_WOOD.lightened(0.2)
-		"bandage":
+		"bandage", "cloth_bandage":
 			return Palette.LINEN
+		"cloth":
+			return Palette.WOOL.lightened(0.2)
 		"hide":
 			return Palette.HIDE_FUR.lightened(0.15)
 		"raw_meat":
@@ -447,6 +449,28 @@ static func _recipe(item: String) -> Array:
 				_circle(Vector2(0.44, 0.50), 0.12, Palette.LINEN.darkened(0.04), {"outline": false, "shade": 0.0}),
 				_circle(Vector2(0.44, 0.50), 0.05, Palette.LINEN.darkened(0.25), {"outline": false, "shade": 0.0}),
 				_capsule(Vector2(0.62, 0.68), Vector2(0.80, 0.72), 0.008, Palette.LINEN.darkened(0.2), {"outline": false, "shade": 0.0}),
+			]
+		"cloth":
+			# A square of rough undyed wool torn from a walker's clothes (or woven at a bench):
+			# folded once, one edge ragged, the weave and a darned seam showing. Grounded, grubby.
+			var w := Palette.WOOL.lightened(0.12)
+			return [
+				_poly([Vector2(0.16, 0.30), Vector2(0.80, 0.22), Vector2(0.86, 0.70), Vector2(0.78, 0.74), Vector2(0.72, 0.70), Vector2(0.64, 0.76), Vector2(0.56, 0.71), Vector2(0.47, 0.78), Vector2(0.38, 0.72), Vector2(0.30, 0.78), Vector2(0.22, 0.74)], w, {"shade": 0.22}),
+				_poly([Vector2(0.16, 0.30), Vector2(0.80, 0.22), Vector2(0.82, 0.40), Vector2(0.18, 0.47)], w.darkened(0.12), {"outline": false, "shade": 0.1}),
+				_capsule(Vector2(0.19, 0.47), Vector2(0.82, 0.40), 0.008, w.darkened(0.3), {"outline": false, "shade": 0.0}),
+				_capsule(Vector2(0.30, 0.56), Vector2(0.74, 0.51), 0.005, w.darkened(0.18), {"outline": false, "shade": 0.0}),
+				_capsule(Vector2(0.30, 0.63), Vector2(0.76, 0.58), 0.005, w.darkened(0.18), {"outline": false, "shade": 0.0}),
+				_capsule(Vector2(0.62, 0.30), Vector2(0.66, 0.66), 0.007, Palette.FIBRE.darkened(0.25), {"outline": false, "shade": 0.0}),
+			]
+		"cloth_bandage":
+			# A folded pad of clean cloth, bound across with a twist of plant fibre: the better
+			# bandage, plainly made. Undyed linen, never hospital white.
+			return [
+				_box(Vector2(0.50, 0.52), Vector2(0.32, 0.22), -0.18, Palette.LINEN, {"shade": 0.24, "round": 0.03}),
+				_box(Vector2(0.50, 0.46), Vector2(0.28, 0.10), -0.18, Palette.LINEN.lightened(0.06), {"outline": false, "shade": 0.1, "round": 0.02}),
+				_capsule(Vector2(0.22, 0.60), Vector2(0.78, 0.40), 0.008, Palette.LINEN.darkened(0.22), {"outline": false, "shade": 0.0}),
+				_box(Vector2(0.50, 0.52), Vector2(0.05, 0.27), -0.18, Palette.FIBRE.darkened(0.1), {"shade": 0.2}),
+				_capsule(Vector2(0.55, 0.72), Vector2(0.66, 0.86), 0.014, Palette.FIBRE.darkened(0.2), {"outline": false, "shade": 0.0}),
 			]
 		"stone_axe":
 			return [

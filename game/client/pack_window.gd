@@ -124,6 +124,10 @@ static func tooltip_text(item: String, n: int) -> String:
 		lines.append("A tool: you gather faster with it in your pack")
 	if item == Vitals.BANDAGE_ITEM:
 		lines.append("Press H to put one on when you're hurt")
+	elif item == Vitals.CLOTH_BANDAGE_ITEM:
+		lines.append("Heals twice a fibre bandage: H puts it on when you're badly hurt")
+	elif item == Gloam.CLOTH_ITEM:
+		lines.append("Walkers you put down sometimes leave it")
 	return "\n".join(lines)
 
 

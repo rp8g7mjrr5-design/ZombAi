@@ -36,6 +36,11 @@ const RECIPES := {
 	"wooden_spear": {"label": "wooden spear", "needs": {"pine_wood": 3}, "makes": 1, "bench": false, "tool": true},
 	"bandage": {"label": "bandage", "needs": {"plant_fibre": 3}, "makes": 1, "bench": false, "tool": false},
 	"torch": {"label": "torch", "needs": {"pine_wood": 1, "plant_fibre": 1}, "makes": 2, "bench": false, "tool": false},
+	# Fighting pays into crafting (2026-11-30): cloth comes off the walkers you put down
+	# (Gloam.drops_cloth), or is woven from plant fibre at a bench, the slow way. A cloth
+	# bandage heals twice a plain one (Vitals.CLOTH_BANDAGE_HEAL) and is bound anywhere.
+	"cloth": {"label": "cloth", "needs": {"plant_fibre": 5}, "makes": 1, "bench": true, "tool": false},
+	"cloth_bandage": {"label": "cloth bandage", "needs": {"cloth": 1, "plant_fibre": 1}, "makes": 1, "bench": false, "tool": false},
 	"stone_axe": {"label": "stone axe", "needs": {"wooden_axe": 1, "stone": 3, "plant_fibre": 2}, "makes": 1, "bench": true, "tool": true,
 		"upgrades": "wooden_axe"},
 	"stone_pickaxe": {"label": "stone pickaxe", "needs": {"wooden_pickaxe": 1, "stone": 3, "plant_fibre": 2}, "makes": 1, "bench": true, "tool": true,
@@ -52,8 +57,11 @@ const RECIPES := {
 	# is, so the stone tier is never a long walk from the beach you washed up on.
 	"workbench": {"label": "workbench", "needs": {"ash_wood": 4, "pine_wood": 4, "stone": 2}, "makes": 1, "bench": false, "tool": false},
 }
-const RECIPE_ORDER := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "bandage", "torch",
-	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "campfire", "waterskin", "workbench"]
+## Things one recipe makes and another uses up, because they also come from the world (cloth:
+## off the walkers you put down, or woven at a bench). Every other part of a recipe is raw.
+const INTERMEDIATES := ["cloth"]
+const RECIPE_ORDER := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "bandage", "cloth_bandage", "torch",
+	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "cloth", "campfire", "waterskin", "workbench"]
 
 ## Plain words players type, to recipe ids. A bare "axe" or "pickaxe" means the wooden one.
 const WORDS := {
@@ -66,6 +74,8 @@ const WORDS := {
 	"maul": "stone_maul", "stone_maul": "stone_maul",
 	"stone_spear": "stone_spear",
 	"bandage": "bandage", "bandages": "bandage",
+	"cloth": "cloth", "weave": "cloth",
+	"cloth_bandage": "cloth_bandage", "cloth_bandages": "cloth_bandage",
 	"torch": "torch", "torches": "torch",
 	"campfire": "campfire", "fire": "campfire", "camp_fire": "campfire",
 	"waterskin": "waterskin", "skin": "waterskin", "water_skin": "waterskin",
@@ -240,6 +250,10 @@ static func success(id: String, made: int, inv: Dictionary) -> String:
 			return "You knap a stone point onto your spear: a stone spear."
 		"workbench":
 			return "You knock together a workbench. Press B to set it down where you want your camp."
+		"cloth":
+			return "You weave a square of rough cloth from plant fibre (%d in your pack). Walkers you put down leave it too." % Inventory.count(inv, id)
+		"cloth_bandage":
+			return "You fold a clean cloth bandage (%d in your pack). It heals twice what a fibre one does: press H when you're badly hurt." % Inventory.count(inv, id)
 		"bandage":
 			return "You twist a bandage from plant fibre (%d in your pack). Press H to use one when you're hurt." % Inventory.count(inv, id)
 	return "You craft %s %s (%d in your pack)." % [article(id), r.label, Inventory.count(inv, id)]
