@@ -31,15 +31,30 @@ type /gather, /bag and /who: chat is for talking, so each line must get the hint
 nothing. The main bot-test server runs with `--dev-commands`, so other behaviours may type
 commands.
 
-`qa_level_gate.gd` only acts on bots started with `--level-gate=fresh|veteran` (Milestone 1,
-"tier-2 nodes refuse a too-low level"). Before a long run's server starts, `../seed_veteran.gd`
-saves a character at exactly the level the tier-2 node nearest spawn needs; next to the pair
-check, a fresh bot walks there and must be refused ("level" and the "Needs <Skill> 5" line,
-nothing paid), then the veteran works the node empty with every charge paid, and both
-reconnect (still refused; level and XP kept, also in the save). See `../level_gate.gd`.
+`qa_player_cap.gd` only acts on bots started with `--player-cap=N` (owner direction 8, a world
+for 2 to 8 friends). After a long run the harness boots a third server with `--max-players=8`
+(the Railway image's `MAX_PLAYERS`), fills it with eight `--single-login` bots and sends a ninth
+with `--retry-when-full`: it must read exactly "The world is full (8 / 8). Try again soon.",
+keep knocking, and get in only after one of the eight leaves; no bot may ever see more than 8
+players, and nobody inside is dropped. See `run_bot_test.run_player_cap`.
+
+`qa_night_walkers.gd` only acts on bots started with `--night-walkers` (basics 2, zombie
+survival). After a long run the harness boots a fourth server with `--gloam=1` and a
+`--clock-offset` that puts it at midnight, and four such bots walk out to their own posts past
+Spawn Meadow, call walkers in with loud swings, let the first one of each login grab them, and
+fight the walkers that rise on their own bare-handed. Each bot must see walkers rise; the group
+must be grabbed and put walkers down. See `run_bot_test.run_night`.
+
+`qa_tool_gate.gd` only acts on bots started with `--tool-gate=fresh|veteran` (tier-2 nodes
+refuse bare hands; there are no levels since 2026-11-26). Before a long run's server starts,
+`../seed_veteran.gd` saves a character carrying the tool the tier-2 node nearest spawn needs,
+plus old XP from the retired skills; next to the pair check, a fresh bot walks there and must
+be refused ("tool" and the "You need an axe ..." line, nothing paid), then the veteran works
+the node empty with every charge paid, and both reconnect (still refused; the veteran keeps its
+tool, and its old XP is still in the save, untouched). See `../tool_gate.gd`.
 
 `client_craft_window.gd` with `--craft-haul` is the craft-haul check: after a long run's main
 bots, `../seed_crafter.gd` saves a character at the workbench holding exactly a campfire's
 and a torch's inputs, and one bot with only this behaviour presses Craft on the real client
-window. It must make both, get Toolcraft XP for each, and end with exactly the goods (also
+window. It must make both and end with exactly the goods (also
 checked in the save). See `../craft_haul.gd`; skip it with `--no-craft-haul`.

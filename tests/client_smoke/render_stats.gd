@@ -20,7 +20,7 @@ const SAMPLE_FRAMES := 30
 
 var out_path := ""
 var world_build_s := -1.0
-var world_parts: Array[Node] = [] ## the world's children as built, so avatars added later don't count
+var world_parts: Array[Node] = [] ## the world's children as built, so avatars added later don't count (nor walkers)
 
 
 func _initialize() -> void:
@@ -39,7 +39,11 @@ func _initialize() -> void:
 		var c := _client()
 		if c != null and c.get("world") != null:
 			world_build_s = (Time.get_ticks_usec() - t0) / 1e6
-			world_parts.assign(c.world.get_children()), CONNECT_ONE_SHOT)
+			# Walkers (the "Zombai" node) rise near players on the server's clock, so whether one
+			# stands in the shot when it is sampled is chance (the same build counts 16 or 17
+			# materials depending on it). Their "carved" material is the survivors' own, which avatars
+			# already leave out, so they are left out the same way.
+			world_parts.assign(c.world.get_children().filter(func(n: Node) -> bool: return n.name != "Zombai")), CONNECT_ONE_SHOT)
 	root.add_child(main)
 	_run.call_deferred()
 
@@ -137,7 +141,9 @@ static func summarise(frames: Array[Dictionary]) -> Dictionary:
 
 
 ## Distinct materials on everything drawn under `node` (or `nodes`) (material overrides, per-surface
-## overrides and the meshes' own surface materials). Sky and environment don't count.
+## overrides and the meshes' own surface materials). Sky and environment don't count, and nor
+## does anything hidden (a hidden Node3D and everything under it draws nothing): the campfire
+## placement ghost (#243) waits hidden in every world and only draws while you place a fire.
 static func count_materials(node: Node) -> int:
 	return count_materials_in([node])
 
@@ -150,6 +156,8 @@ static func count_materials_in(nodes: Array) -> int:
 
 
 static func _collect(node: Node, seen: Dictionary) -> void:
+	if node is Node3D and not (node as Node3D).visible:
+		return
 	if node is GeometryInstance3D:
 		var g := node as GeometryInstance3D
 		if g.material_override != null:

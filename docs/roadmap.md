@@ -1,21 +1,28 @@
-# AiMMO Roadmap
+# ZombAi Roadmap
 
-The road from today to the game in the design bible's "The vision in one paragraph":
-**gather → craft → fight → level up → explore further**. The roadmap is a list of
-**milestones in order**, not dates. Each milestone has a goal a player can feel and a
-"done when" list. Streams work on the **current milestone** first; they may build ahead on
-the next one only when nothing in the current one is unblocked for them. A broken system or
-a serious bug always goes first. The weekly review names each week's release after what that
-week added to the current milestone, and moves the "current" marker when a milestone's
-"done when" list is all true.
+The road from today to **ZombAi** in `docs/vision.md` (owner direction, 2026-11-24):
+a third-person survival game in a fallen medieval kingdom, on generated maps full of
+risk-graded ruins, against the Zombai. The roadmap is a list of **phases in order**, not dates.
+Each has a goal a player can feel and a "done when" list. Streams work on the **current phase**
+first; they may build ahead on the next one only when nothing in the current one is unblocked
+for them. A broken system or a serious bug always goes first. Milestones 0 and 1 below are the
+foundations already built; anything still open in them stays first in its backlog. The game is
+an open-world survival sandbox on **servers of up to about 100 players**, not an MMO (owner,
+2026-11-25).
 
-Every milestone follows the owner directions in `docs/design_bible.md`, especially fun comes
-first, 5 (the long road) and 6 (take the best, then beat it): before a milestone's first
-system PR, its stream writes a few lines in its devlog on which MMO does that feature best,
-what players love and hate about it, and how ours improves on it. Everything a milestone puts
-on screen follows the Emberlight art bible (`docs/art_bible.md`) and stays inside its render budget.
+Every phase follows the owner directions in `docs/design_bible.md` (fun comes first, the lean in
+`docs/vision.md`, take the best and beat it): before a phase's first system PR, its stream
+writes a few lines in its devlog on which game does that feature best, what players love and
+hate about it, and how ours improves on it. Everything on screen follows the art bible
+(`docs/art_bible.md`) and stays inside its render budget.
 
-## Milestone 0: Foundations (finishing now)
+**The basics first (owner direction 9, 2026-11-25).** Phases stay in order, but four pieces are
+pulled to the front of every backlog until they work end to end: character customization on the
+carved body, the Zombai walker and the first night (from Phase 2), the generated map (Phase 1),
+and ruins as landmarks with loot to search (the loot itself is pulled forward from Phase 4, at
+grades 1 and 2 only). Polish waits until those are playable.
+
+## Milestone 0: Foundations (done 2026-11-24)
 Shared world, accounts, movement, chat, persistence, day and night, gathering, crafting at
 the workbench, the self-updating client. Real gathering (v3), the
 action camera and the F1 controls card are done. Left as of 2026-11-23, first in every
@@ -25,7 +32,11 @@ client).
 **Done when:** a new player can gather and craft with keys and windows only, no chat command
 anywhere, through the over-the-shoulder camera.
 
-## Milestone 1: The long road begins (skills and XP) ← current
+## Milestone 1: The long road begins (skills and XP) (done 2026-11-24; removed 2026-11-26)
+**Removed (owner, 2026-11-26: "get rid of the leveling system and just work on the basics").**
+The skills, XP, level-ups and the skills window are gone; tier-2 nodes now need an axe or a
+pickaxe, and recipes only materials and the bench (design bible direction 5). Old XP stays in
+saves untouched. Kept below as history.
 **Goal:** every gather and craft visibly moves you toward a level, every level gives you
 something, and there is always a next unlock in view.
 - Four skills to start, with our own names: **Felling** (ash and pine), **Quarrying**
@@ -46,87 +57,132 @@ next unlock; levels survive logout; tier-2 nodes refuse a too-low level with a c
 the bot test covers XP, a level-up and persistence, and qa's fun metrics report time to
 first level-up.
 
-## Milestone 2: First blood (action combat with crafted weapons)
-**Goal:** something worth fighting just outside the Spawn Meadow, with weapons you made.
-- Health and stamina. Aimed light and heavy attacks, block, dodge roll. Enemies telegraph.
-- First weapons crafted at the bench from Milestone 1 materials (a couple of weapon types
-  that play differently), each with its own mastery skill that levels by use.
-- Creatures: gentle wildlife first (the old Week 04), then a few hostile ones in the
-  ridges and at night (the old Week 05). Drops that feed crafting. Torches and campfires
-  keep danger back at night.
-- Fair failure: you respawn at the meadow and lose little.
-- First chapter of the ember ash mystery hinted by what the creatures guard.
-**Done when:** a player can craft a weapon, fight and kill a creature with readable,
-responsive combat (input feedback under 100 ms), level a weapon mastery, and die and come
-back without losing progress; bots fight in the bot test.
+## Phase 1: A kingdom from a seed ← current
+**Goal:** every world is a new, generated stretch of the fallen kingdom, and what we already
+built (gathering, crafting and tools, combat basics) works in it.
+- The live Railway world stays up the whole time (owner, 2026-11-24: friends drop in any time),
+  capped at 8 players (`MAX_PLAYERS`) until the load test proves more (Phase 5).
+- The generator takes a map size (small, medium, large: about 1.5, 3 and 4 km) so it is ready
+  for bigger servers; medium is the default.
+- A world config (seed, size, generator version) the server sends at login; today's 512 m
+  Ashgrove stays as version 0 until the Railway world moves to a generated map, in one announced
+  step where characters keep their items and pack and arrive at the new spawn.
+- The generator v1: land, rivers, biomes, the king's roads, and **ruin sites** with grades,
+  resource nodes and the spawn point placed from the seed.
+- **The island, generator v2** (owner, 2026-11-26): sea all round, 3 km by default, beach
+  landings, the location pool rolled per world with a layout seed per site. The official world
+  moves onto an island, then **wipes monthly and automatically** (first Thursday, 19:00 UTC).
+- Terrain, props and ruins built in chunks around the player, inside the render budget.
+- The first two ruins as data-driven set pieces (a grade 1 burned farmstead, a grade 2 abandoned
+  village), built from a procedural medieval kit (timber, stone, thatch, all weathered).
+**Done when:** five seeds each give a playable world with water, every node kind, roads and
+ruins; a fresh character can gather and craft end to end in one; the spawn shot fits the render
+budget; the world builds in under 3 s.
 
-## Milestone 3: Better gear (tiers and refining)
-**Goal:** a reason to keep crafting: each tier of material makes clearly better gear.
-- Refining skills (wood to planks, stone and ore to bars) and the first ore.
-- Armour and weapons in tiers, with some rolled variation per craft; master crafters make
-  better rolls. Gear changes your silhouette.
-- A character panel with equipped gear.
-**Done when:** there are at least three gear tiers, refined materials, armour that changes
-how fights go and how you look, and a crafted item's quality depends on skill level.
+## Phase 2: Survive the first night (in rounds)
+**Goal:** staying alive is the game, and nights are fought in rounds against the Zombai.
+- **Health and stamina potions** brewed at the bench and found in ruins.
+- Hunger, thirst, warmth and rest on top of today's vitals, forgiving and readable; bandages and
+  the first wounds.
+- Fire, water, foraging, cooking, hunting.
+- **The survival plan (owner, 2026-11-27):** in order, hunger and cooking; loot in the ruins
+  and crates; thirst, warmth and rest (waterskin, hide wrap, the held torch); wounds (bleeding,
+  sprain, the chill; bandage, splint, herb poultice); carry weight (hide pack); spoiling food;
+  then **one character level and a tree of points** (five branches, kept across wipes, a
+  tree screen in the Satchel style; design bible direction 5). Every item has a job; no item ships without the system that uses it.
+- The Zombai: the walker and the hound, drawn by noise, with clear telegraphs; torches and
+  ember-fire hurt them.
+- **Night rounds:** waves until dawn, each a bit tougher, with a short lull between; the round
+  number and days survived on screen; rounds only come for players who are online.
+- Death drops a couple of items from your pack in a sack where you fell; respawn in under a minute.
+- The **days survived** counter per character and per world (on the always-on world, days alive
+  and online for part of the day), with best runs kept.
+**Done when:** a fresh player learns, in one evening, to avoid dying of cold, hunger and to the
+Zombai and survives a night of rounds; fun metrics report time to first fire, rounds survived and
+nights survived; bots fight rounds, die, loot and respawn in the bot test, and no round ever
+spawns for a player who is offline.
 
-## Milestone 4: Beyond the valley (a second zone)
-**Goal:** a harder place with better resources that you need Milestone 3 gear to survive.
-- A new zone next to Ashgrove (same seed rules: new zone, its own seed, the old world
-  unchanged), with its own look, creatures, tier-3 and tier-4 materials, landmarks.
-- Soft gating: you can walk in, but it is dangerous below the right gear and levels.
-- Chapter two of the mystery as a short quest chain (the old Week 07 "Embers Below").
-**Done when:** a geared player can travel there, survive, gather and fight things that
-can't be found at home, and bring them back to craft.
+## Phase 3: A roof, a wall, and the first invasion
+**Goal:** the heart of the game (owner, 2026-11-24): build a base with friends and hold it when
+the Zombai come for it.
+- A **claim marker** that stakes your land and grows as you build it up.
+- Snap-grid timber and stone building, doors, palisades and gates, chests, an ember hearth that
+  stops the Zombai rising inside, a bedroll respawn. Saved and restored through every restart.
+- Base **threat** (size, noise, light, stored wealth); night rounds hit your walls; **the Tolling** (our horde night: triggered by threat, a bell the evening before, more rounds, soldiers and wights) grows with it,
+  announced a minute ahead; the Zombai that break doors and weak walls.
+- The first defences: spiked barricades, braziers, a warning bell; the Building branch's first defence nodes.
+- On every server a base is only attacked while one of its owners is online.
+**Done when:** a group builds a base, an invasion comes for it and can be held or lost, a bigger
+base draws bigger invasions, the base survives a server restart in the bot test, and a walled
+base fits the render budget.
 
-## Milestone 5: A town of our own (towns and trading)
-**Goal:** a place to meet, trade and build together.
-- The Hearth (the old Week 06): players donate resources to raise communal buildings at
-  the meadow, which unlock better crafting stations.
-- Player trading: direct trades, then a market that is easy to use and hard to exploit.
-- Storage, a bank or chest per player.
-**Done when:** two players can trade safely, anyone can buy and sell through the market,
-and the town visibly grows from what players gave.
+## Phase 4: Into the ruins
+**Goal:** the map's risk ladder: go further, risk more, come back stronger.
+- All four ruin grades (the mine, the drowned village, the abbey, the fallen castle and its
+  crypt), each with its own Zombai (soldiers, the Bell-wight) and loot tables.
+- Signet keys and vaults; smithing, iron and the first armour; bows and crossbows; fire
+  weapons (pitch torches, fire arrows); medicine (splints, salves) from ruins and vaults; no
+  magic (owner direction 11, 2026-11-26); base upgrades from
+  ruin loot (iron-bound walls, a gatehouse, traps, arrow slits).
+- **Horses and carts:** wild horses and ruined stables, taming, feeding, stabling, riding; a cart
+  to haul a ruin's loot home.
+**Done when:** a geared group can clear each grade, grade 4 needs keys from grade 3, loot from
+each grade is clearly better than the one below and upgrades the base, and a group can ride out
+and haul a cart of loot home.
 
-## Milestone 6: Better together (parties and group content)
-**Goal:** doing things with friends is the best way to play.
-- Parties with shared kill credit and XP, party markers on the compass.
-- Group events in the world and elite creatures that need a group.
-- Proximity or zone chat (from the backlog).
-**Done when:** a party of four can form, take on an elite or event together, and all get
-rewarded, with the bot test running parties.
+## Phase 5: Servers for up to 100
+**Goal:** a server holds up to about 100 players and still feels good, and anyone can run one
+(owner, 2026-11-25: "at most maybe 100 player servers"). See `docs/vision.md`, "Servers".
+- **Interest management** (a client hears only what is within its bubble) and the Zombai
+  simulated in full only near players. Pulled forward: this lands before the live cap passes 24,
+  whatever phase is current.
+- A **load test** in CI at each cap step (24, 50, 100 bots, at least 3 minutes, scattered over
+  the map), and the official world's cap stepping 8 → 24 → 50 → 100 as each passes.
+- **Server rules** as one data file sent at login and shown in a Rules panel: PvP, friendly
+  fire, claim protection, loot refills, day length, Zombai difficulty, what death costs, gather rate,
+  map size, world reset.
+- **Factions** (shared claim, chests, doors, faction chat, map markers) and **nearby, faction and server
+  chat**.
+- The **dedicated server download** (Linux, Windows, Docker image) with a plain config file;
+  a **server list** in the client with player count, ping and rules in one line; join by address.
+- Later on the same build: a Host button in the client for a small group.
+**Done when:** the load test passes at 100 bots on a large map with no errors, desync or lost
+saves and the server tick inside budget; a player can find a server in the list, read its rules
+and join in under a minute; a server run from the download keeps its world through restarts;
+the official world runs at its new cap for a week with no regressions.
 
-## Milestone 7: Ground worth holding (territory and opt-in PvP)
-**Goal:** groups build up and contest places in the world, for those who want it.
-- Groups (our own design and name) that claim and improve settlements.
-- Opt-in PvP: flag yourself for it; contests over territory between willing groups.
-- Territory perks that matter to the whole town (better stations, lower fees).
-**Done when:** a group can claim and improve a settlement, another willing group can
-contest it, and players who never flag for PvP are never forced into it.
+## Phase 6: Launch-ready
+**Goal:** a stranger buys it, starts it and has a good first hour.
+- A first-hour path that teaches needs, fire, the Zombai and building without a wall of text.
+- Settings and accessibility, streamer mode, performance on the target laptop, the rename to
+  ZombAi everywhere, a store-ready build.
+**Done when:** a new player reaches their first night and survives it without outside help, and
+the build passes the perf budget on Low and Medium.
 
-## Further out
-More skills (cooking, fishing-like and others, each with our own name), more zones, deeper
-chapters of the mystery, housing, seasonal world events, Steam (blocked until the owner sets
-it up).
+## Phase 7: Depth (ongoing)
+Boats (rowboat, then a small sail boat for the coast), great hordes, wounds and illness,
+farming, fishing, more kinds of Zombai and ruins, weather,
+proximity voice, a spectator camera.
 
-## The next six weeks (director forecast, 2026-11-23)
-A forecast, not a promise: it is redrawn every morning from what actually landed. Release
-weeks start Friday; the PR budget week starts Wednesday (`docs/budget.md`), so each stream
-has about 40 PRs between Wednesdays. At 2026-11-23's pace (60 worker PRs landed in a day) a
-milestone takes two to four days of work, and the budget, not the work, sets the pace.
+## The next six weeks (forecast, redrawn by the weekly review 2026-11-27)
+A forecast, not a promise: it is redrawn every morning from what actually landed.
 
 | Week | Dates | Focus |
 |------|-------|-------|
-| 00 | to Thu 26 Nov | Close Milestone 0 (craft window on `c2s_craft`, chat gate, pack window, facing yaw v5) and Milestone 1 (level-up moment, skills window, tier-2 nodes and props, Toolcraft recipes, pace check, bot-test gates). |
-| 01 | 27 Nov to 3 Dec | Milestone 2 starts: health and stamina, light and heavy attacks, dodge, the first two crafted weapons and their mastery skills, gentle wildlife outside the meadow. |
-| 02 | 4 to 10 Dec | Milestone 2 done: hostile creatures in the ridges and at night with clear telegraphs, fair death and respawn, torches and placed campfires, the first hint of the mystery. |
-| 03 | 11 to 17 Dec | Milestone 3: refining skills, the first ore, three gear tiers, rolled quality from crafting level, a character panel, gear that changes your silhouette. |
-| 04 | 18 to 24 Dec | Milestone 4 starts: the second zone's terrain, look and landmarks, tier-3 materials, soft gating by gear. |
-| 05 | 25 to 31 Dec | Milestone 4 done (its creatures and the "Embers Below" quest chain); Milestone 5 groundwork (the Hearth, storage). |
+| 00 | to Thu 26 Nov | Milestones 0 and 1 closed. The first hunt becomes playable (attack key). Phase 1 groundwork: the 8-player cap on Railway, the world config on the wire, generator v1. |
+| 01 | 27 Nov to 3 Dec | Finish the four basics. Phase 1: wash ashore in about a second, the island in the bot test, the abandoned village (grade 2) and loot in the beach landmarks. Phase 2 basics: a walker that is a real threat, a knock-down that drops a sack, a workbench you build, crafting anywhere. The owner's thirst, warmth and rest thread lands alongside. The first wipe is Thu 3 Dec. |
+| 02 | 4 to 10 Dec | Phase 2: walkers rise at ruins, night rounds, the first wounds, days survived; then the first character level and tree once the survival plan's earlier steps play. |
+| 03 | 11 to 17 Dec | Phase 3: the claim marker, snap-grid timber building, doors and gates, chests, the ember hearth, the bedroll. |
+| 04 | 18 to 24 Dec | Phase 3: threat, night rounds at your walls, the first Tolling, barricades, braziers and the bell. |
+| 05 | 25 to 31 Dec | Phase 4: grade 3 ruins (the mine, the drowned village), signet keys, smithing and iron, bows. |
+| 06 | 1 to 7 Jan | Phase 4: the fallen castle and its crypt, wights and soldiers, horses and carts. |
+
+Phase 5 (servers for up to 100) stays after Phase 4 in the forecast: friends already play on the always-on world, so the heart of the game (building, invasions, ruins) pays more first. Its interest-management and load-test items are pulled forward as soon as the live cap needs to pass 24.
 
 ## Week history
 | Week | Release | Notes |
 |------|---------|-------|
-| 00 | **First Steps** | Foundation, day and night, gathering, crafting, action camera, self-updating client (Milestone 0). |
+| 00 | **Washed Ashore** | Foundation (Milestone 0), then ZombAi: the 3 km island with monthly wipes and the map on M, beaches that pay out in the first minute, wood and stone tools, the Zombai walker and a clean fight, hunger, cooking and campfires, the burned farmstead with loot to search, the grid pack, carved survivors and character creation, the Satchel windows. About 250 PRs merged. |
 
 ## Director notes
 **Director note (2026-11-22):** with four streams shipping in parallel, Week 01 work (clock, sky, settings) started in Week 00. That's fine: streams may build ahead on next week's headline, but the headline for a week is what gets polished and released that week. Gathering's data and art groundwork (node positions, node props, inventory migration) may start late in Week 01 so Week 02 doesn't stall on dependencies.
@@ -150,10 +206,45 @@ gate can't go on. Both are at the top of today's backlogs. Backlogs were trimmed
 items per stream; everything else sits under "Later" in each file, so workers stop picking
 low-value follow-ups ahead of milestone work.
 
+**Director note (2026-11-24, ZombAi):** the owner is reshaping the game: renamed
+ZombAi, a post-apocalyptic medieval fantasy (a fallen kingdom), third person, a one-time buy,
+and a map that works like Rust's (generated land, roads and risk-graded ruins), with the Zombai
+as our own undead. The owner then chose 2 to 8 player co-op hosted by a friend; public servers are a "later, maybe". For now co-op is today's always-on Railway world, capped at 8, so friends can drop in any time; hosting from the client comes in Phase 5. The goal is pure survival (no story endgame); the heart of it is base building, getting invaded and looting toward upgrades and vehicles (horses, carts, boats). The owner then asked the director to pick the rest, with the reference "Project Zomboid + 7 Days to Die in a medieval fantasy setting, with a round survive element at night and base defence": nights come in rounds, the big horde night is **the Tolling** (threat-triggered, a bell the evening before), and magic is a light touch from loot (runes as wards, relics, scrolls). The undead are **the Zombai**. Phase 1 is seeded in every backlog. See `docs/vision.md`.
+Backlogs are not reseeded until the owner confirms. *(Superseded the same day: the owner confirmed the direction and Phase 1 was seeded.)*
+
+**Director note (2026-11-24, morning run):** Milestones 0 and 1 are closed: chat commands are
+off for players, the workbench, pack, skills and players windows all work from keys, and 8 of
+8 bots reach their first level in about 35 s of gathering in every CI run. Phase 1 is current.
+Two cross-stream gaps set today's order: the first hunt, the swing and the health bar are on the
+server but not playable until client sends `c2s_attack` (client's first job after its budget
+resets at midnight), and gameplay, client and qa's Phase 1 items all wait on world's generator,
+so the generator is world's first item, ahead of the remaining Ashgrove art polish. While
+gameplay waits on the generator it builds ahead on Phase 2's first loop (placed campfire,
+hunger, cooking) and the first walker behind a flag that keeps it off the live world.
+Owner-thread PRs (#192 animation, #196 fuller bodies on hold, #197 customization on protocol
+v8) are left to their threads; the streams were told not to redo them and that protocol
+numbers go in merge order.
+
+**Director note (2026-11-25, survival servers):** the owner: "We are no longer making a MMO, it
+will at most have maybe 100 player servers. Like 7 days or project zomboid." The bibles were
+redone: servers of up to about 100 that anyone can run, shaped by server rules (PvE and
+forgiving by default), factions for groups, claims that protect on a server of strangers, map size
+scaled to the cap, and Phase 5 is now "Servers for up to 100". Nothing already in the backlogs
+changes order: the basics first (direction 9) still lead. The live cap stays 8 until the load
+test proves more.
+
+**Weekly review (2026-11-27, Week 00 closed as "Washed Ashore"):** Phase 1 stays current. Of
+its done-when list, the island generator, roads, ruins, every node kind and gathering and
+crafting end to end in a generated world are true on the live island; two are not yet: the
+world builds in about 6 s, not under 3 (client's top item), and CI still plays only Ashgrove,
+so "five seeds each give a playable world" is unproven (qa's island phase). Of the basics,
+customization is done, the generated map is live, the first ruin has loot, and zombie survival
+lacks a knock-down that costs anything and a first night that bites. Those are the week's
+first items.
+
 ## Backlog (unscheduled)
 - Zone or proximity chat, private messages
 - Emotes
-- Interest management (only send nearby players) once the population needs it
 - Procedural ambient music
 - Moving database calls off the server's main thread
 - Steam integration (blocked until the owner sets it up)

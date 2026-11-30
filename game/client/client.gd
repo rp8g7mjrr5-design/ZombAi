@@ -7,7 +7,7 @@ const CONFIG_PATH := "user://client.cfg"
 var net: Node
 var world: Node3D
 var camera: Camera3D
-var avatars := {} ## peer id -> {node, body: Node3D, anim: WalkAnim, swing: GatherSwing, target: Vector3, yaw: float, name: String}
+var avatars := {} ## peer id -> {node, body: Node3D, skel: Skeleton3D, anim: AvatarAnimator, target: Vector3, yaw: float, name: String}
 var my_id := 0
 var logged_in := false
 var seq := 0
@@ -20,6 +20,7 @@ var _last_sent := Vector2(INF, INF)
 var prediction := Prediction.new()
 
 var ui: CanvasLayer
+var shore_cover: ShoreCover ## "Washing ashore" over a big world's build (made on first use)
 var login_panel: PanelContainer
 var address_edit: LineEdit
 var name_edit: LineEdit
@@ -36,40 +37,79 @@ var sfx_chime: AudioStreamPlayer
 var sfx_arrive: AudioStreamPlayer
 var settings: ClientSettings
 var settings_menu: SettingsMenu
+var look_window: LookWindow ## character creation (first login) and "Change appearance"
 var time_dial: TimeDial
 var compass: CompassStrip
 var gather_prompt: GatherPrompt
-var xp_meter: XpMeter
-var level_up_banner: LevelUpBanner
-var sfx_level_up: AudioStreamPlayer
+var vitals_bar: VitalsBar ## health and stamina, bottom centre (protocol v7 s2c_vitals)
+var needs_icon: NeedsIcon ## hunger, left of the health bar, only when you're hungry (protocol v12 s2c_needs)
+var thirst_icon: NeedsIcon ## thirst, left of the hunger mark, only when you're thirsty (survival plan step 3)
+var sfx_drink: AudioStreamPlayer ## a drink from a lake, a river or a waterskin
+var sfx_eat: AudioStreamPlayer ## you ate something (F)
+var sfx_sizzle: AudioStreamPlayer ## meat went onto the fire (E at a lit campfire)
+var sfx_rummage: AudioStreamPlayer ## searching a ruin's crate, chest, sack or body (Loot)
+## Ruin loot (Loot): the running search {key, kind, started} or {}, the spots searched this
+## login {key: when (seconds)}, and the world's loot spots (RuinLayout), rebuilt when the
+## world changes.
+var _search := {}
+var _searched := {}
+var _loot_spots: Array = []
+var _loot_cfg := {}
+## Knocked down: the screen goes dark and you come to, lying in Spawn Meadow, and get up.
+## No words (owner, 2026-11-25); CAME_TO_DARK s fully dark, then CAME_TO_FADE s back to light.
+var came_to_shade: ColorRect
+var _came_to_t := INF
+const CAME_TO_DARK := 0.35
+const CAME_TO_FADE := 1.1
+const CAME_TO_LIE := 0.7 ## s you lie there before getting up
 var gather_watch := GatherWatch.new() ## everyone's gathers -> node hits and empty looks
 var sfx_haul := {} ## node kind -> AudioStreamPlayer for Sfx.haul(kind)
 var craft_window: CraftWindow
 var sfx_craft: AudioStreamPlayer
 var notice_line: NoticeLine ## centre-screen system notices (chat is for talking)
 var sfx_nope: AudioStreamPlayer
+var sfx_miss: AudioStreamPlayer ## a left-click that did nothing (GatherPrompt.click_missed)
+var sfx_hurt: AudioStreamPlayer ## you lost health (VitalsBar thump)
+var footsteps: Footsteps ## turf steps in time with every avatar's walk cycle
 var reticle: Reticle
 ## Left-click gathering: a press the game itself took (cursor captured, no window or button
 ## under it) since the last frame, and whether that press is still held.
 var _click_tap := false
 var _click_down := false
+## The attack keys (AttackInput): a right-click the game took since the last frame, when your
+## own swing ends (from s2c_swing, on the _now() clock), and when the last c2s_attack went out.
+var _heavy_tap := false
+var _swing_until := 0.0
+var _attack_sent_at := -INF
+var sfx_whoosh_light: AudioStreamPlayer
+var sfx_whoosh_heavy: AudioStreamPlayer
+var sfx_thwack: AudioStreamPlayer ## your swing landed on something
 var controls_overlay: ControlsOverlay
-var skills_window: SkillsWindow
 var pack_window: PackWindow
 var pack_button: Button
-var skills_button: Button
 var players_panel: PlayersPanel
+var map_window: MapWindow ## the world map (M)
 var players_button: Button
-var goal_label: Label
-var _goal_key := "" ## which unlock the goal line names ("felling:5")
-var _goal_flash := 0.0 ## seconds left on the goal line's gold flash after a new goal
 var controls_button: Button
 var perf_overlay: PerfOverlay
 ## Item icons, drawn on a background thread from the moment the game starts.
 var icon_shelf := IconShelf.new()
 var herd := HerdView.new() ## the grazers in view (protocol v6), smoothed
 var grazers: GrazerFigures ## draws them, in the world
+var zombai := ZombaiView.new() ## the Zombai walkers in view (protocol v10), smoothed
+var zombai_figures: ZombaiFigures ## draws them and gives them voices, in the world
 var _args := {} ## command-line test hooks
+var place_ghost: PlaceGhost ## the campfire you are about to set down (B), in the world
+var placing := false ## B was pressed with a campfire in the pack: the ghost follows your aim
+var _place_sent := false ## c2s_place("campfire") is out; waiting for s2c_place_result
+var fires: Array = [] ## the campfires the server last sent ({id, pos, left}, CampfireProps.from_wire)
+var _fires_follow := 0.0 ## seconds since the fire lights last moved to the nearest fires
+var _hurt_at := -INF ## seconds (engine clock) you last lost health: a fight is on for Vitals.COMBAT_SECONDS
+var sfx_kindle: AudioStreamPlayer ## a campfire you set down catches
+var placed_benches: PlacedBenches ## the workbenches players set down (s2c_benches, protocol v15)
+var place_kind := Campfires.ITEM ## what B is setting down: "campfire" or "workbench" (Benches.ITEM)
+var my_bench := Vector3.INF ## where your own workbench stands, if you set one down
+var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
 
 
 func start(p_net: Node, args: Dictionary) -> void:
@@ -84,10 +124,20 @@ func start(p_net: Node, args: Dictionary) -> void:
 	_build_ui()
 	_build_audio()
 	world = WorldBuilder.build()
+	world.add_child(RuinKit.build()) # the ruin set pieces (Basics 4); none on Ashgrove
+	world.set_meta("world_config", WorldGen.config())
 	add_child(world)
 	grazers = GrazerFigures.new()
 	grazers.setup()
 	world.add_child(grazers)
+	zombai_figures = ZombaiFigures.new()
+	zombai_figures.setup()
+	world.add_child(zombai_figures)
+	place_ghost = PlaceGhost.new()
+	place_ghost.setup()
+	world.add_child(place_ghost)
+	placed_benches = PlacedBenches.new()
+	world.add_child(placed_benches)
 	camera = Camera3D.new()
 	camera.far = 600.0
 	camera.fov = 65.0
@@ -103,20 +153,32 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.chat_message.connect(_on_chat)
 	net.system_message.connect(_on_system)
 	net.world_time.connect(_on_world_time)
+	net.world_config.connect(_on_world_config)
 	net.gather_begun.connect(_on_gather_begun)
 	net.gather_ended.connect(_on_gather_ended)
 	net.gather_result.connect(_on_gather_result)
 	net.inventory_changed.connect(_on_inventory)
+	net.pack_layout_changed.connect(func(p: Array): pack_window.seed_places(p))
 	net.nodes_depleted.connect(_on_nodes_depleted)
 	net.node_state.connect(_on_node_state)
 	net.craft_result.connect(_on_craft_result)
-	net.skills_changed.connect(_on_skills)
-	net.xp_gained.connect(_on_xp)
-	net.level_up.connect(_on_level_up)
-	net.level_up_seen.connect(_on_level_up_seen)
+	net.place_result.connect(_on_place_result)
+	net.campfires_changed.connect(_on_campfires)
+	net.benches_changed.connect(_on_benches)
 	net.roster_changed.connect(_on_roster)
 	net.unstuck_result.connect(_on_unstuck)
 	net.wildlife_changed.connect(_on_wildlife)
+	net.gloam_changed.connect(_on_zombai)
+	net.gloam_struck.connect(_on_zombai_struck)
+	net.vitals_changed.connect(_on_vitals)
+	net.needs_changed.connect(func(needs: Dictionary):
+		needs_icon.on_needs(needs)
+		thirst_icon.on_needs(needs))
+	net.attack_refused.connect(_on_attack_refused)
+	net.swing_begun.connect(_on_swing_begun)
+	net.dodged.connect(_on_dodged)
+	net.swing_landed.connect(_on_swing_landed)
+	net.look_changed.connect(_on_look)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func(): _set_status("Could not reach the server.", true))
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
@@ -138,12 +200,14 @@ func start(p_net: Node, args: Dictionary) -> void:
 		perf_overlay.toggle() # test hook: the F3 overlay in a screenshot
 	if args.has("open-controls"):
 		_open_controls_after_login.call_deferred()
-	if args.has("open-skills"):
-		_open_skills_after_login.call_deferred()
 	if args.has("open-pack"):
 		_open_pack_after_login.call_deferred()
 	if args.has("open-players"):
 		_open_players_after_login.call_deferred()
+	if args.has("open-map"):
+		_open_map_after_login.call_deferred()
+	if args.has("open-look"):
+		_open_look_after_login.call_deferred()
 	if args.has("autoconnect"):
 		_on_connect_pressed.call_deferred()
 	_args = args
@@ -167,14 +231,6 @@ func _open_controls_after_login() -> void:
 	controls_overlay.open()
 
 
-## Test hook (--open-skills): opens the K skills window once logged in, as K would.
-func _open_skills_after_login() -> void:
-	while not logged_in:
-		await get_tree().process_frame
-	await get_tree().create_timer(1.0).timeout
-	skills_window.open()
-
-
 ## Test hook (--open-pack): opens the I pack window once logged in, as I would.
 func _open_pack_after_login() -> void:
 	while not logged_in:
@@ -189,31 +245,64 @@ func _open_pack_after_login() -> void:
 	pack_window.open()
 
 
+## Test hook (--open-map): opens the M map once logged in and its sheet is painted, as M would.
+## --open-map=2 opens it zoomed in that far on you.
+func _open_map_after_login() -> void:
+	while not logged_in or not avatars.has(my_id):
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	map_window.prepare()
+	while not map_window.is_ready():
+		await get_tree().process_frame
+	map_window.open()
+	var z := str(_args.get("open-map", "")).to_float()
+	if z > 1.0:
+		map_window.zoom = z
+		map_window.center = MapWindow.clamp_center(z, MapWindow.uv_of(avatars[my_id].node.position))
+	map_window.queue_redraw()
+
+
 ## Test hook (--open-players): opens the O players panel once logged in, as O would.
-## --open-players=Ash:9,Wren:14 adds those names to the real roster (display only), and just
-## before a --screenshot the first of them levels up, so the shot catches the gold "+1".
+## --open-players=Ash,Wren adds those names to the real roster (display only), and just
+## before a --screenshot the first of them arrives, so the shot catches the gold "just arrived".
 func _open_players_after_login() -> void:
 	while not logged_in:
 		await get_tree().process_frame
 	await get_tree().create_timer(1.0).timeout
 	var spec := str(_args.get("open-players", ""))
-	if spec.contains(":"):
-		players_panel.on_roster(_players_spec(spec, players_panel.entries, false))
+	if spec != "":
+		players_panel.on_roster(_players_spec(spec, players_panel.entries, true))
 	players_panel.open()
 
 
-## The real roster plus "Ash:9,Wren:14" as made-up players (negative ids, which no real peer
-## has), for the test hook; `level_first` adds one level to the first made-up player.
-static func _players_spec(spec: String, real: Array, level_first: bool) -> Array:
+## Test hook (--open-look, or --open-look=roll for a random look): opens the appearance
+## window once logged in, as the Esc menu's "Change appearance" would.
+func _open_look_after_login() -> void:
+	while not logged_in or not avatars.has(my_id):
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	if not look_window.visible:
+		_open_look(false)
+	if str(_args.get("open-look", "")) == "roll":
+		var r := RandomNumberGenerator.new()
+		r.seed = 11
+		look_window.set_look(Appearance.random(r))
+
+
+## The real roster plus "Ash,Wren" as made-up players (negative ids, which no real peer has),
+## for the test hook; `hold_first` leaves the first made-up player out (they arrive later).
+## An old "Ash:9" spec still works: the number is ignored.
+static func _players_spec(spec: String, real: Array, hold_first: bool) -> Array:
 	var out: Array = []
 	for r in real:
 		if int(r.id) > 0:
-			out.append({"id": int(r.id), "name": str(r.name), "level": int(r.level)})
+			out.append({"id": int(r.id), "name": str(r.name)})
 	var i := 0
 	for part in spec.split(","):
-		var kv := part.split(":")
-		if kv.size() == 2:
-			out.append({"id": -1 - i, "name": kv[0], "level": kv[1].to_int() + (1 if level_first and i == 0 else 0)})
+		var name := part.split(":")[0].strip_edges()
+		if name != "":
+			if not (hold_first and i == 0):
+				out.append({"id": -1 - i, "name": name})
 			i += 1
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.name).nocasecmp_to(str(b.name)) < 0)
 	return out
@@ -238,27 +327,32 @@ func _screenshot_later(path: String, wait: float) -> void:
 			inv[first] = int(inv[first]) + 1
 			pack_window.seed_pack(inv)
 		await get_tree().create_timer(0.4).timeout
-	elif str(_args.get("open-players", "")).contains(":"):
+	elif str(_args.get("open-players", "")) != "":
 		await get_tree().create_timer(maxf(0.0, wait - 0.4)).timeout
-		players_panel.on_roster(_players_spec(str(_args["open-players"]), players_panel.entries, true))
+		players_panel.on_roster(_players_spec(str(_args["open-players"]), players_panel.entries, false))
 		await get_tree().create_timer(0.4).timeout
 	elif _args.has("show-notice"):
 		# Test hook (--show-notice): a centre-screen refusal notice, just before the shot.
 		await get_tree().create_timer(maxf(0.0, wait - 0.4)).timeout
 		var words = _args["show-notice"]
-		notice_line.show_notice(words if words is String and words != "" else "This ember ash is spent; it comes back in about 3 minutes. The nearest ember ash is 23 m to the north-east.")
+		notice_line.show_notice(words if words is String and words != "" else "This ash is spent; it comes back in about 3 minutes. The nearest ash is 23 m to the north-east.")
 		await get_tree().create_timer(0.4).timeout
+	elif _args.has("show-vitals"):
+		# Test hook (--show-vitals=hp:stamina, default 34:20): the health and stamina bar just
+		# after a hit from full, caught with the chip still showing.
+		await get_tree().create_timer(maxf(0.0, wait - 0.3)).timeout
+		var parts := str(_args["show-vitals"]).split(":")
+		var hp := int(parts[0]) if parts.size() > 0 and parts[0].is_valid_int() else 34
+		var st := int(parts[1]) if parts.size() > 1 and parts[1].is_valid_int() else 20
+		vitals_bar.visible = true
+		vitals_bar.on_vitals(100, 100, 100, 100)
+		_on_vitals(hp, 100, st, 100)
+		await get_tree().create_timer(0.3).timeout
 	elif _args.has("show-toast"):
 		# Test hook (--show-toast=ash_wood): a "+2 Ash wood" toast with its icon, just before the shot.
 		await get_tree().create_timer(maxf(0.0, wait - 0.4)).timeout
 		var item := str(_args["show-toast"])
 		gather_prompt.show_toast(GatherPrompt.toast_text({"qty": 2, "label": Inventory.label(item), "in_pack": 6}), item)
-		if _args.has("show-xp"):
-			# Test hook (--show-xp): the "+10 Felling" floater and bar that come with the haul.
-			xp_meter.on_gain("felling", 10, 260)
-		if _args.has("show-level-up"):
-			# Test hook (--show-level-up): the level-up banner and burst, caught mid-moment.
-			_on_level_up("felling", 5, [Skills.unlock_at("felling", 5)])
 		await get_tree().create_timer(0.4).timeout
 	else:
 		await get_tree().create_timer(wait).timeout
@@ -285,14 +379,18 @@ func _setup_input() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if controls_overlay.visible:
+		if placing:
+			_cancel_place()
+		elif look_window.visible:
+			look_window.cancel()
+		elif controls_overlay.visible:
 			controls_overlay.close()
-		elif skills_window.visible:
-			skills_window.close()
 		elif pack_window.visible:
 			pack_window.close()
 		elif players_panel.visible:
 			players_panel.close()
+		elif map_window.visible:
+			map_window.close()
 		elif craft_window.visible:
 			craft_window.close()
 		elif chat_edit.has_focus():
@@ -307,16 +405,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not logged_in or settings_menu.visible:
 		return
+	if look_window.visible:
+		# Drag anywhere off the window to turn the camera round your traveller.
+		if event is InputEventMouseMotion and (event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT)) != 0:
+			look_window.drag(event.relative.x)
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.is_action("toggle_controls"):
-		if not craft_window.visible and not skills_window.visible and not pack_window.visible and not players_panel.visible:
+		if not craft_window.visible and not pack_window.visible and not players_panel.visible and not map_window.visible:
 			controls_overlay.toggle()
 			if controls_overlay.visible:
 				chat_edit.release_focus()
 				sfx_chime.play()
-		get_viewport().set_input_as_handled()
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.is_action("toggle_skills"):
-		_toggle_skills()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.is_action("toggle_pack"):
@@ -327,7 +426,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_players()
 		get_viewport().set_input_as_handled()
 		return
-	if controls_overlay.visible or skills_window.visible or pack_window.visible or players_panel.visible:
+	if event is InputEventKey and event.pressed and not event.echo and event.is_action("toggle_map"):
+		_toggle_map()
+		get_viewport().set_input_as_handled()
+		return
+	if controls_overlay.visible or pack_window.visible or players_panel.visible or map_window.visible:
 		return
 	if craft_window.visible:
 		if event is InputEventKey and event.pressed and not event.echo and event.is_action("interact"):
@@ -336,10 +439,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cam.turn(look_delta(event.relative, settings))
+	elif event is InputEventMouseButton and event.pressed and placing and (event.is_action("click_use") or event.is_action("click_heavy")):
+		# While the ghost is up, left-click sets the fire down and right-click puts it away:
+		# neither swings nor gathers.
+		if event.is_action("click_use"):
+			_confirm_place()
+		else:
+			_cancel_place()
+		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed:
 		if event.is_action("click_use") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_click_tap = true
 			_click_down = true
+			get_viewport().set_input_as_handled()
+		elif event.is_action("click_heavy") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_heavy_tap = true
 			get_viewport().set_input_as_handled()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam.zoom(-1.0)
@@ -349,6 +463,30 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 			chat_feed.wake()
 			chat_edit.grab_focus()
+			get_viewport().set_input_as_handled()
+		elif event.is_action("place"):
+			# B: hold a campfire up where it would go; B again (or a click) sets it down.
+			if placing:
+				_confirm_place()
+			else:
+				_start_place()
+			get_viewport().set_input_as_handled()
+		elif event.is_action("eat"):
+			# Eat the best food in the pack (Server.eat_request, carried by c2s_place). The
+			# hunger mark filling and the bite sound are the answer.
+			# F drinks instead when thirst is the worse need and there is water to hand.
+			var me_pos: Vector3 = avatars[my_id].node.position if avatars.has(my_id) else Vector3.ZERO
+			net.play.c2s_place.rpc_id(1, NeedsIcon.f_word(needs_icon.hunger, thirst_icon.hunger, gather_prompt.pack, Needs.at_fresh_water(me_pos)))
+			get_viewport().set_input_as_handled()
+		elif event.is_action("dodge"):
+			# Space: dodge the way you hold the move keys, or straight back (Dodge.heading). The
+			# server moves you (Prediction eases you along) and s2c_dodge is the answer.
+			net.play.c2s_dodge.rpc_id(1, Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
+			get_viewport().set_input_as_handled()
+		elif event.is_action("use_bandage"):
+			# Put a bandage on (Server.use_bandage, carried by c2s_place). The health bar
+			# filling is the answer; only a refusal says anything.
+			net.play.c2s_place.rpc_id(1, Vitals.BANDAGE_ITEM)
 			get_viewport().set_input_as_handled()
 		elif event.is_action("swap_shoulder"):
 			settings.shoulder_right = not settings.shoulder_right
@@ -377,22 +515,12 @@ func _apply_settings(s: ClientSettings) -> void:
 
 ## True while a window that frees the cursor is open (Settings, the workbench, the F1 controls).
 func window_open() -> bool:
-	return settings_menu.visible or craft_window.visible or controls_overlay.visible or skills_window.visible or pack_window.visible or players_panel.visible
-
-
-## K or the Skills button: open or shut the skills window (not over another window).
-func _toggle_skills() -> void:
-	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pack_window.visible or players_panel.visible:
-		return
-	skills_window.toggle()
-	if skills_window.visible:
-		chat_edit.release_focus()
-		sfx_chime.play()
+	return settings_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible
 
 
 ## I or the Pack button: open or shut the pack window (not over another window).
 func _toggle_pack() -> void:
-	if craft_window.visible or controls_overlay.visible or settings_menu.visible or skills_window.visible or players_panel.visible:
+	if craft_window.visible or controls_overlay.visible or settings_menu.visible or players_panel.visible or map_window.visible:
 		return
 	pack_window.toggle()
 	if pack_window.visible:
@@ -402,10 +530,22 @@ func _toggle_pack() -> void:
 
 ## O or the Players button: open or shut the players panel (not over another window).
 func _toggle_players() -> void:
-	if craft_window.visible or controls_overlay.visible or settings_menu.visible or skills_window.visible or pack_window.visible:
+	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pack_window.visible or map_window.visible:
 		return
 	players_panel.toggle()
 	if players_panel.visible:
+		chat_edit.release_focus()
+		sfx_chime.play()
+
+
+## M: open or shut the world map (not over another window), on you and facing the camera's way.
+func _toggle_map() -> void:
+	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pack_window.visible or players_panel.visible:
+		return
+	if avatars.has(my_id):
+		map_window.feed(avatars[my_id].node.position, CompassStrip.heading(cam.yaw))
+	map_window.toggle()
+	if map_window.visible:
 		chat_edit.release_focus()
 		sfx_chime.play()
 
@@ -415,25 +555,31 @@ func _move_vector() -> Vector2:
 		return Vector2.ZERO
 	var f := Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
 	var r := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
-	return ActionCamera.move_vector(f, r, cam.move_yaw())
+	# You face where the camera looks while you move, so backing off is a walk, not a run
+	# (Movement.limit_for_facing; the server caps it the same way).
+	return Movement.limit_for_facing(ActionCamera.move_vector(f, r, cam.move_yaw()), ActionCamera.facing_yaw(cam.move_yaw()))
 
 
 func _process(delta: float) -> void:
 	perf_overlay.step(delta)
-	xp_meter.step(delta)
-	level_up_banner.step(delta)
+	vitals_bar.step(delta)
+	needs_icon.step(delta)
+	thirst_icon.step(delta)
 	notice_line.step(delta)
+	_step_came_to(delta)
 	if settings_menu.visible and settings_menu.in_game:
 		settings_menu.refresh_home(Time.get_ticks_msec())
-	pack_window.step(delta)
+	pack_window.step(delta, avatars[my_id].node.position if logged_in and avatars.has(my_id) else Vector3.INF)
 	players_panel.step(delta)
-	_step_goal(delta)
+	map_window.step(delta)
 	grazers.sync(herd, _now(), delta)
+	zombai_figures.sync(zombai, _now(), delta)
 	var move := _move_vector() if logged_in else Vector2.ZERO
 	if logged_in and prediction.has_position:
 		# seq + 1 is the input that will carry this frame's walk to the server.
 		prediction.advance(seq + 1, move, delta)
 	var t := 1.0 - exp(-14.0 * delta)
+	var ear: Vector3 = prediction.position if logged_in and prediction.has_position else camera.position
 	for id in avatars:
 		var a: Dictionary = avatars[id]
 		var n: Node3D = a.node
@@ -442,14 +588,13 @@ func _process(delta: float) -> void:
 		else:
 			n.position = n.position.lerp(a.target, t)
 		n.rotation.y = lerp_angle(n.rotation.y, a.yaw, t)
-		var anim: WalkAnim = a.anim
-		anim.step(n.position, delta)
-		anim.apply(a.body)
-		# While gathering, the rendered body turns to the node and swings at it.
-		var swing: GatherSwing = a.swing
+		# The whole body moves on its skeleton: idle, walk and run by rendered speed; while
+		# gathering it turns to the node and works it (AvatarAnimator).
+		var anim: AvatarAnimator = a.anim
 		var gathering: Dictionary = ResourceNodes.get_by_id(int(gather_watch.running[id])) if gather_watch.running.has(id) else {}
-		swing.step(delta, gathering, n.position, n.rotation.y)
-		swing.apply(a.body)
+		anim.step(delta, {"pos": n.position, "yaw": n.rotation.y, "gather": gathering})
+		anim.apply(a.skel)
+		footsteps.step(id, n, anim, my_id, ear)
 	if not logged_in:
 		# Slow orbit over the world behind the login screen.
 		cam_yaw += delta * 0.05
@@ -462,10 +607,11 @@ func _process(delta: float) -> void:
 	_send_accum += delta
 	if _send_accum >= GameConfig.TICK_DT:
 		_send_accum = 0.0
-		if move != _last_sent or move != Vector2.ZERO or seq % 10 == 0:
+		if move != _last_sent or move != Vector2.ZERO or placing or seq % 10 == 0:
 			seq += 1
-			# While moving you face where the camera looks (or your kept heading in free-look).
-			var yaw: float = ActionCamera.facing_yaw(cam.move_yaw()) if move != Vector2.ZERO else (avatars[my_id].yaw if avatars.has(my_id) else 0.0)
+			# While moving you face where the camera looks (or your kept heading in free-look);
+			# while placing a campfire you turn to aim it, standing still.
+			var yaw: float = ActionCamera.facing_yaw(cam.move_yaw()) if move != Vector2.ZERO or placing else (avatars[my_id].yaw if avatars.has(my_id) else 0.0)
 			net.c2s_input.rpc_id(1, seq, move, yaw)
 			_last_sent = move
 			if avatars.has(my_id):
@@ -475,11 +621,23 @@ func _process(delta: float) -> void:
 	if avatars.has(my_id):
 		var me: Node3D = avatars[my_id].node
 		var xf := cam.step(me.position, delta, Callable(Terrain, "height"), ActionCamera.camera_solids(me.position))
-		camera.transform = xf
+		if look_window.visible:
+			# The appearance window: face your traveller from the front, a little to one side.
+			var portrait := look_camera(me.position, avatars[my_id].yaw + look_window.orbit)
+			camera.transform = camera.transform.interpolate_with(portrait, 1.0 - exp(-8.0 * delta))
+		else:
+			camera.transform = xf
 		if compass.due(delta):
 			compass.feed(cam.yaw, me.position, other_positions())
+		if map_window.visible:
+			map_window.feed(me.position, CompassStrip.heading(cam.yaw))
 		_update_gather(delta, me.position, xf.origin, -xf.basis.z)
 		_update_bench(delta, me.position)
+		_update_cook(me.position)
+		_update_search(me.position)
+		_update_drink(me.position)
+		_update_place(delta, me.position)
+		_follow_fires(delta, me.position)
 		hud_label.text = "Ashgrove  ·  %d online  ·  %.0f, %.0f" % [avatars.size(), me.position.x, me.position.z]
 
 
@@ -495,9 +653,16 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 	_click_down = _click_down and free and Input.is_action_pressed("click_use")
 	var click_pressed := _click_tap and free
 	_click_tap = false
+	var heavy_pressed := _heavy_tap and free
+	_heavy_tap = false
 	var now := Time.get_ticks_msec() / 1000.0
+	var was_gathering := gather_prompt.gathering()
 	var op := gather_prompt.update(delta, my_pos, TimeDial.current_seconds(), now, held, pressed, _move_vector() != Vector2.ZERO, eye, look, _click_down, click_pressed)
 	var t := gather_prompt.current_target()
+	var swinging := _now() < _swing_until
+	var attack := AttackInput.decide(click_pressed, heavy_pressed, op, t, was_gathering, false, swinging, _now() - _attack_sent_at)
+	if attack.is_empty() and gather_prompt.click_missed and not swinging and sfx_miss != null:
+		sfx_miss.play()
 	reticle.active = not t.is_empty() and bool(t.can)
 	_highlight_target(-1 if t.is_empty() or chat_edit.has_focus() else int(t.id))
 	match str(op.get("op", "")):
@@ -505,6 +670,15 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 			net.play.c2s_gather_start.rpc_id(1, int(op.node))
 		"cancel":
 			net.play.c2s_gather_cancel.rpc_id(1)
+	if not attack.is_empty():
+		# The server never cuts a gather short for a swing: cancel it first (reliable, ordered).
+		if bool(attack.cancel_gather) and str(op.get("op", "")) != "cancel":
+			net.play.c2s_gather_cancel.rpc_id(1)
+		var swing_yaw := ActionCamera.facing_yaw(cam.move_yaw())
+		net.play.c2s_attack.rpc_id(1, str(attack.kind), swing_yaw) # face where the camera looks, like c2s_input
+		_attack_sent_at = _now()
+		if avatars.has(my_id):
+			avatars[my_id].yaw = swing_yaw # turn into the blow now, not the old heading
 	_apply_node_ops(gather_watch.tick(now))
 
 
@@ -515,11 +689,98 @@ func _update_bench(delta: float, my_pos: Vector3) -> void:
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
-	Workbench.set_highlight(world.get_node_or_null("Workbench"), at_bench and free)
+	var lit := at_bench and free
+	var spawn_bench := world.get_node_or_null("Workbench")
+	var at_spawn := spawn_bench != null and Vector2(my_pos.x, my_pos.z).distance_to(Crafting.workbench_xz()) <= Crafting.BENCH_RANGE
+	Workbench.set_highlight(spawn_bench, lit and at_spawn)
+	placed_benches.set_highlight(my_pos, lit and not at_spawn)
 	if at_bench and free and Input.is_action_just_pressed("interact"):
 		craft_window.open(my_pos)
 		sfx_chime.play()
 	craft_window.tick(delta, my_pos)
+
+
+## Cooking: standing at a lit campfire (Campfires.WARM_RADIUS) with raw meat in the pack shows
+## "[E] Cook 3 raw meat"; E sends c2s_place("cook") and the server cooks all of it at once.
+func _update_cook(my_pos: Vector3) -> void:
+	var raw := int(gather_prompt.pack.get("raw_meat", 0))
+	var free := not chat_edit.has_focus() and not window_open() and not placing
+	if raw <= 0 or not free or not gather_prompt.current_target().is_empty() or CraftWindow.near_bench(my_pos):
+		return
+	if not at_lit_fire(my_pos):
+		return
+	gather_prompt.show_hint("[%s] Cook %d raw meat" % [NeedsIcon.key_name("interact", "E"), raw])
+	if Input.is_action_just_pressed("interact"):
+		net.play.c2s_place.rpc_id(1, "cook")
+
+
+## Ruin loot (Loot): standing at a crate, chest, sack or body in a ruin shows
+## "[E] Search the chest"; E sends c2s_place("search") and the bar fills for
+## Loot.SEARCH_SECONDS while the server searches. Walking off stops it. What you find comes
+## back as haul toasts (s2c_gather_result), the end as s2c_place_result("search").
+func _update_search(my_pos: Vector3) -> void:
+	var now := _now()
+	if not _search.is_empty():
+		var p := clampf((now - float(_search.started)) / Loot.SEARCH_SECONDS, 0.0, 1.0)
+		gather_prompt.show_progress(Loot.text("begin", str(_search.kind)), p)
+		if now - float(_search.started) > Loot.SEARCH_SECONDS + 3.0:
+			_search = {} # the answer never came: let the player try again
+		return
+	var free := not chat_edit.has_focus() and not window_open() and not placing
+	if not free or not gather_prompt.current_target().is_empty() or CraftWindow.near_bench(my_pos):
+		return
+	if int(gather_prompt.pack.get("raw_meat", 0)) > 0 and at_lit_fire(my_pos):
+		return # the cook prompt has this E
+	var spot := Loot.nearest(loot_spots(), my_pos)
+	if spot.is_empty():
+		return
+	var k := Loot.key(spot)
+	if _searched.has(k) and now - float(_searched[k]) < Loot.REFILL:
+		gather_prompt.show_hint("Searched", true)
+		return
+	gather_prompt.show_hint(Loot.prompt(str(spot.kind), NeedsIcon.key_name("interact", "E")))
+	if Input.is_action_just_pressed("interact"):
+		_search = {"key": k, "kind": str(spot.kind), "started": now}
+		net.play.c2s_place.rpc_id(1, "search")
+		sfx_rummage.play()
+
+
+## Fresh water (Needs.at_fresh_water): at a lake or river, "[E] Drink" (or "[E] Fill
+## waterskins" when you're not thirsty but carry empty ones); E sends c2s_place("drink").
+func _update_drink(my_pos: Vector3) -> void:
+	var free := not chat_edit.has_focus() and not window_open() and not placing and _search.is_empty()
+	if not free or not gather_prompt.current_target().is_empty() or CraftWindow.near_bench(my_pos):
+		return
+	if int(gather_prompt.pack.get("raw_meat", 0)) > 0 and at_lit_fire(my_pos):
+		return # the cook prompt has this E
+	if not Loot.nearest(loot_spots(), my_pos).is_empty():
+		return # the search prompt has it
+	var empties := int(gather_prompt.pack.get("waterskin", 0))
+	var thirsty := thirst_icon.hunger < roundi(Needs.FULL_AT)
+	if (not thirsty and empties <= 0) or not Needs.at_fresh_water(my_pos):
+		return
+	var key := NeedsIcon.key_name("interact", "E")
+	gather_prompt.show_hint("[%s] Drink" % key if thirsty else "[%s] Fill waterskins" % key)
+	if Input.is_action_just_pressed("interact"):
+		net.play.c2s_place.rpc_id(1, "drink")
+
+
+## The running world's loot spots, rebuilt when the world changes (a wipe, a new server).
+func loot_spots() -> Array:
+	var cfg := WorldGen.config()
+	if cfg != _loot_cfg:
+		_loot_cfg = cfg
+		_loot_spots = RuinLayout.all_loot_spots()
+	return _loot_spots
+
+
+## Whether `pos` is within Campfires.WARM_RADIUS of a fire the server says is burning.
+func at_lit_fire(pos: Vector3) -> bool:
+	for f in fires:
+		var fp: Vector3 = f.pos
+		if Vector2(fp.x - pos.x, fp.z - pos.z).length() <= Campfires.WARM_RADIUS:
+			return true
+	return false
 
 
 ## World's warm glow on the node E would gather (the one under the reticle, else the nearest).
@@ -612,6 +873,9 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 		return
 	my_id = id
 	logged_in = true
+	placed_benches.sync([]) # this server's benches follow as s2c_benches
+	var saved := Benches.from_save(str(character.get("bench", "")))
+	my_bench = saved.pos if not saved.is_empty() else Vector3.INF
 	password_edit.text = ""
 	login_panel.visible = false
 	chat_panel.visible = true
@@ -620,29 +884,37 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	time_dial.refresh()
 	compass.visible = true
 	gather_prompt.visible = true
-	xp_meter.visible = true
+	vitals_bar.visible = true
+	needs_icon.visible = true
+	thirst_icon.visible = true
 	hud_label.visible = true
 	help_label.visible = true
 	controls_button.visible = true
-	skills_button.visible = true
 	pack_button.visible = true
 	players_button.visible = true
 	players_panel.set_me(id)
 	settings_menu.set_in_game(true)
-	goal_label.visible = true
-	_spawn(id, character.name, character.appearance_seed, Vector3(character.x, character.y, character.z), character.yaw)
+	_spawn(id, character.name, character.appearance_seed, Vector3(character.x, character.y, character.z), character.yaw, Appearance.normalize(character.get("look", {})))
+	# First time here (or never chose): make your traveller. Not for the automated test
+	# clients (--autoconnect), which must start playing at once; --open-look shows it to them.
+	if not Appearance.is_chosen(character.get("look", {})) and not _args.has("autoconnect"):
+		_open_look.call_deferred(true)
 	herd.clear()
 	grazers.clear()
+	zombai.clear()
+	zombai_figures.clear()
 	prediction.reset()
 	prediction.place(Terrain.clamp_to_world(Vector3(character.x, character.y, character.z)))
 	cam.place(Vector3(character.x, character.y, character.z), character.yaw + PI)
 	craft_window.seed_pack(character.get("inventory"))
+	pack_window.seed_places(character.get("pack", []))
 	pack_window.seed_pack(character.get("inventory"))
 	notice_line.show_notice(message, false) # "Welcome back, Ash." centre screen, not in chat
 	sfx_arrive.play()
 
 
 func _on_server_disconnected() -> void:
+	_cancel_place()
 	for id in avatars.keys():
 		_on_player_left(id)
 	logged_in = false
@@ -655,30 +927,34 @@ func _on_server_disconnected() -> void:
 	compass.visible = false
 	gather_prompt.visible = false
 	gather_prompt.hide_all()
-	xp_meter.visible = false
-	xp_meter.hide_all()
-	level_up_banner.hide_all()
+	vitals_bar.visible = false
+	vitals_bar.hide_all()
+	needs_icon.visible = false
+	needs_icon.hide_all()
+	thirst_icon.visible = false
+	thirst_icon.hide_all()
+	_search = {}
+	_searched = {}
 	notice_line.hide_all()
 	gather_watch.reset()
 	herd.clear()
 	grazers.clear()
+	zombai.clear()
+	zombai_figures.clear()
 	craft_window.reset()
 	_highlight_target(-1)
 	hud_label.visible = false
 	help_label.visible = false
 	controls_button.visible = false
 	controls_overlay.visible = false
-	skills_window.reset()
-	skills_button.visible = false
 	pack_window.reset()
 	pack_button.visible = false
 	players_panel.reset()
+	map_window.reset()
 	settings_menu.set_in_game(false)
+	look_window.reset()
 	players_button.visible = false
 	players_button.text = PlayersPanel.button_text(0)
-	goal_label.visible = false
-	goal_label.text = ""
-	_goal_key = ""
 	reticle.visible = false
 	reticle.active = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -693,6 +969,7 @@ func _on_player_joined(id: int, player_name: String, appearance_seed: int) -> vo
 
 func _on_player_left(id: int) -> void:
 	gather_watch.forget(id)
+	footsteps.forget(id)
 	if avatars.has(id):
 		avatars[id].node.queue_free()
 		avatars.erase(id)
@@ -729,12 +1006,112 @@ func _on_wildlife(entries: PackedFloat32Array) -> void:
 	grazers.play_events(herd.feed(entries, now), herd, now)
 
 
+## The Zombai walkers in view (protocol v10, about 5 a second): smoothed by ZombaiView, drawn
+## and voiced by ZombaiFigures; arms coming up rasp where they happen. No words on screen in a
+## fight (owner, 2026-11-25): the raised arms and the rasp are the warning.
+func _on_zombai(entries: PackedFloat32Array) -> void:
+	if not logged_in:
+		return
+	var now := _now()
+	zombai_figures.play_events(zombai.feed(entries, now), zombai, now)
+
+
+## s2c_gloam_hits: a blow landed on walkers. Each one struck jerks (a heavy blow rocks it
+## back) and the ones put down go over where they stood with a thud; your own connecting blow
+## smacks. The fall says it: no "Zombai down." text (owner, 2026-11-25).
+func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Array) -> void:
+	if not logged_in:
+		return
+	var events := zombai.struck(kind, walker_ids, downed, _now())
+	if peer_id == my_id and not events.is_empty():
+		sfx_thwack.play()
+
+
+## Vitals.KNOCKED_DOWN_TEXT arrived: you were knocked down and the server moved you to Spawn
+## Meadow. The screen drops dark, then lifts on you lying there, getting back up.
+func _came_to() -> void:
+	_came_to_t = 0.0
+	if came_to_shade != null:
+		came_to_shade.visible = true
+		came_to_shade.color.a = 1.0
+	if avatars.has(my_id):
+		var anim: AvatarAnimator = avatars[my_id].anim
+		anim.lie_down()
+
+
+## Opacity of the knocked-down shade `t` seconds after it dropped: dark, then easing to clear.
+static func came_to_alpha(t: float) -> float:
+	if t < CAME_TO_DARK:
+		return 1.0
+	var k := clampf((t - CAME_TO_DARK) / CAME_TO_FADE, 0.0, 1.0)
+	return 1.0 - k * k * (3.0 - 2.0 * k)
+
+
+func _step_came_to(delta: float) -> void:
+	if _came_to_t == INF:
+		return
+	var before := _came_to_t
+	_came_to_t += delta
+	if before < CAME_TO_DARK + CAME_TO_LIE and _came_to_t >= CAME_TO_DARK + CAME_TO_LIE and avatars.has(my_id):
+		(avatars[my_id].anim as AvatarAnimator).get_up()
+	if came_to_shade != null:
+		came_to_shade.color.a = came_to_alpha(_came_to_t)
+		came_to_shade.visible = came_to_shade.color.a > 0.0
+	if _came_to_t >= CAME_TO_DARK + CAME_TO_FADE and _came_to_t >= CAME_TO_DARK + CAME_TO_LIE:
+		_came_to_t = INF
+
+
 static func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
 
 ## The server's clock (at login and every WORLD_TIME_SYNC_SECONDS). DayNight keeps it and
 ## runs it on between syncs; the sky and the time dial both read it from there.
+## The server says which world it runs (s2c_world, right after the login answer). Today's
+## Ashgrove server sends Ashgrove's config, which this client already built, so nothing
+## happens. A different world (an island) is built now, before anything else about it
+## arrives: terrain streams in around you (TerrainStream), and avatars, herds and the
+## Zombai move over to the new world unchanged.
+## Worlds bigger than this (m) get the "Washing ashore" cover while they build.
+const COVER_OVER_M := 1000.0
+
+
+func _on_world_config(config: Dictionary) -> void:
+	var want := WorldGen.parse("") if config.is_empty() else config
+	if map_window != null:
+		map_window.settle() # a map sheet still drawing reads WorldGen: let it finish first
+	WorldGen.apply(want)
+	if map_window != null:
+		map_window.prepare(MapWindow.PAINT_DELAY) # the M map, painted once you're ashore
+	if world != null and world.get_meta("world_config", {}) == WorldGen.config():
+		return
+	var t := Time.get_ticks_msec()
+	if WorldGen.size_m() > COVER_OVER_M:
+		if shore_cover == null:
+			shore_cover = ShoreCover.new()
+			add_child(shore_cover)
+		shore_cover.show_now()
+	var old := world
+	world = WorldBuilder.build()
+	world.add_child(RuinKit.build()) # the ruin set pieces (Basics 4); none on Ashgrove
+	world.set_meta("world_config", WorldGen.config())
+	if old != null:
+		for child in old.get_children():
+			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or avatars.values().any(func(a): return a.node == child):
+				child.reparent(world, false)
+		remove_child(old)
+		old.free() # now, not at the end of the frame: nothing outside it points into it any more
+	add_child(world)
+	_apply_settings(settings)
+	if logged_in and avatars.has(my_id):
+		var me: Node3D = avatars[my_id].node
+		prediction.place(Terrain.clamp_to_world(me.position))
+	if shore_cover != null:
+		shore_cover.done()
+	_show_fires() # the new world's Campfires node starts empty
+	print("[client] built world %s in %d ms" % [str(WorldGen.config()), Time.get_ticks_msec() - t])
+
+
 func _on_world_time(world_seconds: float) -> void:
 	DayNight.set_world_seconds(world_seconds)
 	if time_dial and time_dial.visible:
@@ -747,8 +1124,9 @@ func _on_chat(from_name: String, text: String) -> void:
 
 
 func _on_system(text: String) -> void:
-	if level_up_banner != null and level_up_banner.consume_system(text):
-		return # the banner already said it (chat is for talking)
+	if text == Vitals.KNOCKED_DOWN_TEXT:
+		_came_to()
+		return # the fade and getting up say it: no words (owner, 2026-11-25)
 	var echo := gather_prompt != null and gather_prompt.on_system(text)
 	if echo:
 		return # the bar and the toast already said it
@@ -791,75 +1169,14 @@ func _on_gather_result(item_id: String, count: int) -> void:
 		p.play()
 
 
-# --- skills and XP (protocol v4, Net/Play) ---
-
-func _on_skills(skills: Dictionary) -> void:
-	xp_meter.on_skills(skills)
-	skills_window.on_skills(skills)
-	_share_skills()
-	_update_goal(false)
-
-
-## s2c_xp arrives right after the gather/craft result, so the "+10 Felling" pops in the same
-## frame as the haul toast.
-func _on_xp(skill: String, gained: int, total_xp: int) -> void:
-	xp_meter.on_gain(skill, gained, total_xp)
-	skills_window.on_gain(skill, total_xp)
-	_share_skills()
-	_update_goal(true)
-
-
-## The gather prompt and the workbench read your levels too: a tier-2 node or an ember tool
-## above your level says what it needs instead of offering E or Craft.
 ## s2c_roster: everyone online, for the players panel and the count on its button.
 func _on_roster(entries: Array) -> void:
 	players_panel.on_roster(entries)
 	players_button.text = PlayersPanel.button_text(players_panel.entries.size())
 
 
-func _share_skills() -> void:
-	gather_prompt.skills = skills_window.skills.duplicate()
-	craft_window.on_skills(skills_window.skills)
-
-
-## The goal line under the compass: the closest named unlock. When it moves on to a new goal
-## (you just reached the old one), it flashes gold for a moment.
-func _update_goal(flash: bool) -> void:
-	var before := _goal_key
-	_goal_key = SkillsWindow.goal_key(skills_window.skills)
-	goal_label.text = SkillsWindow.goal_text(skills_window.skills)
-	if flash and before != "" and before != _goal_key:
-		_goal_flash = SkillsWindow.GOAL_FLASH_SECONDS
-
-
-## The goal line steps aside while the level-up banner (just below it) is up, and its gold
-## "new goal" flash waits for the banner to go, so the two read one after the other.
-func _step_goal(delta: float) -> void:
-	var banner_a := level_up_banner.current_alpha()
-	goal_label.modulate.a = SkillsWindow.goal_alpha(banner_a)
-	if _goal_flash <= 0.0:
-		return
-	_goal_flash = SkillsWindow.goal_flash_after(_goal_flash, delta, banner_a > 0.0)
-	goal_label.add_theme_color_override("font_color", SkillsWindow.goal_colour(_goal_flash / SkillsWindow.GOAL_FLASH_SECONDS))
-
-
-## s2c_level_up: the banner, the rising chord and world's burst on your own avatar, together.
-func _on_level_up(skill: String, level: int, unlocks: Array) -> void:
-	level_up_banner.on_level_up(skill, level, unlocks)
-	sfx_level_up.play()
-	if avatars.has(my_id):
-		LevelUpFx.play(avatars[my_id].node, level)
-
-
-## s2c_level_up_seen: someone near you levelled; the same burst over them, no banner or sound.
-func _on_level_up_seen(peer_id: int, _skill: String, level: int) -> void:
-	if avatars.has(peer_id) and peer_id != my_id:
-		LevelUpFx.play(avatars[peer_id].node, peer_id * 31 + level)
-
-
 ## The bench's answer to a Craft press: the window shows the server's words; a success also
-## gets the toast with the product's icon and the craft sound (the Toolcraft "+N" floater
-## comes from s2c_xp, sent with it).
+## gets the toast with the product's icon and the craft sound.
 ## The answer to the Esc menu's "Return to Spawn Meadow". On ok the next snapshot carries
 ## you home (prediction snaps, the camera jumps with it in _on_snapshot); the menu closes so
 ## you see the meadow, and the words show centre screen, never in chat.
@@ -875,10 +1192,185 @@ func _on_unstuck(ok: bool, text: String, wait_seconds: float) -> void:
 
 
 func _on_craft_result(recipe_id: String, ok: bool, text: String) -> void:
+	pack_window.crafting.on_craft_result(recipe_id, ok, text)
 	var r := craft_window.on_craft_result(recipe_id, ok, text)
 	if str(r.crafted) != "":
 		gather_prompt.show_toast(CraftWindow.toast_text(str(r.crafted)), str(r.crafted))
 		sfx_craft.play()
+
+
+## The answer to c2s_place (a bandage put on, from H). Success is told by the sound and the
+## health bar filling (a clean fight: no words); a refusal says why, centre screen.
+func _on_place_result(item: String, ok: bool, reason: String, text: String) -> void:
+	if item == Benches.ITEM:
+		_place_sent = false
+		if ok:
+			# The bench standing there (s2c_benches) and the knock of wood are the answer.
+			my_bench = _bench_sent_at
+			_cancel_place()
+			sfx_craft.play()
+			gather_prompt.show_toast("Workbench set down", Benches.ITEM)
+			return
+		if placing:
+			place_ghost.refuse()
+	if item == Campfires.ITEM:
+		_place_sent = false
+		if ok:
+			# The fire itself (s2c_campfires) and its catch are the answer: no words.
+			_cancel_place()
+			sfx_kindle.play()
+			return
+		if placing:
+			place_ghost.refuse() # red for a moment, so you see this spot won't do
+	if item == "search":
+		if ok and not _search.is_empty():
+			_searched[str(_search.key)] = _now()
+		elif reason == "empty" and not _search.is_empty():
+			_searched[str(_search.key)] = _now()
+		_search = {}
+		sfx_rummage.stop()
+		if ok:
+			if text.contains("nothing left"):
+				gather_prompt.show_toast("Nothing left", "", GatherPrompt.NOTICE)
+			return # the haul toasts already said what you found
+		if text == "": # walked off or went down: the bar going away says it
+			return
+	if ok:
+		if item == Vitals.BANDAGE_ITEM:
+			sfx_craft.play()
+		elif item == "eat":
+			sfx_eat.play()
+		elif item == "drink":
+			sfx_drink.play()
+			if text.begins_with("You fill") or text.contains("and fill"):
+				gather_prompt.show_toast("Filled your waterskin", "full_waterskin")
+		elif item == "cook":
+			sfx_sizzle.play()
+			gather_prompt.show_toast(text.trim_suffix(".").replace("You cook ", "Cooked ").replace(" over the fire", ""), "cooked_meat")
+		return
+	if text != "" and not in_fight():
+		notice_line.show_notice(text, true)
+	sfx_nope.play()
+
+
+## True for Vitals.COMBAT_SECONDS after you last lost health: a clean fight shows no words
+## (design bible direction 10), so refusals then are told by sound and colour only.
+func in_fight() -> bool:
+	return Time.get_ticks_msec() / 1000.0 - _hurt_at < Vitals.COMBAT_SECONDS
+
+
+## --- Campfires: on screen and set down with B ---
+
+## s2c_campfires: every fire burning in the world. Drawn by the world's Campfires node.
+func _on_campfires(entries: PackedFloat32Array) -> void:
+	fires = PlaceGhost.fires_from_wire(entries)
+	_show_fires()
+
+
+func _show_fires() -> void:
+	if world == null:
+		return
+	var near := prediction.position if logged_in and prediction.has_position else Vector3.INF
+	CampfireProps.sync(world.get_node_or_null(CampfireProps.NODE_NAME), fires, near)
+
+
+## About once a second the few fire lights move to the fires nearest you.
+func _follow_fires(delta: float, my_pos: Vector3) -> void:
+	_fires_follow += delta
+	if _fires_follow < 1.0 or fires.is_empty():
+		return
+	_fires_follow = 0.0
+	CampfireProps.follow(world.get_node_or_null(CampfireProps.NODE_NAME), my_pos)
+
+
+## The campfire you'd set down, from the pack the client was last sent.
+func has_campfire() -> bool:
+	return int(gather_prompt.pack.get(Campfires.ITEM, 0)) > 0
+
+
+## What B sets down from this pack: a workbench you carry first (it is rare and you made it
+## to set it down), else a campfire; "" for nothing.
+static func place_kind_for(pack: Dictionary) -> String:
+	if int(pack.get(Benches.ITEM, 0)) > 0:
+		return Benches.ITEM
+	if int(pack.get(Campfires.ITEM, 0)) > 0:
+		return Campfires.ITEM
+	return ""
+
+
+## s2c_benches: every workbench players set down. Drawn by the world's PlacedBenches node.
+func _on_benches(entries: PackedFloat32Array) -> void:
+	placed_benches.sync(Benches.from_wire(entries))
+
+
+func _start_place() -> void:
+	if window_open() or chat_edit.has_focus():
+		return
+	var what := place_kind_for(gather_prompt.pack)
+	if what == "":
+		if not in_fight():
+			notice_line.show_notice(Campfires.refusal_text("no_item"), true)
+		sfx_nope.play()
+		return
+	place_kind = what
+	placing = true
+	_place_sent = false
+
+
+func _cancel_place() -> void:
+	placing = false
+	_place_sent = false
+	if place_ghost != null:
+		place_ghost.drop()
+
+
+## The spot the server will use: in front of you, the way you face (you turn to the camera
+## while placing, and that yaw goes out with every input).
+func place_spot(my_pos: Vector3) -> Vector3:
+	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
+	if place_kind == Benches.ITEM:
+		return Benches.spot_in_front(my_pos, yaw)
+	return Campfires.spot_in_front(my_pos, yaw)
+
+
+## Why what you are placing can't go at `spot` by the rules the client can see ("" if it can).
+func place_reason(spot: Vector3) -> String:
+	if place_kind == Benches.ITEM:
+		return PlaceGhost.bench_reason_at(fires, spot, my_bench)
+	return PlaceGhost.reason_at(fires, spot)
+
+
+func _place_refusal(why: String) -> String:
+	return Benches.refusal_text(why) if place_kind == Benches.ITEM else Campfires.refusal_text(why)
+
+
+func _confirm_place() -> void:
+	if not placing or _place_sent or not avatars.has(my_id):
+		return
+	var spot := place_spot(avatars[my_id].node.position)
+	var why := place_reason(spot)
+	if why != "":
+		# The ghost is already red; say why unless a fight is on.
+		place_ghost.refuse()
+		if not in_fight():
+			notice_line.show_notice(_place_refusal(why), true)
+		sfx_nope.play()
+		return
+	# The aim is already on the server: while placing, every input carries the camera's yaw.
+	net.play.c2s_place.rpc_id(1, place_kind)
+	_bench_sent_at = spot if place_kind == Benches.ITEM else Vector3.INF
+	_place_sent = true
+
+
+func _update_place(delta: float, my_pos: Vector3) -> void:
+	if not placing:
+		return
+	if window_open() or int(gather_prompt.pack.get(place_kind, 0)) <= 0:
+		_cancel_place()
+		return
+	var spot := place_spot(my_pos)
+	var rot := Benches.rot_for(ActionCamera.facing_yaw(cam.move_yaw()))
+	place_ghost.show_at(spot, place_reason(spot), delta, place_kind, rot)
 
 
 func _on_inventory(items: Dictionary) -> void:
@@ -929,8 +1421,8 @@ func _on_chat_submitted(text: String) -> void:
 		net.c2s_chat.rpc_id(1, clean)
 
 
-func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, yaw: float) -> void:
-	var node := wrap_avatar(AvatarBuilder.build(player_name, appearance_seed, id == my_id))
+func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, yaw: float, look: Dictionary = {}) -> void:
+	var node := wrap_avatar(Carved.build(player_name, appearance_seed, id == my_id, look))
 	node.position = pos
 	node.rotation.y = yaw
 	if id == my_id:
@@ -938,11 +1430,72 @@ func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, ya
 		for tag in node.find_children("*", "Label3D", false, false):
 			tag.visible = false
 	world.add_child(node)
-	avatars[id] = {"node": node, "body": node.get_node("Body"), "anim": WalkAnim.new(), "swing": GatherSwing.new(), "target": pos, "yaw": yaw, "name": player_name}
+	var anim := AvatarAnimator.new()
+	anim.clock = float(posmod(appearance_seed, 997)) * 0.731 # friends standing together never sway in step
+	avatars[id] = {"node": node, "body": node.get_node("Body"), "skel": node.get_node("Body/Skeleton"), "anim": anim, "target": pos, "yaw": yaw, "name": player_name, "seed": appearance_seed, "look": look}
+	if id == my_id:
+		pack_window.set_traveller(player_name, appearance_seed, look) # you, facing you, in the pack
 
 
-## Puts the built avatar under a steady root so the walk cycle can bob and sway the body
-## ("Body") while the name tag stays level above it.
+## Redraws avatar `id` in `look` (Appearance; {} = their seed look) where it stands, keeping
+## its name tag and its animation state.
+func _restyle(id: int, look: Dictionary) -> void:
+	if not avatars.has(id):
+		return
+	var a: Dictionary = avatars[id]
+	var node: Node3D = a.node
+	var old: Node3D = a.body
+	var body := Carved.build(str(a.name), int(a.seed), id == my_id, look)
+	for tag in body.find_children("*", "Label3D", false, false):
+		body.remove_child(tag)
+		tag.free()
+	body.name = "Body"
+	node.remove_child(old)
+	old.queue_free()
+	node.add_child(body)
+	a.body = body
+	a.skel = body.get_node("Skeleton")
+	if id == my_id:
+		pack_window.set_traveller(str(a.name), int(a.seed), look)
+
+
+## s2c_look (v8): peer_id saved a look, or this is the look of someone who just came into the
+## world. Your own, while the window is open, only updates what Cancel goes back to.
+func _on_look(peer_id: int, look: Dictionary) -> void:
+	if not avatars.has(peer_id):
+		return
+	var lk := Appearance.normalize(look)
+	avatars[peer_id].look = lk
+	if peer_id == my_id and look_window.visible:
+		look_window.original = lk
+		return
+	_restyle(peer_id, lk)
+
+
+## Opens the appearance window on your current look (`creating` on first login).
+func _open_look(creating: bool) -> void:
+	if not logged_in or not avatars.has(my_id):
+		return
+	for w in [craft_window, controls_overlay, pack_window, players_panel, map_window]:
+		if w.visible:
+			w.close()
+	chat_edit.release_focus()
+	look_window.open(avatars[my_id].look, int(avatars[my_id].seed), creating)
+
+
+## The appearance window's camera: in front of a traveller at `pos` facing `yaw`, at chest
+## height a little over two metres off, looking at their upper body (the window sits on the
+## left, so the figure is framed right of centre).
+static func look_camera(pos: Vector3, yaw: float) -> Transform3D:
+	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var eye := pos + fwd * 2.5 + right * 0.55 + Vector3(0, 1.45, 0)
+	var target := pos + right * 0.55 + Vector3(0, 1.15, 0)
+	return Transform3D.IDENTITY.looking_at(target - eye, Vector3.UP).translated(eye)
+
+
+## Puts the built avatar ("Body", holding its Skeleton) under a steady root, with the name tag
+## moved up to that root so it stays level whatever the body is doing.
 static func wrap_avatar(body: Node3D) -> Node3D:
 	var root := Node3D.new()
 	body.name = "Body"
@@ -963,8 +1516,8 @@ func _set_status(text: String, is_error: bool) -> void:
 func _build_ui() -> void:
 	ui = CanvasLayer.new()
 	add_child(ui)
-	var theme := Theme.new()
-	theme.default_font_size = 16
+	var hud_theme := HudStyle.theme(true) # the bits that sit over the world
+	var theme := HudStyle.theme() # one quiet look for every window and button (art bible section 9)
 
 	login_panel = PanelContainer.new()
 	login_panel.theme = theme
@@ -980,8 +1533,8 @@ func _build_ui() -> void:
 	margin.add_child(box)
 
 	var title := Label.new()
-	title.text = "AiMMO · Ashgrove"
-	title.add_theme_font_size_override("font_size", 30)
+	title.text = "ZombAi · Ashgrove"
+	HudStyle.title(title, 30)
 	box.add_child(title)
 	var sub := Label.new()
 	sub.text = "A world built and run by AI."
@@ -1018,7 +1571,7 @@ func _build_ui() -> void:
 
 	# Chat, bottom-left.
 	chat_panel = PanelContainer.new()
-	chat_panel.theme = theme
+	chat_panel.theme = hud_theme
 	chat_panel.anchor_top = 1.0
 	chat_panel.anchor_bottom = 1.0
 	chat_panel.offset_left = 16
@@ -1027,6 +1580,10 @@ func _build_ui() -> void:
 	chat_panel.offset_bottom = -16
 	chat_panel.visible = false
 	chat_panel.modulate = Color(1, 1, 1, ChatFeed.FULL_ALPHA)
+	# Chat sits over the world all the time, so it is the quietest panel: lighter, no edge.
+	var chat_bg := HudStyle.flat_panel(0.5)
+	chat_bg.border_color = Color(0, 0, 0, 0)
+	chat_panel.add_theme_stylebox_override("panel", chat_bg)
 	ui.add_child(chat_panel)
 	var chat_box := VBoxContainer.new()
 	chat_panel.add_child(chat_box)
@@ -1051,7 +1608,7 @@ func _build_ui() -> void:
 	time_dial.offset_bottom = -266
 	time_dial.visible = false
 	ui.add_child(time_dial)
-	time_dial.setup(theme)
+	time_dial.setup(hud_theme)
 
 	# Compass strip, top centre: cardinal points, other players, and the way home.
 	compass = CompassStrip.new()
@@ -1063,25 +1620,7 @@ func _build_ui() -> void:
 	compass.offset_bottom = 44 + CompassStrip.HEIGHT
 	compass.visible = false
 	ui.add_child(compass)
-	compass.setup(theme)
-
-	# The next goal, just under the compass: "Next: Felling 5 unlocks Old ember ash (240 XP)".
-	goal_label = Label.new()
-	goal_label.theme = theme
-	goal_label.anchor_left = 0.5
-	goal_label.anchor_right = 0.5
-	goal_label.offset_left = -CompassStrip.WIDTH * 0.5 - 60
-	goal_label.offset_right = CompassStrip.WIDTH * 0.5 + 60
-	goal_label.offset_top = 76
-	goal_label.offset_bottom = 96
-	goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	goal_label.add_theme_font_size_override("font_size", 14)
-	goal_label.add_theme_color_override("font_color", SkillsWindow.goal_colour(0.0))
-	goal_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	goal_label.add_theme_constant_override("outline_size", 5)
-	goal_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	goal_label.visible = false
-	ui.add_child(goal_label)
+	compass.setup(hud_theme)
 
 	# Gather prompt and "+2 ash wood" toasts, bottom centre.
 	gather_prompt = GatherPrompt.new()
@@ -1096,21 +1635,47 @@ func _build_ui() -> void:
 	gather_prompt.visible = false
 	gather_prompt.icons = icon_shelf
 	ui.add_child(gather_prompt)
-	gather_prompt.setup(theme)
+	gather_prompt.setup(hud_theme)
 
-	# XP you can see: "+10 Felling" and that skill's bar, just under the gather prompt.
-	xp_meter = XpMeter.new()
-	xp_meter.anchor_left = 0.5
-	xp_meter.anchor_right = 0.5
-	xp_meter.anchor_top = 1.0
-	xp_meter.anchor_bottom = 1.0
-	xp_meter.offset_left = -XpMeter.WIDTH * 0.5
-	xp_meter.offset_right = XpMeter.WIDTH * 0.5
-	xp_meter.offset_top = -100
-	xp_meter.offset_bottom = -100 + XpMeter.HEIGHT
-	xp_meter.visible = false
-	ui.add_child(xp_meter)
-	xp_meter.setup(theme)
+	# Health and stamina, bottom centre: where an action game keeps them.
+	vitals_bar = VitalsBar.new()
+	vitals_bar.anchor_left = 0.5
+	vitals_bar.anchor_right = 0.5
+	vitals_bar.anchor_top = 1.0
+	vitals_bar.anchor_bottom = 1.0
+	vitals_bar.offset_left = -VitalsBar.WIDTH * 0.5 + 30.0 # the bars centre; the number hangs right
+	vitals_bar.offset_right = VitalsBar.WIDTH * 0.5 + 30.0
+	vitals_bar.offset_top = -44
+	vitals_bar.offset_bottom = -44 + VitalsBar.HEIGHT
+	vitals_bar.visible = false
+	ui.add_child(vitals_bar)
+	vitals_bar.setup(hud_theme)
+	needs_icon = NeedsIcon.new()
+	needs_icon.anchor_left = 0.5
+	needs_icon.anchor_right = 0.5
+	needs_icon.anchor_top = 1.0
+	needs_icon.anchor_bottom = 1.0
+	needs_icon.offset_left = vitals_bar.offset_left - NeedsIcon.SIZE - 12.0 # just left of the bars
+	needs_icon.offset_right = needs_icon.offset_left + NeedsIcon.SIZE
+	needs_icon.offset_top = -52
+	needs_icon.offset_bottom = -52 + NeedsIcon.SIZE + 6.0
+	needs_icon.visible = false
+	ui.add_child(needs_icon)
+	needs_icon.setup(hud_theme)
+	thirst_icon = NeedsIcon.new()
+	thirst_icon.configure("thirst", "full_waterskin", "Drink")
+	thirst_icon.partner = needs_icon
+	thirst_icon.anchor_left = 0.5
+	thirst_icon.anchor_right = 0.5
+	thirst_icon.anchor_top = 1.0
+	thirst_icon.anchor_bottom = 1.0
+	thirst_icon.offset_left = needs_icon.offset_left - NeedsIcon.SIZE - 8.0 # left of the hunger mark
+	thirst_icon.offset_right = thirst_icon.offset_left + NeedsIcon.SIZE
+	thirst_icon.offset_top = needs_icon.offset_top
+	thirst_icon.offset_bottom = needs_icon.offset_bottom
+	thirst_icon.visible = false
+	ui.add_child(thirst_icon)
+	thirst_icon.setup(hud_theme)
 	# System notices and refusals, centre screen just above the reticle (chat is for talking).
 	notice_line = NoticeLine.new()
 	notice_line.anchor_left = 0.5
@@ -1122,16 +1687,14 @@ func _build_ui() -> void:
 	notice_line.offset_top = -150
 	notice_line.offset_bottom = -150 + NoticeLine.HEIGHT
 	ui.add_child(notice_line)
-	notice_line.setup(theme)
-	level_up_banner = LevelUpBanner.new()
-	level_up_banner.anchor_left = 0.5
-	level_up_banner.anchor_right = 0.5
-	level_up_banner.offset_left = -LevelUpBanner.WIDTH * 0.5
-	level_up_banner.offset_right = LevelUpBanner.WIDTH * 0.5
-	level_up_banner.offset_top = 96
-	level_up_banner.offset_bottom = 96 + LevelUpBanner.HEIGHT
-	ui.add_child(level_up_banner)
-	level_up_banner.setup(theme)
+	notice_line.setup(hud_theme)
+	came_to_shade = ColorRect.new()
+	came_to_shade.name = "CameToShade"
+	came_to_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	came_to_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	came_to_shade.color = Color(0.02, 0.015, 0.01, 0.0)
+	came_to_shade.visible = false
+	ui.add_child(came_to_shade)
 
 	# Centre reticle for the action camera: what you look at is what E gathers.
 	reticle = Reticle.new()
@@ -1140,30 +1703,28 @@ func _build_ui() -> void:
 	ui.add_child(reticle)
 
 	hud_label = Label.new()
-	hud_label.theme = theme
+	hud_label.theme = hud_theme
 	hud_label.position = Vector2(16, 12)
-	hud_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	hud_label.add_theme_constant_override("outline_size", 6)
+	HudStyle.quiet_label(hud_label, 15, HudStyle.TEXT)
 	hud_label.visible = false
 	ui.add_child(hud_label)
 
 	help_label = Label.new()
-	help_label.theme = theme
+	help_label.theme = hud_theme
 	help_label.text = ControlsOverlay.corner_hint()
 	help_label.anchor_left = 1.0
 	help_label.anchor_right = 1.0
-	help_label.offset_left = -610
-	help_label.offset_right = -270
+	help_label.offset_left = -542
+	help_label.offset_right = -202
 	help_label.offset_top = 12
 	help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	help_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	help_label.add_theme_constant_override("outline_size", 6)
+	HudStyle.quiet_label(help_label, 15, HudStyle.TEXT)
 	help_label.visible = false
 	ui.add_child(help_label)
 
 	# "?" button beside the corner hint: the same controls list as F1, for mouse players.
 	controls_button = Button.new()
-	controls_button.theme = theme
+	controls_button.theme = hud_theme
 	controls_button.text = "?"
 	controls_button.tooltip_text = "Controls (%s)" % ControlsOverlay.key_text("toggle_controls")
 	controls_button.focus_mode = Control.FOCUS_NONE
@@ -1175,37 +1736,21 @@ func _build_ui() -> void:
 	controls_button.offset_bottom = 38
 	controls_button.visible = false
 	controls_button.pressed.connect(func():
-		if not craft_window.visible and not settings_menu.visible and not skills_window.visible and not pack_window.visible and not players_panel.visible:
+		if not craft_window.visible and not settings_menu.visible and not pack_window.visible and not players_panel.visible and not map_window.visible:
 			controls_overlay.toggle()
 			sfx_chime.play())
 	ui.add_child(controls_button)
 
-	# "Skills" button left of the "?": the same window as K, for mouse players.
-	skills_button = Button.new()
-	skills_button.theme = theme
-	skills_button.text = "Skills"
-	skills_button.tooltip_text = "Skills (%s)" % ControlsOverlay.key_text("toggle_skills")
-	skills_button.focus_mode = Control.FOCUS_NONE
-	skills_button.anchor_left = 1.0
-	skills_button.anchor_right = 1.0
-	skills_button.offset_left = -112
-	skills_button.offset_right = -52
-	skills_button.offset_top = 10
-	skills_button.offset_bottom = 38
-	skills_button.visible = false
-	skills_button.pressed.connect(_toggle_skills)
-	ui.add_child(skills_button)
-
-	# "Pack" button left of "Skills": the same window as I, for mouse players.
+	# "Pack" button left of the "?": the same window as I, for mouse players.
 	pack_button = Button.new()
-	pack_button.theme = theme
+	pack_button.theme = hud_theme
 	pack_button.text = "Pack"
 	pack_button.tooltip_text = "Pack (%s)" % ControlsOverlay.key_text("toggle_pack")
 	pack_button.focus_mode = Control.FOCUS_NONE
 	pack_button.anchor_left = 1.0
 	pack_button.anchor_right = 1.0
-	pack_button.offset_left = -172
-	pack_button.offset_right = -120
+	pack_button.offset_left = -104
+	pack_button.offset_right = -52
 	pack_button.offset_top = 10
 	pack_button.offset_bottom = 38
 	pack_button.visible = false
@@ -1214,14 +1759,14 @@ func _build_ui() -> void:
 
 	# "Players 5" button left of "Pack": the same panel as O, with the live head count.
 	players_button = Button.new()
-	players_button.theme = theme
+	players_button.theme = hud_theme
 	players_button.text = PlayersPanel.button_text(0)
 	players_button.tooltip_text = "Who is online (%s)" % ControlsOverlay.key_text("toggle_players")
 	players_button.focus_mode = Control.FOCUS_NONE
 	players_button.anchor_left = 1.0
 	players_button.anchor_right = 1.0
-	players_button.offset_left = -262
-	players_button.offset_right = -180
+	players_button.offset_left = -194
+	players_button.offset_right = -112
 	players_button.offset_top = 10
 	players_button.offset_bottom = 38
 	players_button.visible = false
@@ -1230,24 +1775,27 @@ func _build_ui() -> void:
 
 	# The F1 controls overlay, centre screen.
 	perf_overlay = PerfOverlay.new()
-	perf_overlay.setup(theme)
+	perf_overlay.setup(hud_theme)
 	ui.add_child(perf_overlay)
 	controls_overlay = ControlsOverlay.new()
 	controls_overlay.setup(theme)
 	controls_overlay.closed.connect(func(): sfx_chime.play())
 	ui.add_child(controls_overlay)
 
-	# The K skills window, centre screen.
-	skills_window = SkillsWindow.new()
-	skills_window.setup(theme)
-	skills_window.closed.connect(func(): sfx_chime.play())
-	ui.add_child(skills_window)
-
 	# The I pack window, centre screen.
 	pack_window = PackWindow.new()
 	pack_window.icons = icon_shelf
 	pack_window.setup(theme)
 	pack_window.closed.connect(func(): sfx_chime.play())
+	pack_window.move_requested.connect(func(item: String, index: int, x: int, y: int, turned: bool):
+		if multiplayer.multiplayer_peer != null and logged_in:
+			net.play.c2s_pack_move.rpc_id(1, item, index, x, y, turned))
+	pack_window.drop_requested.connect(func(item: String, index: int):
+		if multiplayer.multiplayer_peer != null and logged_in:
+			net.play.c2s_pack_drop.rpc_id(1, item, index))
+	pack_window.craft_requested.connect(func(id: String):
+		if multiplayer.multiplayer_peer != null and logged_in:
+			net.play.c2s_craft.rpc_id(1, id))
 	ui.add_child(pack_window)
 
 	# The O players panel, centre screen.
@@ -1255,6 +1803,12 @@ func _build_ui() -> void:
 	players_panel.setup(theme)
 	players_panel.closed.connect(func(): sfx_chime.play())
 	ui.add_child(players_panel)
+
+	# The M world map, over the whole screen (it dims the world behind its sheet).
+	map_window = MapWindow.new()
+	map_window.setup(theme)
+	map_window.closed.connect(func(): sfx_chime.play())
+	ui.add_child(map_window)
 
 	# The workbench window, centre screen (E at the Spawn Meadow workbench).
 	craft_window = CraftWindow.new()
@@ -1273,7 +1827,18 @@ func _build_ui() -> void:
 		if not settings_menu.quiet_close:
 			sfx_chime.play())
 	settings_menu.home_requested.connect(func(): net.play.c2s_unstuck.rpc_id(1))
+	settings_menu.look_requested.connect(func(): _open_look(false))
 	ui.add_child(settings_menu)
+
+	look_window = LookWindow.new()
+	look_window.setup(theme)
+	look_window.previewed.connect(func(lk: Dictionary): _restyle(my_id, lk))
+	look_window.saved.connect(func(lk: Dictionary):
+		if multiplayer.multiplayer_peer != null and logged_in:
+			net.play.c2s_set_look.rpc_id(1, lk)
+			avatars[my_id].look = lk)
+	look_window.closed.connect(func(): sfx_chime.play())
+	ui.add_child(look_window)
 
 
 func _field(parent: Control, label_text: String, placeholder: String) -> LineEdit:
@@ -1301,19 +1866,148 @@ func _build_audio() -> void:
 	sfx_craft.stream = Sfx.craft()
 	sfx_craft.volume_db = -4.0
 	add_child(sfx_craft)
+	sfx_kindle = AudioStreamPlayer.new()
+	sfx_kindle.stream = Sfx.kindle()
+	sfx_kindle.volume_db = -5.0
+	add_child(sfx_kindle)
+	sfx_eat = AudioStreamPlayer.new()
+	sfx_eat.stream = Sfx.eat()
+	sfx_eat.volume_db = -5.0
+	add_child(sfx_eat)
+	sfx_sizzle = AudioStreamPlayer.new()
+	sfx_sizzle.stream = Sfx.sizzle()
+	sfx_sizzle.volume_db = -6.0
+	add_child(sfx_sizzle)
+	sfx_drink = AudioStreamPlayer.new()
+	sfx_drink.stream = Sfx.drink()
+	sfx_drink.volume_db = -5.0
+	add_child(sfx_drink)
+	sfx_rummage = AudioStreamPlayer.new()
+	sfx_rummage.stream = Sfx.rummage()
+	sfx_rummage.volume_db = -4.0
+	add_child(sfx_rummage)
 	sfx_nope = AudioStreamPlayer.new()
 	sfx_nope.stream = Sfx.nope()
 	sfx_nope.volume_db = -9.0
 	add_child(sfx_nope)
-	sfx_level_up = AudioStreamPlayer.new()
-	sfx_level_up.stream = Sfx.level_up()
-	sfx_level_up.volume_db = -3.0
-	add_child(sfx_level_up)
+	sfx_miss = AudioStreamPlayer.new()
+	sfx_miss.stream = Sfx.miss()
+	sfx_miss.volume_db = -12.0
+	add_child(sfx_miss)
+	sfx_whoosh_light = AudioStreamPlayer.new()
+	sfx_whoosh_light.stream = Sfx.whoosh(false)
+	sfx_whoosh_light.volume_db = -10.0
+	add_child(sfx_whoosh_light)
+	sfx_whoosh_heavy = AudioStreamPlayer.new()
+	sfx_whoosh_heavy.stream = Sfx.whoosh(true)
+	sfx_whoosh_heavy.volume_db = -8.0
+	add_child(sfx_whoosh_heavy)
+	sfx_thwack = AudioStreamPlayer.new()
+	sfx_thwack.stream = Sfx.thwack()
+	sfx_thwack.volume_db = -6.0
+	add_child(sfx_thwack)
+	sfx_hurt = AudioStreamPlayer.new()
+	sfx_hurt.stream = Sfx.hurt()
+	sfx_hurt.volume_db = -8.0
+	add_child(sfx_hurt)
 	sfx_arrive = AudioStreamPlayer.new()
 	sfx_arrive.stream = Sfx.arrive()
 	sfx_arrive.volume_db = -6.0
 	add_child(sfx_arrive)
+	footsteps = Footsteps.new()
+	footsteps.build(self)
 
 
 func _exit_tree() -> void:
 	icon_shelf.finish() # join the icon thread so quitting never leaves it running
+
+
+## s2c_vitals (protocol v7): once at login, then on every whole-point change.
+func _on_vitals(hp: int, max_hp: int, stamina: int, max_stamina: int) -> void:
+	var c := vitals_bar.on_vitals(hp, max_hp, stamina, max_stamina)
+	if c.thump:
+		sfx_hurt.play()
+		_hurt_at = Time.get_ticks_msec() / 1000.0
+
+
+## s2c_swing (v7): someone in view, maybe you, started a swing. Their body plays it: the
+## wind-up, the blow and the recovery, timed by the weapon's numbers and stretched to the
+## server's `seconds` so the blow lands on screen when the server lands it.
+func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float) -> void:
+	if not avatars.has(peer_id):
+		return
+	var a := Weapons.attack(weapon, kind)
+	if a.is_empty():
+		return
+	var total := float(a.windup) + float(a.active) + float(a.recovery)
+	var k := seconds / total if seconds > 0.0 and total > 0.0 else 1.0
+	(avatars[peer_id].anim as AvatarAnimator).swing(kind, float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
+	if peer_id == my_id:
+		_swing_until = _now() + (seconds if seconds > 0.0 else total)
+	# The whoosh comes with the blow, not the wind-up: the wind-up is the quiet telegraph.
+	var token := int(avatars[peer_id].get("swing_token", 0)) + 1
+	avatars[peer_id].swing_token = token
+	get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+
+
+## The blow's whoosh, unless a dodge cut that swing short since (its token moved on).
+func _swing_whoosh(peer_id: int, heavy: bool, token: int) -> void:
+	if avatars.has(peer_id) and int(avatars[peer_id].get("swing_token", 0)) == token:
+		_whoosh(peer_id, heavy)
+
+
+## s2c_dodge (v16): someone in view, maybe you, dodged. Their swing is cut short (no blow, no
+## whoosh for it) and the dash itself is a light rush of air; the move comes in the snapshots.
+## A refused dodge (seconds 0) says nothing: no words in a fight (owner direction 10).
+func _on_dodged(peer_id: int, _yaw: float, seconds: float, reason: String) -> void:
+	if reason != "" or seconds <= 0.0 or not avatars.has(peer_id):
+		return
+	avatars[peer_id].swing_token = int(avatars[peer_id].get("swing_token", 0)) + 1
+	(avatars[peer_id].anim as AvatarAnimator).cancel_swing()
+	if peer_id == my_id:
+		_swing_until = 0.0
+	_whoosh(peer_id, false)
+
+
+## The air moving as a blow comes through: yours flat, anyone else's from where they stand.
+func _whoosh(peer_id: int, heavy: bool) -> void:
+	if not avatars.has(peer_id):
+		return
+	var own := sfx_whoosh_heavy if heavy else sfx_whoosh_light
+	if peer_id == my_id:
+		own.play()
+		return
+	var node: Node3D = avatars[peer_id].node
+	if node == null or not is_instance_valid(node):
+		return
+	var p := node.get_node_or_null("Whoosh") as AudioStreamPlayer3D
+	if p == null:
+		p = AudioStreamPlayer3D.new()
+		p.name = "Whoosh"
+		p.unit_size = 3.0
+		p.max_distance = Footsteps.HEAR_RANGE
+		p.volume_db = -6.0
+		node.add_child(p)
+	p.stream = own.stream
+	p.play()
+
+
+## s2c_swing_hits: yours always (even [] for a whiff), others' only on a hit. Every grazer
+## struck flinches at once, a jolt of dust and a snort, before the next s2c_wildlife has it
+## bolt; your own connecting blow lands with a dull smack.
+func _on_swing_landed(peer_id: int, _kind: String, creature_ids: Array) -> void:
+	var now := _now()
+	for id in creature_ids:
+		if herd.has(int(id)):
+			grazers.bolt(int(id), herd, now)
+	if peer_id == my_id and not creature_ids.is_empty():
+		sfx_thwack.play()
+
+
+## s2c_attack_refused: "busy" is dropped quietly (a mashed button); being winded or tired
+## reddens the stamina bar with the nope, so the "no" points at the bar (no words mid-fight,
+## owner, 2026-11-25).
+func _on_attack_refused(_kind: String, reason: String) -> void:
+	if reason == "winded" or reason == "tired":
+		vitals_bar.flash_stamina()
+		sfx_nope.play()

@@ -3,7 +3,7 @@ class_name ChatCommands
 ## answers only the sender with a system message and never broadcasts the line itself.
 ## Pure functions, so they are unit tested without a running server.
 ##
-## Commands: /help, /time, /who, /bag, /gather, /craft. /gather and /craft change the world
+## Commands: /help, /time, /who, /bag, /gather, /craft (and hidden /hurt, /vitals, /lure, /gloam, /place, /kindle, /loot). /gather and /craft change the world
 ## or a pack, so the server handles them itself (see is_gather, is_craft); everything else
 ## is answered by run(). /craft is a debug and bot command only (owner direction: chat is
 ## for talking): it is never listed in HELP or patch notes. Players craft from a window at
@@ -27,6 +27,29 @@ const NOT_FOR_CHAT := "Chat is for talking. Press F1 for controls."
 const RAILWAY_VARS := ["RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT_ID",
 	"RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID", "RAILWAY_DEPLOYMENT_ID"]
 const WHO_MAX_NAMES := 20 ## cap the /who list so one line stays readable
+## Hidden dev and bot commands for health (Vitals), never listed in HELP: /hurt N hits you
+## for N, /vitals reads your bars. The server runs them (Server.vitals_command).
+const HURT_NAMES := ["hurt"]
+const VITALS_NAMES := ["vitals", "hp", "health"]
+## Hidden bot command for the first hunt: /lure lays the nearest grazer down in front of you
+## (Server.lure_command, Wildlife.lure).
+const LURE_NAMES := ["lure"]
+## Hidden bot command for the Gloam walker: /gloam raises one bound to you, /gloam status
+## (Server.gloam_command).
+const GLOAM_NAMES := ["gloam"]
+## Hidden dev and bot commands for placed campfires: /place campfire sets one down from your
+## pack (Server.place_request, what c2s_place will run), /kindle lights one for free and
+## /kindle status reads the nearest (Server.kindle_command).
+const PLACE_NAMES := ["place", "setdown"]
+const KINDLE_NAMES := ["kindle"]
+## Hidden bot command for workbenches: /bench sets one down in front of you through the real
+## path (Server.bench_command lends you the item for it).
+const BENCH_NAMES := ["bench"]
+## Hidden bot command for ruin loot: /loot searches the nearest loot spot at once, /loot refill
+## (Server.loot_command).
+const LOOT_NAMES := ["loot"]
+const HURT_MAX := 1000
+const HURT_DEFAULT := 10
 
 
 static func is_command(text: String) -> bool:
@@ -53,6 +76,59 @@ static func is_gather(text: String) -> bool:
 ## True for the retired /channel line (see CHANNEL_NAMES). Nothing runs it any more.
 static func is_channel(text: String) -> bool:
 	return is_command(text) and name_of(text) in CHANNEL_NAMES
+
+
+## True for the hidden /hurt dev command.
+static func is_hurt(text: String) -> bool:
+	return is_command(text) and name_of(text) in HURT_NAMES
+
+
+## True for the hidden /vitals dev command and its aliases.
+static func is_vitals(text: String) -> bool:
+	return is_command(text) and name_of(text) in VITALS_NAMES
+
+
+## The damage a /hurt line asks for: HURT_DEFAULT with no number, 0 for anything that is
+## not a whole number from 1 to HURT_MAX.
+static func hurt_amount(text: String) -> int:
+	var arg := argument(text)
+	if arg == "":
+		return HURT_DEFAULT
+	var word := arg.split(" ", false)[0]
+	if not word.is_valid_int():
+		return 0
+	var n := word.to_int()
+	return n if n >= 1 and n <= HURT_MAX else 0
+
+
+## True for the hidden /gloam bot command.
+static func is_gloam(text: String) -> bool:
+	return is_command(text) and name_of(text) in GLOAM_NAMES
+
+
+## True for the hidden /place dev command.
+static func is_place(text: String) -> bool:
+	return is_command(text) and name_of(text) in PLACE_NAMES
+
+
+## True for the hidden /loot bot command.
+static func is_loot(text: String) -> bool:
+	return is_command(text) and name_of(text) in LOOT_NAMES
+
+
+## True for the hidden /kindle bot command.
+static func is_kindle(text: String) -> bool:
+	return is_command(text) and name_of(text) in KINDLE_NAMES
+
+
+## True for the hidden /bench bot command.
+static func is_bench(text: String) -> bool:
+	return is_command(text) and name_of(text) in BENCH_NAMES
+
+
+## True for the hidden /lure bot command.
+static func is_lure(text: String) -> bool:
+	return is_command(text) and name_of(text) in LURE_NAMES
 
 
 ## True for /craft and its aliases, which the server runs against the sender's pack.
@@ -86,8 +162,7 @@ static func _truthy(v: String) -> bool:
 
 ## Returns the reply for a command line (already cleaned by Validation.clean_chat).
 ## ctx keys: "world_seconds" (float), "online" (Array of character names),
-## "inventory" (the sender's Inventory Dictionary) and "skills" (the sender's Skills XP).
-## /skills is a hidden dev and bot command, never listed in HELP or patch notes.
+## and "inventory" (the sender's Inventory Dictionary).
 static func run(text: String, ctx: Dictionary) -> String:
 	var words := text.substr(1).strip_edges().split(" ", false)
 	var cmd := words[0].to_lower() if words.size() > 0 else "help"
@@ -100,9 +175,6 @@ static func run(text: String, ctx: Dictionary) -> String:
 			return who_reply(ctx.get("online", []))
 		"bag", "pack", "inventory", "inv", "i":
 			return Inventory.describe(Inventory.normalize(ctx.get("inventory", {})))
-		"skills", "xp", "levels":
-			# Hidden dev/bot command (owner direction 1): players get a skills window.
-			return Skills.describe(Skills.normalize(ctx.get("skills", {})))
 	return "Unknown command /%s. Try /help." % cmd.substr(0, 20)
 
 

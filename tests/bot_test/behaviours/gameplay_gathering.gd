@@ -7,7 +7,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## login is enough. On the second login the pack must still hold what the server said was
 ## in it after the first gather, which checks gathered items are saved.
 ##
-## Ember-sap seeps are skipped: they only give at night and the bot test runs at any hour.
+## Only bare-hand wood is worked: stone needs a pickaxe the bots don't carry, and scrub's
+## plant fibre is spent by client_craft_window's torch presses, which would read as a loss.
+## A torch spends a pine wood too (a bot that looted fibre can make one after its gather), so
+## what the save must hold is the pack the server last sent before logout (s2c_inventory),
+## not the count in the gather reply: a craft the server made is spending, not a lost save.
 ## Nodes the server says are empty (s2c_nodes at login, s2c_node_state live) are skipped, and
 ## each next target is the nearest live one from where the bot stands, so a bot on the far
 ## side of spawn doesn't spend a 15 s login walking to nodes it already knows are spent.
@@ -47,6 +51,7 @@ func setup(net: Node) -> void:
 	net.system_message.connect(_on_system)
 	net.nodes_depleted.connect(_on_nodes_depleted)
 	net.node_state.connect(_on_node_state)
+	net.inventory_changed.connect(_on_inventory)
 
 
 func on_login(reconnect: bool, character: Dictionary) -> void:
@@ -60,8 +65,9 @@ func on_login(reconnect: bool, character: Dictionary) -> void:
 	# Nearest first from where we stand, starting a few nodes in so bots spread out.
 	var here := Vector3(character.x, character.y, character.z)
 	for n in ResourceNodes.near(here, SEARCH_RADIUS):
-		# Never a night-only seep, nor a tier-2 node (level 5; a new character is level 1).
-		if not ResourceNodes.kind_info(n.kind).get("night_only", false) and int(n.get("tier", 1)) == 1:
+		# Never a night-only seep, nor a tier-2 node (it needs a tool a new character lacks).
+		var info := ResourceNodes.kind_info(n.kind)
+		if not info.get("night_only", false) and not info.get("needs_tool", false) and n.kind != "scrub" and int(n.get("tier", 1)) == 1:
 			_targets.append(n.id)
 	if _targets.size() > 1:
 		_first = int(_targets[rng.randi_range(0, mini(SPREAD, _targets.size()) - 1)])
@@ -134,7 +140,7 @@ func _on_system(text: String) -> void:
 	_waiting = false
 	if text.begins_with("You gather"):
 		gathered += 1
-		var item := str(ResourceNodes.kind_info(ResourceNodes.get_by_id(_target).kind).item)
+		var item := str(ResourceNodes.info_by_id(_target).item)
 		var m := RegEx.create_from_string("\\((\\d+) in your pack\\)").search(text)
 		if m == null:
 			fail("gather reply without a pack count: %s" % text)
@@ -150,6 +156,14 @@ func _on_system(text: String) -> void:
 	else:
 		fail("unexpected gather reply: %s" % text)
 		_active = false
+
+
+## Every s2c_inventory: the server's own pack now. Items we gathered follow it down when the
+## server spends them (a torch press) and up when more arrive, so the reconnect check compares
+## the save with the last pack the server said we had.
+func _on_inventory(items: Dictionary) -> void:
+	for item in _reported:
+		_reported[item] = int(items.get(item, 0))
 
 
 func _on_nodes_depleted(ids: Array) -> void:

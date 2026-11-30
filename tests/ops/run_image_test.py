@@ -29,6 +29,7 @@ and the bot reaches the container. Needs docker, and `godot` on PATH for the bot
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -53,7 +54,8 @@ REQUIRED_FILES = (
     "/app/CHANGELOG.md",
 )
 REQUIRED_ENV = {"AIMMO_TRANSPORT": "websocket", "AIMMO_PORT": "7777",
-                "AIMMO_MIGRATIONS_DIR": "/app/db/migrations", "AIMMO_DATA_DIR": "/app/data"}
+                "AIMMO_MIGRATIONS_DIR": "/app/db/migrations", "AIMMO_DATA_DIR": "/app/data",
+                "MAX_PLAYERS": "8"}
 
 FAST_WATCHDOG = {
     "AIMMO_WATCHDOG_STARTUP": "120",
@@ -177,11 +179,19 @@ def scenario_contents(image: str, work: Path) -> list:
 
 def scenario_boots_plays_stops(image: str, work: Path) -> list:
     """One container for boots, plays and stops: booting it costs ~10-20 s each time."""
-    # The bots type /time, /who and /skills, which are dev commands: off by default since
+    # The bots type /time and /who, which are dev commands: off by default since
     # gameplay's chat gate (#139), so this one container switches them on the way an operator
     # would, with the env var (the image's CMD takes no flags). The frozen container keeps the
-    # image's default.
-    c = Container(image, work, "plays", extra_env={"AIMMO_DEV_COMMANDS": "1"})
+    # image's default. AIMMO_GLOAM=0 keeps the world quiet for the bots' scripted checks, as
+    # run_bot_test.py's --gloam=0 does: walkers rise on their own by default since 2026-11-25,
+    # and one grabbing a bot mid-check (15 health) failed gameplay_vitals' "/hurt 30 from full"
+    # (PR #228 CI).
+    # AIMMO_WORLD and AIMMO_WIPE empty: the bots' scripted behaviours (the meadow, the bench, the
+    # tier-2 ring) are written for Ashgrove, as in run_bot_test.py, so this container plays Ashgrove.
+    # The image's own default (the 3 km island with monthly wipes, 2026-11-26) is checked on the
+    # frozen container, which keeps the image's settings.
+    c = Container(image, work, "plays", extra_env={"AIMMO_DEV_COMMANDS": "1", "AIMMO_GLOAM": "0",
+                                                   "AIMMO_WORLD": "", "AIMMO_WIPE": ""})
     problems = []
     try:
         c.server_pid()
@@ -196,6 +206,8 @@ def scenario_boots_plays_stops(image: str, work: Path) -> list:
             problems.append(f"boots: the server did not report {want} storage ready")
         if "[server] dev commands: on (AIMMO_DEV_COMMANDS)" not in c.log():
             problems.append("boots: AIMMO_DEV_COMMANDS=1 did not switch the server's dev commands on")
+        if f"[server] player cap: {REQUIRED_ENV['MAX_PLAYERS']}" not in c.log():
+            problems.append("boots: the server did not pick up the image's MAX_PLAYERS cap")
 
         # plays: real bots from the bot test, run on the host against the container. Two, because
         # several behaviours (compass, avatars) need to see another player.
@@ -256,6 +268,12 @@ def scenario_frozen(image: str, work: Path) -> list:
         for line in c.log().splitlines():
             if line.startswith("[server] dev commands:"):
                 print(f"  frozen: image default {line[len('[server] '):]}")
+            if line.startswith("[server] world:") or line.startswith("[server] wipes:"):
+                print(f"  frozen: image default {line[len('[server] '):]}")
+        # gen 2 is the image's island; gen 3 (the island with hills, 2026-11-28) when the store
+        # already held a world and this boot rolled the next island (WorldWipe.roll).
+        if not re.search(r"\(gen [23]\)", c.log()) or "[server] wipes: monthly" not in c.log():
+            problems.append("the image's default world is not the island with monthly wipes")
         r = docker("exec", c.name, "bash", "-c", f"kill -STOP {pid}")
         if r.returncode != 0:
             return [f"frozen: could not freeze the server: {r.stderr.strip()}"]

@@ -45,20 +45,9 @@ signal nodes_depleted(depleted_ids: Array)
 signal node_state(node_id: int, depleted: bool)
 signal craft_result(recipe_id: String, ok: bool, text: String)
 
-# --- protocol v4, carried by Net/Play: skills and XP ---
-## At login: skill id -> total XP for every skill.
-signal skills_changed(skills: Dictionary)
-## You earned `gained` XP in `skill`, now `total_xp` (right after the gather/craft result).
-signal xp_gained(skill: String, gained: int, total_xp: int)
-## You reached `level` in `skill`; `unlocks` are the named unlocks reached ({level, name, text}).
-signal level_up(skill: String, level: int, unlocks: Array)
-## Another player in view (peer_id) reached `level` in `skill`: show the burst.
-signal level_up_seen(peer_id: int, skill: String, level: int)
-
 # --- protocol v5, carried by Net/Play: who is online, and getting home ---
-## Who is online, for the players panel: [{id, name, level}, ...] sorted by name, where
-## level is the total of every skill's level. Sent at login, when anyone joins or leaves,
-## and when anyone levels up.
+## Who is online, for the players panel: [{id, name}, ...] sorted by name. Sent at login and
+## when anyone joins or leaves. (Servers before 2026-11-26 also sent a total skill `level`.)
 signal roster_changed(entries: Array)
 ## A player asked to go back to Spawn Meadow (the Esc menu's "Return to Spawn Meadow").
 signal unstuck_requested(peer_id: int)
@@ -70,6 +59,62 @@ signal unstuck_result(ok: bool, text: String, wait_seconds: float)
 ## of [id, x, z, yaw, state_index] per creature (Wildlife.to_wire; y from Terrain.height, state
 ## names in Wildlife.STATES). An empty one means the last one just left your view.
 signal wildlife_changed(entries: PackedFloat32Array)
+
+# --- protocol v7, carried by Net/Play: health, stamina and the first swing ---
+## A player swings: kind "light" or "heavy", facing yaw.
+signal attack_requested(peer_id: int, kind: String, yaw: float)
+## Your health and stamina, whole points: at login and on every change.
+signal vitals_changed(hp: int, max_hp: int, stamina: int, max_stamina: int)
+## Someone in view (maybe you) started a swing of `seconds` with `weapon`.
+signal swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
+## That swing's blow landed on these grazer ids (empty: a whiff, sent only to the swinger).
+signal swing_landed(peer_id: int, kind: String, creature_ids: Array)
+## Your swing was refused: "busy", "winded", "tired", "dead" or "unknown".
+signal attack_refused(kind: String, reason: String)
+
+# --- protocol v8, carried by Net/Play: character customization ---
+## A player saved a new look (Appearance) from the character-creation window.
+signal look_requested(peer_id: int, look: Dictionary)
+## peer_id's look ({} = never chosen: draw them from their appearance seed).
+signal look_changed(peer_id: int, look: Dictionary)
+
+# --- protocol v9, carried by Net/Play: the world config, placed campfires ---
+## The world the server runs: {seed, size_m, gen_version} (WorldGen.config). Once, after login.
+signal world_config(config: Dictionary)
+## A player wants to set `item` (today "campfire") down in front of them.
+signal place_requested(peer_id: int, item: String)
+## The answer to that: ok, or why not (a Campfires.REFUSALS key) and the line to show.
+signal place_result(item: String, ok: bool, reason: String, text: String)
+## Every campfire burning: [id, x, y, z, seconds_left] per fire (Campfires.to_wire).
+signal campfires_changed(entries: PackedFloat32Array)
+
+# --- protocol v10, carried by Net/Play: the Gloam walkers ---
+## The walkers within GameConfig.VIEW_RANGE of you, about 5 times a second: a
+## PackedFloat32Array of [id, x, z, yaw, state_index, windup_left] per walker (Gloam.to_wire;
+## y from Terrain.height, state names in Gloam.STATES). windup_left is the seconds until a
+## raised grab closes ("grab" state), else 0. An empty one means the last one left your view.
+signal gloam_changed(entries: PackedFloat32Array)
+## peer_id's blow landed on these walker ids; `downed` are the ones it put down for good.
+signal gloam_struck(peer_id: int, kind: String, walker_ids: Array, downed: Array)
+# --- protocol v12, carried by Net/Play: survival needs ---
+## Your needs as whole numbers 0..100 (Needs.to_wire): {"hunger": 72, "thirst": 55} (thirst from v14); warmth
+## and rest join the same Dictionary later. At login and whenever a whole point changes.
+signal needs_changed(needs: Dictionary)
+# --- protocol v13, carried by Net/Play: the grid pack ---
+## peer_id moves one stack of their pack to (x, y), standing or turned (PackGrid.move).
+signal pack_move_requested(peer_id: int, item: String, index: int, x: int, y: int, turned: bool)
+## peer_id drops one stack of their pack (it is gone).
+signal pack_drop_requested(peer_id: int, item: String, index: int)
+## Your pack's layout (PackGrid places), sent with every s2c_inventory and after a move.
+signal pack_layout_changed(places: Array)
+# --- protocol v15, carried by Net/Play: workbenches players set down ---
+## Every workbench a player set down: [id, x, y, z, rot] per bench (Benches.to_wire).
+signal benches_changed(entries: PackedFloat32Array)
+# --- protocol v16, carried by Net/Play: the dodge ---
+## peer_id asks to dodge heading yaw (Dodge).
+signal dodge_requested(peer_id: int, yaw: float)
+## peer_id dodged heading yaw for seconds, or (to the dodger alone) was refused: seconds 0, reason.
+signal dodged(peer_id: int, yaw: float, seconds: float, reason: String)
 
 var last_ack_seq := -1
 var play: Node

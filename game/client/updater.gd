@@ -3,8 +3,9 @@ extends CanvasLayer
 ## Self-update at startup, so players install the game once and every launch plays the newest build.
 ##
 ## How it works: the release pipeline publishes, next to the zips, one game pack per platform
-## (`AiMMO-<platform>.pck`, everything except the Godot engine) and `update.json`:
-##   {"build": 57, "engine": "4.3-stable", "files": {"windows": {"name": "AiMMO-windows.pck",
+## (`ZombAi-<platform>.pck`, everything except the Godot engine; `AiMMO-` before build 2026-11-24)
+## and `update.json`, whose `name` is the file to fetch, so the pack name can change freely:
+##   {"build": 57, "engine": "4.3-stable", "files": {"windows": {"name": "ZombAi-windows.pck",
 ##    "size": 123, "sha256": "..."}, "linux": {...}, "macos": {...}}}
 ## On launch this screen fetches `update.json` from the latest release. If its build is newer than
 ## the one running, it downloads that platform's pack into `user://updates/` with a progress bar,
@@ -255,7 +256,7 @@ func _download(file: Dictionary, build: int) -> String:
 	var part := final_path + ".part"
 	if FileAccess.file_exists(final_path) and FileAccess.get_sha256(final_path) == file.sha256:
 		return final_path
-	_title.text = "Updating AiMMO"
+	_title.text = "Updating ZombAi"
 	_set_status("Downloading the newest world...", 0.0)
 	_http.timeout = 0.0
 	_http.download_file = part
@@ -330,7 +331,7 @@ func _cleanup_old(keep: String) -> void:
 
 
 func _ask_for_install() -> void:
-	_title.text = "A new AiMMO installer is out"
+	_title.text = "A new ZombAi installer is out"
 	_set_status("This update needs a fresh install, just this once.", -1.0)
 	_detail.text = "Download the new version from the page that opens, then play from it."
 	var page := Button.new()
@@ -370,7 +371,7 @@ func _build_ui() -> void:
 	center.add_child(box)
 
 	_title = Label.new()
-	_title.text = "AiMMO · Ashgrove"
+	_title.text = "ZombAi · Ashgrove"
 	_title.add_theme_font_size_override("font_size", 30)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_title)

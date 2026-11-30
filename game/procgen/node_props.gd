@@ -1,7 +1,8 @@
 class_name NodeProps
-## The props players gather from: an ember ash, a pine, a stone outcrop and an ember-sap
-## seep at every position in ResourceNodes.all(), each with a "depleted" look (a stump,
-## rubble, a dried-out seep) for when gathering empties it.
+## The props players gather from: an ash, a pine, a stone outcrop and a patch of scrub at
+## every position in ResourceNodes.all(), each with a "depleted" look (a stump, rubble, a
+## picked-over patch) for when gathering empties it. The scrub stands where the glowing
+## ember-sap seeps stood until the grounded-tools pass (owner direction, 2026-11-26: no magic).
 ##
 ## Resource nodes are drawn bigger and brighter than the decorative trees and rocks from
 ## Props.scatter, so players can tell at a glance what can be gathered.
@@ -21,7 +22,10 @@ class_name NodeProps
 ## `put_xform`), and a chunk whose parts are all hidden (a stump chunk while nothing is felled)
 ## is hidden as a whole, so it costs no draw call and no triangles.
 
-const LAYERS := ["NodeTrunks", "NodeAshCrowns", "NodePineTiers", "NodeStones", "NodeSapPools", "NodeStumps", "NodeDetail", "NodeVeins"]
+const LAYERS := ["NodeTrunks", "NodeAshCrowns", "NodePineTiers", "NodeStones", "NodeSapPools", "NodeStumps", "NodeDetail", "NodeVeins", "NodeBoxes"]
+## Planks and boards (the beach's washed-up crates, 2026-11-26): a box mesh on the bark
+## material that casts a shadow and is seen as far as the stones (the detail layer is neither).
+const BOX_LAYER := "NodeBoxes"
 const GLOW_LAYER := "NodeSapPools" ## drawn with a warm emissive material
 ## Small boxes that only matter up close, behind the action camera's shoulder: root flares
 ## and bark ridges on trees and stumps, quartz studs along the outcrop's seam. Shadowless.
@@ -33,21 +37,34 @@ const DETAIL_LAYER := "NodeDetail"
 ## beat with the valley's heartbeat. Richer tiers (node "tier", default 1) get more cracks.
 const VEIN_LAYER := "NodeVeins"
 const VEIN := Color(0.95, 0.65, 0.26, 0.0) ## alpha 0: all vein (Emberlight glow reads 1 - alpha)
-const VEIN_CRACKS := {"ash": 3, "pine": 2, "stone": 2, "ember_sap": 3} ## at tier 1
+const VEIN_CRACKS := {"ash": 3, "pine": 2, "stone": 2, "scrub": 0} ## at tier 1; scrub is plain growth
 const MAX_VEIN_PARTS := 10 ## NodeFx's glow shell holds 10 parts per layer
 
+## Seep light (retired with the seeps, 2026-11-26: the scrub that replaced them throws no
+## light, so SEEP_LIGHTS is built empty; kept so Lamps and old callers find the node). It was:
+## each live ember-sap seep threw a small warm pool on its rim stones and the
+## ground round it at night, like a banked fire, so it reads as a light in the dark and not
+## only a glowing sticker. One shadowless OmniLight per seep (no draw call in Forward+);
+## `Lamps.apply_glow` sets its energy from the night glow and `Lamps.flicker_lights` swells it
+## with the heartbeat. Far seeps fade out (distance fade) so they cost nothing off in the hills.
+const SEEP_LIGHTS := "SeepLights"
+const LIT_KINDS: Array[String] = [] ## node kinds that get a seep light: none since the seeps went
+const SEEP_LIGHT_HEIGHT := 0.7 ## m above the seep's ground: just over the shards
+const SEEP_LIGHT_RANGE := 6.0
+const SEEP_LIGHT_ENERGY := 1.6 ## at full night
+const SEEP_LIGHT_FADE := 45.0 ## m from the camera where a seep's light starts fading out
+const SEEP_LIGHT_COLOR := SAP_GLOW ## the sap's own hot orange: redder than a lantern flame
+
 ## Colours. Live nodes are lifted above the decoration palette so they stand out.
-const ASH_NODE_LEAF := Color(0.93, 0.50, 0.24)
-const PINE_NODE := Color(0.18, 0.52, 0.33)
-const STONE_NODE := Color(0.62, 0.60, 0.57)
+const ASH_NODE_LEAF := Color(0.70, 0.36, 0.18) ## a touch hotter than the scatter ash, so a gatherable reads
+const PINE_NODE := Color(0.17, 0.31, 0.23)
+const STONE_NODE := Color(0.54, 0.52, 0.49)
 const STONE_VEIN := Color(0.80, 0.76, 0.66) ## a pale quartz seam: "this rock is worth hitting"
 const SAP_GLOW := Color(1.0, 0.55, 0.18)
-const SAP_RIM := Color(0.30, 0.24, 0.20)
-const SAP_DRY := Color(0.22, 0.19, 0.17)
 const STUMP_CUT := Color(0.74, 0.60, 0.42) ## the pale cut face on top of a stump
 const SEAM_STUD := Color(0.84, 0.80, 0.70) ## quartz studs along the outcrop's seam
 
-## Tier 2 (node "tier" 2, gameplay's level-gated nodes: Felling 5 and Quarrying 5). Each is
+## Tier 2 (node "tier" 2, gated by tools: an axe or a pickaxe). Each is
 ## built to be a landmark seen from the meadow: an old ember ash is taller and wider than any
 ## tree around it, gnarled boughs, a brighter gold crown and glowing ember pods hanging under
 ## it (the sap glow, so it shines at night and beats with the heartbeat); a rich stone seam is
@@ -71,9 +88,14 @@ const SOLID_COLUMNS := {
 	"ash": [[0.8, 0.0, 0.4], [0.42, 0.0, 2.0], [1.45, 2.0, 2.5], [1.92, 2.5, 5.0], [1.6, 5.0, 5.55]],
 	"pine": [[0.8, 0.0, 0.4], [0.42, 0.0, 1.15], [1.62, 1.15, 2.2], [1.3, 2.2, 3.25], [0.98, 3.25, 4.3], [0.66, 4.3, 6.8]],
 	"stone": [[1.95, 0.0, 0.85], [1.15, 0.85, 1.56]],
-	"ember_sap": [[1.3, 0.0, 0.45], [0.42, 0.45, 1.32]],
+	"scrub": [[1.35, 0.0, 1.15]],
 	"ash:2": [[1.15, 0.0, 0.25], [0.62, 0.0, 2.65], [3.05, 2.65, 5.1], [1.8, 5.1, 6.2], [1.25, 6.2, 7.1]],
 	"stone:2": [[2.4, 0.0, 0.9], [1.65, 0.9, 1.75], [0.8, 1.75, 2.9]],
+	# The starting beaches' pickings (BeachGen), low things on the sand.
+	"driftwood": [[1.75, 0.0, 0.62]],
+	"beach_stones": [[0.95, 0.0, 0.45]],
+	"kelp": [[1.25, 0.0, 0.42]],
+	"wreck_crate": [[1.05, 0.0, 1.0]],
 }
 
 ## A collapsed basis hides a MultiMesh instance without resizing the MultiMesh.
@@ -90,11 +112,12 @@ const HIDDEN := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 const CHUNK_SIZES := {
 	"NodeTrunks": 0.0, "NodeAshCrowns": 0.0, "NodePineTiers": 0.0, GLOW_LAYER: 0.0,
 	"NodeStones": 256.0, "NodeStumps": 256.0, VEIN_LAYER: 128.0, DETAIL_LAYER: 128.0,
+	BOX_LAYER: 256.0,
 }
 ## Draw distance per chunked layer, metres (a whole layer has none). Stones and stumps go as
 ## far as the big boulders and a bit more; the close-up layers (root flares, bark ridges,
 ## studs, flecks, 4-6 cm ember cracks) only as far as anyone can make them out.
-const RANGES := {"NodeStones": 220.0, "NodeStumps": 220.0, VEIN_LAYER: 110.0, DETAIL_LAYER: 60.0}
+const RANGES := {"NodeStones": 220.0, "NodeStumps": 220.0, VEIN_LAYER: 110.0, DETAIL_LAYER: 60.0, BOX_LAYER: 220.0}
 
 
 ## Every part of one node's prop, in world space, as an Array of
@@ -155,27 +178,33 @@ static func parts(node: Dictionary, depleted: bool = false) -> Array:
 				put.call("NodeStones", Vector3(1.2, 0.3, 0.5), Vector3(1.2, 1.0, 1.0), STONE_NODE.darkened(0.08), 0.9)
 				put.call("NodeStones", Vector3(-1.0, 0.25, 0.7), Vector3(0.95, 0.8, 0.9), STONE_NODE.darkened(0.04 + rng.randf() * 0.06), 2.1)
 				put.call("NodeStones", Vector3(0.2, 1.35, -0.3), Vector3(1.0, 0.35, 0.6), STONE_VEIN, 0.4)
-		"ember_sap":
-			# A ring of dark stones around a shallow pool. Live, the pool glows ember orange and
-			# a few glowing shards poke up so the seep reads from a distance (and at night).
-			for i in 5:
-				var a := TAU * i / 5.0 + rng.randf() * 0.4
-				rim_angles.append(a)
-				put.call("NodeStones", Vector3(cos(a) * 0.95, 0.15, sin(a) * 0.95), Vector3(0.6, 0.5, 0.55), SAP_RIM, a)
+		"scrub":
+			# A low patch of scrub (nettle, flax and bramble gone wild): three squat olive
+			# mounds and a stand of stems, some dead and tawny. Picked over: flattened dry
+			# stalks and a few stubs.
 			if depleted:
-				put.call("NodeStumps", Vector3(0, 0.05, 0), Vector3(2.0, 0.1, 2.0), SAP_DRY)
+				put.call("NodeStumps", Vector3(0, 0.05, 0), Vector3(2.4, 0.1, 2.4), Palette.SCRUB_DRY.darkened(0.15))
 			else:
-				put.call("NodeSapPools", Vector3(0, 0.2, 0), Vector3(1.4, 0.3, 1.4), SAP_GLOW)
 				for i in 3:
-					var a := TAU * i / 3.0 + rng.randf() * 0.8
-					var tall := 0.8 + rng.randf() * 0.5
-					put.call("NodeSapPools", Vector3(cos(a) * 0.3, tall * 0.5, sin(a) * 0.3), Vector3(0.18, tall, 0.18), SAP_GLOW.lightened(0.15), a)
+					var a := TAU * i / 3.0 + rng.randf() * 0.7
+					var w := 0.40 + rng.randf() * 0.10
+					var h := 0.30 + rng.randf() * 0.08
+					put.call("NodePineTiers", Vector3(cos(a) * 0.42, h * 1.25, sin(a) * 0.42), Vector3(w, h, w),
+						Palette.SCRUB_LEAF.lightened(rng.randf() * 0.08), a)
+	match "" if look_tier >= 2 else node.kind:
+		"driftwood", "beach_stones", "kelp", "wreck_crate":
+			var put_any := func(layer: String, local_basis: Basis, local_pos: Vector3, size: Vector3, color: Color) -> void:
+				var b := turn * local_basis * Basis.from_scale(size * s)
+				out.append({"layer": layer, "xform": Transform3D(b, origin + turn * (local_pos * s)), "color": color})
+			_beach_pickings(put, put_any, put_detail, rng, str(node.kind), depleted)
 	match "" if look_tier >= 2 else node.kind:
 		"ash", "pine":
 			var bark: Color = Palette.TRUNK if node.kind == "ash" else Palette.TRUNK.darkened(0.2)
 			_roots(put_detail, drng, bark)
 			if not depleted:
 				_bark_ridges(put_detail, drng, bark, node.kind == "ash")
+		"scrub":
+			_scrub_stems(put_detail, drng, depleted)
 		"stone":
 			if not depleted:
 				_seam_studs(put_detail, drng, node.rot)
@@ -188,6 +217,75 @@ static func parts(node: Dictionary, depleted: bool = false) -> Array:
 			out.append({"layer": VEIN_LAYER, "xform": Transform3D(b, origin + turn * (local_pos * s)), "color": VEIN})
 		_veins(put_vein, vrng, str(node.kind), node.rot, vein_cracks(str(node.kind), int(node.get("tier", 1))), rim_angles, look_tier)
 	return out
+
+
+## The stems of a scrub patch: upright fibre stalks leaning out from the middle, a third of
+## them dead and tawny; picked over, a few short stubs.
+static func _scrub_stems(put_detail: Callable, drng: RandomNumberGenerator, depleted: bool) -> void:
+	var n := 3 if depleted else 6
+	for i in n:
+		var a := TAU * i / float(n) + drng.randf_range(-0.3, 0.3)
+		var r := drng.randf_range(0.1, 0.75)
+		var tall := drng.randf_range(0.12, 0.2) if depleted else drng.randf_range(0.55, 0.95)
+		var lean := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, drng.randf_range(0.05, 0.3))
+		var col: Color = Palette.SCRUB_DRY if (depleted or i % 3 == 0) else Palette.FIBRE.darkened(0.1)
+		put_detail.call(lean, Vector3(cos(a) * r, tall * 0.5, sin(a) * r), Vector3(0.045, tall, 0.045), col)
+
+
+## The starting beaches' pickings (BeachGen), low and readable on the sand from the landing:
+## a bleached driftwood log with a forked branch, a little heap of sea-rounded stones, a dark
+## tangle of kelp, a washed-up crate with a broken lid. Picked over: a splinter or two, a dent
+## in the sand, a wet stain, the crate's smashed boards.
+static func _beach_pickings(put: Callable, put_b: Callable, put_detail: Callable, rng: RandomNumberGenerator, kind: String, depleted: bool) -> void:
+	var lay_down := Basis(Vector3.BACK, PI * 0.5) # a trunk mesh on its side, along local X
+	match kind:
+		"driftwood":
+			if depleted:
+				for i in 3:
+					var a := rng.randf() * TAU
+					put_detail.call(Basis(Vector3.UP, a), Vector3(cos(a) * 0.6, 0.03, sin(a) * 0.6), Vector3(0.5, 0.05, 0.06), Palette.DRIFTWOOD.darkened(0.1))
+			else:
+				var bend := rng.randf_range(-0.25, 0.25)
+				put_b.call("NodeTrunks", lay_down, Vector3(0, 0.26, 0), Vector3(0.62, 1.05, 0.62), Palette.DRIFTWOOD)
+				put_b.call("NodeTrunks", Basis(Vector3.UP, 0.9 + bend) * lay_down, Vector3(0.5, 0.2, 0.35), Vector3(0.34, 0.45, 0.34), Palette.DRIFTWOOD.darkened(0.06))
+				put_detail.call(Basis(Vector3.UP, 0.3), Vector3(-1.3, 0.24, 0.05), Vector3(0.12, 0.2, 0.12), Palette.DRIFTWOOD.lightened(0.05))
+		"beach_stones":
+			var n := 2 if depleted else 5
+			for i in n:
+				var a := TAU * i / float(n) + rng.randf() * 0.8
+				var r := 0.0 if i == 0 else rng.randf_range(0.35, 0.6)
+				var w := rng.randf_range(0.42, 0.62) * (0.6 if depleted else 1.0)
+				put.call("NodeStones", Vector3(cos(a) * r, w * 0.3, sin(a) * r), Vector3(w, w * 0.62, w * 0.85),
+					Palette.PEBBLE.lightened(rng.randf() * 0.12) if i % 2 == 0 else Palette.PEBBLE.darkened(rng.randf() * 0.12), a)
+		"kelp":
+			if depleted:
+				put.call("NodeStumps", Vector3(0, 0.01, 0), Vector3(2.2, 0.02, 1.6), Palette.WET_SAND.darkened(0.12))
+			else:
+				for i in 3:
+					var a := TAU * i / 3.0 + rng.randf() * 0.9
+					var w := rng.randf_range(0.8, 1.1)
+					put.call("NodeStones", Vector3(cos(a) * 0.45, 0.1, sin(a) * 0.45), Vector3(w * 1.3, 0.34, w * 0.8),
+						Palette.KELP.lightened(rng.randf() * 0.06), a)
+				for i in 5:
+					var a := rng.randf() * TAU
+					put_detail.call(Basis(Vector3.UP, a) * Basis(Vector3.FORWARD, 0.15), Vector3(cos(a) * 0.7, 0.1, sin(a) * 0.7), Vector3(0.9, 0.04, 0.1), Palette.KELP.darkened(0.15))
+		"wreck_crate":
+			if depleted:
+				for i in 4:
+					var a := rng.randf() * TAU
+					var r := rng.randf_range(0.15, 0.5)
+					put.call(BOX_LAYER, Vector3(cos(a) * r, 0.03, sin(a) * r), Vector3(0.9, 0.05, 0.22), Palette.PLANK.darkened(rng.randf() * 0.15), a)
+			else:
+				var tilt := rng.randf_range(-0.08, 0.08)
+				put.call(BOX_LAYER, Vector3(0, 0.38, 0), Vector3(1.1, 0.76, 0.8), Palette.PLANK, tilt)
+				# Plank seams and corner battens, darker; the lid half stove in.
+				for y in [0.2, 0.55]:
+					put.call(BOX_LAYER, Vector3(0, y, 0), Vector3(1.14, 0.05, 0.84), Palette.PLANK.darkened(0.22), tilt)
+				put.call(BOX_LAYER, Vector3(0.18, 0.8, 0.1), Vector3(0.75, 0.06, 0.35), Palette.PLANK.lightened(0.04), tilt + 0.25)
+				put_detail.call(Basis(Vector3.UP, tilt), Vector3(-0.5, 0.4, 0.38), Vector3(0.04, 0.6, 0.04), Palette.IRON_RUST)
+				put_detail.call(Basis(Vector3.UP, tilt), Vector3(0.5, 0.4, 0.38), Vector3(0.04, 0.6, 0.04), Palette.IRON_RUST)
+				# A tail of rope out of the broken lid.
+				put_detail.call(Basis(Vector3.UP, 0.6) * Basis(Vector3.FORWARD, 0.5), Vector3(-0.25, 0.82, -0.1), Vector3(0.5, 0.05, 0.05), Palette.ROPE)
 
 
 ## A node's tier: 1 unless its data says more. Only ash and stone have a tier-2 look so far
@@ -289,6 +387,8 @@ static func trunk_radius(y: float, tier: int = 1) -> float:
 
 ## How many ember cracks a live node of `kind` and `tier` shows: richer tiers glow more.
 static func vein_cracks(kind: String, tier: int = 1) -> int:
+	if int(VEIN_CRACKS.get(kind, 0)) <= 0:
+		return 0 # plain growth (scrub) never glows, at any tier
 	return VEIN_CRACKS.get(kind, 0) + maxi(tier - 1, 0)
 
 
@@ -336,29 +436,6 @@ static func _veins(put_vein: Callable, rng: RandomNumberGenerator, kind: String,
 					var normal := Vector3(d.x / half.x, d.y / half.y, d.z / half.z).normalized()
 					pts.append([unturn * surf + Vector3(0, cy, 0), unturn * normal])
 				budget -= _crack(put_vein, pts, 0.06, 0.035)
-		"ember_sap":
-			# A crack over the top of some rim stones, running in towards the glowing pool.
-			# Each rim stone is a world-axis ellipsoid, half sizes (0.3, 0.25, 0.275).
-			var half := Vector3(0.3, 0.25, 0.275)
-			var unturn := Basis(Vector3.UP, -rot)
-			for c in mini(cracks, rim_angles.size()):
-				if budget < 2:
-					break
-				var a: float = rim_angles[(c * 2) % rim_angles.size()]
-				var centre := Vector3(cos(a) * 0.95, 0.15, sin(a) * 0.95)
-				var inward := -(Basis(Vector3.UP, rot) * Vector3(cos(a), 0.0, sin(a))) # towards the pool, world axes
-				var base_phi := atan2(inward.x, inward.z)
-				var pts: Array = []
-				for k in 3:
-					var ph := base_phi + PI + lerpf(-0.6, 0.6, k / 2.0) * 0.5 + rng.randf_range(-0.1, 0.1)
-					var th: float = [0.55, 1.2, 0.55][k] + rng.randf_range(-0.05, 0.05)
-					if k == 2:
-						ph = base_phi + rng.randf_range(-0.2, 0.2) # down the pool side
-					var d := Vector3(sin(ph) * cos(th), sin(th), cos(ph) * cos(th))
-					var surf := Vector3(half.x * d.x, half.y * d.y, half.z * d.z)
-					var normal := Vector3(d.x / half.x, d.y / half.y, d.z / half.z).normalized()
-					pts.append([unturn * surf + centre, unturn * normal])
-				budget -= _crack(put_vein, pts, 0.04, 0.025)
 
 
 ## One crack: a thin box between each pair of neighbouring surface points ([point, normal],
@@ -497,7 +574,36 @@ static func build(nodes: Array = []) -> Node3D:
 	var fx := NodeFx.new()
 	root.add_child(fx)
 	fx.setup(root, meshes)
+	root.add_child(_seep_lights(nodes))
 	return root
+
+
+## One unlit OmniLight per ember-sap seep, named "Seep<id>", for `Lamps.apply_glow` to light.
+static func _seep_lights(nodes: Array) -> Node3D:
+	var lights := Node3D.new()
+	lights.name = SEEP_LIGHTS
+	for n in nodes:
+		if not LIT_KINDS.has(str(n.kind)):
+			continue
+		var omni := OmniLight3D.new()
+		omni.name = "Seep%d" % n.id
+		omni.position = (n.pos as Vector3) + Vector3.UP * SEEP_LIGHT_HEIGHT
+		omni.light_color = SEEP_LIGHT_COLOR
+		omni.light_energy = 0.0
+		omni.omni_range = SEEP_LIGHT_RANGE
+		omni.omni_attenuation = 1.8
+		omni.shadow_enabled = false
+		omni.distance_fade_enabled = true
+		omni.distance_fade_begin = SEEP_LIGHT_FADE
+		omni.distance_fade_length = 15.0
+		omni.visible = false
+		lights.add_child(omni)
+	return lights
+
+
+## The light over seep `id`, or null (not a seep, or a world built without lights).
+static func seep_light(root: Node, id: int) -> OmniLight3D:
+	return root.get_node_or_null("%s/Seep%d" % [SEEP_LIGHTS, id]) as OmniLight3D if root else null
 
 
 ## The chunk key of a world position for `layer`: Chunks' grid shifted by half a chunk, so
@@ -523,9 +629,9 @@ static func chunk_size(layer: String) -> float:
 
 ## A layer's chunks' visibility_range_end: its range plus half a chunk diagonal, so a part at
 ## a chunk's corner is still drawn out to the layer's range (as `Chunks.cut_of`). 0 = no limit.
-static func cut_of(layer: String) -> float:
-	var r: float = RANGES.get(layer, 0.0)
-	return 0.0 if r <= 0.0 or chunk_size(layer) <= 0.0 else r + chunk_size(layer) * 0.7072
+## `scale` is the Graphics range scale (`Chunks.range_scale`: 0.5 on Low).
+static func cut_of(layer: String, scale: float = 1.0) -> float:
+	return Chunks.cut_for(RANGES.get(layer, 0.0), chunk_size(layer), scale)
 
 
 ## Layer `l` as a Node3D of chunk MultiMeshes. Parts go in the chunk of their node's position,
@@ -550,7 +656,8 @@ static func _chunked(l: String, mesh: Mesh, lay: Dictionary, where: Array) -> No
 	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
 	var layer_node := Node3D.new()
 	layer_node.name = l
-	var vis := cut_of(l)
+	var r: float = RANGES.get(l, 0.0)
+	var scale := Chunks.quality_range_scale()
 	for k in keys:
 		var at := chunk_centre(l, k)
 		var idx: Array = by_chunk[k]
@@ -560,8 +667,7 @@ static func _chunked(l: String, mesh: Mesh, lay: Dictionary, where: Array) -> No
 			inst.append([Transform3D(t.basis, t.origin - at), all[i][1]])
 		var mmi := _multimesh("c%d_%d" % [k.x, k.y], mesh, inst, l)
 		mmi.position = at
-		if vis > 0.0:
-			mmi.visibility_range_end = vis
+		Chunks.set_range(mmi, r, chunk_size(l), scale)
 		mmi.set_meta("shown", idx.size())
 		layer_node.add_child(mmi)
 		for j in idx.size():
@@ -613,6 +719,11 @@ static func set_depleted(root: Node3D, id: int, depleted: bool) -> bool:
 		fx.refresh(id)
 	# A felled ash or dry seep stops breathing sparks (if it glows ember, you can use it).
 	Motes.set_dark(root.get_parent(), id, depleted)
+	# ...and a dried-out seep goes dark: no light without the glow.
+	var omni := seep_light(root, id)
+	if omni:
+		omni.set_meta("dry", depleted)
+		omni.visible = not depleted and float(omni.get_meta("steady_energy", 0.0)) > 0.0
 	return true
 
 
@@ -631,8 +742,8 @@ static func highlighted(root: Node3D) -> int:
 
 
 ## One gather's reaction on node `id`: an ash or pine shudders and sheds a few leaves or
-## needles, an outcrop jolts and throws stone chips, a seep's pool swells and splashes
-## glowing droplets. Call it once per gather result (for anyone's gather nearby). Returns
+## needles, an outcrop jolts and throws stone chips, a scrub patch shakes and sheds a few
+## stalks. Call it once per gather result (for anyone's gather nearby). Returns
 ## false for an unknown id.
 static func play_hit(root: Node3D, id: int) -> bool:
 	var fx := root.get_node_or_null("Fx") as NodeFx
@@ -710,11 +821,13 @@ static func _meshes() -> Dictionary:
 		"NodeStumps": Emberlight.bake(stump, 0.35),
 		DETAIL_LAYER: Emberlight.bake(detail, 0.25),
 		VEIN_LAYER: vein,
+		BOX_LAYER: Emberlight.bake(BoxMesh.new(), 0.3),
 	}
 
 
 ## Which shared Emberlight material each node layer uses (docs/art_bible.md, section 7):
-## bark, stone and stumps share `solid` with the scatter forest; pine tiers share its
+## trunks and stumps share the painted bark material, stones the painted stone, with the scatter
+## forest; pine tiers share its
 ## `foliage`; node ash leaves have their own named foliage material (they glow brighter at
 ## night than the decorative ones, from one number in Lamps.apply_glow); the sap pools a
 ## named glow material (a whole-surface glow, swelling with the heartbeat); veins the plain
@@ -744,6 +857,10 @@ static func layer_material(layer: String) -> ShaderMaterial:
 			# the beat rather than clipping to white in the noon sun.
 			vein.set_shader_parameter("vein_energy", 1.4)
 			return vein
+		"NodeTrunks", "NodeStumps", BOX_LAYER:
+			return Emberlight.painted("bark")
+		"NodeStones":
+			return Emberlight.painted("stone")
 		_:
 			return Emberlight.material("solid")
 

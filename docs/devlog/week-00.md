@@ -1,4 +1,50 @@
-# Week 00 devlog: First Steps
+# Week 00 devlog: Washed Ashore (provisionally "First Steps")
+
+## Weekly review, Friday 2026-11-27: "Washed Ashore"
+
+Week 00 ran 20 to 26 Nov and closed with about 250 merged PRs (client 47, world 49,
+gameplay 39, qa 38 tagged, plus the owner's threads and the integrator). The headline,
+renamed from the provisional "First Steps", is **Washed Ashore**: the most player-visible
+change is that the official world is now a generated 3 km island you wash up on.
+
+**What shipped, by area**
+- **World:** kingdom generator v1, then the island (generator v2, monthly wipe, beach
+  landings), beach landmarks and pickings, palms and dunes (owner #241, #247, #253), the
+  burned farmstead (#244), carved held tools (#249), flora in half the time (#256).
+- **Gameplay:** the 8-player cap, walkers on the wire (#226), the grounded wood-and-stone kit,
+  bandages, hunger and cooking (owner #245), the grid pack (owner #250), ruin loot (owner #251).
+- **Client:** the attack key (#225), the walker on screen, a clean fight, the carved
+  survivors and character creation, campfires on B (#243), the map on M (owner #246), the
+  Satchel windows (owner #248), "Washing ashore" cover while the island loads.
+- **QA:** fun metrics that hear swings and the pack, the first-night bot run (#235), the
+  red-main fix for the grid pack (#254).
+
+**Fun check.** Main's last bot test (78684c2, green): first reward in a median 8.8 s (worst
+9.6 s), 8.25 rewards a minute, server answers in 0.14 s. A fresh character's first minute is
+far better than last Friday's: there was nothing to do then, now the beach pays out in seconds.
+Most fun thing added: the beach start into the first ruin (wake, scavenge, see the chimney,
+walk to it, rummage). Most boring or slow thing left: **washing ashore takes about 6 s**, on
+every join; it is now the top of client's backlog. Close behind: the longest gap between
+rewards is a median 39 s (worst 61 s), and `loops_completed` is still 0 in the bot run,
+because CI bots play Ashgrove, not the island (qa's island phase is third in its backlog).
+
+**Didn't work / known bugs**
+- `main` went red twice on 27 Nov (13ae8d1: two owner PRs that each passed alone; a804f7c),
+  green again by the next commit both times. Merges from parallel owner threads are the usual cause.
+- A knock-down costs nothing, so a walker is never a real risk; there is no night-round loop
+  yet. Added "a knock-down costs something" to gameplay, right after "the walker is a real threat".
+- The HUD still says "Ashgrove" on the island. One workbench at the world's spawn point.
+- The live server can't be reached from the review's sandbox, so its health was judged from
+  main's green CI and Railway's wait-for-CI deploy rule, not a live check.
+
+**Budget.** The builder opened 7 of 21 PRs in the budget week that began Wednesday 25 Nov.
+
+**Notes for Week 01**
+- The first wipe is Thursday 3 Dec at 19:00 UTC. Nothing should touch the wipe path
+  that day without the restart-and-wipe bot test (qa's fourth item).
+- Phase 1's two open done-when items are the 3 s build and the island in CI; finish them
+  before more beach polish.
+- PRs #252 (thirst) and #165 (Windows signing) are the owner's and stay theirs.
 
 ## Plan
 Week 0 is the foundation every later week builds on. The headline feature is "a shared world you can walk around in", which needs every layer to exist and be tested:
@@ -166,3 +212,25 @@ Merged #37 (qa save-compat checks packs), #38 (director: how gathering feels), #
 - Open, all in CI with auto-merge on, no conflicts, all pass review: #160 (world: grazer models, procgen only), #161 (client: grazers on screen with a placeholder figure until world's model lands; edits `sfx.gd`, client-owned; night draw calls 292 of a 300 ceiling, worth watching when #160's model is swapped in), #162 (qa: bots prove a craft succeeds; edits client bot behaviours, which sit in qa's `tests/` paths).
 - Folded eight fragments (13 lines) into Week 00 (8 waiting, over the threshold of 6). `python3 tools/changelog_lint.py` passes.
 - playtest.md has no reports. Backlogs: world 32, gameplay 20, client 64, qa 39 open items, so no refill.
+
+## Integrator, 2026-11-24 03:30 UTC
+- Health: `main` green through #170 (`82ad0db`); #164 (`bbc5309`) landed during this run and its main CI is running. #162's main run (`d9927b3`) went red at 01:57 on the levelled fun gate; #166 (`f7e6e9f`) was green again and #168 made that gate steadier. Railway: #166's deploy `success` (02:35). #168 and #160's main runs were cancelled by the next push, so their deploys show `failure` (waited on a cancelled CI), expected. #167's deploy (`caddc07f`) shows `failure` at 02:42 while its CI was still queued (it only started at 02:43); #170's deploy (`82ad0db`) carries #167's server change too and was still `in_progress` when I opened this PR, about 12 minutes after its CI passed. Next run: confirm it finished `success`, and if Railway is stuck, the live server is still #166's build (protocol v6, same as main).
+- Reviewed what merged since the 01:30 run, oldest first: #161 (client: grazers on screen), #162 (qa: craft haul proven every release), #166 (client: intro trimmed and sharp), #160 (world: grazer models), #168 (qa: steady levelled gate, fun trend verdict), #167 (gameplay: spear and maul rules, pure functions), #170 (client: footsteps), #164 (gameplay: health and stamina on the server, not saved, `s2c_vitals` waits for the next bump). All landed on a green Test check, stay in owned paths (other streams' backlogs touched only under "Requests from other streams"), no migrations, no secrets, each with a true "Why it's more fun" line. #166 replaces the intro video and adds a 720p encode of the same owner-supplied clip (`budda_games_intro_720.ogv`); that is the owner's studio-intro exception (design bible, "Studio intro"), asked for by the owner in the project thread, so accepted, but it is now two files of one clip, not one: nothing else may use the exception. No reverts.
+- Open: #172 (client: grazers' real model) and #173 (world: lantern flicker) both went red on the bot test from flakes unrelated to their diffs: #172 on `gameplay_wildlife` ("grazer 3 bolted but no herd-mate went with it"; #172 only touches client drawing code), #173 on the levelled fun gate (5 of 6 bots; #173 only touches lamp visuals). Re-ran both failed jobs; auto-merge is on for both and both pass review. If either flake repeats, gameplay owns the wildlife bolt check and qa owns the levelled gate. #164 merged during the run.
+- Folded eight fragments (13 lines) into Week 00 (8 waiting, over the threshold of 6). `python3 tools/changelog_lint.py` passes.
+- playtest.md has no reports. Backlogs all well over 3 items, so no refill.
+
+## Integrator, 2026-11-24 12:57 UTC
+- Health: `main` green through #203 (`6ca4da0`). Railway deployed `6ca4da0` (`success`, 12:34 UTC), so the 8-player cap is live. The Week 00 release updated at 12:34 UTC.
+- Reviewed what merged since the 09:00 run, oldest first: #199 (gameplay: 8-player cap, server side), #200 (world: hide and raw meat icons), #201 (director: Milestones 0 and 1 closed, backlogs reordered), #202 (gameplay: hunt toast, no protocol bump), #203 (qa: cap proven with a ninth bot, Dockerfile tweak). All landed on a green Test check, stay in owned paths, no migrations, nothing imported, no secrets, each with a "Why it's more fun" line. No reverts.
+- Open: #204 (world: kingdom generator v1) stays in owned paths (`game/procgen/`, `terrain.gd`, new `worldgen.gd`) and passes review, but its Test went red on the bot test (`client_spawn_return` no answer within 5000 ms, plus a burst of dummy-renderer `mesh_get_surface_count` null errors). The PR says nothing changes on the live world, so this may be a flake; I re-ran the failed job once. If it fails again, the world worker owns it next run. Auto-merge stays on.
+- #195 (director: ZombAi name in game and docs) is green and clean, with auto-merge deliberately off so the owner reads its CLAUDE.md changes first. Left alone; it is the owner's call. The `claude/*` PRs (#192, #196, #197) and `ops/sign-windows-build` (#165) come from owner threads, not workstreams, so they are not mine to drive.
+- Folded four fragments (three lines; the gameplay and qa 8-player notes merged into one) into Week 00 and four devlog notes. Backlog notes (19 waiting) not folded: a `ws/director/` PR (#195) is open. `python3 tools/changelog_lint.py` passes.
+- playtest.md has no reports. Backlogs all well over 3 items, so no refill.
+
+## Integrator, 2026-11-24 17:05 UTC
+- Health: `main` green through #209 (`dba6241`); Railway deployed `dba6241` (`success`, 16:28 UTC), so the Gloam walker (behind its flag) is live. #210's main CI (`d0f08f8`) and its deploy were still running when I opened this PR.
+- Reviewed what merged since the 12:57 run, oldest first: #204 (world: kingdom generator v1; its earlier bot-test red was a flake, it passed on re-run), #206 (gameplay: kingdom placement, spawn from `WorldGen.spawn_point()`, live world unchanged), #207 (world: kingdom dressing), #209 (gameplay: Gloam walker on the server, behind a flag), #210 (world: Compatibility-renderer night; re-baselines the qa-owned `tests/client_smoke/style_baseline.json` on purpose with the reason in its `_doc`, as the art bible's style check expects for a deliberate look change). All landed on a green Test check, in owned paths, no migrations, nothing imported, no secrets, each with a true "Why it's more fun" line. No reverts.
+- Open: #208 (qa: fun metrics hear swings) conflicted with main in `gameplay_wildlife.gd`: both it and #209 fixed the same herd-bolt flake. Merged main in and took #209's version (it checks calm mates before the bolt, which covers qa's case); commented on the PR. Auto-merge on, CI re-running. #195 (director rename) still waits on the owner with auto-merge off on purpose; the `claude/*` and `ops/` PRs are owner threads, not mine.
+- Folded five fragments into Week 00 as three lines (the three kingdom-groundwork notes merged into one) and five devlog notes. Backlog notes (30+ waiting) not folded again: #195, a `ws/director/` PR, is still open. Once it merges or is closed, the next run folds them. `python3 tools/changelog_lint.py` passes.
+- playtest.md has no reports. Backlogs all well over 3 items, so no refill.

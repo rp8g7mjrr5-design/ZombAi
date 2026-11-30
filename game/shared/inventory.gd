@@ -11,39 +11,72 @@ class_name Inventory
 ## - normalize() never drops an item id it doesn't know, so an item retired from ITEMS can
 ##   never silently vanish from someone's saved pack (save compatibility rule).
 
-## per item id. Was 99; raised to 999 (2026-11-23) because both wood stacks filled around
-## Felling 4 and a full pack quietly ends a gathering session (test_gameplay_first_session_pace).
+## per item id. Was 99; raised to 999 (2026-11-23) because both wood stacks filled in
+## one long session and a full pack quietly ended it (test_gameplay_first_session_pace).
 const MAX_STACK := 999
 
 ## Every item that exists. Ids are PERMANENT: they are stored in inventory_items.item.
-## The four raw materials match ResourceNodes.KINDS[*].item; the rest are made with
-## Crafting.RECIPES (whose ids are the same as the item they make).
+## The raw materials match ResourceNodes.KINDS[*].item (plant fibre from the scrub) and the
+## creatures' drops (Wildlife.KINDS); the rest are made with Crafting.RECIPES (whose ids are
+## the same as the item they make); cooked meat is cooked at a campfire (Needs.COOKS) and berries come with scrub fibre; a
+## waterskin (crafted) fills at fresh water into a full waterskin (Needs.FILLS).
+##
+## Grounded zombie survival (owner direction, 2026-11-26, design bible direction 11): no magic.
+## Tools go wood, then stone (an axe and a pickaxe of each); the first weapons are a wooden
+## club and spear, then a stone maul and spear; a bandage is the first medicine.
 const ITEMS := {
 	"ash_wood": {"label": "ash wood"},
 	"pine_wood": {"label": "pine wood"},
 	"stone": {"label": "stone"},
-	"ember_sap": {"label": "ember sap"},
-	"ember_heartwood": {"label": "ember heartwood"},
-	"veinstone": {"label": "veinstone"},
+	"plant_fibre": {"label": "plant fibre"},
+	"hide": {"label": "hide"},
+	"raw_meat": {"label": "raw meat"},
+	"wooden_axe": {"label": "wooden axe"},
+	"wooden_pickaxe": {"label": "wooden pickaxe"},
 	"stone_axe": {"label": "stone axe"},
 	"stone_pickaxe": {"label": "stone pickaxe"},
-	"ember_axe": {"label": "ember axe"},
-	"ember_pickaxe": {"label": "ember pickaxe"},
+	"wooden_club": {"label": "wooden club"},
+	"wooden_spear": {"label": "wooden spear"},
+	"stone_maul": {"label": "stone maul"},
+	"stone_spear": {"label": "stone spear"},
+	"bandage": {"label": "bandage"},
 	"torch": {"label": "torch"},
 	"campfire": {"label": "campfire"},
-	"ember_lantern": {"label": "ember lantern"},
+	"cooked_meat": {"label": "cooked meat"},
+	"berries": {"label": "berries"},
+	"waterskin": {"label": "waterskin"},
+	"full_waterskin": {"label": "full waterskin"},
+	"workbench": {"label": "workbench"},
 }
-const ITEM_ORDER := ["ash_wood", "pine_wood", "stone", "ember_sap", "ember_heartwood", "veinstone", "stone_axe", "stone_pickaxe", "ember_axe", "ember_pickaxe", "torch", "campfire", "ember_lantern"]
+const ITEM_ORDER := ["ash_wood", "pine_wood", "stone", "plant_fibre", "hide", "raw_meat",
+	"wooden_axe", "wooden_pickaxe", "stone_axe", "stone_pickaxe",
+	"wooden_club", "wooden_spear", "stone_maul", "stone_spear",
+	"bandage", "torch", "campfire", "cooked_meat", "berries", "waterskin", "full_waterskin", "workbench"]
 ## Items that are drawn (world's ItemIcons has them) but not moved into ITEMS yet. Empty
-## today: the tier-2 materials moved into ITEMS once world drew them (PR #108).
-## tests/unit/test_world_item_icons checks every id here has its own icon.
+## today: the first hunt's hide and raw meat waited here until the grounded-tools pass
+## (2026-11-26) moved them into ITEMS. Kept as the waiting room for the next one.
 const NEW_ITEMS := {}
 ## Items that are real (crafted, saved, named) before world has drawn their icon. A client
-## shows them with the fallback bundle until then. When ItemIcons draws one, gameplay moves
-## it into ITEMS and ITEM_ORDER. Ids are PERMANENT like ITEMS'. Empty today: the ember
-## tools moved into ITEMS (after the stone tools) once world drew them (#118's run, world's
-## ember tool icons).
+## shows them with the fallback bundle until then. Ids are PERMANENT like ITEMS'. Empty today.
 const UNDRAWN := {}
+## Items that no longer exist: the ember (magic) items, retired by owner direction on
+## 2026-11-26 ("we don't need magic"). A saved pack that still holds one is converted once,
+## when it loads (convert_retired, from CharacterData.normalize), into its grounded
+## equivalent, so nobody loses what they earned: `into` gets `per` for each one held (a tool
+## only if you don't already carry one). The retired id is left at 0, which the next save
+## writes. These ids must never be reused for something else.
+const RETIRED := {
+	"ember_axe": {"into": "stone_axe", "per": 1},
+	"ember_pickaxe": {"into": "stone_pickaxe", "per": 1},
+	"ember_lantern": {"into": "torch", "per": 3},
+	"ember_heartwood": {"into": "ash_wood", "per": 2},
+	"veinstone": {"into": "stone", "per": 2},
+	"ember_sap": {"into": "plant_fibre", "per": 1},
+}
+## Items you only ever carry one of (they never wear out): Crafting refuses a second, and
+## convert_retired never gives a second.
+const ONE_ONLY := ["wooden_axe", "wooden_pickaxe", "stone_axe", "stone_pickaxe",
+	"wooden_club", "wooden_spear", "stone_maul", "stone_spear"]
 
 
 static func is_item(item: String) -> bool:
@@ -81,6 +114,24 @@ static func normalize(src: Variant) -> Dictionary:
 				n = (v as String).to_int()
 		out[key] = maxi(n, 0)
 	return out
+
+
+## Turns every retired item in `inv` into its grounded equivalent (RETIRED) and leaves the
+## retired id at 0. Idempotent. Returns {retired id: how many were converted}. Mutates `inv`.
+static func convert_retired(inv: Dictionary) -> Dictionary:
+	var done := {}
+	for old in RETIRED:
+		var n := count(inv, old)
+		if n <= 0:
+			continue
+		var into := str(RETIRED[old].into)
+		var give := n * int(RETIRED[old].per)
+		if into in ONE_ONLY:
+			give = 0 if count(inv, into) > 0 else 1
+		inv[into] = mini(count(inv, into) + give, MAX_STACK)
+		inv[old] = 0
+		done[old] = n
+	return done
 
 
 static func count(inv: Dictionary, item: String) -> int:

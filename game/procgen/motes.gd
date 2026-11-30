@@ -31,7 +31,6 @@ const KINDS := {
 	# Ash motes start in a ring just outside the crown (radius ~1.9 m, 2.5 to 5.5 m up), so the
 	# leaves never hide them, and drift up past its top.
 	"ash": [2.0, 2.8, 0.8, 3.0, 4.5],
-	"ember_sap": [0.0, 0.7, 0.1, 0.4, 2.6], # off the glowing pool
 }
 const TIER2_SPREAD := 1.5 ## the old ember ash's crown is about this much wider
 const SIZE := Vector2(0.24, 0.38) ## quad size range in metres (the soft dot inside is about half that): a spark, not a firefly
@@ -225,7 +224,7 @@ static func material() -> ShaderMaterial:
 		var sh := Shader.new()
 		var c := Palette.MOTE.srgb_to_linear()
 		var core := Palette.EMBER_CORE.srgb_to_linear()
-		sh.code = SHADER.replace("$MOTE", "vec3(%.4f, %.4f, %.4f)" % [c.r, c.g, c.b]) \
+		sh.code = Emberlight.compat_define() + SHADER.replace("$COMPAT_GLSL", Emberlight.COMPAT_GLSL).replace("$MOTE", "vec3(%.4f, %.4f, %.4f)" % [c.r, c.g, c.b]) \
 			.replace("$CORE", "vec3(%.4f, %.4f, %.4f)" % [core.r, core.g, core.b]) \
 			.replace("$FADE_NEAR", "%.1f" % FADE_NEAR).replace("$FADE_FAR", "%.1f" % FADE_FAR) \
 			.replace("$ENERGY", "%.2f" % ENERGY)
@@ -242,6 +241,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 global uniform float ember_pulse;
 uniform float amount = 1.0; // 0 by day, 1 at night (DayNight)
 
+$COMPAT_GLSL
 varying float fade;
 
 void vertex() {
@@ -263,5 +263,8 @@ void fragment() {
 	float spot = smoothstep(1.0, 0.0, d);
 	ALBEDO = mix($MOTE, $CORE, spot * spot) * $ENERGY * (0.8 + 0.4 * ember_pulse);
 	ALPHA = spot * fade;
+#ifdef COMPAT_SRGB
+	ALBEDO = compat_encode(ALBEDO); // linear sparks, as on Forward+ (Emberlight.srgb_output())
+#endif
 }
 """

@@ -53,13 +53,13 @@ func _far_from_all(srv: Node, margin: float) -> Vector3:
 
 
 func test_v6_adds_only_wildlife_on_play_and_v5_is_frozen() -> void:
-	check_eq(GameConfig.PROTOCOL_VERSION, 6)
-	var play := ProtocolCompat.rpc_names("res://shared/net_play.gd")
+	check(GameConfig.PROTOCOL_VERSION >= 6, "v6 or later")
+	var play := ProtocolCompat.rpc_names("res://tests/protocol/net_play_v6.gd") # as v6 shipped
 	var v5_play := ProtocolCompat.rpc_names("res://tests/protocol/net_play_v5.gd")
 	var expected := Array(v5_play) + V6_RPCS
 	expected.sort()
 	check_eq(Array(play), expected, "v6 Play = v5 Play + s2c_wildlife")
-	check_eq(ProtocolCompat.rpc_names("res://shared/net.gd"), ProtocolCompat.rpc_names("res://tests/protocol/net_v5.gd"),
+	check_eq(ProtocolCompat.rpc_names("res://tests/protocol/net_v6.gd"), ProtocolCompat.rpc_names("res://tests/protocol/net_v5.gd"),
 		"Net's own RPCs unchanged since v5")
 	check(FileAccess.file_exists("res://tests/protocol/net_v5.gd"), "net_v5.gd frozen for the bump")
 
@@ -156,6 +156,9 @@ func test_a_few_empty_sends_when_the_last_one_leaves_view() -> void:
 func test_the_bolt_reaches_the_player_who_caused_it() -> void:
 	var srv: Node = ServerScript.new()
 	srv.test_now = 100.0
+	# By day: at night a drowsy herd lets you much closer (Wildlife.bolt_distance), and the
+	# server reads the wall clock, so pin it to noon.
+	srv.clock_offset = WorldClock.DAY_SECONDS * 0.25 - fposmod(WorldClock.now_seconds(), WorldClock.DAY_SECONDS)
 	var c: Dictionary = srv.wildlife.creatures[0]
 	var away := Vector2(c.pos.x - c.home.x, c.pos.z - c.home.z)
 	away = Vector2(1, 0) if away.length() < 0.1 else away.normalized()

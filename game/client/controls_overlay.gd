@@ -8,8 +8,8 @@ extends PanelContainer
 signal closed
 
 const WIDTH := 460.0
-const ACCENT := Color(1.0, 0.56, 0.24) ## ember orange, as the workbench window
-const DIM := Color(1, 1, 1, 0.6)
+const ACCENT := HudStyle.EMBER ## ember orange, as the workbench window
+const DIM := HudStyle.TEXT_DIM
 
 ## The game's default key for every rebindable action. `install_input()` puts them in the
 ## InputMap; the overlay (and later the rebinding window) read the InputMap, never this table.
@@ -19,18 +19,24 @@ const DEFAULT_BINDS := {
 	"move_left": [KEY_A, KEY_LEFT],
 	"move_right": [KEY_D, KEY_RIGHT],
 	"interact": [KEY_E],
+	"use_bandage": [KEY_H],
+	"dodge": [KEY_SPACE],
+	"eat": [KEY_F],
+	"place": [KEY_B],
 	"free_look": [KEY_ALT],
 	"swap_shoulder": [KEY_V],
 	"toggle_controls": [KEY_F1],
-	"toggle_skills": [KEY_K],
 	"toggle_pack": [KEY_I],
 	"toggle_players": [KEY_O],
+	"toggle_map": [KEY_M],
 	"toggle_perf": [KEY_F3],
 }
 ## The game's default mouse button for every rebindable mouse action (same rules as above).
-## Left-click gathers the node under the reticle (action camera: "E or left-click").
+## Left-click gathers the node under the reticle (action camera: "E or left-click") and swings
+## light anywhere else; right-click swings heavy (AttackInput).
 const DEFAULT_MOUSE := {
 	"click_use": [MOUSE_BUTTON_LEFT],
+	"click_heavy": [MOUSE_BUTTON_RIGHT],
 }
 
 ## What the overlay lists, in order: [section title, [[what it does, keys], ...]].
@@ -47,13 +53,18 @@ const SECTIONS := [
 	]],
 	["Doing", [
 		["Gather what you look at", ["interact", "click_use"]],
+		["Swing (light, heavy)", ["click_use", "click_heavy"]],
+		["Dodge (the way you move, or back)", ["dodge"]],
 		["Use the workbench", ["interact"]],
+		["Put on a bandage", ["use_bandage"]],
+		["Eat (cook raw meat with E at a lit campfire)", ["eat"]],
+		["Set down a campfire or workbench (B, then click)", ["place", "click_use"]],
 	]],
 	["Talking and menus", [
 		["Chat", ["=Enter"]],
 		["Your pack", ["toggle_pack"]],
-		["Your skills and next goal", ["toggle_skills"]],
 		["Who is online", ["toggle_players"]],
+		["The map", ["toggle_map"]],
 		["Settings, or close a window", ["=Esc"]],
 		["This list", ["toggle_controls"]],
 		["Frame rate and draw stats", ["toggle_perf"]],
@@ -153,26 +164,20 @@ func setup(theme_res: Theme) -> void:
 	offset_top = -230
 	offset_bottom = 230
 	grow_vertical = Control.GROW_DIRECTION_BOTH
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.09, 0.08, 0.07, 0.9)
-	bg.border_color = Color(ACCENT, 0.6)
-	bg.set_border_width_all(1)
-	bg.set_corner_radius_all(6)
-	add_theme_stylebox_override("panel", bg)
+	add_theme_stylebox_override("panel", HudStyle.panel()) # the satchel leather every window shares (art bible section 9)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 18)
+		margin.add_theme_constant_override("margin_" + side, 12) # the leather's own rim pads the rest
 	add_child(margin)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	margin.add_child(box)
 	var title := Label.new()
 	title.text = "Controls"
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", ACCENT)
+	HudStyle.title(title, 21)
 	box.add_child(title)
 	_keys_box = VBoxContainer.new()
-	_keys_box.add_theme_constant_override("separation", 6)
+	_keys_box.add_theme_constant_override("separation", 3)
 	box.add_child(_keys_box)
 	var foot := HBoxContainer.new()
 	box.add_child(foot)
@@ -199,7 +204,7 @@ func _fill() -> void:
 			last_section = r[0]
 			var head := Label.new()
 			head.text = last_section
-			head.add_theme_color_override("font_color", Color(ACCENT, 0.85))
+			head.add_theme_color_override("font_color", HudStyle.BRASS)
 			_keys_box.add_child(head)
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 4)
@@ -216,8 +221,8 @@ func _fill() -> void:
 func _keycap(text: String) -> PanelContainer:
 	var cap := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.2, 0.18, 0.16, 0.95)
-	sb.border_color = Color(1, 0.95, 0.88, 0.35)
+	sb.bg_color = HudStyle.CONTROL
+	sb.border_color = HudStyle.PANEL_EDGE
 	sb.set_border_width_all(1)
 	sb.border_width_bottom = 3
 	sb.set_corner_radius_all(4)

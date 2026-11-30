@@ -1246,3 +1246,250 @@ Postgres PASSED in 275 s (14/14 saves verified, fun: dead median 30.4, rewards/m
 
 **Next run:** check #159 and this PR landed. Then the fun-trend `--since` / vs-yesterday item,
 or the bot `c2s_input` rate perf follow-up.
+
+## 2026-11-24 ~02:00 UTC: red `main` (levelled gate) + fun trend "vs yesterday" (`ws/qa/steady-levelled-gate`)
+
+**Red `main`, fixed (qa exception, my own gate):** `main` went red on d9927b3 (#162, mine) with one
+problem: "only 6 bot(s) levelled up, needs at least 7". Nothing in the game changed in that PR
+(it only adds a seeded crafter after the main run), and the PR's own CI was 8/8. The two bots that
+missed had gathered 43.8 s, inside the 29.5-49.9 s the levelled bots needed in the same run: each
+bot's XP is split between felling and quarrying by whichever nodes it walks to, so the count of
+levelled bots is luck at the edge. 9 of the 10 previous `main` runs were 8/8. Made the call to put
+`bots_levelled_min` back to 6 (its first value) instead of chasing the split now; a slower curve is
+still caught by `first_level_up_gather_s_worst` (90 s, which also fails a bot that gathered that long
+without levelling) and the 35 s median baseline. Proper fix filed as a follow-up: gather seconds per
+skill, and gate "N s in one skill, never levelled it". The `FAIL: command queue full` /
+`client_spawn_return` lines in that log are from unit tests that exercise failure paths, not the bot run.
+
+**Fun trend:** `tools/fun_trend.py --since YYYY-MM-DD` (GitHub's `created>=` filter, up to 100 runs)
+and a final `vs yesterday:` line: medians of the newest day's runs against the day before, for first
+reward, first level-up (gathering s), items/min, dead max and bots levelled, each with +/- and
+better/worse. Days are America/Chicago like the budget week (01:39 UTC on the 24th is the 23rd).
+Real output today with `--since 2026-11-22`: "vs yesterday: 2026-11-23 (59 runs) vs 2026-11-22 (9 runs):
+1st reward 7.9 s (-0.5, better), items/min 10 (+4.5, better), dead max 33 s (-29, better), levelled 8 bots (+8, better)".
+Tests in `tests/ops/test_fun_trend.py` (3 new).
+
+**Local env note:** the first local bot run failed perf with "players_measured 0": this container
+had no `ss` (iproute2). `apt-get install iproute2` fixed it; CI's runner has it.
+
+**Tests:** unit 678/678 (Postgres), ops + bot_test Python OK, bot test 8 x 180 s WebSocket + Postgres
+PASSED in 275 s (8/8 levelled, perf in budget). Client smoke not run: nothing the client loads changed.
+
+**Next run:** check this PR landed and `main` is green. Then the per-skill levelled follow-up, or the
+bot `c2s_input` rate perf follow-up.
+
+## 2026-11-24 — per-skill "never levelled it" gate
+
+**Built:** the levelled-gate follow-up. `fun_metrics.gd` now times gathering per skill (the
+node's skill from `ResourceNodes.info_by_id`, passed by `qa_fun_metrics` on `s2c_gather_begun`)
+and records, per skill, the seconds gathered in it when it first levelled (from `s2c_level_up`'s
+skill, or the skill named in a text-only level-up line via `FunMetrics.level_up_skill`). Results
+are flat keys `gather_s_<skill>` / `level_gather_s_<skill>` (not a nested dict) so the per-bot
+`key=value` log line that `tools/fun_trend.py` parses keeps working. `fun_report.py` rolls them
+up: `skill_level_gather_s_median/worst`, `skill_unlevelled_gather_s_max` (+ which bot and skill),
+prints a per-skill table, gates `skill_unlevelled_gather_s_worst` (60 s) and compares
+`skill_level_gather_s_median` against the baseline (37 s, 8 s slack, fails above 45 s).
+
+**Why these numbers:** one local 8 x 180 s WebSocket + Postgres run: every bot levelled felling
+after 23.6-37.8 s of felling (median 37.65). 60 s is ~1.6x the worst seen. The d9927b3 case
+(43.8 s gathered, split over two skills, neither levelled) passes the new gate, which is the point:
+a split is not a slow curve. A curve that really got slower shows up per skill either way.
+
+**Decision: `bots_levelled_min` stays 6,** not 7 and not dropped. The per-skill gate checks the
+curve; `bots_levelled_min` checks something else (most fresh players level within three minutes),
+and raising it back to 7 would bring back the split-XP flake it was lowered for.
+
+**Surprise:** in this run no bot quarried at all (felling only), so the quarrying curve was not
+measured. Filed a follow-up to make one main bot prefer stone if CI shows the same.
+
+**Tests:** unit 729/729 (Postgres), `tests/bot_test` + `tests/ops` Python OK (4 new report tests,
+3 new GDScript tests in `test_qa_fun_metrics.gd`), bot test 8 x 180 s WebSocket + Postgres with
+`--fun-check --perf-check` PASSED in 277 s (8/8 levelled); its rows replayed against the new
+baseline give no problems. Client smoke not run: nothing the client loads changed.
+
+**Next run:** check this PR landed and `main` is green; then the bot `c2s_input` rate perf
+follow-up, or re-take the per-skill baseline from CI.
+
+## 2026-11-24 ~04:10 UTC: flaky health bot check (`ws/qa/vitals-too-fast`)
+
+**What went red:** #175's first CI run failed the 45 s ENet smoke on one bot with
+"[gameplay_vitals] health didn't come back after the fight: Health 70/100, ..., in combat." A
+re-run went green and #175 merged, so this was a flake, but one that can hold any stream's PR
+(or `main`) red at random.
+
+**Cause (reproduced, not guessed):** on 2 cores (`taskset -c 0,1`) the smoke run failed 1 of 2
+times locally. A debug trace showed: `/hurt 30` answered, the READ `/vitals` queued behind
+the bot's command gap, then a "Slow down" (ChatCommands.TOO_FAST) arrived for *another
+behaviour's* line (on a busy box, two lines sent 0.65 s apart can reach the server under 0.5 s
+apart). `gameplay_vitals` took it as its own and queued a second `/vitals`. Both went out: the
+first answered READ, and the spare one's callback restarted the clock on the HEAL step, so its
+"70/100, in combat" answer was read as the post-fight check.
+
+**Fix (tests/ only, qa-owned):** `gameplay_vitals` ignores a TOO_FAST while its own line is still
+in the bot's queue (it can't be ours), and only the latest `_send`'s callback starts the answer
+clock. Unit test `test_qa_vitals_too_fast.gd` (3): both checks fail on the old file and pass now.
+After the fix: 8 of 8 stressed 2-core smoke runs passed (5 before rebasing on #175, 3 after).
+
+**Not done:** other behaviours (inventory, skills, chat_commands, chat_gate) treat any TOO_FAST
+as theirs too, but they only resend idempotent queries and count answers loosely, so a spare
+answer is harmless there. Filed a follow-up to make TOO_FAST ownership a bot-level thing
+(`bot.gd` knows which line went out last) if another one flakes.
+
+**Tests:** unit 732/732 (Postgres), bot test 8 x 180 s WebSocket + Postgres PASSED in 277 s
+(8/8 levelled, 8 skill level-ups, median 34.7 s). Client smoke not run: nothing the client loads changed.
+
+**Next run:** check this PR landed. Then the bot `c2s_input` rate perf follow-up, or re-take the
+per-skill baseline from CI.
+
+## 2026-11-24 — player-cap
+
+## 2026-11-24: the 8-player cap on Railway and in the bot test (`ws/qa/player-cap`)
+
+**Fun:** the always-on world is a friends' world of 8 for real now: a ninth player is told
+politely that it's full and walks in the moment a friend logs off, and nobody inside is ever
+bumped. Every long bot test proves that with nine live bots.
+
+**Built (qa paths, plus one fix in a behaviour under `tests/`):**
+- `Dockerfile`: `ENV MAX_PLAYERS=8` (gameplay's cap from #199; unset means no cap, so local
+  runs and the main bot test stay uncapped). `run_image_test.py`'s `REQUIRED_ENV` checks the
+  image sets it, and the boot scenario checks the log says `[server] player cap: 8`, so a typo
+  in the ENV can't silently leave Railway uncapped.
+- Player-cap phase in `run_bot_test.py` (long runs only, after the chat gate; skip with
+  `--no-player-cap`): a third server with `--max-players=8 --dev-commands=0`, eight
+  `--single-login` bots (the first plays 22 s, the rest 55 s), and once the log shows all
+  eight logged in, a ninth with `--retry-when-full`. Checks: the ninth was refused at least
+  once with exactly "The world is full (8 / 8). Try again soon.", got in only after the
+  leaver's "left" line, no stayer left before it got in, no bot ever saw more than 8 players
+  (behaviour `qa_player_cap`), and the usual bot checks (nobody dropped, chat heard, 7 peers seen).
+  Local: refused 10 times, admitted 20.7 s after it first knocked, ~60 s for the phase.
+  Full run: unit 830/830 (Postgres), bot test 8 x 180 s WebSocket + Postgres with fun and perf
+  checks PASSED in 337 s (hunter downed 1, 2 toasts); ENet 45 s smoke PASSED (first build).
+- `bot.gd`: `--single-login` (no disconnect/reconnect cycle, one login expected) and
+  `--retry-when-full` (a full-world refusal closes the connection and tries again every 2 s;
+  once in, plays at least 15 s). Why reconnect each time instead of re-sending the login on
+  one connection: the server kicks after 5 attempts on one peer, and a real player's client
+  reconnects too.
+- `CAP_PLAYERS = 8` must equal the Dockerfile's value; `test_player_cap.py` checks that, plus
+  the log checks (7 cases). `test_qa_player_cap.gd` (4) checks the behaviour's expected text is
+  exactly the server's `world_full_text()` on a full server, and that it stays quiet uncapped.
+
+**Fixed a flake I hit on the way: `gameplay_hunt` after a missed haymaker.** My first full run
+failed "brought grazer 4 down but the pack never got its hide and meat". The server log had a
+light hit on grazer 4 and no heavy hit and no `[hunt]` line: the haymaker had *missed*, the
+behaviour re-lured and then went straight to the jab, which can't down an unhurt grazer. Now a
+miss re-lures and swings the haymaker again (`_wounded`), with at most 3 misses per hunt
+before it fails. `tests/` is qa's path; gameplay should know (it's their behaviour), so it's in
+this note rather than a request: nothing for them to do.
+
+**Didn't work / environment:** the first run's perf check said "players_measured 0": this
+container had no `ss` (iproute2). Installed it; CI has it. No Docker daemon here, so the image
+test runs only in CI.
+
+**Next run:** check this landed and the image test is green in CI. Then the bot-test hunt with
+swing metrics (backlog item 2), then the restart-in-the-middle check (part 2).
+
+## 2026-11-24 — swing-metrics
+**Swings, refusals, hits and kills in the fun metrics (ws/qa/swing-metrics).** Backlog item 2.
+The hunt half of the item was already on `main` (gameplay's `gameplay_hunt`, one hunter per
+long run, lures and downs a grazer and checks hide and raw meat), so this run did the metrics half.
+
+**Built (tests/ only):**
+- `fun_metrics.gd`: `swing()`, `swing_refused()`, `swing_landed(hit)` are feedback (the game
+  answering a press) and count `swings`, `swings_refused`, `swings_hit`; `kill()` counts
+  `kills`. `is_kill_drop(item)` is true for the first entry of any `Wildlife.drops(kind)`:
+  the server sends one `s2c_gather_result` per drop in that order, so the hide marks one kill
+  and its drops still count as rewards through the old path.
+- `qa_fun_metrics.gd` listens for `swing_begun` / `swing_landed` (ours only) and
+  `attack_refused`, and counts a kill from `_on_gather_result`.
+- `gameplay_first_swing.gd`: dropped `_tell_fun_metrics()` (gameplay's v7 workaround), since
+  the fun metrics now hear v7 themselves. `longest_wait_s` stayed at 0.12-0.2 s per bot in the
+  full run, so nothing lost an answer.
+- `fun_report.py`: combat totals (`swings`, `swings_refused`, `swings_hit`, `kills`,
+  `bots_swung`) in the summary JSON and a `combat:` line in the table. Reported, not gated.
+- Tests: 3 new unit tests in `test_qa_fun_metrics.gd` (feedback and counts, one kill per
+  grazer with 3 items of reward, no gather node's item looks like a kill drop, read from
+  `ResourceNodes.KINDS` and `TIER2`), 1 in `test_fun_report.py`.
+
+**Results:** unit 858/858 (Postgres), python 61+ OK. Full bot test 8 x 180 s WebSocket with
+fun and perf checks PASSED in 341 s: `combat: 18 swings by 8 bot(s), 2 struck, 16 more presses
+refused, 1 kill(s)`. ENet 45 s PASSED (16 swings, 0 kills: no hunt on short runs, as designed).
+
+**Why not gated yet:** the refusals are almost all `gameplay_first_swing`'s deliberate "busy"
+probe (a light pressed mid-haymaker, two per bot), and only bot `_2` hunts, so `kills` is 0 or 1
+depending on whether the hunt fit. A gate now would flake; follow-up after three CI runs.
+`swings_hit` is 0 for first_swing on purpose (it swings at air); only the hunter hits.
+
+**Perf note seen:** `cpu_ms_per_tick` 1.97 vs baseline 1.25 (note, not a failure). Generated
+kingdoms (#206/#207) landed today, plausibly the cause; worth watching with the perf re-baseline item.
+
+**Next run:** the restart-in-the-middle check (director part 2), or the smoke-shot hooks.
+
+**CI fix on this PR (gameplay_wildlife, tests/ only).** The PR's first CI run failed one check
+that this diff doesn't touch: `bot_1: [gameplay_wildlife] grazer 2 bolted but no herd-mate went
+with it`. `main` was green on its last 5 runs. The server only sends herd-mates within
+`Wildlife.HERD_RADIUS` (16 m) of the bolter running with it, and skips downed ones; since the
+hunt landed, bot `_2`'s `/lure` pulls the nearest grazer away from its herd and downs it, so the
+stalker can rush a grazer whose mates are all gone or out of reach. I couldn't confirm the herd
+from CI (the test-output artifact host is blocked here), so this is the likely cause, not a proven one.
+Fix: when the target bolts, the stalk checks the latest `s2c_wildlife` for a herd-mate clearly
+inside 16 m (2 m slack) or already fleeing. With one there, the old check holds unchanged; with
+none, it counts `herd_alone` and ends the stalk instead of failing. Re-run locally: PASSED in 339 s
+(`herd_bolts=1 herd_alone=0`). If `herd_alone` shows up often in CI, ask gameplay to have
+`/lure` prefer a grazer from a herd the stalker isn't near.
+
+## 2026-11-25 — night-walkers
+**What:** a fourth phase in long bot-test runs, `run_bot_test.run_night`. A server boots with
+`--gloam=1 --dev-commands=0 --clock-offset=<to midnight>` (`night_clock_offset` computes it from
+the same epoch, day length and start fraction as `WorldClock`; a unit test checks they match),
+and four bots run behaviour `qa_night_walkers` for 60 s each, with the usual reconnect in the
+middle. Each bot walks to its own post 55 m out (past `Gloam.SAFE_RADIUS`), throws a light swing
+at the air every 4 s to make noise, goes for the nearest walker in `s2c_gloam` within 45 m,
+faces it and throws heavy haymakers once it's within 1.6 m. The server log must show walkers on,
+night on the clock, at least one grab and at least one walker put down; every bot must see
+walkers; nothing on the wire may be non-finite or in an unknown state; a walker we downed must
+leave `s2c_gloam` within 1 s.
+
+**Why not `--gloam` on the main server (the item's literal wording):** the main run's gather,
+pair, tool-gate and persistence checks assume a quiet world, and a knock-down teleports a bot to
+Spawn Meadow mid-check. Making all of those tolerate walkers would touch `gameplay_vitals.gd` and
+the gather behaviours, which the owner's open survival-kit PR (#232) changes. A separate phase
+tests natural rising against a group, which is what the live world runs, without touching any of
+the owner's files. It also runs with dev commands off, like the public server.
+
+**What I saw locally (enet, 4 bots, 60 s):** each bot saw ~16 walkers rise; 11 walkers put down
+in total. On the first try with bots that always swing first, **nobody was grabbed at all**:
+bare-handed haymakers (9 damage, 4 to put one down) beat the grab every time. So each bot now
+lets the first walker of each login grab it once (or waits 6 s) before swinging back; with that,
+3 grabs per run. That is a fun signal, not just a test detail: a first night where you never get
+touched isn't scary. Passed on to gameplay as a request.
+
+**Cost:** about 70 s more on the CI bot test (the phase only runs in long runs; `--no-night`
+skips it).
+
+**Next self:** if the night phase flakes on "no walker grabbed anyone", raise `LET_GRAB_MAX` or
+let the first two walkers in; never drop the grab check. Knock-downs are counted, not required.
+
+## 2026-11-26 — look-answer-is-feedback
+`main` went red after PR 230 (no levels): `longest_wait_s_median` 6.36 s against 0.05 s
+(+2.0 slack). The metrics now name the press behind each bot's longest wait
+(`longest_wait_after`, `longest_wait_from_s`): every one was `c2s_set_look`, about 54 s in.
+The server does answer it (s2c_look naming us, which gameplay_looks_v8 checks), but the fun
+metrics never counted that as feedback. Before, the bots gathered until Felling 2 and the
+XP and level lines landed right after, so the wait closed by chance; with levels gone the
+bots stop after FARM_GATHERS and the wait ran until the next gather (up to 36 s locally,
+31 s on CI). Fix: s2c_look for us and s2c_place_result count as feedback. Local 8 x 180 s
+WebSocket + Postgres run: wait median 0.15 s, worst 0.16 s, PASSED. No baseline change.
+Note: a local run after PR 229 needs `godot --headless --path game --import` first, or
+TravellerBodies isn't in the class cache.
+
+## 2026-11-27 — hidden-materials
+
+`main` has failed the client smoke render budget since #243 ("world materials 17 is over the
+ceiling 16" on every shot). The campfire placement ghost (`PlaceGhost`) waits hidden in every
+world with its own translucent `StandardMaterial3D` override, and `RenderStats.count_materials`
+counted it even though it never draws until the player is placing a fire.
+
+Fix: `count_materials` skips a hidden Node3D and everything under it, as its comment always said
+("everything drawn"). Unit test covers hidden and shown. The ceiling stays 16; while placing, the
+ghost is one more material for those seconds only. Landed with the beach-trees PR (#247), which
+was the first PR to reach the smoke step after #243.

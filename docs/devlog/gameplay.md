@@ -939,3 +939,910 @@ Also dropped `gameplay_roster_v5._tell_fun_metrics` (qa's `qa_fun_metrics` hears
 **Tests.** `test_gameplay_protocol_v6.gd` (8): RPC list vs frozen v5, re-emit, packed type, view filter and precision, 5 a second only to players in view, goodbyes, the bolt and herd in the send, a far login hears nothing. `test_gameplay_wildlife`'s server test now expects the sends; the v5 test checks the frozen v5 files. Unit 637/637 with Postgres. Bot test 8 x 180 s websocket with `--fun-check --perf-check` PASSED (8 of 8 levelled, dead median 21.4 s, worst 37.7; stalker 1 stalk, 1 bolt, herd bolted; CPU 1.9 ms/tick; down 70.8 kbit/s). 45 s ENet bot test PASSED. Protocol test websocket and ENet PASSED. Client smoke PASSED.
 
 **Next run:** if this PR is red, fix what is ours. Then: `Vitals` wiring once client sends sprint/dodge, a lantern use, or the HELP trim if the director reworded the bible. When herds grow, send only changed creatures (follow-up filed).
+
+## 2026-11-24: health and stamina live on the server (Vitals wiring, no bump)
+
+**Picked.** The top open backlog items were watch-only (Toolcraft grind, tier-2 crowding),
+waiting on client or qa (ember rows greyed out, level-up line, `/who` retirement), waiting on
+the director (HELP trim: the bible still says debug commands are "never listed in /help"),
+or needed world and client (a lantern use). The v3 follow-up "stop sending gather lines to
+v3 clients" turned out not to be worth doing: the client already swallows those lines
+(`gather_prompt.on_system`) and still parses the success line for its pack mirror, so
+dropping them changes nothing players see and could break that parser. Left open with a
+note. So I took the Milestone 2 build-ahead the director queued: wire `Vitals` into the
+server. Fun it unblocks: the first fight. A creature's bite now has somewhere to land, and
+losing is designed to be fair before the first enemy exists.
+
+**Built.**
+- `Server.vitals_of(id)`: one `Vitals` state per session, full on login (not saved; a relog
+  is a full bar), made lazily for sessions built without one (unit tests).
+- `_tick_vitals` every tick: `Vitals.tick` (stamina and out-of-combat health regen), and
+  `s2c_vitals(hp, max_hp, stamina, max_stamina)` in whole points, only when they change. That
+  RPC is not in protocol v6, so `_send` holds it back (one "not in protocol v6 yet" log line)
+  until the bump that brings the client's health bar. A full, idle player sends nothing.
+- `Server.hurt(id, amount, blocking)`: `Vitals.hit`, and at 0 health `knock_down(id)`: any
+  gather ends "moved", the player comes to at once on the Spawn Meadow arc (`unstuck_spot`),
+  full, standing still, pack and XP untouched, and gets `Vitals.KNOCKED_DOWN_TEXT`. Nobody
+  else is told. It doesn't touch the Return to Spawn cooldown.
+- "Return to Spawn Meadow" is refused while in combat ("You can't return to Spawn Meadow
+  mid-fight. Try again in N s.", `wait` = `Vitals.combat_left`), spends no cooldown. That
+  closes the v5 follow-up about it being an escape button.
+- Hidden dev commands `/hurt N` (1 to 1000, default 10) and `/vitals` (`/hp`, `/health`),
+  behind the dev-commands gate, never in HELP. A knock-down's own line is the whole answer.
+- `Vitals.combat_left`, `Vitals.shown`, `Vitals.describe`.
+
+**Why these calls.**
+- Fair failure = lose nothing for now. The design bible wants players back to the fun in
+  seconds; the roadmap says "lose little". With no enemies yet there is nothing to tune, so
+  the cost is only the walk back. If deaths turn out to have no weight once creatures bite,
+  add a small cost (a few seconds' "dazed" slow, or dropping part of one stack at the spot to
+  pick back up) rather than XP loss.
+- No downed state or respawn timer: dead time is the enemy (fun metrics). The knock-down is
+  instant; a short fade is the client's call when it gets `s2c_vitals`.
+- A hit does not interrupt a gather yet. Gather ends only know "moved/far/stopped"; a new
+  "hit" reason would need client text. Follow-up filed for when creatures attack.
+- `s2c_vitals` is produced now rather than at the bump so the bump PR is only the RPC.
+
+**Bot behaviour.** `gameplay_vitals.gd`: every bot, 10 to 14 s after a login: `/hurt 30`
+(must say 70/100, in combat), `/vitals` (still 70, in combat), waits out the fight and 5 s,
+`/vitals` (100/100, out of combat), then, only while not gathering or stalking, `/hurt 1000`
+(must get the knock-down line and be within 4 m of spawn within 3 s). It sets the bot meta
+`knocked_down_at`; `gameplay_gather_v3` forgives a "moved"/"far" end within 3 s of it and
+walks back to its node, and `gameplay_wildlife` gives it the same view grace as an unstuck.
+
+**Tests.** `test_gameplay_vitals_live.gd` (10): full and quiet when idle, hurt then regen
+after the fight with the sends, knock-down (spawn, still, full, pack and XP kept, only the
+victim told), a knock-down ends a gather "moved", no unstuck mid-fight (no cooldown spent),
+the dev commands, dev-only and not in HELP, `/hurt` parsing, health not in the save,
+`combat_left`/`describe`. Unit 669/669 with Postgres. Bot test 8 x 180 s websocket with `--fun-check --perf-check`
+PASSED (8 of 8 levelled, every bot hurt, healed and knocked down once; dead median 25.2 s,
+worst 55.9; first reward 8.0 s; rewards 10.0/min; CPU 1.8 ms/tick; down 73.3 kbit/s median).
+A plain run before it also passed (dead median 33.3). Client smoke PASSED. Local note: the
+container had no `ss`, so the first `--perf-check` run failed "not measured"; `apt-get install
+iproute2` fixed it (not a code problem).
+
+**Next run:** if this PR is red, fix what is ours. Then: put `s2c_vitals` on Net/Play in the
+next protocol bump (with a frozen v6) once client is ready for a health bar (request filed
+with client); a gather interrupted by a hit; sprint/dodge spends once client sends them.
+
+## 2026-11-24: the first two weapons, rules only (Milestone 2 build-ahead, no bump)
+
+**Run start.** Budget 26 of 40 this week. PR #164 (vitals on the server) had a merge
+conflict in `docs/workstreams/client.md` (client ticked the v6 grazer request on `main` while
+#164 added the vitals note above it): merged `main` in, kept both lines, unit 688/688 with
+Postgres and the 8 x 180 s websocket bot test PASSED, pushed; auto-merge was already on.
+
+**Why this item.** Every unticked item above "Later" is either in #164 (vitals wiring, no
+unstuck mid-fight), waiting on players' numbers (Toolcraft grind, tier-2 crowding), already
+true (`/time`, `/who`, `/skills` are all behind the dev gate since chat-gate-default, and the
+client already hides the gather echo lines with `GatherPrompt.is_echo`, so dropping them
+changes nothing a player sees), or needs another stream first (lantern use, campfires). The
+next thing Week 01 needs from gameplay that doesn't need #164's code is "the first two crafted
+weapons" (roadmap Milestone 2). Rules only, like `Vitals` was in #131: no recipe yet, because a
+weapon that sits in the pack doing nothing would cost players materials for no fun (the
+lantern already does that; I didn't want a second).
+
+**Fun in one sentence.** When combat lands, the first weapon you make is a real choice: a
+quick spear that keeps a creature at arm's length and rewards aim, or a slow maul whose
+sweep clears a crowd and whose heavy swing staggers, and both feel like a big step up from
+your fists.
+
+**Owner direction 6, take the best and beat it (weapons).** The best weapon feel in action
+MMOs (New World is the owner's reference; soulslikes and Monster-Hunter-likes do it too) comes
+from each weapon having a clear identity: reach and speed versus sweep and weight, with a
+heavy attack that is a commitment. What players love: weapons that change how you move and
+where you stand, hits with weight, a heavy you have to read the moment for. What they hate:
+one weapon that is simply best (everyone uses it), long animation locks that punish a misread
+with a guaranteed hit, and stamina costs so steep a fight is mostly waiting. Our take:
+- Two weapons with opposite shapes: ash spear (reach 3.0 m, a 30 degree line, hits one,
+  heavy lunges 1.5 m) and stone maul (2.1 m, a 110 degree sweep, hits up to three, heavy
+  staggers).
+- No best weapon: damage per stamina and damage per second of the two stay within
+  `BALANCE_BAND` (1.35x) of each other per attack, checked in tests. Today: light 1.50 vs
+  1.30 dmg/stamina, 15.5 vs 14.1 dps; heavy 1.06 vs 1.10, 18.4 vs 19.7.
+- Commitment without a lock: every windup is at most `MAX_WINDUP` (0.9 s) and a dodge can
+  cancel any windup (`can_cancel`); once the hit lands you are committed through recovery.
+- Bare hands are at least 1.4x worse in dps than either weapon, so making one is a step up.
+- Mastery: `spearwork` / `maulwork` are named in the data but not in `Skills.ORDER` (adding
+  skills touches the client's skills window and the roster total); each level will add 1%
+  damage (`MASTERY_DAMAGE_PER_LEVEL`), small and visible like gathering's per-level gain.
+
+**Built.** `game/shared/weapons.gd` (`Weapons`): data per weapon and attack (damage, windup,
+active, recovery, stamina scale on `Vitals.COSTS`, lunge, stagger), `damage` with mastery,
+`stamina_cost`, `swing_seconds`, `hit_at`, `can_cancel`, `reach`, `in_swing` (flat reach plus
+arc, a target's radius widens both, yaw forward = (sin, cos) like `Wildlife`), `targets_hit`
+(nearest first, capped at `max_targets`, ties by id), balance helpers and `describe`.
+Nothing calls it yet; nothing is saved or sent.
+
+**Tests.** Unit 689/689 with Postgres; bot test 8 x 180 s websocket PASSED (8 of 8 rewarded, first reward 8.5 s median). `test_gameplay_weapons.gd` (11): sane numbers, unknown ids fight bare-handed, the
+two play differently, no best weapon, a real step up from fists, stamina from Vitals and a
+full bar buys 8+ lights and 2+ heavies, dodge cancels only the windup, mastery, reach/arc
+geometry, spear hits one and maul a crowd, describe. No bot behaviour: there is nothing a
+player or bot can do with it yet (same as #131's `Vitals`); the behaviour comes with the
+attack input.
+
+**Didn't do / known gaps.** `Vitals.spend` charges the flat `COSTS`; when wiring, either add a
+`spend_amount` to `Vitals` or scale there (I didn't touch `vitals.gd` because #164 changes it).
+No recipes or items: they wait for world's weapon icons and models and for the attack input.
+
+**Next run:** if #164 or this PR is red, fix what is ours. Then: once #164 lands, a server
+`attack(id, kind)` that spends stamina, waits the windup, and applies `Weapons.targets_hit`
+to grazers (a gentle first hunt) or players knocked down by `/hurt` only in tests; then the
+spear and maul recipes (Toolcraft 2 and 4?) with world's icons; then `s2c_vitals` in a bump.
+
+## 2026-11-24 (later run): #164 fixed for the image test
+
+**Why #164 was red.** CI's image test (`tests/ops/run_image_test.py`, "plays") runs only two
+bots for 40 s with a reconnect part-way, so each login lasts about 15 to 25 s.
+`gameplay_vitals` started 10 to 14 s into a login and needs another ~12 s (6 s fight + 5 s
+regen + answers), so it never finished ("step HEAL") and, worse, its `/hurt 30` landed in
+the last seconds of the run, right when `gameplay_roster_v5` asks "Return to Spawn Meadow",
+which #164 now refuses mid-fight. Both are test-timing problems, not game bugs.
+
+**Fix (tests only, no game code changed):** `gameplay_vitals` starts at 6 % of the run
+(clamped 3 to 10 s, so the 180 s bot test still starts at 10 s like before) and only demands
+the full check if some login was long enough for it (it records `vitals_cut_short` instead).
+`gameplay_roster_v5` accepts the mid-fight refusal as a valid answer as long as its wait is
+between 0 and `Vitals.COMBAT_SECONDS`. Also merged `main` (docs-only conflicts in both
+backlogs and this devlog; kept both sides).
+
+**Tested here:** unit tests 721/721 with Postgres; a 2-bot 40 s WebSocket bot run (the image
+test's shape) three times, all passing with the full vitals check finishing; the full bot
+test 8 x 180 s WebSocket with `--fun-check`: fun passed (first reward median 8.4 s, dead
+time median 25.9 s, 10.95 rewards/min, all 8 levelled); `--perf-check` CPU 1.72 ms/tick,
+but bandwidth was "not measured" because this sandbox has no `ss` (iproute2), so CI is the
+bandwidth check this time. Client smoke test passed. Could not run the image test itself:
+`docker build` can't download Godot through this sandbox's proxy.
+
+**Next run:** if #164 is still red, read the image test log first (`IMAGE TEST FAILED`
+lines are at the end of the Test job). Then the weapons follow-up: server attack wiring.
+
+**No second PR this run.** The next items worth building (server attack wiring for the
+weapons, the first hunt, `s2c_vitals` in a bump) all need #164's `Server.vitals_of` /
+`hurt` on `main`, and the rest of the open list is "watch the numbers" or waits on world or
+client. Branching new work on top of #164 is against the procedure, so this run spent its
+room getting #164 green instead.
+
+## 2026-11-24 (night run): protocol v7, the health bar's data and the first swing
+
+**Picked.** #164 (Vitals on the server) and #167 (weapon rules) both landed, so the two
+follow-ups that waited on them were unblocked and both are protocol changes, which belong in
+one bump: `s2c_vitals` on the wire, and the server side of the attack. Fun in one sentence:
+a player can throw a punch (or a slow haymaker), feel it spend stamina, everyone nearby sees
+it, and a grazer you manage to creep up on and strike bolts off with its whole herd. It is
+plumbing until client ships the attack key and the bar, and this PR names exactly what they
+read (client backlog request).
+
+**Built (protocol v7, all on Net/Play, Net's own list untouched).**
+- `s2c_vitals(hp, max_hp, stamina, max_stamina)`: once right after login
+  (`Server._send_vitals`, before world state) and on every whole-point change, as before.
+- `c2s_attack(kind, yaw)` -> `Server.attack_request`. Refusals go to the swinger alone as
+  `s2c_attack_refused(kind, reason)`: `unknown` (bad kind or non-finite yaw), `busy` (still
+  inside the last swing's `Weapons.swing_seconds`), `gathering`, and Vitals' `dead`/`winded`/
+  `tired`. Accepted: stamina spent by the weapon's cost (new `Vitals.spend_cost`; the flat
+  `Vitals.spend` would charge a fist jab 8 instead of 4.8), the player faces `yaw`,
+  `s2c_swing(peer, weapon, kind, seconds)` to everyone in view.
+- `_tick_swings` lands the blow at `Weapons.hit_at` from where the swinger stands then,
+  facing the swing's yaw, against `Wildlife.targets` (`BODY_RADIUS` 0.6 m).
+  `Wildlife.strike` bolts the struck grazer away from the blow plus every herd-mate within
+  `HERD_RADIUS`, and counts `struck`. A hit puts the swinger in combat (`Vitals.dealt`), so
+  "Return to Spawn Meadow" waits like after being hit. `s2c_swing_hits(peer, kind, ids)`:
+  the swinger always (a whiff is `[]`, so the client can play the miss), others only on a hit.
+- `Server.weapon_of`: the best of `Weapons.ORDER` in the pack, else fists. Nobody can make
+  one yet, so it is fists for everyone today. Knock-down and Return to Spawn Meadow clear a
+  swing in progress.
+
+**Why these calls.**
+- *A swing never cancels a gather; it is refused "gathering".* My first version cancelled the
+  gather ("stopped"), which is what an action MMO does, but that makes a stray click cost a
+  gather on the server's say-so, and it would race every gather behaviour in the bot test
+  (gather_v3 fails on a "stopped" it didn't ask for). The client can get the same feel by
+  sending `c2s_gather_cancel` then `c2s_attack` (same reliable channel, so in order).
+- *No grazer health.* A hit that only startles is the smallest true slice; health, drops
+  (hide, meat) and respawn want new items and icons, so they're the next follow-up.
+- *No dodge.* There is no dodge input yet; `c2s_dodge` with `Weapons.can_cancel` is a
+  follow-up for the next bump.
+- Fists reach 1.4 m and grazers bolt at 4.5 m, so a hit needs creep-and-freeze. That is the
+  stalking skill doing its job; revisit once real players try it.
+
+**Tests.** Unit 743/743 with Postgres (`test_gameplay_protocol_v7.gd`, 14: RPC list v6 + 5
+and Net untouched, re-emits, login bar, a swing spends and shows in view, busy then free,
+bad kinds/yaws, tired then winded, a fist jab's cheaper cost, the blow lands only after the
+windup and the grazer bolts with an onlooker told, a whiff tells only you, never cuts a
+gather, herd-mates bolt, `weapon_of`, a knock-down ends the swing; `test_gameplay_protocol_v6`
+now reads the frozen v6 copies). Bot test 8 x 180 s WebSocket PASSED: every bot swung, was
+refused "busy" mid-swing and saw its blow land in both logins, full bar at both logins; fun
+summary first reward 7.1 s, dead median 34.4 s (gate 55), 7 of 8 levelled. 2-bot 40 s run
+(the image test's shape) passed with the full check. Protocol test passed (v1-v6 told to
+update). Client smoke test passed. No `--perf-check` bandwidth here (no `ss`).
+
+**Next run:** if this PR is red, fix it first. Then the first hunt (grazer health, hide and
+meat drops; ask world for icons first), or `c2s_dodge` for the next bump.
+
+## 2026-11-24 — first-hunt
+
+**Picked.** The top open follow-up that needs nobody else: "the gentle first hunt" (grazer hp,
+hide and meat drops, respawn). The other open items wait on client (dodge input, toasts),
+world (weapon icons) or are "watch the numbers". Fun in one sentence: you creep up on a
+sleeping herd at night, land a haymaker, the wounded grazer limps off slower than you can
+walk, you run it down and finish it with a jab, and your pack holds a hide and two raw meat.
+
+**Built (no protocol change).**
+- `Wildlife.KINDS.grazer` has `hp` 12 and `drops` `[["hide", 1], ["raw_meat", 2]]`.
+  `Wildlife.strike(state, id, from, now, damage = 0.0)` takes the damage; at 0 hp the grazer is
+  down (`down_until`, `downs`): off `to_wire`/`to_wire_near`, not in `targets`, its herd still
+  scatters, and `step` raises it at home whole after `RESPAWN_SECONDS` (180).
+- Wounded (below full hp) flees at `WOUNDED_FLEE_SPEED` 5.0 (walk is 6): a chase you win. A
+  wound heals after `HEAL_SECONDS` 60 untouched.
+- `Wildlife.bolt_distance(night)`: at night grazers bolt only at `NIGHT_BOLT_RADIUS` 1.0 m
+  (by day 4.5). Without this nothing could ever be hit: fists reach 2.0 m to a grazer's
+  centre and a day grazer bolts at 4.5 m, so the first swing (#180) could only ever whiff.
+  At night the existing creep-and-freeze rules (alert, settle, `tolerated` shrinking by
+  `SETTLE_STEP`, rest scale 0.45) walk a patient stalker in to about 1.9 m; unit tested.
+- Server `_land_swing` passes `Weapons.damage`, and `_hunted` gives the downing hunter the
+  drops through `give_item` (so `s2c_inventory` goes out); `[hunt]` log line; `sessions[id].hunted`.
+- `hide` and `raw_meat` sit in `Inventory.UNDRAWN` until world draws them.
+- Hidden dev command `/lure` (`ChatCommands.is_lure`, `Server.lure_command`, `Wildlife.lure`):
+  the nearest standing grazer (a wounded one first) lies drowsy 1.6 m in front of you for
+  5 s. Bots only; a real night stalk depends on the wall clock and takes a minute.
+
+**Why these calls.**
+- *No toast yet.* `s2c_gather_result` would give a toast and haul sound for free with no
+  bump, but client's `client_item_icons` bot behaviour fails any toast whose item has no
+  icon of its own, and `hide`/`raw_meat` have none yet. So the pack gets the haul silently
+  for now; the day world's icons land, `_hunted` sends `s2c_gather_result` per drop (one
+  line, the comment there says where). Nobody can attack from the real client yet either
+  (no attack key on `main`), so nothing is lost today.
+- *Downed = off the wire* rather than a new "down" state: `HerdView` drops a missing id
+  cleanly, while an unknown state index would draw a grazing grazer. A fall pose wants a
+  `down` state in `Wildlife.STATES` that client and world draw first (requests filed).
+- *No hunting XP.* A new skill in `Skills.ORDER` changes every player's total level in the
+  roster and the skills window's rows; that wants client in step. Follow-up.
+- *Hunter gets everything.* Whoever lands the downing blow; sharing between hunters waits
+  for parties.
+- Day hunting stays near impossible with fists (and a spear's 3.0 m reach still loses to
+  the 4.5 m bolt): the hunt is a night thing until weapons and a crouch exist. That fits the
+  grounded look (hunting at dusk and night) and makes the night worth going out in.
+
+**Tests.** Unit 770/770 with Postgres (new `test_gameplay_hunt.gd`, 12 tests: hp and drops
+are items, two bare-handed blows (haymaker + jab) or three jabs down one, a wounded one runs
+at most 5 m/s, a walker catches it within 4 s, heals after 60 s, downed is off the wire and
+targets and rises at home whole, a night stalker gets within reach without a bolt, by day
+you can't, the server hands the hunter 1 hide + 2 raw meat and the onlooker nothing, the
+server's s2c_wildlife leaves it out, `/lure` and it prefers a wounded grazer;
+`test_gameplay_toolcraft` no longer asserts `UNDRAWN` is empty, only that the ember tools
+left it). Bot test 8 x 180 s WebSocket with `--fun-check` PASSED: the hunter bot (`*_2`)
+lured, landed the haymaker, re-lured the wounded grazer, jabbed it down, got hide and meat
+in `s2c_inventory`, and never saw it in `s2c_wildlife` again; fun first reward 8.0 s, dead
+median 25.8 s, 10.95 rewards/min, 8 of 8 levelled. Client smoke test passed. No bandwidth
+numbers here (no `ss`).
+
+**Next run:** if world has drawn `hide` / `raw_meat`, move them into `ITEMS`/`ITEM_ORDER`
+and send `s2c_gather_result` per drop from `_hunted` (the toast). Then `c2s_dodge` in the next
+bump, or recipes that use hide and meat (cooked meat at a campfire, a hide wrap).
+
+**Caught after merging `main`:** two server-level tests (`test_gameplay_protocol_v6`'s bolt
+test, `test_gameplay_wildlife`'s server tick test) put a player 3.5 m from a grazer and
+expected a bolt; the server reads the wall clock, so at night (the drowsy 1.0 m ring) they
+failed. Both now pin `clock_offset` to noon. The second 8 x 180 s bot test ran at night
+(world 01:05) and passed, including `gameplay_wildlife`'s rush check (a rushing player still
+spooks a sleeping herd when the 1 s alert runs out) and the hunt.
+
+## 2026-11-24 — eight-player-cap
+
+**Built: the 8-player cap (owner direction 8, Phase 1 part 1), no protocol change, no migration.**
+
+*Fun:* friends who come to play find a world sized for them, and a full world says so plainly
+on the login screen instead of failing or bumping someone out.
+
+- `Server.max_players`, read in `start()` from `--max-players` or `MAX_PLAYERS` through
+  `Server.parse_max_players`: a whole number above 0 caps, anything else (unset, 0, negative,
+  junk) is no cap. Junk deliberately means "no cap" rather than "zero seats", so a typo in a
+  Railway variable can never lock everyone out. Startup logs `[server] player cap: N|none`.
+- `_on_login` checks `is_world_full()` right after the protocol check (an old client hears
+  "out of date" first, which is the thing it can fix) and before any account lookup, so a
+  refused login creates no account and costs no password hash. Only logged-in sessions take a
+  seat; a peer sitting at the login screen doesn't. The refusal is a normal
+  `s2c_login_result(false, "The world is full (8 / 8). Try again soon.")`; the peer stays
+  connected and can try again (it counts toward the 5 login attempts, which then disconnect:
+  a client hammering retries gets dropped, which is fine).
+- Client request (hp 0 before the full bar on a knock-down): built, then pulled. The extra
+  send fails client's `client_vitals_bar` bot behaviour: with both messages in one frame its
+  `_full_for` never resets, so it counts the time from before the knock-down and fires "full
+  for 3.3 s and the bars are still up" (main alone passes; a bar sim hides at 3.15 s). That
+  file is client's, so I filed the fix with client and left the send for the run after.
+
+*Not done, and why:* no bot behaviour for the cap. The bot test runs without a cap on purpose
+(it logs in more than 8 bots), and a refusal needs the server started with a flag, which is
+qa's runner. Asked qa for `MAX_PLAYERS=8` in the Dockerfile and, when they have room, a capped
+phase. Until qa sets the Dockerfile, the live world has no cap (same as today).
+
+*Tests:* `test_gameplay_player_cap.gd` (6 tests, real `_on_login` with a `JsonStore`): parsing,
+the ninth friend refused with the exact text and nobody kicked and no account made, a seat
+opens on a leave, a login-screen peer takes no seat, no cap by default with 10 logins, and the
+out-of-date message wins over the cap.
+
+*Next run:* part 2 (world config on the wire) is a protocol bump; PR #197 (character looks,
+v8) holds the current bump, so wait for it to land or fold into the next one. Otherwise the
+client's animation-events request (jump, stance, rest) also wants a bump; build it with part 2.
+
+## 2026-11-24 — hunt-toast
+
+**Built: the hunt toast (no protocol change, no migration).**
+
+*Fun:* the moment a grazer drops, "+1 Hide" and "+2 Raw meat" pop with their own icons and
+the haul sound, so the first hunt pays out loud instead of silently filling the pack.
+
+- `Server._hunted` sends `s2c_gather_result(item, added)` to the hunter for each drop that
+  fit (a full stack gets no toast for that drop, like a gather). On Net/Play since v3, and the
+  client's `GatherPrompt.on_result` already turns it into the toast with the item's icon.
+  The wounding blow sends nothing; onlookers get nothing.
+- `hide` and `raw_meat` left `Inventory.UNDRAWN` (now empty again) for `NEW_ITEMS`, not
+  `ITEMS`/`ITEM_ORDER`. *Why:* putting them in `ITEM_ORDER` (after veinstone, with the raw
+  materials, where they belong) fails client's `test_client_pack_window` (it asserts 15 slots
+  for "every ITEM_ORDER item plus one"; 16 stacks make 20). That test is client's file, so I
+  filed a request to make it count-independent and used `NEW_ITEMS`, which exists for exactly
+  this ("drawn but not in ITEMS yet"). Effect for players: the two stacks show after the
+  ordered ones in the pack instead of next to stone. Saves are unaffected either way (the
+  stored id is the same).
+- The client picks its haul sound by node kind, so a hunt toast plays the ash sound. Fine
+  for now; noted for client.
+
+*Tests:* unit 826/826 with Postgres. `test_gameplay_hunt`: the server test now expects
+`[["hide", 1], ["raw_meat", 2]]`; new: the toast only on the downing blow and only for the
+hunter, a full hide stack toasts only the meat that fit, and the drops are drawn items with
+their own icons and distinct tints, held after the ordered stacks. Bot behaviour
+`gameplay_hunt` also checks the toast (each drop toasted with the count that fit, none after
+the haymaker; stat `toasts`). Bot test 8 x 180 s WebSocket with `--fun-check` PASSED: the
+hunter downed one grazer and got 2 toasts; client's `client_item_icons` and
+`client_gather_prompt` behaviours, which fail any toast without its own icon or with a wrong
+count, stayed green. First reward 7.7 s, 10.77 rewards/min, 8 of 8 levelled. Client smoke
+test passed.
+
+*Next run:* if client changed the pack test, move hide and raw meat into `ITEMS`/`ITEM_ORDER`
+after veinstone (one line, plus the hunt test's order check). Then part 2 of owner direction
+8 (world config on the wire) once #197's v8 has landed, with the stance events if they fit.
+
+## 2026-11-24 — kingdom-placement
+
+# Kingdom placement: nodes, ruins, herds, bench and spawn on a generated world (ws/gameplay/kingdom-placement)
+
+**Why this item.** The top two backlog items needed a protocol bump (world config on the wire,
+stance events), and PR #197 (character customization, owner thread) holds protocol v8 and
+migration 0004 while it waits on #192. `docs/workstreams.md` allows one bump PR at a time, so a
+second bump now would collide. Part 3 ("nodes, ruins and spawn on a generated world") was
+waiting only on world's generator, which landed in #204, and it needs no wire change: so it
+went first. Part 2 is next, the moment #197 lands (or as v9 on top of it).
+
+**Fun it unblocks.** Every world a new kingdom: when the config goes on the wire and the live
+world moves, a fresh character lands on a generated spawn plot with the starter ring around
+them, the bench beside them, herds in the hills and graded ruins down the king's roads, and the
+whole gather and craft loop already works there (proved end to end in a unit test).
+
+## What changed
+- `ResourceNodes.generate()`: on `gen_version` 1 the list is `WorldGen.node_spots()` in order
+  (index = id), then a tier-2 ring of 8 (old ash / rich seam alternating) around the kingdom
+  spawn with its own rng (`seed + TIER2_SEED_OFFSET`), avoiding roads, the river, ruins, water
+  and snow. Ashgrove keeps its three passes and every id (the fingerprint test still pins it).
+  `_place_wild` bounds by `WorldGen.half_size()` (256 on Ashgrove, so no change).
+- The node and herd caches rebuild by themselves when `WorldGen.config()` changes, plus
+  `ResourceNodes.reset()`. I chose auto-detect over reset-only because world's tests and the
+  client's `--world=` flag configure WorldGen without knowing about ResourceNodes.
+- `Wildlife`: herds ring `WorldGen.spawn_point()`, seed from the config's seed (Ashgrove's is
+  `WORLD_SEED`, spawn the origin: identical herds), `good_ground` bounds by `half_size()`.
+- `Crafting.workbench_xz()` / `workbench_pos()` / `near_bench()`: the bench is
+  `WORKBENCH_XZ` from spawn. World's bench prop already draws at `workbench_pos()`.
+- New `game/shared/ruins.gd` (`Ruins`): sites with grade name (Quiet, Uneasy, Grim, Deadly) and
+  a label, `at(pos)`, `nearest(pos, grade)`, `title()`, `describe()`. Data only today.
+- Server: `--world=seed:gen:size` / `AIMMO_WORLD` (WorldGen.parse; unset is Ashgrove),
+  `use_world(cfg)` before anything else, a `world:` log line, new characters and "Return to
+  Spawn Meadow" use `WorldGen.spawn_point()`, and `place_on_this_world(ch)` moves a character
+  who would log in past the border or in water to spawn (never on Ashgrove).
+
+## Tests
+- `test_gameplay_kingdom_world.gd` (9 tests, seeds 11 and 2024): Ashgrove fingerprint, herds
+  and bench survive a trip to a kingdom; caches follow the config; nodes follow WorldGen's
+  spots in order and are stable over a rebuild; every kind within a minute's walk of spawn;
+  tier-2 ring 48 to 140 m out with room round each; bench by spawn on dry land; herds on good
+  ground; ruins of all four grades with the must-have kinds; a fresh character logs in, lands
+  at the kingdom spawn, gathers ash and stone, crafts a stone axe at the bench; water and
+  out-of-world characters move to spawn, inventory untouched.
+- No new bot behaviour: the bot test runs Ashgrove (the live world), and nothing a player does
+  changed there. When qa can start a server with `--world=`, a kingdom phase would be the real
+  check (follow-up).
+
+## Didn't work / watch
+- First draft of the ruin test read `.id` from `Ruins.at()`'s empty result: fixed with `get`.
+- The welcome line still says "Welcome to Ashgrove" on a kingdom. Change it with the move.
+- Kingdom node counts are big (hundreds of spots on 1200 m): `ResourceNodes.describe()` now
+  includes the tier-2 count; watch the snapshot of `s2c_nodes` size once a kingdom goes live.
+
+## Next run
+- Part 2 (config on the wire) as soon as #197 is merged or closed: put it in the next bump.
+- The live move to a generated map stays a separate, announced step (follow-up in the backlog).
+
+## Test runs
+- Unit tests: 847 pass (with Postgres). Client smoke test passed (world build about 2 s).
+- Bot test (8 bots, 180 s, WebSocket): the first run failed once on
+  `[gameplay_wildlife] grazer 12 bolted but no herd-mate went with it`. That is the same flake
+  week-00's devlog saw on #172 (a client-only PR); herds on Ashgrove are bit-identical here
+  (unit test checks every herd position before and after a kingdom trip). The rerun passed.
+  The flake is ours: see the follow-up in the backlog note.
+
+## 2026-11-24 — gloam-walker
+
+# The Gloam walker, server side, behind a flag (ws/gameplay/gloam-walker)
+
+**Why this item.** The top three backlog items (world config on the wire, stance events, and
+hunger's `s2c_needs`) all need a protocol bump, and #197 (character customization, owner
+thread) still holds v8; `docs/workstreams.md` allows one bump PR at a time. Placed campfires
+need a new `c2s` place action to be anything a player does, which is a bump too. The walker is
+the next build-ahead item that is fully buildable and testable on the server today, and it is
+the heart of the game's name. So it went first; campfires are next in line the moment a bump
+is free (or as server rules plus a bot-only path, if #197 is still open next run).
+
+**Fun it unblocks.** The first time something in the hills wants you: you hear nothing, you
+chop, and a grey shape shambles out of the trees toward the noise. By day you can walk away;
+at night it is quicker. Its grab is a readable windup (arms up for 0.9 s): step back and it
+closes on air, or land a haymaker first and it staggers. Alone it is beatable bare-handed,
+which makes the first crafted weapon matter.
+
+## What changed
+- New `game/shared/gloam.gd` (`Gloam`): pure rules over plain data, like Wildlife. Walker
+  (30 hp, 0.45 m body, 15 per grab); 1.8 m/s by day, 3.4 at night (you walk 6); sight 9 m by
+  day, 14 at night, lost at 22 m; noise draws idle walkers within 25 m; grab windup 0.9 s,
+  reach 2.0 m at the end of it, 1.2 s recovery; a heavy blow staggers (0.7 s) and breaks a
+  windup; keeps 6 m from any fire passed in (none yet). Rising: per player every 45 s by day /
+  12 s at night, 26 to 40 m out, never within 40 m of `WorldGen.spawn_point()`, cap 1 per
+  player by day and 3 at night plus 1 per other player within 40 m, 24 in the world; crumble
+  after 20 s with nobody within 70 m. Walkers are not saved.
+- Server: `gloam` state stepped every tick (`_tick_gloam`); grabs go through `hurt()` (so the
+  vitals bar, combat timer and fair knock-down all apply). `--gloam` / `AIMMO_GLOAM` (via
+  `parse_gloam`, off when unset) turns natural rising on; the start-up log says which.
+  Swings check grazers and walkers in one `Weapons.targets_hit` (walkers keyed "w<id>" so the
+  spear still stops at the first thing it meets); only grazer ids go into `s2c_swing_hits`, so
+  the wire is unchanged. Every swing and every finished gather is a noise.
+- Hidden dev command `/gloam` (dev servers only, like `/lure`): raises a walker 7 m in front of
+  you bound to you (hunts only you, crumbles when you leave); `/gloam status` says how it is
+  or "Your walker N is down."
+- Bot flake fix, `gameplay_wildlife`: after a bolt it now only demands a herd-mate follow if
+  one was standing calm within `HERD_RADIUS - 2 m` of the target in the send before the bolt;
+  otherwise the stalk is counted (`herd_unchecked`) and handed back. That was the "grazer N
+  bolted but no herd-mate went with it" flake (herd-mates ambling out past 16 m, already
+  running, or down after the hunt bot's kill).
+
+## Tests
+- `test_gameplay_gloam.gd`, 17 tests: the numbers hold together (slower than you, tougher
+  than a grazer, a windup you can step out of, bare hands reach it); speed by day and night;
+  sight; noise range; grab after the windup; stepping back escapes; a heavy blow breaks the
+  grab, blows put it down; fire keepaway (stops at the edge, walks out of a fire lit beside
+  it); rising only near players, outside the meadow, on dry land, under caps; more at night
+  and for a crowd; crumbling; the bound walker; and on the server: off by default, `/gloam`
+  then a grab costs exactly 15 and shows on `s2c_vitals`, haymakers put it down in at most 5
+  and `s2c_swing_hits` never carries a walker; a swing is a noise; an unanswered walker
+  knocks you down only after many grabs and you come to at spawn.
+- Bot behaviour `gameplay_gloam.gd` (bot *_3, long runs, after the reconnect, once
+  `gameplay_vitals` and `gameplay_first_swing` are done): `/gloam`, wait for one grab of
+  exactly 15 on the health bar, haymakers until `/gloam status` says it is down.
+
+## Didn't work / watch
+- First fire test failed: a walker inside a fire's ring backed out at its 0.8 m/s idle
+  shuffle and was still inside after 6 s. It now backs off at day speed.
+- Fists' haymakers can chain-stagger a lone walker (each lands inside its next windup). That
+  is fine for one walker (timing is the skill), and packs are what make them deadly. Revisit
+  once walkers are drawn and a dodge exists.
+- `Gloam.rise_near_players` is a steady trickle, not the vision's night rounds yet.
+
+## Next run
+- Placed campfires (rules, save, and `gloam_fires()`), then hunger, all in or after the next
+  free bump. If #197 has landed, the world config + stance events + `s2c_gloam` bump.
+
+## Test runs
+- Unit tests: 869 pass (with Postgres). Client smoke test passed.
+- Bot test (8 bots, 180 s, WebSocket), first run: failed, `gameplay_gloam`'s haymakers all
+  missed (walker 30/30 at 1.4 m). The bot's wander turns `bot.yaw` every few seconds even
+  while a behaviour holds it still, so the swings went off to the side. The behaviour now
+  pins the yaw it had at `/gloam` until the fight ends. Second and third runs passed: one
+  walker summoned, one grab of 15, down in 4 haymakers. The wildlife flake fix's second
+  form (judge herd-mates from the send before the bolt, and count a herd-mate already
+  running as following) gave `herd_bolts=1, herd_unchecked=0` on the last run.
+
+## 2026-11-24 — character-looks
+Owner-requested thread work (not a scheduled run), spanning gameplay, client and world files.
+
+What shipped:
+- `game/shared/appearance.gd` (Appearance): a look is a Dictionary of 10 small ints (body, height, skin, face, hair, hair_colour, beard, headwear, tunic, trousers). `check()` is strict (what the server accepts from a client), `normalize()` is forgiving (what loads from a save). Indices are permanent: add choices at the end only.
+- Migration 0004 adds `characters.appearance TEXT NOT NULL DEFAULT ''`. '' = never chosen, drawn from the seed exactly as before. CharacterData carries `look`; PgStore writes it in save_character; JsonStore keeps it as a dict.
+- Protocol v8 on Net/Play: `c2s_set_look(look)` and `s2c_look(peer_id, look)`. Frozen `net_v7.gd` / `net_play_v7.gd`. The server sends s2c_look right after each s2c_player_joined, and to everyone when a look is saved (saved to the store at once). LOOK_GAP 1 s per player.
+- AvatarBuilder.parts(seed, look) / build(..., look) / skinned(seed, look). An empty look gives byte-for-byte the old parts (unit tested). `head_gear()` and `dress()` are the only style-specific code: if the body style is redrawn, re-implement those two and keep the Appearance indices.
+- Client: LookWindow (opens at login while the look is unchosen, "Later" skips it for now) and "Change appearance" in the Esc menu. The camera swings in front of you while it is open; drag to orbit. Every arrow redraws your own avatar locally; nothing is sent until Set out / Save.
+- Bots: `gameplay_looks_v8` saves a random look, changes it once, checks the echo, checks every other player's look arrives, and checks the look survives the reconnect.
+
+Not done / next:
+- The owner asked for new body style drafts the same night. Height and build are deliberately simple (skeleton scale, x/z girth) so they carry over to any style.
+- No way yet to see another player's face up close except walking up to them.
+- No claim was taken: this session's git access is limited to its own branch, so it could not push `claim/*`.
+
+## 2026-11-24 — placed-campfires
+**Fun:** the first thing you make that stays in the world, and the first place the Gloam
+won't follow you at night. Today it is server-only (dev commands); it becomes playable when
+the bump, world's model and client's place key land.
+
+### What I built
+- `game/shared/campfires.gd` (`Campfires`): pure rules over `{fires, next_id}`. Placed
+  `PLACE_DISTANCE` 1.5 m in front (forward is (sin yaw, cos yaw), as in `Gloam.summon`) on the
+  ground; refused (with player-facing lines in `REFUSALS`) on water, near the world's edge, within
+  3 m of another fire, 2.5 m of a resource node or the bench, past 3 per player (owner is the
+  lower-case character name so it survives a reconnect) or 32 in the world. Burns
+  `BURN_WORLD_HOURS` 4 (400 real seconds, about a third of a night). `to_wire` gives
+  `[id, x, y, z, seconds_left]` per fire; `near`/`is_warm` (`WARM_RADIUS` 4 m, inside the 6 m
+  keepaway) are ready for cooking.
+- Server: `campfires` state (reset with the world), `place_request(id, item)` (only "campfire";
+  takes one from the pack only on success; what `c2s_place` will run), `_tick_campfires` every
+  tick (burned-out fires leave, the owner gets "Your campfire has burned down to ash."),
+  `_broadcast_campfires` on every change and the list in `_send_world_state` when any burn.
+  `gloam_fires()` now returns every lit fire, so the walkers' keepaway (already unit tested in
+  `Gloam`) works for real.
+- Hidden dev commands: `/place campfire` (from the pack) and `/kindle` (free, rules apply),
+  `/kindle status`.
+
+### Calls I made
+- **No flag.** The item asked for a flag or invisibility on the live world. Placing needs either
+  a dev command (off on Railway) or an RPC that doesn't exist until the bump, so players can't
+  place fires at all yet; a `--campfires` flag would guard nothing. `s2c_campfires` is skipped
+  by `_send` until the RPC exists (logged once: "not in protocol v7 yet").
+- **Not saved yet.** Saving needs an add-only table, and #197 holds migration 0004 while in
+  review; `test_migrations` wants sequential numbers, so a 0005 now would fail until #197 lands
+  and a 0004 would collide with it. A fire burns under seven real minutes, so a restart costs at
+  most one campfire. Follow-up filed for the migration after 0004.
+- **Refuse rather than put out the oldest** at the per-player cap: a crafted campfire is 8
+  materials, and silently burning one out would feel like a loss.
+
+### Tests
+- `test_gameplay_campfires.gd`, 11 tests: numbers hold together (burn time, warm radius inside
+  the keepaway), set down in front on the ground, every refusal and that it changes nothing,
+  per-player and world caps, burning down, the wire format, chat command names, the pack path
+  (no item, one taken, refusal free, only campfires), burn-down tells the owner and everyone,
+  newcomers get the list, the dev commands (and none on a player server), and the walker that
+  comes at you across your fire stops at the ring's edge and never grabs.
+- Bot behaviour `gameplay_campfires.gd` (bot *_5, once, 20 s into its first login, borrowing
+  itself between gathers): `/place campfire` must be refused "no campfire", `/kindle` must catch
+  (spot refusals walk on and retry), `/kindle status` must read that fire back.
+
+### Next run
+- If #197 has landed: the bump (world config + stance events + `s2c_gloam` + campfires'
+  `c2s_place`/`s2c_campfires`), or hunger and cooking (`Campfires.is_warm`) if the bump is held.
+
+### Test runs
+- Unit tests: 887 pass (with Postgres).
+- Bot test (8 bots, 180 s, WebSocket): passed first time. Bot *_5: `refused_no_item=1`,
+  `spot_refusals=1` (it stood on a bad spot, walked on, tried again), `kindled=1`, `status_ok=1`.
+- Client smoke test: passed.
+
+## 2026-11-24 — protocol-v9
+**Fun:** none on its own yet; it unblocks two things players will feel. The client can now
+build the world the server names (the step before the live world moves to a generated
+kingdom with ruins), and it can place campfires and draw everyone's fires (world's model is
+already on `main`), which makes the first warm place at night playable.
+
+### What I built
+- `GameConfig.PROTOCOL_VERSION` 9. Frozen `tests/protocol/net_v8.gd` / `net_play_v8.gd`.
+- Net/Play, all new names (Net's own list untouched, so old clients still get "out of date"):
+  - `s2c_world(config)`: `WorldGen.config()` ({seed, size_m, gen_version}), sent right after
+    `s2c_login_result` and before world time, vitals, pack and nodes, so a client can
+    `WorldGen.apply` it before building anything. Ashgrove sends gen 0, a no-op to apply.
+  - `c2s_place(item)` -> `Server._on_place` -> `place_request` (same rules as `/place`), behind
+    the usual per-player play gap; answers `s2c_place_result(item, ok, reason, text)` to the
+    placer only. reason is "" or a `Campfires.REFUSALS` key; text is the line to show.
+  - `s2c_campfires(PackedFloat32Array)`: already produced since placed-campfires; now actually
+    sent (at login when any burn, to everyone on every light and burn-down, empty when none).
+- Signals `world_config`, `place_requested`, `place_result`, `campfires_changed` on Net.
+
+### Calls I made
+- **A new RPC for the config, not the login reply.** Changing `s2c_login_result`'s arguments
+  would change what old clients receive in the reply that tells them to update; the
+  protocol-compat test forbids it, rightly. `s2c_world` right after it is just as early.
+- **World config plus campfires, nothing else.** The director said keep the world-config bump
+  small; workstreams.md says put every ready protocol change into the bump. Campfires were the
+  only other change already built and tested server-side, so they ride along. Stance events,
+  `s2c_gloam` and dodge are not built yet and wait for v10.
+- **A result RPC for placing**, rather than an `s2c_system` line, so the client's ghost
+  preview can react to the reason (shake on "crowded", grey on "no_item") without parsing text.
+
+### Tests
+- `test_gameplay_protocol_v9.gd` (7): Play = v8 Play + 4 and Net unchanged since v8; RPCs
+  re-emit; login sends exactly one `s2c_world` second in line on Ashgrove and on a kingdom;
+  Ashgrove's config applies as a no-op; a kingdom's config round-trips to the same spawn;
+  `c2s_place` refusal and success (fire reaches both players), flooding dropped, nothing
+  before login.
+- Bot behaviour `gameplay_world_v9.gd`: every login gets `s2c_world` within 4 s and it
+  survives `WorldGen.apply`; every `s2c_campfires` is whole fires with sane time left; bot *_6
+  sends one `c2s_place` and must get a valid answer; the fire bot *_5 kindles must reach it.
+
+### Next run
+- v10 bump: stance events (client's request), `s2c_gloam` walkers, `c2s_dodge`, and the
+  "You enter the Burned Farmstead" ruin notice, whichever are built. Or hunger and cooking
+  (`Campfires.is_warm`), which needs no bump to start.
+- Saving fires: migration 0005 `world_campfires` (0004 is taken by looks and has landed).
+
+### Test runs
+- Unit tests: 938 pass (with Postgres).
+- Protocol test (WebSocket): passed; v1 to v8 clients and v8/v10 numbers are told to update.
+- Bot test (8 bots, 180 s, WebSocket, fun and perf checks): every behaviour passed. Every bot
+  got `s2c_world` on both logins and heard bot *_5's kindled fire; bot *_6's `c2s_place` was
+  answered "no_item". The run reported 3 perf problems, all "bandwidth not measured": this
+  container has no `ss` (iproute2), which the bandwidth sampler shells out to. CPU, memory and
+  tick rate were measured and within budget. CI has `ss` and measures it for real.
+- Client smoke test: passed.
+
+## 2026-11-25 — gloam-on-the-wire
+Protocol v10: the Gloam walkers on the wire (builder, ws/builder/gloam-on-the-wire)
+
+What shipped:
+- `s2c_gloam(PackedFloat32Array)` on Net/Play, unreliable_ordered like `s2c_wildlife`: 6 floats
+  per walker in view, `[id, x, z, yaw, state_index, windup_left]` (`Gloam.to_wire_near`,
+  `Gloam.from_wire`, `Gloam.WIRE_STRIDE`). `windup_left` is the seconds until a raised grab
+  closes (state "grab"), else 0: the client gets the telegraph's timing, not just the state.
+  Same 5 Hz beat and the same 3 empty goodbyes as wildlife (`_send_gloam`, `s.gloam_bye`).
+  Nothing goes out while nobody has a walker in view, so the live world (no `--gloam`) sends none.
+- `s2c_gloam_hits(peer, kind, walker_ids, downed)`: everyone in view, swinger included, right
+  after `s2c_swing_hits`, only when a walker was struck. Decided against changing
+  `s2c_swing_hits`'s signature: a separate RPC left every v7 test and the client's existing
+  `swing_landed` handlers untouched, and `downed` gives the client its "put down" moment.
+- Signals on Net: `gloam_changed`, `gloam_struck`. Frozen `net_v9.gd` / `net_play_v9.gd`.
+- Unit tests `test_gameplay_protocol_v10.gd`; `gameplay_gloam` bot behaviour now also checks its
+  walker shows in `s2c_gloam`, the windup shows before the grab, every connecting haymaker comes
+  back in `s2c_gloam_hits` and the last one lists it as downed. Local 130 s bot test passed
+  (wire_seen=32, windup_seen, wire_hits=4, downed). Protocol test passed.
+
+Left out of this bump on purpose (sized for one run): `c2s_dodge`, walkers rising at ruins (no
+ruins on `main` yet) and turning `--gloam` on in the main bot test (qa). Campfires already went
+out in v9, and `gloam_fires()` still returns [] until placed fires feed in.
+
+Also this run: fixed #225's red CI. `gameplay_skills_v4` counted a hunt's drops (which arrive
+as `s2c_gather_result` since the first hunt) as gathers owed gathering XP; it now skips
+`Wildlife.drops` items. Flaky on main too, only when a bot lands a kill.
+
+## 2026-11-26 — no-levels
+The owner: "We should get rid of the leveling system and just work on the basics. a survival
+zombie game right now." Design bible direction 5 is now "Progress you can hold: tools, gear and
+the base, no levels"; the vision's "Never" list forbids levels, XP and skill trees.
+
+What went:
+- `game/shared/skills.gd`, the XP meter, the level-up banner and burst, the skills window (K),
+  the skill icons and badge colours, the level-up sound, the on-screen "Next: Felling 5" goal,
+  `/skills`, the server's award_xp and friends, the roster's `level` and the players panel's
+  "+N" glow, weapon mastery damage, and every level wall (Crafting `level`/`xp_scale`,
+  `min_level` on tier-2 nodes, the "level" refusal).
+- Bot behaviours client_level_up, client_level_walls, client_skills_window, client_xp_meter,
+  gameplay_skills, gameplay_skills_v4, gameplay_bench_sense, and their unit tests. Fun metrics
+  lost the level numbers (first_level_up_s and friends) and the baseline their limits.
+
+What replaced it:
+- Tier-2 nodes have `needs_tool: true`; any tool in `Gathering.TOOLS[kind]` opens them
+  (refusal reason "tool": "You need an axe to work this old ember ash."). The ember tools are
+  still gated by heartwood and veinstone, which only an axe or pickaxe can gather, so the tool
+  ladder stays: bare hands -> stone tools -> tier-2 materials -> ember tools.
+- Gather speed and yield come only from tools (`seconds_for(kind, inv)`, `amount_at(id, inv)`).
+- A gather on a full stack is refused up front ("full"): with no XP, a bar that pays nothing
+  would be pure dead time.
+- `qa_level_gate` became `qa_tool_gate` (`--tool-gate=fresh|veteran`); the veteran is seeded
+  with the tool and old XP, and `verify_store` checks the old XP is still there exactly.
+
+Saves: nothing deleted. `CharacterData.skills` and the `character_skills` table still load and
+save through `RetiredSkills.normalize` (keeps every id, clamps to ints >= 0); nothing reads
+them. The upsert keeps GREATEST, so a save without XP never lowers it (save-compat test).
+
+Wire: no protocol bump. The four v4 RPCs stay on Net/Play with empty bodies so every later
+RPC keeps its number and an old server's messages are swallowed. The roster drops `level`; an
+old client reads `.get("level", 0)` and shows 0, nothing breaks.
+
+Notes to next run: if a future system seems to need a bar that fills by repetition, use a tool,
+station or place instead (direction 5, "Don't bring it back sideways"). The old XP could feed a
+one-off thank-you item for veteran characters some day; only with the owner's say.
+
+## 2026-11-26 — survival-kit
+The owner, looking at the ember recipes: remove them, go for basic zombie-survival tools, wood
+then stone ("copy minecraft" read as the tier idea only), a wooden club, bandages, no magic.
+
+What changed:
+- Items: retired ember_axe, ember_pickaxe, ember_lantern, ember_heartwood, veinstone and
+  ember_sap. `Inventory.RETIRED` maps each to a grounded item and `Inventory.convert_retired`
+  runs in `CharacterData.normalize` and `PgStore._with_inventory`. It is idempotent and
+  generous: a one-only tool is given only if none is carried, stacks cap at MAX_STACK.
+- New items: plant_fibre, wooden_axe, wooden_pickaxe, wooden_club, wooden_spear, stone_maul,
+  stone_spear (renamed from ash_spear, same numbers), bandage. Hand recipes (no bench):
+  wooden tools and weapons, bandage, torch. Bench recipes upgrade the wooden one (it is used up)
+  with stone and fibre.
+- Tool tiers: `Gathering.TOOL_TIER` (wood 1, stone 2) and `min_tier(node)`; tier-2 nodes need
+  tier 2. Stone nodes have `needs_tool`: bare hands are refused ("You need a pickaxe ...").
+  Wooden tools: 0.75x time, +0. Stone tools: 0.5x, +1.
+- The ember_sap node kind is now `scrub` (same ids and positions, so the node fingerprint pins
+  changed; the tests check the old pins by mapping scrub back). It gives plant_fibre, day and
+  night. No glow, no motes, no seep lights; a low mound of leaves and fibre stems.
+- Healing: natural regen stops at 50% (`Vitals.HP_REGEN_CAP`). A bandage heals 35 over 4 s
+  (`heal_left`). Used with H, sent through the existing v9 `c2s_place("bandage")` so there is no
+  protocol bump; the answer comes back as `s2c_place_result` with item "bandage".
+- Weapons: `Weapons.ORDER` is wooden_spear, wooden_club, stone_spear, stone_maul; the server
+  swings the best one carried, as before.
+
+Tried and changed: the first wooden icons were the stone shapes in another tint, and the
+distinctness test (silhouette diff > 0.08) failed, so the wooden tools are drawn mirrored.
+Wooden weapons at first missed the "1.4x fists" check; light damage went up to 8 (spear) and
+11 (club).
+
+Notes to next self / known gaps:
+- The craft window still opens only at the bench; hand recipes can be made there or by /craft.
+  A "craft anywhere" pack tab would make the first minute smoother.
+- Held weapons and tools are not drawn in the hand yet.
+- The ember veins on trees and stone and the old ash's glowing pods are still there (world).
+- Iron/metal tier from ruins next; cloth as a step between fibre and bandage if bandages feel
+  too cheap.
+
+## 2026-11-26 — hunger-and-cooking
+
+Step 1 of the owner's survival plan (roadmap Phase 2, "The survival plan"; design bible revision 2026-11-27).
+
+**What shipped.** `game/shared/needs.gd` holds every number: hunger 0..100, full to low in about 30 real minutes, empty in an hour, drains only while logged in. Tiers fine / low / bad: low scales stamina regen by 0.75, bad by 0.5, stops the out-of-combat heal and wears health to `HP_FLOOR` (15), never lower. `Vitals.tick` grew two optional args (regen scale, heal allowed) so nothing else changed. Foods: cooked meat 40, berries 10, raw meat 15 and 8 health (never below 1). Eating and cooking ride on `c2s_place` ("eat", a food id, "cook"), so the only new RPC is `s2c_needs(Dictionary)` on Net/Play (protocol 12; frozen `net_v11.gd` / `net_play_v11.gd`). The Dictionary leaves room for thirst, warmth and rest without another bump. Saved as `characters.hunger` (migration 0006, default 100) and in the JSON store through CharacterData; a wipe and a knockdown (at least 50) refill it. Scrub's `also: {berries: 1}` is a new optional field in `ResourceNodes.KINDS`; the server sends a second `s2c_gather_result` for it.
+
+**Client.** `NeedsIcon` (cooked-meat icon, straw when low, slow SMOULDER pulse when starving, a thin fill, "[F] Eat" hint the first few seconds) sits left of the vitals bar and is invisible while fed. F eats (new `eat` action). At a lit fire with raw meat the gather prompt shows "[E] Cook N raw meat". New procedural sounds `Sfx.eat()` and `Sfx.sizzle()`. Berries got an icon and two palette colours (`BERRY`, `BERRY_SHINE`).
+
+**Tried and dropped.** Cooking as a craft-window recipe: the craft window only opens at the bench, so it could never be used at a fire.
+
+**Next self.**
+- The tier lines ("You're getting hungry. Press F to eat.") go to the chat feed as system lines; a notice-line version that respects the clean-fight rule would read better.
+- Spoiling (plan step 6) will need a per-stack age; keep `cooked_meat`/`raw_meat` ids, add a freshness field rather than new ids.
+- The character level (plan step 7): cooking should pay XP from the count `cook_request` returns.
+
+## 2026-11-26 — grid-pack
+
+The owner asked for "an inventory that works like Tarkov or ARC Raiders" (mechanics; the look
+stays Satchel). Built on top of the hunger PR (#245) because both touch `save_character`,
+`CharacterData` and the protocol (v12 there, v13 here).
+
+- `game/shared/pack_grid.gd` (PackGrid): 10x6 grid, item shapes and stack sizes, a
+  deterministic layout (saved places first, then first fit top-left, standing then turned),
+  `room_for`, `move`, `normalize`/JSON. Counts stay the truth (`Inventory`); the layout is
+  only where stacks sit. Stacks with no room are "over": owned, drawn under the grid.
+- Server: `give_item` adds only what `room_for` allows (`force` for hand-backs, so a failed
+  craft never loses parts); every change re-lays out and keeps every stack named in
+  `ch.pack` (room_for is exact only then). Gather start refuses "full" when there is no room.
+  Cooking gives back raw meat that won't fit cooked. New `pack_move`, `pack_drop`;
+  `s2c_pack` goes before every `s2c_inventory`. Migration 0007 adds `characters.pack_layout`.
+- Client: `PackWindow` draws the grid in one `_draw` (pockets, stacks, the ghost in hand);
+  drag, R to turn, drag out to drop; the move shows at once and the server's `s2c_pack` wins.
+- Bot test: `client_pack_window` is replaced by `gameplay_pack_grid` (layout checks on every
+  update, one move per login, the move still there after the reconnect).
+- Tried: `room_for` by re-laying out the whole pack per candidate stack was 28 ms on a busy
+  pack; now it fills the free cells of one layout (well under 1 ms).
+- Known: drop discards the stack (no items on the ground yet). Long items draw their square
+  icon in the middle of the long box; a lengthwise icon would read better. No split/merge of
+  stacks yet, and no quick-move.
+
+## 2026-11-27 — ruin-loot
+
+**What shipped.** `game/shared/loot.gd` holds every number: a table per ruin grade (1 Quiet .. 4 Deadly), draws per spot kind (sack 1-2, crate 2, chest 2-3, body 1-2), and a bias per kind (bodies carry bandages and torches, sacks food, chests tools). Loot only holds items another system already uses (food, bandage, torch, fibre, hide, tools and weapons); cloth from the plan is left out until something uses it. The server searches with `c2s_place("search")`: no protocol bump. It finds the nearest `RuinLayout` loot spot within 2.5 m, runs a 1.8 s search on the server (walking more than 0.5 m or going down stops it with nothing), then rolls, fills the pack, marks the spot searched for one in-game day (2400 s), makes a quiet Gloam noise (15 m) and answers with one `s2c_gather_result` toast per item and then `s2c_place_result("search", ...)`. Refusals ("none", "empty", "busy", "dead") answer at once. `wreck_crate` gathers now also roll `Loot.BEACH_CRATE` (30% nothing).
+
+**Client.** `_update_search` shows "[E] Search the crate" from the existing prompt line, fills the gather bar locally over `Loot.SEARCH_SECONDS` through a new `GatherPrompt.show_progress`, plays a new procedural `Sfx.rummage()`, and remembers spots you searched this login ("Searched", dimmed). It gives way to a node under the reticle, the workbench and the cook prompt.
+
+**Tests.** `test_gameplay_loot.gd` (15). Bot behaviour `gameplay_loot` (bot *_7) runs the hidden `/loot` command: a stand-in grade 1 chest on Ashgrove (the bot test world has no ruins), then the refusal, then `/loot refill`.
+
+**Known gaps / next time.**
+- The searched state is not saved: a restart refills every spot. That only ever helps players; save it if restarts become a farming trick.
+- Only the burned farmstead has loot spots, so only the grade 1 table is reachable today. Grades 2-4 are ready for the world stream's next set pieces.
+- The prompt uses the nearest spot by distance, not the one under the reticle; spots sit at least 1.5 m apart, so it reads fine at a farmstead.
+
+## 2026-11-27 — thirst
+
+**Split.** Step 3 was "thirst, warmth and rest". It ships as three PRs so each one stays small and testable; this is thirst. Warmth (the hide wrap, a held torch, the chill at night) and rest come next.
+
+**What shipped.** Thirst lives in `Needs` beside hunger, on the same tiers (fine, low, bad), but drains in 45 minutes (low after about 22). The two never stack: stamina comes back at the worse need's pace (`stamina_regen` takes the min), healing stops if either is bad, and health wears toward `HP_FLOOR` at one rate whether one or both are bad. A knockdown leaves both at least 50; a wipe fills both. Saved as `characters.thirst` (add-only migration 0008, default 100); the JSON store keeps it with the rest of the character.
+
+**Water.** `Needs.at_fresh_water(pos)`: within 3 m of a lake's edge or 5 m of a river's line (WorldGen). The sea, and Ashgrove, have none. `c2s_place("drink")` runs `Server.drink_request`: at fresh water you drink your fill and every empty waterskin fills; elsewhere one full waterskin gives +45 and comes back empty. New items `waterskin` and `full_waterskin` (recipe: 2 hide, 2 plant fibre, no bench; 1x2 in the grid pack; procedural icons).
+
+**Protocol 14, no new RPCs.** `s2c_needs` now carries `thirst`, and c2s_place takes "drink". An older client would go thirsty with no mark and no way to drink, so the bump tells it to update. Frozen `net_v13.gd` / `net_play_v13.gd`.
+
+**Client.** A second `NeedsIcon` (configured for "thirst", the full waterskin as its mark, "[F] Drink" hint) sits left of the hunger mark. F now sends `NeedsIcon.f_word(...)`: drink when thirst is the worse need and water is to hand, else eat. At a lake or river the prompt line offers "[E] Drink" (or "[E] Fill waterskins"). New procedural `Sfx.drink()`.
+
+**Tests.** `test_gameplay_thirst.gd` (17), protocol v14, hunger and v12 tests updated for the wider `to_wire`. Bot behaviour `gameplay_thirst` (bot *_2): `/vitals thirst 37`, `/place drink` (no water on Ashgrove), reload after reconnect.
+
+**Next time.** The bot test world has no fresh water, so the lake drink is covered by unit tests only. Warmth is next: the chill at night away from fire, the hide wrap, and a torch you can hold.
+
+## 2026-11-28 — ruin-guards
+
+**Fun:** walking up to a ruin is now a choice. You see the Zombai shuffling in the yard before you get there, the loot is behind them, and a cleared small ruin stays yours while you search it.
+
+**What shipped.** All in `game/shared/gloam.gd` (pure rules), so `server.gd` was untouched (the owner's thirst PR #252 has it open). `rise_near_players` first calls the new `rise_at_ruins(state, players, now, night, Ruins.all())`:
+- A ruin wakes when any player is within its radius + `GUARD_WAKE` (50 m). Waking fills it to `guard_cap(grade, night)` at once (day 1/2/3/4, night 2/4/5/7); after that one guard per `GUARD_EVERY_DAY` 60 s / `_NIGHT` 20 s while under cap.
+- Guards rise inside 0.85 of the pad's radius, on dry ground, never within `GUARD_MIN` 18 m of any player (beyond a night's 14 m sight) and never in the spawn's `SAFE_RADIUS`.
+- A guard carries `ruin: <id>` and a home halfway between where it rose and the pad's centre. After a noise or fire it keeps that home (open walkers still adopt the spot), so it drifts back to its ruin after a chase.
+- A ruin nobody is near is forgotten, so coming back finds it full again (its old guards crumble on the usual 70 m / 20 s rule).
+- Guards count against the players' own caps through `count_near`, so open ground beside a guarded ruin stays empty by day: "few in the open by day, thick round the ruins".
+- `MAX_WALKERS` 24 -> 32 to leave room for guards with 8 players at night. Guards are processed first.
+
+**Calls made.** 18 m rather than `RISE_MIN` 26 m: with 26 m a Quiet farmstead (radius 22) could never refill while you are anywhere near it, and a castle (radius 60) never at all while you fight in it. 18 m keeps them out of sight and still lets a big ruin bite back. The walker isn't saved, no wire change (the walker dict's new `ruin` key never goes on the wire), no protocol bump.
+
+**Tests.** `tests/unit/test_gameplay_ruin_guards.gd` on the live island config (1126, 3 km). No bot behaviour: CI's bot test plays Ashgrove, which has no ruins, so nothing there can exercise it; follow-up filed for qa's island phase. `tests/bot_test/test_night.py`'s sample log line updated to the new describe text (the check itself only reads the `gloam: on` prefix).
+
+**Not done / next.** Beach landmarks (wreck, shack) have no guards; they aren't `Ruins.all()` sites. The first-walker tuning item ("a real threat") is still open and pairs well with this: a guard at a grade 1 ruin is the first fight most players will now have.
+
+**What broke on the way.** First version counted guards with the plain 70 m `count_near` / crumble rule. On the castle (radius 60) a player at the wake edge is up to 160 m from a guard on the far side, so those guards crumbled after 20 s and the ruin churned, and open walkers rose beside it. Guards now carry their ruin's centre and wake ring (`ruin_pos`, `wake`): they stay, and count against your cap, while anyone is inside that ring (`_guards_near`).
+
+## 2026-11-28 — walker-grab
+
+**What:** qa's night runs saw four bare-handed haymakers put a walker down before its grab ever
+closed: the server staggered on every heavy blow (`server.gd` passes `stagger = kind == "heavy"`),
+and a haymaker every 0.92 s against a 0.7 s stagger was a stun-lock. Now `Gloam.strike` only lets
+a heavy blow of at least `Gloam.BREAK_POISE` (12) break a grab in its windup. Every crafted
+weapon's heavy is 16 or more, bare hands' is 9, so with empty hands the answer is to step back
+from the raised arms (the telegraph is unchanged at 0.9 s). Outside the windup any heavy blow
+still staggers, as before, so armed balance is untouched.
+
+**Why this way:** it is all in `game/shared/gloam.gd` and `game/client/zombai_view.gd`. The
+obvious fix (use each weapon's own `stagger` flag in `Server._land_swing`) touches `server.gd`,
+which the owner's open thirst PR #252 changes, so I stayed out of it. A damage threshold gives
+the same split (fists vs crafted) without knowing the weapon. Kept the night windup as is: a
+quicker one would make the telegraph less fair, and fists no longer breaking it is threat enough.
+
+**Client:** `ZombaiView.struck` used to predict a stagger on every heavy hit. On a walker with its
+arms raised it now only jerks it (s2c_gloam_hits doesn't carry the weapon) and the next s2c_gloam,
+at most 0.2 s later, says whether it reels. The stagger hold no longer hides a raised grab either,
+so the telegraph always shows. Cost: a club breaking a grab reads one update late (the jerk and
+the thwack are still instant).
+
+**Numbers:** in the unit sim a player standing still throwing haymakers now takes at least one
+grab (15) per walker and under 60 health. The bot test's night bots fight bare-handed, so expect
+more grabs and maybe a few knock-downs (counted, not failures).
+
+**Skipped from the item:** `c2s_dodge` (a protocol bump; the owner's PR #252 holds the v14 bump),
+and checking walkers don't crowd fresh players on a beach (`SAFE_RADIUS` is round the world
+spawn only; a fresh-player grace needs `server.gd`). Both are follow-ups.
+
+**Next self:** if the night bot test shows too many knock-downs, lower `GRAB_DAMAGE` before
+touching the poise. Once #252 lands, consider moving to the per-weapon `stagger` flag and sending
+the weapon in s2c_gloam_hits so the client can predict a broken grab on the frame.
+
+## 2026-11-29 — placeable-workbench
+
+**Item:** gameplay backlog "Basics 2: a workbench you build on the island" (top item; the owner
+asked for it too). On an island you wash up on a random beach while the one bench stands at
+`WorldGen.spawn_point()`, so the stone tier could be a kilometre away.
+
+**Fun:** the stone tier is a few minutes from the beach you wash up on, and your camp has a
+centre you built yourself.
+
+**What shipped:**
+- `game/shared/benches.gd` (`Benches`): pure rules like `Campfires`. Spot 2.4 m in front of you
+  (past `Workbench.FOOTPRINT`), dry ground, inside the edge, 5 m from any other bench (the spawn
+  one too), clear of nodes and lit fires. One per player: a new one moves yours (no refund; the
+  old one is "taken apart"), and your own never crowds you. `Benches.placed` is a static list
+  the running side last knew, which `Crafting.near_bench`, `bench_hint` and `Campfires.check_spot`
+  read, so client and server share one rule without passing state.
+- Recipe `workbench` (hand): 4 ash, 4 pine, 2 stone. Stone needs the wooden pickaxe, so the
+  ladder is pickaxe, stone, bench, stone tools. A 3x2 pack item, one to a stack.
+- Server: `c2s_place("workbench")` → `bench_request`, saved at once on the character
+  (`characters.bench` TEXT "x,y,z,rot", add-only migration 0009), restored at login
+  (`_restore_bench`, re-checking only edge and water), cleared by `WorldWipe.on_login`.
+  `s2c_benches` goes out at login (with the world state) and to everyone on each change.
+  Hidden dev `/bench` lends you one and sets it down through the real path (bots).
+- Protocol v15: `s2c_benches` on Net/Play; frozen `net_v14.gd` / `net_play_v14.gd` added.
+- Client: `PlacedBenches` builds a `Workbench.build({pos, rot})` per bench (lantern light off,
+  glass shares the meadow material, so no extra lights); the prompt, highlight, craft window and
+  pack recipes work at any of them. B sets down a workbench when you carry one (else a campfire);
+  `PlaceGhost` got a bench kind (planks, legs, logs, no glass) and `bench_reason_at`.
+- `Crafting.bench_hint` names the nearest bench and, 60 m or more from any, says you can make
+  your own and what it takes.
+
+**Why one-per-player and save-on-character:** a bench per character fits a column, needs no new
+table or world-level store, and survives Railway redeploys. Cost: after a restart a bench only
+reappears when its owner logs in again. A world-level table (load all at start) is the follow-up
+if that ever feels wrong.
+
+**Known gaps / next self:**
+- The client's ghost can't know your own bench after a reconnect unless the login's character
+  carries it (it does: `character.bench`), but a bench moved by another session of yours is not
+  tracked. The server decides anyway.
+- No shot of a placed bench at night yet; it is the spawn bench's own model, so its look is
+  already checked by the smoke tests. A smoke hook (`--place-bench`) would be a small qa item.
+- Benches are not `WorldSolids` (the camera may clip one placed against a slope). Follow-up.
+- Tested: unit tests, plus a short local bot test. CI runs the full bot test.

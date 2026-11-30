@@ -26,8 +26,11 @@ const FLAME := Color(1.0, 0.56, 0.24) ## lantern light: warmer than the moon, so
 const EMBER := Color(1.0, 0.42, 0.14) ## the ash leaves' own warmth
 
 ## How bright each night-lit thing gets at full night (glow = 1). By day glow is 0.
-const LIGHT_ENERGY := 1.6
-const LIGHT_RANGE := 11.0
+const LIGHT_ENERGY := 2.6 ## bright under the lantern...
+const LIGHT_RANGE := 9.0
+## ...and gone a few metres out: near inverse-square falloff, so each lantern throws its own
+## warm pool on the grass with moonlit blue between them, instead of one flat wash.
+const LIGHT_ATTENUATION := 2.0
 const GLASS_DAY := 0.15 ## unlit glass still catches a little light
 const GLASS_NIGHT := 1.3
 const GLASS_PULSE := 0.12 ## how much the heartbeat swells lantern glass (a flame breathing, not a strobe)
@@ -35,6 +38,12 @@ const ASH_GLOW := 0.10 ## faint: you notice it, it never looks like a light bulb
 const NODE_ASH_GLOW := 0.14 ## gatherable ash a touch brighter, so it reads as special at night
 const SAP_DAY := 0.9 ## matches NodeProps' daytime sap emission
 const SAP_NIGHT := 1.6
+## How far a lantern flame's light swings around its steady level (+-7%): a flame in a light
+## draught, not a strobe. The light pool on the grass breathes; the glass keeps the heartbeat.
+const FLICKER_DEPTH := 0.14
+## The flame's three waves (radians a second). Not multiples of each other, so the pattern
+## never visibly repeats, and all slow enough that a frame-to-frame step stays tiny.
+const FLICKER_WAVES := [[7.3, 0.5], [17.3, 0.3], [2.9, 0.2]]
 
 
 ## Where each lantern stands: an Array of {pos: Vector3 (on the ground), rot: float}.
@@ -42,7 +51,8 @@ const SAP_NIGHT := 1.6
 ## outward if a resource node is in the way. Deterministic on every machine.
 static func positions() -> Array:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = GameConfig.WORLD_SEED + 301
+	rng.seed = int(WorldGen.config().seed) + 301 # GameConfig.WORLD_SEED on Ashgrove
+	var spawn := WorldGen.spawn_point()
 	var turn := rng.randf() * TAU
 	var out: Array = []
 	for i in COUNT:
@@ -50,7 +60,7 @@ static func positions() -> Array:
 		var r := RING_RADIUS + rng.randf_range(-0.6, 0.6)
 		var p := Vector3.ZERO
 		for _step in 8:
-			p = GameConfig.SPAWN_POINT + Vector3(cos(a) * r, 0.0, sin(a) * r)
+			p = spawn + Vector3(cos(a) * r, 0.0, sin(a) * r)
 			if ResourceNodes.near(p, NODE_CLEARANCE).is_empty():
 				break
 			r += 1.0
@@ -110,6 +120,7 @@ static func glow_values(glow: float) -> Dictionary:
 		"ash": ASH_GLOW * g,
 		"node_ash": NODE_ASH_GLOW * g,
 		"sap": lerpf(SAP_DAY, SAP_NIGHT, g),
+		"seep_light": NodeProps.SEEP_LIGHT_ENERGY * g,
 	}
 
 
@@ -133,7 +144,7 @@ static func build(lamps: Array = []) -> Node3D:
 		omni.light_color = FLAME
 		omni.light_energy = 0.0
 		omni.omni_range = LIGHT_RANGE
-		omni.omni_attenuation = 1.4
+		omni.omni_attenuation = LIGHT_ATTENUATION
 		omni.shadow_enabled = false # 8 shadowed omni lights is too much for a low-end laptop
 		omni.visible = false
 		lights.add_child(omni)
@@ -151,11 +162,61 @@ static func apply_glow(world: Node, glow: float) -> void:
 		for omni in lights.get_children():
 			(omni as OmniLight3D).light_energy = v.light_energy
 			(omni as OmniLight3D).visible = v.lights_on
+			omni.set_meta("steady_energy", v.light_energy) # flicker_lights swings around this
 	_set_emission(world.get_node_or_null("Lamps/" + GLASS_LAYER), v.glass)
 	_set_emission(world.get_node_or_null("AshCrowns"), v.ash)
 	_set_emission(world.get_node_or_null("ResourceNodes/NodeAshCrowns"), v.node_ash)
 	_set_emission(world.get_node_or_null("ResourceNodes/" + NodeProps.GLOW_LAYER), v.sap)
+	var seeps := world.get_node_or_null("ResourceNodes/" + NodeProps.SEEP_LIGHTS)
+	if seeps:
+		for omni in seeps.get_children():
+			omni.set_meta("steady_energy", v.seep_light)
+			(omni as OmniLight3D).light_energy = v.seep_light
+			(omni as OmniLight3D).visible = v.lights_on and not omni.get_meta("dry", false)
 	Workbench.apply_glow(world.get_node_or_null("Workbench"), glow)
+	CampfireProps.apply_glow(world.get_node_or_null(CampfireProps.NODE_NAME), glow)
+
+
+## A lantern flame's light at `seconds` as a multiple of its steady level, for lantern
+## `index` (the bench lantern is index COUNT). Three waves with a per-lantern offset (the
+## golden angle), so no two lanterns breathe together. Stays within 1 +- FLICKER_DEPTH / 2
+## and averages 1, so the night is exactly as bright as before, only alive. Pure maths.
+static func flicker(seconds: float, index: int) -> float:
+	var o := float(index) * 2.39996
+	var w := 0.0
+	for k in FLICKER_WAVES.size():
+		w += float(FLICKER_WAVES[k][1]) * sin(seconds * float(FLICKER_WAVES[k][0]) + o * float(k + 1))
+	return 1.0 + FLICKER_DEPTH * 0.5 * w
+
+
+## Let every lit lantern flame flicker (the meadow ring, the bench and the sap seeps). DayNight calls this
+## every frame; it only sets light_energy on lights that are on, nothing is created. Lights
+## that apply_glow has not set yet (no "steady_energy") are left alone. Safe on null.
+static func flicker_lights(world: Node, seconds: float) -> void:
+	if world == null:
+		return
+	var lights := world.get_node_or_null("Lamps/Lights")
+	if lights:
+		var i := 0
+		for omni in lights.get_children():
+			_flicker_one(omni as OmniLight3D, seconds, i)
+			i += 1
+	_flicker_one(world.get_node_or_null("Workbench/Light") as OmniLight3D, seconds, COUNT)
+	# Seeps burn like banked fires: the same breathing, each on its own offset.
+	var seeps := world.get_node_or_null("ResourceNodes/" + NodeProps.SEEP_LIGHTS)
+	if seeps:
+		var j := COUNT + 1
+		for omni in seeps.get_children():
+			_flicker_one(omni as OmniLight3D, seconds, j)
+			j += 1
+	# Placed campfires: flames and their light pools (nothing while no fire burns).
+	CampfireProps.animate(world.get_node_or_null(CampfireProps.NODE_NAME), seconds)
+
+
+static func _flicker_one(omni: OmniLight3D, seconds: float, index: int) -> void:
+	if omni == null or not omni.visible or not omni.has_meta("steady_energy"):
+		return
+	omni.light_energy = float(omni.get_meta("steady_energy")) * flicker(seconds, index)
 
 
 static func _set_emission(n: Node, energy: float) -> void:

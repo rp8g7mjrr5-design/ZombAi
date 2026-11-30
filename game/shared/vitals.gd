@@ -1,8 +1,11 @@
 class_name Vitals
 ## Health and stamina (roadmap Milestone 2, "First blood"): the rules only, as pure functions
 ## over a small Dictionary, so they are unit tested without a server. The server will keep
-## one per player in its session (and creatures one each) once combat is wired; nothing
-## calls this yet, and nothing here is saved or sent (no migration, no protocol change).
+## one per player in its session (and creatures one each). Since 2026-11-24 the server keeps
+## one per logged-in player (Server.vitals_of): full on login, ticked every server tick, hurt
+## by Server.hurt (only the hidden /hurt dev command until creatures fight), knocked down at
+## 0 (KNOCKED_DOWN_TEXT). Not saved (a relog is full health); s2c_vitals goes out once at
+## login and on every change (protocol v7), and attacks spend from it (Server.attack_request).
 ##
 ## Our take (design bible, "Take the best, then beat it"): stamina is the one bar every
 ## action move spends (dodge roll, heavy swing, block), the way the best action MMOs and
@@ -16,10 +19,12 @@ class_name Vitals
 ## - **Readable blocks.** A block takes most of a hit and pays for it in stamina; a block
 ##   that runs the bar dry still holds for that hit (no surprise guard break mid-swing) and
 ##   leaves you winded, which is the fair telegraph that the next one won't.
-## - **Health comes back on its own** once you are out of combat, quickly, so after a fight
-##   you are back to gathering in seconds, not sitting at a campfire.
+## - **Health is worth something** (owner direction, 2026-11-26: "a full zombie survival.
+##   Bandages and other things like that"). Out of combat it only trickles back, and only to
+##   half (HP_REGEN_CAP); above that, a bandage (BANDAGE_HEAL over BANDAGE_SECONDS) is what
+##   patches you up. It was 10 s from empty to full, which made a medkit pointless.
 ##
-## A state is {hp, max_hp, stamina, max_stamina, spent_at, hit_at, winded_until}. Times
+## A state is {hp, max_hp, stamina, max_stamina, spent_at, hit_at, winded_until, heal_left}. Times
 ## (`now`) are real seconds on the server's monotonic clock, like GatherChannel.
 
 const MAX_HP := 100.0
@@ -36,14 +41,33 @@ const BLOCK_SHARE := 0.75
 const BLOCK_COST := 0.8
 ## In combat for this long after the last hit taken or dealt; health regenerates only outside it.
 const COMBAT_SECONDS := 6.0
-## Health back per second out of combat, as a share of max (10%: full in 10 s).
-const HP_REGEN_SHARE := 0.10
+## Health back per second out of combat, as a share of max (0.5%: empty to half in 100 s),
+## and only while under HP_REGEN_CAP of max: past that, it takes a bandage.
+const HP_REGEN_SHARE := 0.005
+const HP_REGEN_CAP := 0.5
+## A bandage (Inventory "bandage", applied with Server.use_item) heals this much over
+## BANDAGE_SECONDS, in combat or out, up to full. One at a time.
+const BANDAGE_HEAL := 35.0
+const BANDAGE_SECONDS := 4.0
+const BANDAGE_ITEM := "bandage"
+## What a player is told about a bandage (use_check's reasons, and success).
+const BANDAGE_TEXTS := {
+	"": "You bind your wounds with a bandage.",
+	"full": "You're not hurt.",
+	"busy": "Your last bandage is still doing its work.",
+	"dead": "",
+	"no_item": "You have no bandage. Twist one from 3 plant fibre (scrub).",
+}
+## Fair failure (roadmap Milestone 2): at 0 health you are knocked down and come to at once
+## in Spawn Meadow, full, with everything you carried. No corpse run,
+## no lost pack, no timer: losing costs the walk back, which is the lesson, not a punishment.
+const KNOCKED_DOWN_TEXT := "You were knocked down. You come to in Spawn Meadow with everything you carried."
 
 
 ## A fresh, full state.
 static func full(max_hp: float = MAX_HP, max_stamina: float = MAX_STAMINA) -> Dictionary:
 	return {"hp": max_hp, "max_hp": max_hp, "stamina": max_stamina, "max_stamina": max_stamina,
-		"spent_at": -INF, "hit_at": -INF, "winded_until": -INF}
+		"spent_at": -INF, "hit_at": -INF, "winded_until": -INF, "heal_left": 0.0}
 
 
 static func is_cost(action: String) -> bool:
@@ -52,6 +76,11 @@ static func is_cost(action: String) -> bool:
 
 static func in_combat(v: Dictionary, now: float) -> bool:
 	return now - float(v.hit_at) < COMBAT_SECONDS
+
+
+## Seconds until `v` is out of combat (0 when it already is).
+static func combat_left(v: Dictionary, now: float) -> float:
+	return maxf(COMBAT_SECONDS - (now - float(v.hit_at)), 0.0)
 
 
 static func is_winded(v: Dictionary, now: float) -> bool:
@@ -96,6 +125,23 @@ static func spend(v: Dictionary, action: String, now: float, seconds: float = 1.
 	return {"ok": true, "reason": "", "spent": spent}
 
 
+## Like spend, but the move costs `cost` instead of the flat COSTS[action] (a weapon's
+## Weapons.stamina_cost: a maul swing costs more than a jab). "tired" when a light or heavy
+## swing can't pay `cost` in full; a dodge still only needs some stamina left. Returns
+## {ok, reason, spent}; a refused spend changes nothing.
+static func spend_cost(v: Dictionary, action: String, cost: float, now: float) -> Dictionary:
+	var why := check(v, action, now)
+	if why == "tired" and action in ["light", "heavy"] and float(v.stamina) >= cost:
+		why = "" # a light weapon's swing can be cheaper than the flat cost
+	if why == "" and action in ["light", "heavy"] and float(v.stamina) < cost:
+		why = "tired"
+	if why != "":
+		return {"ok": false, "reason": why, "spent": 0.0}
+	var spent := minf(maxf(cost, 0.0), float(v.stamina))
+	_drain(v, spent, now)
+	return {"ok": true, "reason": "", "spent": spent}
+
+
 ## A hit of `amount` damage lands at `now`. Blocking takes BLOCK_SHARE off it for stamina;
 ## if the bar can't pay in full, the block still holds for this hit and you end winded.
 ## Returns {taken, blocked, dead}. Starts (or extends) combat either way.
@@ -119,14 +165,46 @@ static func dealt(v: Dictionary, now: float) -> void:
 
 ## Advances regen to `now` over `dt` seconds (call once per server tick). Stamina refills
 ## REGEN/s once REGEN_DELAY has passed since the last spend; health refills out of combat.
-## The dead regain nothing (respawn uses full()).
-static func tick(v: Dictionary, now: float, dt: float) -> void:
+## The dead regain nothing (respawn uses full()). `regen` scales stamina coming back and
+## `heal` allows the out-of-combat trickle: hunger slows one and stops the other (Needs).
+static func tick(v: Dictionary, now: float, dt: float, regen: float = 1.0, heal: bool = true) -> void:
 	if is_dead(v) or dt <= 0.0:
 		return
 	if now - float(v.spent_at) >= REGEN_DELAY:
-		v.stamina = minf(float(v.stamina) + REGEN * dt, float(v.max_stamina))
-	if not in_combat(v, now):
-		v.hp = minf(float(v.hp) + float(v.max_hp) * HP_REGEN_SHARE * dt, float(v.max_hp))
+		v.stamina = minf(float(v.stamina) + REGEN * maxf(regen, 0.0) * dt, float(v.max_stamina))
+	var cap := float(v.max_hp) * HP_REGEN_CAP
+	if heal and not in_combat(v, now) and float(v.hp) < cap:
+		v.hp = minf(float(v.hp) + float(v.max_hp) * HP_REGEN_SHARE * dt, cap)
+	var left := float(v.get("heal_left", 0.0))
+	if left > 0.0:
+		var h := minf(left, BANDAGE_HEAL / BANDAGE_SECONDS * dt)
+		v.hp = minf(float(v.hp) + h, float(v.max_hp))
+		v.heal_left = 0.0 if float(v.hp) >= float(v.max_hp) else left - h
+
+
+## Why a bandage can't go on now, or "" when it can: "dead", "full" (not hurt), "busy" (the
+## last one is still healing).
+static func bandage_check(v: Dictionary) -> String:
+	if is_dead(v):
+		return "dead"
+	if float(v.hp) >= float(v.max_hp):
+		return "full"
+	if float(v.get("heal_left", 0.0)) > 0.0:
+		return "busy"
+	return ""
+
+
+## Puts a bandage on: BANDAGE_HEAL is healed over the next BANDAGE_SECONDS (tick). Returns
+## bandage_check's reason; "" means it went on.
+static func apply_bandage(v: Dictionary) -> String:
+	var why := bandage_check(v)
+	if why == "":
+		v.heal_left = BANDAGE_HEAL
+	return why
+
+
+static func bandage_text(reason: String) -> String:
+	return str(BANDAGE_TEXTS.get(reason, ""))
 
 
 ## Health and stamina as 0..1, for a bar.
@@ -139,3 +217,16 @@ static func _drain(v: Dictionary, amount: float, now: float) -> void:
 	v.spent_at = now
 	if float(v.stamina) <= 0.0:
 		v.winded_until = now + WINDED_SECONDS
+
+
+## Whole points [hp, stamina], what a health bar can show. The server sends s2c_vitals only
+## when this changes, so a full, idle player costs nothing on the wire.
+static func shown(v: Dictionary) -> Array:
+	return [roundi(float(v.hp)), roundi(float(v.stamina))]
+
+
+## "Health 70/100, stamina 100/100, in combat." for the hidden /vitals dev command.
+static func describe(v: Dictionary, now: float) -> String:
+	var where := "in combat" if in_combat(v, now) else "out of combat"
+	return "Health %d/%d, stamina %d/%d, %s." % [roundi(float(v.hp)), roundi(float(v.max_hp)),
+		roundi(float(v.stamina)), roundi(float(v.max_stamina)), where]

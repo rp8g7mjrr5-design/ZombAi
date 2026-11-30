@@ -18,42 +18,86 @@ const BENCH_RANGE := 6.0 ## metres from the bench's centre to use it
 
 ## Recipe and item ids are PERMANENT: products are stored in inventory_items.item.
 ## `needs`: item id -> quantity used up. `makes`: how many you get. `bench`: needs the
-## workbench (a torch can be twisted together anywhere). `level`: [skill, level] needed to
-## make it (Skills, Toolcraft unlocks). `upgrades`: the tool this one replaces; it is used up
-## by the recipe, and once you carry the better tool the old one counts as owned too.
-## `xp_scale`: multiplies the Toolcraft XP a craft pays (Skills.craft_xp); 1.0 when absent.
+## workbench (wooden things, a bandage and a torch are made in your hands anywhere).
+## `upgrades`: the tool or weapon this one replaces; it is used up by the recipe, and once
+## you carry the better one the old one counts as owned too. `tool`: you only ever carry one
+## (tools and weapons; Inventory.ONE_ONLY). There are no levels (owner direction,
+## 2026-11-26): a recipe is gated only by its materials, the tools it eats and the bench.
+##
+## The progression (owner direction, 2026-11-26: "wooden pick and axe first, then stone",
+## Minecraft's tiers in our own grounded world): wood you can pull by hand makes the wooden
+## axe, pickaxe, club and spear on the spot; the wooden pickaxe opens stone; stone and plant
+## fibre (from scrub) at the bench turn each wooden one into its stone version. Plant fibre
+## also makes bandages and torches.
 const RECIPES := {
-	"stone_axe": {"label": "stone axe", "needs": {"ash_wood": 3, "stone": 2}, "makes": 1, "bench": true, "tool": true},
-	"stone_pickaxe": {"label": "stone pickaxe", "needs": {"pine_wood": 3, "stone": 3}, "makes": 1, "bench": true, "tool": true},
-	"torch": {"label": "torch", "needs": {"pine_wood": 1, "ember_sap": 1}, "makes": 3, "bench": false, "tool": false},
+	"wooden_axe": {"label": "wooden axe", "needs": {"ash_wood": 3}, "makes": 1, "bench": false, "tool": true},
+	"wooden_pickaxe": {"label": "wooden pickaxe", "needs": {"ash_wood": 2, "pine_wood": 2}, "makes": 1, "bench": false, "tool": true},
+	"wooden_club": {"label": "wooden club", "needs": {"ash_wood": 3}, "makes": 1, "bench": false, "tool": true},
+	"wooden_spear": {"label": "wooden spear", "needs": {"pine_wood": 3}, "makes": 1, "bench": false, "tool": true},
+	"bandage": {"label": "bandage", "needs": {"plant_fibre": 3}, "makes": 1, "bench": false, "tool": false},
+	"torch": {"label": "torch", "needs": {"pine_wood": 1, "plant_fibre": 1}, "makes": 2, "bench": false, "tool": false},
+	"stone_axe": {"label": "stone axe", "needs": {"wooden_axe": 1, "stone": 3, "plant_fibre": 2}, "makes": 1, "bench": true, "tool": true,
+		"upgrades": "wooden_axe"},
+	"stone_pickaxe": {"label": "stone pickaxe", "needs": {"wooden_pickaxe": 1, "stone": 3, "plant_fibre": 2}, "makes": 1, "bench": true, "tool": true,
+		"upgrades": "wooden_pickaxe"},
+	"stone_maul": {"label": "stone maul", "needs": {"wooden_club": 1, "stone": 4, "plant_fibre": 2}, "makes": 1, "bench": true, "tool": true,
+		"upgrades": "wooden_club"},
+	"stone_spear": {"label": "stone spear", "needs": {"wooden_spear": 1, "stone": 2, "plant_fibre": 2}, "makes": 1, "bench": true, "tool": true,
+		"upgrades": "wooden_spear"},
 	"campfire": {"label": "campfire", "needs": {"ash_wood": 2, "pine_wood": 2, "stone": 4}, "makes": 1, "bench": true, "tool": false},
-	"ember_axe": {"label": "ember axe", "needs": {"ember_sap": 1, "ember_heartwood": 4, "stone_axe": 1}, "makes": 1, "bench": true, "tool": true,
-		"level": ["toolcraft", 5], "upgrades": "stone_axe"},
-	"ember_pickaxe": {"label": "ember pickaxe", "needs": {"ember_sap": 1, "veinstone": 4, "stone_pickaxe": 1}, "makes": 1, "bench": true, "tool": true,
-		"level": ["toolcraft", 5], "upgrades": "stone_pickaxe"},
-	"ember_lantern": {"label": "ember lantern", "needs": {"ash_wood": 3, "pine_wood": 3, "stone": 2, "ember_sap": 1}, "makes": 1, "bench": true, "tool": false,
-		"level": ["toolcraft", 3], "xp_scale": 1.5},
+	# Thirst (Needs, step 3 of the survival plan): carry water away from the lakes and rivers.
+	# The hunt's hide and the scrub's fibre; no bench, so you can make one where you need it.
+	"waterskin": {"label": "waterskin", "needs": {"hide": 2, "plant_fibre": 2}, "makes": 1, "bench": false, "tool": false},
+	# A workbench of your own (Benches): made in your hands, set down with B wherever your camp
+	# is, so the stone tier is never a long walk from the beach you washed up on.
+	"workbench": {"label": "workbench", "needs": {"ash_wood": 4, "pine_wood": 4, "stone": 2}, "makes": 1, "bench": false, "tool": false},
 }
-const RECIPE_ORDER := ["stone_axe", "stone_pickaxe", "torch", "campfire", "ember_lantern", "ember_axe", "ember_pickaxe"]
+const RECIPE_ORDER := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "bandage", "torch",
+	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "campfire", "waterskin", "workbench"]
 
-## Plain words players type, to recipe ids.
+## Plain words players type, to recipe ids. A bare "axe" or "pickaxe" means the wooden one.
 const WORDS := {
-	"axe": "stone_axe", "stone_axe": "stone_axe", "hatchet": "stone_axe",
-	"pickaxe": "stone_pickaxe", "pick": "stone_pickaxe", "stone_pickaxe": "stone_pickaxe", "stone_pick": "stone_pickaxe",
+	"axe": "wooden_axe", "wooden_axe": "wooden_axe", "wood_axe": "wooden_axe", "hatchet": "wooden_axe",
+	"pickaxe": "wooden_pickaxe", "pick": "wooden_pickaxe", "wooden_pickaxe": "wooden_pickaxe", "wooden_pick": "wooden_pickaxe", "wood_pickaxe": "wooden_pickaxe",
+	"stone_axe": "stone_axe", "stone_hatchet": "stone_axe",
+	"stone_pickaxe": "stone_pickaxe", "stone_pick": "stone_pickaxe",
+	"club": "wooden_club", "wooden_club": "wooden_club",
+	"spear": "wooden_spear", "wooden_spear": "wooden_spear",
+	"maul": "stone_maul", "stone_maul": "stone_maul",
+	"stone_spear": "stone_spear",
+	"bandage": "bandage", "bandages": "bandage",
 	"torch": "torch", "torches": "torch",
 	"campfire": "campfire", "fire": "campfire", "camp_fire": "campfire",
-	"ember_axe": "ember_axe", "ember_hatchet": "ember_axe",
-	"ember_pickaxe": "ember_pickaxe", "ember_pick": "ember_pickaxe",
-	"lantern": "ember_lantern", "ember_lantern": "ember_lantern", "lanterns": "ember_lantern",
+	"waterskin": "waterskin", "skin": "waterskin", "water_skin": "waterskin",
+	"workbench": "workbench", "bench": "workbench", "work_bench": "workbench",
 }
+
+
+## The bench stands WORKBENCH_XZ from the world's spawn point (Ashgrove's is the origin, so
+## there it is exactly where it always was; on a generated kingdom it follows the spawn plot).
+static func workbench_xz() -> Vector2:
+	var sp := WorldGen.spawn_point()
+	return Vector2(sp.x, sp.z) + WORKBENCH_XZ
 
 
 static func workbench_pos() -> Vector3:
-	return Vector3(WORKBENCH_XZ.x, Terrain.height(WORKBENCH_XZ.x, WORKBENCH_XZ.y), WORKBENCH_XZ.y)
+	var xz := workbench_xz()
+	return Vector3(xz.x, Terrain.height(xz.x, xz.y), xz.y)
 
 
+## Flat metres to the nearest workbench: the spawn one or any a player set down (Benches.placed).
+static func bench_distance(pos: Vector3) -> float:
+	var d := Vector2(pos.x, pos.z).distance_to(workbench_xz())
+	for b in Benches.placed:
+		d = minf(d, Vector2(pos.x - b.pos.x, pos.z - b.pos.z).length())
+	return d
+
+
+## At the spawn bench or at any workbench a player set down (Benches.placed).
 static func near_bench(pos: Vector3) -> bool:
-	return Vector2(pos.x, pos.z).distance_to(WORKBENCH_XZ) <= BENCH_RANGE
+	if Vector2(pos.x, pos.z).distance_to(workbench_xz()) <= BENCH_RANGE:
+		return true
+	return not Benches.nearest(pos, BENCH_RANGE).is_empty()
 
 
 static func is_recipe(id: String) -> bool:
@@ -85,19 +129,8 @@ static func missing(inv: Dictionary, id: String) -> Dictionary:
 	return out
 
 
-## [skill, level] needed to make `id`, or [] when anyone can.
-static func required(id: String) -> Array:
-	return RECIPES.get(id, {}).get("level", [])
-
-
-## True when `skills` (skill id -> XP) is high enough to make `id`.
-static func level_ok(id: String, skills: Dictionary) -> bool:
-	var need := required(id)
-	return need.is_empty() or Skills.level_of(skills, str(need[0])) >= int(need[1])
-
-
 ## The tool you carry that makes crafting `id` pointless: `id` itself, or a better tool
-## that upgrades it (an ember axe means you never need a stone axe again). "" for none.
+## that upgrades it (a stone axe means you never need a wooden axe again). "" for none.
 static func owned_tool(inv: Dictionary, id: String) -> String:
 	if not makes_tool(id):
 		return ""
@@ -110,16 +143,13 @@ static func owned_tool(inv: Dictionary, id: String) -> String:
 
 
 ## Why `id` can't be crafted from `inv` by a player at `pos`, or "" if it can.
-## Reasons, in the order they are checked: "unknown", "level" (a Toolcraft level you don't
-## have yet; only checked when `skills` is given, so the server always passes them),
-## "owned" (a tool you already carry, or a better one), "bench" (needs the workbench, which
-## is too far), "missing", "full" (no room for it).
-static func check(inv: Dictionary, id: String, pos: Vector3, skills: Variant = null) -> String:
+## Reasons, in the order they are checked: "unknown", "owned" (a tool you already carry,
+## or a better one), "bench" (needs the workbench, which is too far), "missing", "full" (no
+## room for it).
+static func check(inv: Dictionary, id: String, pos: Vector3) -> String:
 	if not is_recipe(id):
 		return "unknown"
 	var r: Dictionary = RECIPES[id]
-	if skills is Dictionary and not level_ok(id, skills):
-		return "level"
 	if owned_tool(inv, id) != "":
 		return "owned"
 	if r.bench and not near_bench(pos):
@@ -129,16 +159,6 @@ static func check(inv: Dictionary, id: String, pos: Vector3, skills: Variant = n
 	if Inventory.count(inv, id) + int(r.makes) > Inventory.MAX_STACK:
 		return "full"
 	return ""
-
-
-## "An ember axe needs Toolcraft 5. You're Toolcraft 3."
-static func level_text(id: String, skills: Dictionary) -> String:
-	var need := required(id)
-	if need.is_empty():
-		return ""
-	var skill := str(need[0])
-	return "%s %s needs %s %d. You're %s %d." % [article(id).capitalize(), str(RECIPES[id].label),
-		Skills.label(skill), int(need[1]), Skills.label(skill), Skills.level_of(skills, skill)]
 
 
 ## "a" or "an" for a recipe's label.
@@ -159,18 +179,29 @@ static func needs_text(needs: Dictionary) -> String:
 
 
 ## "The workbench is 14 m to the north-east, at the heart of Spawn Meadow."
+## The nearest bench is a placed one when it is closer than the spawn bench. Far from any
+## (BUILD_HINT_FROM), the line says you can make your own.
 static func bench_hint(pos: Vector3) -> String:
-	var off := workbench_pos() - pos
+	var at := workbench_pos()
+	var placed := Benches.nearest(pos, Vector2(at.x - pos.x, at.z - pos.z).length())
+	var off: Vector3 = (placed.pos if not placed.is_empty() else at) - pos
 	var dist := roundi(Vector2(off.x, off.z).length())
-	return "The workbench is %d m to the %s, at the heart of Spawn Meadow." % [dist, Gathering.direction_name(off)]
+	var line := "The workbench is %d m to the %s, at the heart of Spawn Meadow." % [dist, Gathering.direction_name(off)]
+	if not placed.is_empty():
+		line = "The nearest workbench is %d m to the %s." % [dist, Gathering.direction_name(off)]
+	if dist >= BUILD_HINT_FROM:
+		line += " Or make your own: %s, in your hands." % needs_text(RECIPES.workbench.needs)
+	return line
 
 
-## The reply for a refused craft (reason from check(); pass the player's skills for "level").
-static func refusal(reason: String, inv: Dictionary, id: String, pos: Vector3, skills: Dictionary = {}) -> String:
+## Metres from the nearest bench past which bench_hint suggests making your own.
+const BUILD_HINT_FROM := 60
+
+
+## The reply for a refused craft (reason from check()).
+static func refusal(reason: String, inv: Dictionary, id: String, pos: Vector3) -> String:
 	var label := str(RECIPES.get(id, {}).get("label", id))
 	match reason:
-		"level":
-			return level_text(id, skills)
 		"owned":
 			var have := owned_tool(inv, id)
 			if have != "" and have != id:
@@ -191,28 +222,36 @@ static func success(id: String, made: int, inv: Dictionary) -> String:
 	if made > 1:
 		return "You craft %d %ses (%d in your pack)." % [made, r.label, Inventory.count(inv, id)]
 	match id:
+		"wooden_axe":
+			return "You craft a wooden axe. Ash and pine come quicker with it in your pack."
+		"wooden_pickaxe":
+			return "You craft a wooden pickaxe. Now you can break stone."
 		"stone_axe":
-			return "You craft a stone axe. Ash and pine give more, and faster, with it in your pack."
+			return "You lash a stone head onto your axe: a stone axe. Wood comes faster, and the old ashes open to you."
 		"stone_pickaxe":
-			return "You craft a stone pickaxe. Stone gives more, and faster, with it in your pack."
-		"ember_axe":
-			return "You harden your axe in ember sap: an ember axe! Every chop is quicker and gives more."
-		"ember_pickaxe":
-			return "You harden your pickaxe in ember sap: an ember pickaxe! Every strike is quicker and gives more."
+			return "You lash a stone head onto your pick: a stone pickaxe. Stone comes faster, and the rich seams open to you."
+		"wooden_club":
+			return "You craft a wooden club. You swing it now instead of your fists."
+		"wooden_spear":
+			return "You craft a wooden spear. Long reach: keep them at arm's length."
+		"stone_maul":
+			return "You weight your club with stone: a stone maul. Slow, wide and heavy."
+		"stone_spear":
+			return "You knap a stone point onto your spear: a stone spear."
+		"workbench":
+			return "You knock together a workbench. Press B to set it down where you want your camp."
+		"bandage":
+			return "You twist a bandage from plant fibre (%d in your pack). Press H to use one when you're hurt." % Inventory.count(inv, id)
 	return "You craft %s %s (%d in your pack)." % [article(id), r.label, Inventory.count(inv, id)]
 
 
 ## "Recipes: stone axe (3 ash wood and 2 stone, at the workbench) ..." with a mark on the
-## ones you can make from your pack right now (ignoring where you stand and your level),
-## and the Toolcraft level the later ones need.
+## ones you can make from your pack right now (ignoring where you stand).
 static func recipes_text(inv: Dictionary) -> String:
 	var parts := PackedStringArray()
 	for id in RECIPE_ORDER:
 		var r: Dictionary = RECIPES[id]
 		var where := ", at the workbench" if r.bench else ", anywhere"
-		var need := required(id)
-		if not need.is_empty():
-			where += ", %s %d" % [Skills.label(str(need[0])), int(need[1])]
 		var ready := ""
 		if owned_tool(inv, id) != "":
 			ready = " (have it)"

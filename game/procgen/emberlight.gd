@@ -12,6 +12,8 @@ class_name Emberlight
 ## - A soft rim on silhouettes when you look towards the light.
 ## - "Brush noise": a slow, world-position value noise that varies the paint a few percent,
 ##   so big flat faces never look like bare untextured blocks.
+## - "Low-res paint": a grain of small square texels from the mesh's own position (hashed,
+##   no texture), so surfaces read like a low-resolution painted texture, not flat plastic.
 ## - Colour from vertex colours (MultiMesh instance colours multiply in), including the
 ##   baked ambient occlusion from `bake()` and the terrain builder.
 ## - Ember veins (glow variant): vertex alpha below 1 marks a vein, vein strength = 1 - alpha.
@@ -45,6 +47,31 @@ static func material(variant: String = "solid", name: String = "") -> ShaderMate
 		m.resource_name = "Emberlight " + key
 		_materials[key] = m
 	return _materials[key]
+
+
+## The shared "solid" material painted with SurfaceTex `kind` detail (bark, stone, wood): one
+## material per kind, so every tree trunk shares one and every rock another.
+const PAINT := {
+	"bark": {"tpm": 1.2, "mix": 0.7},
+	"stone": {"tpm": 0.9, "mix": 0.65},
+	"wood": {"tpm": 1.6, "mix": 0.6},
+	"ground": {"tpm": 0.6, "mix": 0.7},
+}
+
+
+static func painted(kind: String, variant: String = "solid") -> ShaderMaterial:
+	var m := material(variant, kind)
+	if not m.has_meta("painted"):
+		m.set_meta("painted", true)
+		paint_material(m, kind)
+	return m
+
+
+## Lay SurfaceTex `kind` over material `m` at the art bible's strength for that kind.
+static func paint_material(m: ShaderMaterial, kind: String) -> void:
+	m.set_shader_parameter("paint_tex", SurfaceTex.get_texture(kind))
+	m.set_shader_parameter("paint_tpm", float(PAINT[kind].tpm))
+	m.set_shader_parameter("paint_mix", float(PAINT[kind].mix))
 
 
 ## Distinct Emberlight materials made so far this session.
@@ -127,6 +154,80 @@ static func _shaded(mesh: Mesh, ao: float, curve: float, tint: Vector3, alpha: f
 	return out
 
 
+## True when this process draws with Godot's Compatibility renderer (opengl3: CI's smoke test,
+## and any player whose GPU has no Vulkan). Godot 4.3's Compatibility renderer reads a spatial
+## shader's ALBEDO and EMISSION as sRGB and linearises them itself (drivers/gles3/shaders/
+## scene.glsl, "Convert colors to linear"), and hands `source_color` uniforms over still in
+## sRGB; Forward+ and Mobile take ALBEDO and EMISSION as linear, which is what all our shaders
+## write (vertex colours from `paint()`, palette constants baked with `srgb_to_linear()`). So on
+## Compatibility every colour was linearised twice: a mid tone came out at about a fifth of its
+## brightness, and at night, where everything sits low in the tonemapper's toe, pines and
+## figures went near black (luma 0.06 against 0.26 on Forward+ for the same night shot).
+## Forward+ and Mobile have a RenderingDevice; Compatibility and the headless server don't.
+static func srgb_output() -> bool:
+	if force_srgb_output >= 0:
+		return force_srgb_output == 1
+	return RenderingServer.get_rendering_device() == null and DisplayServer.get_name() != "headless"
+
+static var force_srgb_output := -1 ## tests: 1 or 0 pins `srgb_output()`, -1 detects
+
+## On Compatibility, lit surfaces still come out brighter than on Forward+ for the same paint
+## (its sky ambient and light paths differ; measured 2026-11-24 on the same night shot, both
+## renderers, same lavapipe/llvmpipe machine). Scaling the paint by this before the encode
+## brings the night spawn shot to Forward+'s brightness (centre luma 0.23 vs 0.26) and noon
+## close to it (0.71 vs 0.64; noon's remaining gap is the sky and fog, which this doesn't
+## touch). Only ALBEDO: glows and unlit effects already match exactly after the encode.
+const COMPAT_ALBEDO := 0.5
+
+
+## The line that switches `COMPAT_GLSL`'s fix on, for any of our shaders' sources (Motes and
+## other shaders put it first too). Empty on Forward+ and Mobile, so their shaders are unchanged.
+static func compat_define(on: bool = srgb_output()) -> String:
+	return "#define COMPAT_SRGB\n" if on else ""
+
+
+## Mirror of the shader's `compat_encode` for one channel (tests): the sRGB value Godot 4.3's
+## Compatibility renderer turns back into exactly `lin` with its own `srgb_to_linear` cubic.
+static func compat_encode(lin: float) -> float:
+	lin = maxf(lin, 0.0)
+	# First guess: solve the cubic without its x^3 term (a quadratic), which lands at or just
+	# above the answer everywhere; Newton then walks down onto it (the cubic is convex).
+	var x := (sqrt(0.012522878 * 0.012522878 + 4.0 * 0.682171111 * lin) - 0.012522878) / (2.0 * 0.682171111)
+	for i in 3:
+		var f := compat_decode(x) - lin
+		var d := x * (x * 0.915918033 + 1.364342222) + 0.012522878
+		x -= f / d
+	return x
+
+
+## Godot 4.3 Compatibility's own sRGB to linear (gles3 tonemap_inc.glsl), one channel.
+static func compat_decode(c: float) -> float:
+	return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878)
+
+
+## GLSL for both directions, shared by every shader of ours that writes ALBEDO or EMISSION.
+## `compat_encode` inverts Godot 4.3 Compatibility's own sRGB to linear cubic (the cubic
+## solved without its x^3 term as a first guess, then three Newton steps; the usual pow
+## approximation of linear to sRGB left darks up to 60% too dark,
+## which is exactly where night lives), so the renderer's conversion hands back the linear
+## colour we meant. Only compiled in under COMPAT_SRGB.
+const COMPAT_GLSL := """
+#ifdef COMPAT_SRGB
+vec3 compat_decode(vec3 c) {
+	return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+}
+vec3 compat_encode(vec3 lin) {
+	lin = max(lin, vec3(0.0));
+	vec3 x = (sqrt(vec3(0.000156822) + 2.728684444 * lin) - vec3(0.012522878)) / 1.364342222;
+	x -= (compat_decode(x) - lin) / (x * (x * 0.915918033 + 1.364342222) + 0.012522878);
+	x -= (compat_decode(x) - lin) / (x * (x * 0.915918033 + 1.364342222) + 0.012522878);
+	x -= (compat_decode(x) - lin) / (x * (x * 0.915918033 + 1.364342222) + 0.012522878);
+	return x;
+}
+#endif
+"""
+
+
 ## The shader for a variant, built once.
 static func shader(variant: String) -> Shader:
 	if not _shaders.has(variant):
@@ -138,8 +239,8 @@ static func shader(variant: String) -> Shader:
 
 
 ## The shader source for a variant (pure text, tested headless).
-static func source(variant: String) -> String:
-	var defines := ""
+static func source(variant: String, srgb_out: bool = srgb_output()) -> String:
+	var defines := compat_define(srgb_out)
 	if variant == "foliage":
 		defines += "#define FOLIAGE\n"
 	if variant == "glow":
@@ -147,10 +248,11 @@ static func source(variant: String) -> String:
 	var shade := Palette.SHADE.srgb_to_linear()
 	var ember := Palette.EMBER.srgb_to_linear()
 	var core := Palette.EMBER_CORE.srgb_to_linear()
-	return (defines + SHADER_BODY
+	return (defines + SHADER_BODY.replace("$COMPAT_GLSL", COMPAT_GLSL)
 		.replace("$SHADE", "vec3(%.4f, %.4f, %.4f)" % [shade.r, shade.g, shade.b])
 		.replace("$EMBER_CORE", "vec3(%.4f, %.4f, %.4f)" % [core.r, core.g, core.b])
-		.replace("$EMBER", "vec3(%.4f, %.4f, %.4f)" % [ember.r, ember.g, ember.b]))
+		.replace("$EMBER", "vec3(%.4f, %.4f, %.4f)" % [ember.r, ember.g, ember.b])
+		.replace("$COMPAT_ALBEDO", "%.3f" % COMPAT_ALBEDO))
 
 
 const SHADER_BODY := """
@@ -164,11 +266,17 @@ uniform float shade_strength = 0.30; // how far the turned-away side leans towar
 uniform float warmth = 0.10; // how far the lit side leans gold
 uniform float rim_strength = 0.35; // soft rim on silhouettes when looking towards the light
 uniform float brush = 0.07; // world-position paint variation, +- this fraction
+uniform float texel_size = 0.055; // metres per "texel" of the low-res paint grain, in the mesh's own space
+uniform float texel_grain = 0.09; // how far each texel's paint varies, +- this fraction (0 = off)
 uniform float night_desat = 0.55; // at full night the paint keeps only this much less of its colour
-uniform float night_shade = 0.35; // extra SHADE blue in the shadows at full night
+uniform float night_shade = 1.4; // extra SHADE blue in the shadows at full night: the moonlit side of a figure turned away from the moon (never a black hole)
 uniform vec3 emission_color : source_color = vec3(1.0, 0.42, 0.14);
 uniform float emission_energy = 0.0; // a whole-surface glow (the ash leaves at night)
 uniform float pulse_depth = 0.25; // how much emission_energy swells with the heartbeat
+uniform sampler2D paint_tex : filter_nearest_mipmap, repeat_enable, hint_default_white; // SurfaceTex detail, brightness around 0.5
+uniform float paint_mix = 0.0; // how much the painted surface detail shows (0 = off, the default)
+uniform float paint_tpm = 1.0; // how many times the detail texture repeats per metre of world
+uniform float night_rim = 1.5; // extra moonlit rim at full night (x rim_strength), so figures, trunks and crowns keep a readable edge against the dark
 #ifdef FOLIAGE
 uniform float sway = 0.06; // metres of sway per metre of height up the mesh
 uniform float sway_base = -1.3; // local height where the sway starts
@@ -177,7 +285,10 @@ uniform float sway_base = -1.3; // local height where the sway starts
 uniform float vein_energy = 2.0;
 #endif
 
+$COMPAT_GLSL
 varying vec3 world_pos;
+varying vec3 world_nrm;
+varying vec3 local_pos;
 #ifdef GLOW
 varying float vein;
 #endif
@@ -185,6 +296,12 @@ varying float vein;
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
 	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float hash13(vec3 p3) {
+	p3 = fract(p3 * 0.1031);
+	p3 += dot(p3, p3.zyx + 31.32);
 	return fract((p3.x + p3.y) * p3.z);
 }
 
@@ -205,6 +322,8 @@ void vertex() {
 	VERTEX.z += sin(phase * 0.73 + 1.7) * sway * 0.6 * h;
 #endif
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_nrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	local_pos = VERTEX;
 #ifdef GLOW
 	vein = 1.0 - COLOR.a;
 #endif
@@ -213,6 +332,22 @@ void vertex() {
 void fragment() {
 	float n = value_noise(world_pos.xz * 0.35) * 0.65 + value_noise(world_pos.xz * 1.7 + world_pos.y) * 0.35;
 	ALBEDO = COLOR.rgb * (1.0 + (n - 0.5) * 2.0 * brush);
+	// Low-res paint (art bible section 1): the colour breaks into small square texels, like a
+	// hand-painted texture shown with nearest-neighbour filtering, but computed from the mesh's
+	// own position, so there is no texture to load and it sticks to the thing as it moves.
+	vec3 texel = floor(local_pos / texel_size);
+	float g = hash13(texel + 17.0) - 0.5;
+	ALBEDO *= 1.0 + g * 2.0 * texel_grain;
+	// Painted surface detail (SurfaceTex): a small tiling texture of grass and earth, bark,
+	// stone or wood grain, projected along the face's main axis in world space (no UVs needed,
+	// and it lines up across every tree and rock of a layer). Brightness only: the colour stays
+	// the vertex colour's.
+	if (paint_mix > 0.0) {
+		vec3 an = abs(world_nrm);
+		vec2 uv = an.y > an.x && an.y > an.z ? world_pos.xz : (an.x > an.z ? vec2(world_pos.z, -world_pos.y) : vec2(world_pos.x, -world_pos.y));
+		float detail = texture(paint_tex, uv * paint_tpm).r;
+		ALBEDO *= mix(1.0, detail * 2.0, paint_mix);
+	}
 	// Night is blue and ember (art bible section 2): the moon drains the greens, so the
 	// ground reads moonlit instead of green-black and every glow stands out against it.
 	// Only the greens drain: warm paint (ash crowns, bark, the lanterns) keeps its colour.
@@ -220,25 +355,47 @@ void fragment() {
 	ALBEDO = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.299, 0.587, 0.114))), ember_night * night_desat * green);
 	ROUGHNESS = 1.0;
 	float beat = ember_pulse;
-	vec3 glow = emission_color * emission_energy * (1.0 - pulse_depth + pulse_depth * 2.0 * beat);
+	vec3 emission_lin = emission_color;
+#ifdef COMPAT_SRGB
+	emission_lin = compat_decode(emission_lin); // Compatibility leaves source_color uniforms in sRGB
+#endif
+	vec3 glow = emission_lin * emission_energy * (1.0 - pulse_depth + pulse_depth * 2.0 * beat);
 #ifdef GLOW
 	glow += mix($EMBER, $EMBER_CORE, beat * vein) * vein * vein_energy * (0.55 + 0.45 * beat);
 #endif
 	EMISSION = glow;
+#ifdef COMPAT_SRGB
+	// Compatibility linearises ALBEDO and EMISSION itself: hand it the sRGB of our linear paint,
+	// so it comes out as painted instead of linearised twice (see Emberlight.srgb_output()).
+	ALBEDO = compat_encode(ALBEDO * $COMPAT_ALBEDO);
+	EMISSION = compat_encode(EMISSION);
+#endif
 }
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	// Two soft bands: shadow, half light, full light.
-	float ramp = smoothstep(0.0, 0.15, ndl) * 0.5 + smoothstep(0.35, 0.55, ndl) * 0.5;
+	// Two wide, soft bands: shadow, half light, full light. Wide enough that a smooth,
+	// rounded surface (a body, a limb, a boulder) shades smoothly around its curve instead of
+	// breaking into hard planes, while flat-faceted props still read as painted planes.
+	float ramp = smoothstep(-0.08, 0.3, ndl) * 0.5 + smoothstep(0.25, 0.75, ndl) * 0.5;
 	float lit = ramp * ATTENUATION;
 	vec3 key = LIGHT_COLOR * mix(vec3(1.0), vec3(1.0, 0.86, 0.66), warmth);
 	DIFFUSE_LIGHT += key * lit / PI;
-	// Cool shadow: what the light doesn't reach leans blue-violet, never grey.
-	float strength = dot(LIGHT_COLOR, vec3(0.299, 0.587, 0.114));
-	DIFFUSE_LIGHT += $SHADE * (1.0 - lit) * (shade_strength + night_shade * ember_night) * strength / PI;
+	// Cool shadow: what the sun or moon doesn't reach leans blue-violet, never grey. Only the
+	// directional key paints it. A lantern's light() also runs on every pixel of every Forward+
+	// light cluster its range touches (screen tiles x depth slices), including pixels far past
+	// its range where ATTENUATION is 0, so a lantern adding SHADE here tinted whole cluster
+	// cells pale blue: the blocky, stair-stepped pool round Spawn Meadow at night. A local
+	// light only ever adds its own warm light, fading smoothly with ATTENUATION.
+	if (LIGHT_IS_DIRECTIONAL) {
+		float strength = dot(LIGHT_COLOR, vec3(0.299, 0.587, 0.114));
+		DIFFUSE_LIGHT += $SHADE * (1.0 - lit) * (shade_strength + night_shade * ember_night) * strength / PI;
+	}
 	// Rim: silhouettes catch the light from behind.
+	// At night the moon's rim is stronger: the moonlit edge is what makes a silhouette read
+	// (art bible, night). Lanterns keep the plain rim, faded by their own falloff.
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0) * clamp(dot(LIGHT, -VIEW) * 0.5 + 0.5, 0.0, 1.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR * rim * rim_strength * ATTENUATION / PI;
+	float rim_gain = LIGHT_IS_DIRECTIONAL ? 1.0 + night_rim * ember_night : 1.0;
+	DIFFUSE_LIGHT += LIGHT_COLOR * rim * rim_strength * rim_gain * ATTENUATION / PI;
 }
 """

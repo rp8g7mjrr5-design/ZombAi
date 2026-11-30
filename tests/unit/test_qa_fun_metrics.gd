@@ -60,6 +60,16 @@ func test_wait_runs_from_first_unanswered_action() -> void:
 	quiet.start_play(0.0)
 	quiet.stop_play(100.0)
 	check_near(quiet.result().longest_wait_s, 0.0, 0.001, "wandering without acting is not waiting")
+	var named := FunMetrics.new()
+	named.start_play(0.0)
+	named.act(5.0, "/time")
+	named.feedback(5.1)
+	named.act(30.0, "c2s_set_look")
+	named.act(31.0, "c2s_attack") # the wait still runs from the look
+	named.feedback(34.0)
+	var r := named.result()
+	check_eq(r.longest_wait_after, "c2s_set_look", "names the press that waited longest")
+	check_near(r.longest_wait_from_s, 30.0, 0.001)
 	check_near(quiet.result().longest_dead_s, 100.0, 0.001, "but it is dead time")
 
 
@@ -110,27 +120,23 @@ func test_command_queue_spaces_lines_past_the_cooldown() -> void:
 	bot.free()
 
 
-func test_first_level_up_counts_gathering_seconds() -> void:
+func test_gathering_seconds() -> void:
 	var m := FunMetrics.new()
 	m.start_play(0.0)
 	m.gather_begun(10.0)
 	m.gather_ended(13.0) # 3 s
 	m.gather_begun(20.0)
 	m.gather_begun(22.0) # restarted: 2 s counted, new one runs
-	m.level_up(25.0) # 3 s into the running one: 3 + 2 + 3 = 8 s of gathering
+	check_near(m.gather_time(25.0), 8.0, 0.001, "a running gather counts up to now")
 	m.gather_ended(26.0)
-	m.level_up(40.0)
 	m.stop_play(60.0)
 	var r := m.result()
-	check_near(r.first_level_up_s, 25.0, 0.001, "from first login")
-	check_near(r.first_level_up_gather_s, 8.0, 0.001, "only time spent gathering")
 	check_near(r.gather_s, 9.0, 0.001, "all gathering")
-	check_eq(r.level_ups, 2)
-	check_near(r.levels_per_10_min, 20.0, 0.001, "2 levels in 1 minute of play")
-	check_eq(r.feedback_events, 2, "a level-up line is feedback")
+	for k in r:
+		check(not str(k).contains("level"), "no level numbers: %s" % k)
 
 
-func test_gather_stops_at_disconnect_and_never_levelled() -> void:
+func test_gather_stops_at_disconnect() -> void:
 	var m := FunMetrics.new()
 	m.start_play(0.0)
 	m.gather_begun(5.0)
@@ -138,19 +144,7 @@ func test_gather_stops_at_disconnect_and_never_levelled() -> void:
 	m.gather_ended(30.0) # offline: nothing more
 	m.start_play(40.0)
 	m.stop_play(50.0)
-	var r := m.result()
-	check_near(r.gather_s, 4.0, 0.001)
-	check_near(r.first_level_up_s, -1.0, 0.001, "never levelled")
-	check_near(r.first_level_up_gather_s, -1.0, 0.001)
-	check_eq(r.level_ups, 0)
-
-
-func test_level_up_lines() -> void:
-	check(FunMetrics.is_level_up("Felling is now level 2! Your gathers are a little quicker. Next: Felling 5, Old ember ash."), "the level-up line")
-	check(FunMetrics.is_level_up(Skills.level_up_text(Skills.gain({}, "toolcraft", 200))), "Skills' own text")
-	check(not FunMetrics.is_level_up("You gather 2 ash wood."), "a gather line isn't one")
-	check(not FunMetrics.is_level_up("bot_3: Felling is now level 2!"), "chat isn't a level-up")
-	check_eq(FunMetrics.items_in("Felling is now level 2!"), 0, "not a reward")
+	check_near(m.result().gather_s, 4.0, 0.001)
 
 
 func test_command_queue_is_bounded() -> void:
@@ -215,10 +209,10 @@ func test_echo_needs_same_kind_count_and_time() -> void:
 	m.start_play(0.0)
 	m.expect_echo("gather", 10.0, 2)
 	check(not m.echo("gather", 10.1, 3), "different count: a separate reward")
-	check(not m.echo("level", 10.1), "different kind")
+	check(not m.echo("craft", 10.1, 2), "different kind")
 	check(not m.echo("gather", 10.0 + FunMetrics.ECHO_WINDOW + 0.1, 2), "too late: a /gather of its own")
-	m.expect_echo("level", 20.0)
-	check(m.echo("level", 20.0), "level-up line after s2c_level_up")
+	m.expect_echo("craft", 20.0, 1)
+	check(m.echo("craft", 20.0, 1), "same kind and count")
 	m.expect_echo("gather", 30.0, 1)
 	m.expect_echo("gather", 31.0, 1) # the 30.0 one expires when this is added
 	check(m.echo("gather", 31.2, 1), "the newer one is still there")
@@ -234,3 +228,52 @@ func test_dev_gather_text_alone_still_counts() -> void:
 	m.reward(4.0, 1)
 	m.stop_play(60.0)
 	check_eq(m.result().rewards, 1)
+
+
+func test_swings_are_feedback_and_counted() -> void:
+	# Protocol v7: a press of the attack button is an action (bot.play_sent); the server's
+	# s2c_swing, s2c_attack_refused or s2c_swing_hits for us answers it.
+	var m := FunMetrics.new()
+	m.start_play(0.0)
+	m.act(10.0)
+	m.swing(10.05)
+	m.swing_landed(10.6, false) # missed: still an answer
+	m.act(20.0)
+	m.swing_refused(20.1)
+	m.act(30.0)
+	m.swing(30.05)
+	m.swing_landed(30.6, true)
+	m.stop_play(40.0)
+	var r := m.result()
+	check_eq([r.swings, r.swings_refused, r.swings_hit, r.kills], [2, 1, 1, 0])
+	check_near(r.longest_wait_s, 0.1, 0.001, "every press answered at once")
+	check_eq(r.feedback_events, 5)
+	m.swing(50.0) # offline
+	check_eq(m.result().swings, 2, "nothing counts between stretches")
+
+
+func test_kill_counts_once_and_its_drops_are_rewards() -> void:
+	var m := FunMetrics.new()
+	m.start_play(0.0)
+	# The server sends one s2c_gather_result per drop, in Wildlife.drops order.
+	for d in Wildlife.drops("grazer"):
+		if FunMetrics.is_kill_drop(str(d[0])):
+			m.kill(12.0)
+		m.reward(12.0, int(d[1]))
+	m.stop_play(60.0)
+	var r := m.result()
+	check_eq(r.kills, 1, "one grazer, one kill")
+	check_eq(r.rewards, 3, "+1 hide, +2 raw meat")
+	check_near(r.first_reward_s, 12.0, 0.001, "a kill can be the first reward")
+
+
+func test_no_gather_haul_looks_like_a_kill() -> void:
+	check(FunMetrics.is_kill_drop(str(Wildlife.drops("grazer")[0][0])), "the hide is a kill drop")
+	check(not FunMetrics.is_kill_drop(str(Wildlife.drops("grazer")[1][0])), "the meat (second drop) is not")
+	var hauls := 0
+	for table in [ResourceNodes.KINDS, ResourceNodes.TIER2]:
+		for kind in table:
+			hauls += 1
+			var item := str(table[kind].item)
+			check(not FunMetrics.is_kill_drop(item), "%s is a gather haul, not a kill" % item)
+	check(hauls >= 6, "read every node kind (%d)" % hauls)

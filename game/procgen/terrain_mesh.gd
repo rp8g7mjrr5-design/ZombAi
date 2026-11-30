@@ -15,6 +15,14 @@ const AO_LIGHT_MAX := 0.06 ## ridges and knolls catch a little more light
 ## per triangle) with ambient occlusion baked into each vertex, so hollows and valley floors
 ## sit darker and ridges lighter, and every face carries a gentle gradient (Emberlight).
 static func build_chunk(x0: float, z0: float, cells: int = CHUNK_CELLS, cell: float = CELL) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, chunk_arrays(x0, z0, cells, cell))
+	return mesh
+
+
+## build_chunk's surface as plain arrays (Mesh.ARRAY_*), no RenderingServer involved, so a
+## background thread can work them out (TerrainStream) and the main thread only wraps them.
+static func chunk_arrays(x0: float, z0: float, cells: int = CHUNK_CELLS, cell: float = CELL) -> Array:
 	var m := AO_REACH
 	var side := cells + 1 + 2 * m
 	var hg := PackedFloat32Array()
@@ -47,7 +55,7 @@ static func build_chunk(x0: float, z0: float, cells: int = CHUNK_CELLS, cell: fl
 				_tri(st, a, d, c)
 				_tri(st, a, b, d)
 	st.generate_normals()
-	return st.commit()
+	return st.commit_to_arrays()
 
 
 ## Baked light at a vertex that sits `depth` metres below the average of its surroundings
@@ -70,7 +78,7 @@ static func _tri(st: SurfaceTool, a: Array, b: Array, c: Array) -> void:
 	var slope := 1.0 - absf(n.y)
 	var center := (pa + pb + pc) / 3.0
 	var j := (fposmod(sin(center.x * 12.9898 + center.z * 78.233) * 43758.5453, 1.0) - 0.5) * 0.08
-	var base := Palette.ground(center.y, slope, j).srgb_to_linear() # palette is sRGB; vertex colours are linear
+	var base := Palette.ground_at(center.x, center.z, center.y, slope, j).srgb_to_linear() # palette is sRGB; vertex colours are linear
 	for v in [a, b, c]:
 		var k: float = v[1]
 		st.set_color(Color(base.r * k, base.g * k, base.b * k, 1.0))
@@ -82,4 +90,7 @@ static func _tri(st: SurfaceTool, a: Array, b: Array, c: Array) -> void:
 static func material() -> ShaderMaterial:
 	var m := Emberlight.material("solid", "terrain")
 	m.set_shader_parameter("rim_strength", 0.05)
+	m.set_shader_parameter("texel_size", 0.4) # the ground is big: coarser texels, like a tiled low-res ground texture
+	m.set_shader_parameter("texel_grain", 0.07)
+	Emberlight.paint_material(m, "ground") # grass clumps, earth and pebbles underfoot
 	return m

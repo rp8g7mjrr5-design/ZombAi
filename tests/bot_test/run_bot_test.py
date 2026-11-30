@@ -18,18 +18,18 @@ fairly (nobody turned away while one is left, nobody paid after the last, and a 
 the group's gathers matches what's left). Every saved character must hold exactly the pack the server last
 sent its bot.
 
-Long runs also run the level-gate check (behaviour qa_level_gate, tests/bot_test/level_gate.gd)
-next to the pair check: before the server starts, seed_veteran.gd saves a character at exactly
-the level the tier-2 node nearest spawn needs, a few metres from it. A fresh bot walks to that
-node and must be refused ("level", the "Needs <Skill> 5" line, nothing paid); the veteran then
-works it until it is empty (every charge pays, so the refusal took none); both reconnect, the
-veteran keeps its level and XP (checked in the save too) and the fresh bot is still refused.
-Skip it with --no-level-gate.
+Long runs also run the tool-gate check (behaviour qa_tool_gate, tests/bot_test/tool_gate.gd)
+next to the pair check: before the server starts, seed_veteran.gd saves a character carrying
+the tool the tier-2 node nearest spawn needs (and old XP from the retired leveling system), a
+few metres from it. A fresh bot walks to that node and must be refused ("tool", the "You need
+an axe ..." line, nothing paid); the veteran then works it until it is empty (every charge
+pays, so the refusal took none); both reconnect, the veteran keeps its tool and its old XP is
+still in the save, untouched, and the fresh bot is still refused. Skip it with --no-tool-gate.
 
 Long runs also run the craft-haul check (behaviour client_craft_window with --craft-haul,
 tests/bot_test/craft_haul.gd): seed_crafter.gd saves a character at the workbench holding
 exactly a campfire's and a torch's inputs; it presses Craft on the real client window and must
-make both, earn Toolcraft XP for each, and end with the goods and none of the inputs (also
+make both and end with the goods and none of the inputs (also
 checked in the save). Skip it with --no-craft-haul.
 
 Every run also prints the fun metrics (tests/bot_test/fun_report.py) and writes
@@ -37,11 +37,31 @@ fun_metrics.json into the work directory, which is kept for the CI artifact. Wit
 --fun-check the run also fails when they break the limits or got worse than
 tests/bot_test/fun_baseline.json allows.
 
-The main server runs with `--dev-commands`, so behaviours may type slash commands. Afterwards
+The main server runs with `--dev-commands`, so behaviours may type slash commands, and with
+`--gloam=0`: the Zombai rise on their own by default since 2026-11-25, and a walker knocking a
+gathering bot back to Spawn Meadow would fail the gather, pair and persistence checks that
+assume a quiet world. The walkers are still tested here: gameplay_gloam raises one bound to its
+bot with /gloam and fights it, and client_zombai checks every bot's view of it. Afterwards
 the chat-gate phase boots a second server with `--dev-commands=0`, the way the public server
 runs, and two bots (behaviour qa_chat_gate) type /gather, /bag and /who: each line must get
 the "Chat is for talking" hint, change nothing, never be broadcast, and plain talk must still
 reach the other bot. Skip it with --no-chat-gate.
+
+Long runs also run the player-cap phase (owner direction 8: a world for 2 to 8 friends): a
+third server boots with `--max-players=8`, the cap the Railway image sets (Dockerfile
+`ENV MAX_PLAYERS=8`), eight bots fill it and a ninth tries to join. The ninth must be turned
+away with "The world is full (8 / 8). Try again soon." and keep trying; one of the eight then
+leaves for good, and the ninth must get in after that, never before, while the seven others
+play on undisturbed (nobody inside is kicked, nobody sees a ninth player). Skip it with
+--no-player-cap.
+
+Long runs also run the night phase (basics 2, zombie survival): a fourth server boots with
+`--gloam=1` and a `--clock-offset` that puts it at midnight, the way the live world runs after
+dark, and four bots (behaviour qa_night_walkers) walk out of Spawn Meadow to their own posts,
+call walkers in with loud swings and fight the ones that rise on their own bare-handed. Every
+bot must see walkers rise near it; together they must be grabbed and put walkers down (the
+server log says both), with no error line, a knock-down just sends a bot back out. Skip it
+with --no-night.
 
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
@@ -78,13 +98,29 @@ MAX_PROBE_WAIT = 150.0
 PROBE_PLAY = 36.0
 # Pair bots' run length: pick, walk ~35 m, wait for each other, gather, reconnect.
 PAIR_PLAY = 50.0
-# Level-gate bots' run length (cut short by qa_level_gate once both checks are done): walk
+# Tool-gate bots' run length (cut short by qa_tool_gate once both checks are done): walk
 # ~50 m, refuse, hold, reconnect / walk 10 m, wait for the refusal, empty a 4-charge node, reconnect.
-LEVEL_GATE_PLAY = 90.0
+TOOL_GATE_PLAY = 90.0
 # Craft-haul bot's run length: two crafts at the bench in ~6 s, wander, reconnect, a refused press.
 CRAFT_HAUL_PLAY = 40.0
 # Chat-gate bots' run length: three commands per login, a reconnect, a couple of talk lines.
 GATE_PLAY = 30.0
+# Player-cap phase: the cap (keep equal to the Dockerfile's MAX_PLAYERS; a unit test checks),
+# how long the bot that leaves plays, how long the others stay, and the waiter's time budget
+# (it plays at least bot.gd's FULL_MIN_PLAY once let in).
+CAP_PLAYERS = 8
+CAP_LEAVER_PLAY = 22.0
+CAP_INSIDE_PLAY = 55.0
+CAP_WAITER_PLAY = 30.0
+# Night phase (basics 2): bots out past Spawn Meadow at midnight on a server where the Zombai
+# rise on their own. How many, how long they play (a reconnect falls in the middle), and the
+# world clock it runs at (keep equal to game/shared/world_clock.gd; a unit test checks).
+NIGHT_BOTS = 4
+NIGHT_PLAY = 60.0
+WORLD_EPOCH_UNIX = 1795154400.0
+DAY_SECONDS = 2400.0
+START_FRACTION = 0.25
+NIGHT_AT_FRACTION = 0.0  # midnight: night runs from 0.78 to 0.22, so the phase never sees dawn
 
 REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / "game"
@@ -181,7 +217,7 @@ def seed_crafter(env: dict, work: Path, name: str) -> list:
 
 
 def seed_veteran(env: dict, work: Path, name: str):
-    """Saves the level-gate veteran before the server starts. Returns (node id, problems)."""
+    """Saves the tool-gate veteran before the server starts. Returns (node id, problems)."""
     log = work / "seed_veteran.log"
     r = subprocess.run([GODOT, "--headless", "--path", str(GAME), "-s", "tests/bot_test/seed_veteran.gd", "--",
                         f"--name={name}", f"--password=pw-{name}"],
@@ -189,7 +225,7 @@ def seed_veteran(env: dict, work: Path, name: str):
     text = log.read_text(errors="replace")
     m = re.search(r"^seed: node=(\d+)$", text, re.M)
     if r.returncode != 0 or m is None:
-        return -1, [f"level gate: could not seed the veteran:\n{text}"]
+        return -1, [f"tool gate: could not seed the veteran:\n{text}"]
     print("[bot-test] " + next(l for l in text.splitlines() if l.startswith("seed: ")))
     return int(m.group(1)), scan_log(log, "seed_veteran")
 
@@ -215,7 +251,7 @@ def run_chat_gate(base_env: dict, transport: str, work: Path, run_tag: str) -> l
     env = dict(base_env)
     env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(gate / "data")})
     log = gate / "server.log"
-    server = start_server(env, log, "--dev-commands=0")
+    server = start_server(env, log, "--dev-commands=0", "--gloam=0")
     if server is None:
         return ["chat gate: server did not start"]
     procs = []
@@ -249,6 +285,167 @@ def run_chat_gate(base_env: dict, transport: str, work: Path, run_tag: str) -> l
     return [f"chat gate: {p}" for p in problems]
 
 
+def cap_log_problems(text: str, cap: int, leaver: str, waiter: str, stayers: list) -> list:
+    """What the player-cap server's log must show: the cap was on, a login was turned away with
+    the full count, the extra player got in only after one left, and nobody else left early."""
+    problems = []
+    lines = text.splitlines()
+    if f"[server] player cap: {cap}" not in text:
+        problems.append(f"the player-cap server did not start with a cap of {cap}")
+    away = [i for i, l in enumerate(lines) if f"turned a login away: the world is full ({cap} / {cap})" in l]
+    if not away:
+        problems.append(f"no login was turned away with the world full ({cap} / {cap})")
+
+    def first(pattern: str) -> int:
+        return next((i for i, l in enumerate(lines) if re.search(pattern, l)), -1)
+
+    left = first(rf"\[server\] {re.escape(leaver)} \(peer \d+\) left")
+    joined = first(rf"\[server\] {re.escape(waiter)} logged in as peer")
+    if left < 0:
+        problems.append(f"{leaver} never left, so nobody made room")
+    if joined < 0:
+        problems.append(f"{waiter} never got in after a place opened")
+    if left >= 0 and joined >= 0 and joined < left:
+        problems.append(f"{waiter} got in before {leaver} left: the cap let one too many in")
+    if away and left >= 0 and away[0] > left:
+        problems.append(f"{waiter} was only turned away after {leaver} left: it never met a full world")
+    if joined >= 0:
+        for name in stayers:
+            gone = first(rf"\[server\] {re.escape(name)} \(peer \d+\) left")
+            if 0 <= gone < joined:
+                problems.append(f"{name} left before {waiter} got in: a player inside was dropped")
+    return problems
+
+
+def run_player_cap(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
+    """The player-cap phase: a server capped at CAP_PLAYERS, filled, then one more bot."""
+    cap_dir = work / "player_cap"
+    cap_dir.mkdir()
+    port = free_port()
+    stop_file = cap_dir / "stop"
+    env = dict(base_env)
+    env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(cap_dir / "data")})
+    env.pop("MAX_PLAYERS", None)
+    log = cap_dir / "server.log"
+    server = start_server(env, log, f"--max-players={CAP_PLAYERS}", "--dev-commands=0", "--gloam=0")
+    if server is None:
+        return ["player cap: server did not start"]
+    common = ["--only-behaviour=qa_player_cap", f"--player-cap={CAP_PLAYERS}", f"--expect-peers={CAP_PLAYERS - 1}"]
+    procs = []
+
+    def launch(name: str, play: float, *extra: str):
+        result, blog = cap_dir / f"{name}.json", cap_dir / f"{name}.log"
+        cmd = bot_cmd(name, port, transport, play, result, *common, *extra)
+        procs.append((name, play, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
+
+    names = [f"bot{run_tag}_cap{i + 1}" for i in range(CAP_PLAYERS)]
+    leaver, stayers, waiter = names[0], names[1:], f"bot{run_tag}_capwait"
+    for i, name in enumerate(names):
+        launch(name, CAP_LEAVER_PLAY if i == 0 else CAP_INSIDE_PLAY, "--single-login")
+        time.sleep(0.3)
+    problems = []
+    # The waiter only knocks once the world is really full.
+    deadline = time.time() + 60
+    while log.read_text(errors="replace").count(" logged in as peer ") < CAP_PLAYERS:
+        if time.time() > deadline or server.poll() is not None:
+            problems.append(f"the {CAP_PLAYERS} bots never all logged in")
+            break
+        time.sleep(0.2)
+    full_at = time.time()
+    launch(waiter, CAP_WAITER_PLAY, "--single-login", "--retry-when-full")
+    for name, play, p, _, _ in procs:
+        try:
+            p.wait(timeout=max(1.0, play + 120 - (time.time() - full_at)))
+        except subprocess.TimeoutExpired:
+            p.kill()
+            problems.append(f"{name}: hung and was killed")
+    problems += stop_server(server, log, stop_file, "player-cap server")
+    problems += cap_log_problems(log.read_text(errors="replace"), CAP_PLAYERS, leaver, waiter, stayers)
+    for name, _, _, result, blog in procs:
+        problems += scan_log(blog, name)
+        try:
+            r = json.loads(result.read_text())
+        except (OSError, ValueError):
+            problems.append(f"{name}: no result file")
+            continue
+        problems += [f"{name}: {f}" for f in r["failures"]]
+        s = r["stats"]
+        c = s.get("behaviours", {}).get("qa_player_cap", {})
+        if name == waiter:
+            if s.get("full_refusals", 0) < 1:
+                problems.append(f"{waiter}: was never turned away by the full world")
+            print(f"[bot-test] player cap {waiter}: refused={s.get('full_refusals')} text={s.get('full_text')!r} "
+                  f"admitted_after={s.get('admitted_at')}s peers_seen={s.get('max_peers_seen')} "
+                  f"most_players={c.get('max_players_seen')}")
+        elif s.get("full_refusals", 0) or c.get("refusals", 0):
+            problems.append(f"{name}: was turned away although it was one of the first {CAP_PLAYERS}")
+    return [f"player cap: {p}" for p in problems]
+
+
+def night_clock_offset(now_unix: float, at_fraction: float = NIGHT_AT_FRACTION) -> float:
+    """The --clock-offset (world seconds, >= 0) that puts the server's clock at `at_fraction` of the day now."""
+    frac = ((now_unix - WORLD_EPOCH_UNIX) / DAY_SECONDS + START_FRACTION) % 1.0
+    return ((at_fraction - frac) % 1.0) * DAY_SECONDS
+
+
+def night_log_problems(text: str) -> list:
+    """What the night server's log must say: walkers on, night on the clock, and a real fight."""
+    problems = []
+    if "[server] gloam: on" not in text:
+        problems.append("the night server did not start with walkers rising")
+    if not re.search(r"^\[server\] world clock: .*\(night\)$", text, re.M):
+        problems.append("the night server's clock is not at night")
+    if not re.search(r"^\[gloam\] walker \d+ grabbed ", text, re.M):
+        problems.append("no walker grabbed anyone all night")
+    if not re.search(r"^\[gloam\] \S+ put walker \d+ down", text, re.M):
+        problems.append("nobody put a walker down all night")
+    return problems
+
+
+def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
+    """The night phase: a server at midnight with natural rising, NIGHT_BOTS bots fighting walkers."""
+    night = work / "night"
+    night.mkdir()
+    port = free_port()
+    stop_file = night / "stop"
+    env = dict(base_env)
+    env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(night / "data")})
+    log = night / "server.log"
+    offset = night_clock_offset(time.time())
+    server = start_server(env, log, "--dev-commands=0", "--gloam=1", f"--clock-offset={offset:.0f}")
+    if server is None:
+        return ["night: server did not start"]
+    procs = []
+    for i in range(NIGHT_BOTS):
+        name = f"bot{run_tag}_night{i + 1}"
+        result, blog = night / f"{name}.json", night / f"{name}.log"
+        cmd = bot_cmd(name, port, transport, NIGHT_PLAY, result, "--only-behaviour=qa_night_walkers", "--night-walkers")
+        procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
+        time.sleep(0.3)
+    problems = []
+    for name, p, _, _ in procs:
+        try:
+            p.wait(timeout=NIGHT_PLAY + 90)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            problems.append(f"{name}: hung and was killed")
+    problems += stop_server(server, log, stop_file, "night server")
+    problems += night_log_problems(log.read_text(errors="replace"))
+    for name, _, result, blog in procs:
+        problems += scan_log(blog, name)
+        try:
+            r = json.loads(result.read_text())
+        except (OSError, ValueError):
+            problems.append(f"{name}: no result file")
+            continue
+        problems += [f"{name}: {f}" for f in r["failures"]]
+        n = r["stats"].get("behaviours", {}).get("qa_night_walkers", {})
+        print(f"[bot-test] night {name}: seen={n.get('seen')} hunted={n.get('hunted')} heavies={n.get('heavies')} "
+              f"hits={n.get('hits')} downs={n.get('downs')} grabs={n.get('grabs')} "
+              f"knockdowns={n.get('knockdowns')} refusals={n.get('refusals')}")
+    return [f"night: {p}" for p in problems]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bots", type=int, default=8)
@@ -261,9 +458,11 @@ def main() -> int:
     ap.add_argument("--perf-check", action="store_true",
                     help="fail when server CPU, tick rate, memory or bandwidth break perf_budget.json")
     ap.add_argument("--perf-budget", default=str(perf_report.BUDGET), help="budget JSON for --perf-check")
-    ap.add_argument("--no-level-gate", action="store_true", help="skip the tier-2 level-gate check")
+    ap.add_argument("--no-tool-gate", action="store_true", help="skip the tier-2 tool-gate check")
     ap.add_argument("--no-craft-haul", action="store_true", help="skip the craft-haul check (crafting at the bench)")
     ap.add_argument("--no-chat-gate", action="store_true", help="skip the chat-gate phase (dev commands off)")
+    ap.add_argument("--no-player-cap", action="store_true", help="skip the player-cap phase (a full world of 8)")
+    ap.add_argument("--no-night", action="store_true", help="skip the night phase (walkers rising on their own)")
     a = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="aimmo-bot-test-"))
@@ -280,8 +479,8 @@ def main() -> int:
     run_tag = str(int(t0))[-5:]
     gate_node = -1
     problems = []
-    level_gate = a.duration >= gather_report.LONG_RUN and not a.no_level_gate
-    if level_gate:
+    tool_gate = a.duration >= gather_report.LONG_RUN and not a.no_tool_gate
+    if tool_gate:
         # Seeded while nothing else has storage open (the JSON store keeps the file in memory).
         gate_node, seed_problems = seed_veteran(env, work, f"bot{run_tag}_vet")
         problems += seed_problems
@@ -289,7 +488,7 @@ def main() -> int:
     if craft_haul:
         problems += seed_crafter(env, work, f"bot{run_tag}_crafter")
     # Behaviours type slash commands (dev tools); the public server runs without the flag.
-    server = start_server(env, server_log, "--dev-commands")
+    server = start_server(env, server_log, "--dev-commands", "--gloam=0")
     if server is None:
         print("[bot-test] FAIL: server did not start")
         return 1
@@ -352,12 +551,12 @@ def main() -> int:
         gate_bots = []
         if gate_node >= 0:
             fresh = f"bot{run_tag}_gate"
-            for name, extra in ((fresh, ["--level-gate=fresh"]),
-                                (f"bot{run_tag}_vet", ["--level-gate=veteran", f"--gate-partner={fresh}"])):
+            for name, extra in ((fresh, ["--tool-gate=fresh"]),
+                                (f"bot{run_tag}_vet", ["--tool-gate=veteran", f"--gate-partner={fresh}"])):
                 result = work / f"{name}.json"
                 log = work / f"{name}.log"
-                cmd = bot_cmd(name, port, a.transport, LEVEL_GATE_PLAY, result, "--expect-peers=0",
-                              "--only-behaviour=qa_level_gate", f"--gate-node={gate_node}", *extra)
+                cmd = bot_cmd(name, port, a.transport, TOOL_GATE_PLAY, result, "--expect-peers=0",
+                              "--only-behaviour=qa_tool_gate", f"--gate-node={gate_node}", *extra)
                 gate_bots.append((name, subprocess.Popen(cmd, stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env), result, log))
                 time.sleep(0.5)
         haul_bots = []
@@ -407,14 +606,14 @@ def main() -> int:
         problems += [f"gathering: {g}" for g in gather_report.check_pair(pair_rows)]
         for name, p, result, log in gate_bots:
             try:
-                p.wait(timeout=LEVEL_GATE_PLAY + 90)
+                p.wait(timeout=TOOL_GATE_PLAY + 90)
             except subprocess.TimeoutExpired:
                 p.kill()
                 problems.append(f"{name}: hung and was killed")
             bots.append((name, p, result, log))
             try:
-                g = json.loads(result.read_text())["stats"]["behaviours"]["qa_level_gate"].get("gate")
-                print(f"[bot-test] level gate (node {gate_node}): {name} {g}")
+                g = json.loads(result.read_text())["stats"]["behaviours"]["qa_tool_gate"].get("gate")
+                print(f"[bot-test] tool gate (node {gate_node}): {name} {g}")
             except (OSError, ValueError, KeyError):
                 pass
         for name, p, result, log in haul_bots:
@@ -465,11 +664,9 @@ def main() -> int:
             haul = s.get("behaviours", {}).get("client_craft_window", {}) or {}
             if "haul_pack" in haul and "pack" not in expected[name]:
                 expected[name]["pack"] = haul["haul_pack"]  # the crafted goods must be saved too
-            if "skills_floor" in ledger:
-                expected[name]["skills_floor"] = ledger["skills_floor"]
-            gate = s.get("behaviours", {}).get("qa_level_gate", {}) or {}
-            if "skills_floor" in gate:
-                expected[name]["skills_floor"] = gate["skills_floor"]
+            gate = s.get("behaviours", {}).get("qa_tool_gate", {}) or {}
+            if "old_xp_kept" in gate:
+                expected[name]["old_xp_kept"] = gate["old_xp_kept"]
 
     # Data-loss check: boot storage in a fresh process and compare saved positions.
     if expected:
@@ -485,6 +682,10 @@ def main() -> int:
 
     if not a.no_chat_gate:
         problems += run_chat_gate(env, a.transport, work, run_tag)
+    if a.duration >= gather_report.LONG_RUN and not a.no_player_cap:
+        problems += run_player_cap(env, a.transport, work, run_tag)
+    if a.duration >= gather_report.LONG_RUN and not a.no_night:
+        problems += run_night(env, a.transport, work, run_tag)
 
     if fun_rows:
         summary = fun_report.summarise(fun_rows)
