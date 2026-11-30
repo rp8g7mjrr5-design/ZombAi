@@ -32,9 +32,11 @@ step is skipped and the run logs a warning, so nothing breaks.
 2. In that account, start **Identity validation** (Individual, or Organization if you have
    one). Microsoft checks your ID; allow a few business days.
 3. After validation, create a **Certificate profile** of type **Public Trust**. Note its name.
-4. Create an app registration in Microsoft Entra ID (for example `aimmo-github-signing`).
+4. Create an app registration in Microsoft Entra ID (for example `zombai-github-signing`).
    Under *Certificates & secrets → Federated credentials*, add a GitHub Actions credential
-   for repository `rp8g7mjrr5-design/AiMMO`, entity type **Branch**, branch `main`.
+   for organization `rp8g7mjrr5-design`, repository `ZombAi` (the new name: GitHub signs
+   its login token with the current repo name, so `AiMMO` would be refused), entity type
+   **Branch**, branch `main`.
    No client secret is needed.
 5. On the Artifact Signing account, under *Access control (IAM)*, give that app the role
    **Artifact Signing Certificate Profile Signer** (older name: Trusted Signing Certificate

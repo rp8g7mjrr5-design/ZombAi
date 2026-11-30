@@ -258,7 +258,7 @@ jobs:
           java -jar jsign.jar --storetype TRUSTEDSIGNING --keystore "$HOST" \
             --storepass "$TOKEN" --alias "$ACCOUNT/$PROFILE" \
             --tsaurl http://timestamp.acs.microsoft.com/ --tsmode RFC3161 \
-            --name AiMMO --replace build/client-windows/AiMMO.exe
+            --name ZombAi --replace build/client-windows/AiMMO.exe
           rm -f jsign.jar
 
       - name: Note an unsigned Windows build
