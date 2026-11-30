@@ -110,6 +110,10 @@ var _gate_text := false
 var gate_refused := 0
 var gate_lines := 0
 var _lent := false
+## When we last heard Vitals.KNOCKED_DOWN_TEXT (bot.elapsed). Since protocol v17 a knock-down
+## drops half our two biggest stacks in a sack, so a payout check that spans one can see a
+## smaller pack than before the gather: that is the sack, not a gathering bug.
+var _downed_at := -INF
 
 
 func setup(net: Node) -> void:
@@ -196,6 +200,8 @@ func _fill_targets() -> void:
 
 
 func _on_system(text: String) -> void:
+	if text == Vitals.KNOCKED_DOWN_TEXT:
+		_downed_at = bot.elapsed
 	if _step == Step.GATE and text.begins_with("You need "):
 		_gate_text = true
 
@@ -460,7 +466,13 @@ func _check_payout() -> void:
 		fail("gather done but no s2c_gather_result")
 	var item := _item
 	var before := _pack_before
+	var done_at: float = bot.elapsed
 	bot.get_tree().create_timer(1.0).timeout.connect(func():
+		# A knock-down in this window (gameplay_vitals' /hurt 1000, or a walker) drops part of
+		# the pack in a sack (Sacks.pick), so the stack can shrink below `before`: skip.
+		var downed := maxf(_downed_at, float(bot.get_meta("knocked_down_at", -INF)))
+		if downed >= done_at - 0.5:
+			return
 		if int(_pack.get(item, 0)) <= before and int(_pack.get(item, 0)) < Inventory.MAX_STACK:
 			fail("gather done but the pack never showed more %s (%d before, %s now)" % [item, before, _pack]))
 	if _farmed < FARM_GATHERS:

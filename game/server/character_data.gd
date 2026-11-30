@@ -32,6 +32,10 @@ const DEFAULTS := {
 	## The workbench this character set down (Benches.to_save: "x,y,z,rot", "" for none).
 	## Stored in characters.bench (migration 0009); older saves have none.
 	"bench": "",
+	## The sack this character dropped when knocked down and hasn't fetched yet (Sacks.to_save:
+	## JSON {x, y, z, items}, "" for none). Stored in characters.sack (migration 0010); older
+	## saves have none.
+	"sack": "",
 }
 
 
@@ -85,6 +89,7 @@ static func from_pg_row(row: Dictionary) -> Dictionary:
 		"thirst": row.get("thirst"),
 		"pack": str(row.get("pack_layout", "")),
 		"bench": row.get("bench"),
+		"sack": row.get("sack"),
 	})
 
 

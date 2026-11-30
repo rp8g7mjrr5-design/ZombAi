@@ -96,7 +96,8 @@ const BIAS := {
 ## What players read for each kind ("the chest").
 ## Items read as "some" when there is one ("some cooked meat", not "a cooked meat").
 const MASS := ["plant_fibre", "berries", "cooked_meat", "raw_meat", "hide", "stone"]
-const NAMES := {"crate": "crate", "chest": "chest", "sack": "sack", "body": "body"}
+## "dropped" is your own sack from a knock-down (Sacks.KIND): only you see it.
+const NAMES := {"crate": "crate", "chest": "chest", "sack": "sack", "body": "body", "dropped": "sack you dropped"}
 
 const TEXTS := {
 	"begin": "Searching the %s...",
@@ -227,6 +228,8 @@ static func list_text(found: Dictionary) -> String:
 
 static func found_text(kind: String, found: Dictionary) -> String:
 	var list := list_text(found)
+	if kind == Sacks.KIND:
+		return "You take back %s." % list if list != "" else "Your pack has no room for what's in the sack."
 	if list == "":
 		return str(TEXTS.nothing) % kind_name(kind)
 	return str(TEXTS.found) % [kind_name(kind), list]

@@ -321,3 +321,13 @@ func c2s_dodge(yaw: float) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_dodge(peer_id: int, yaw: float, seconds: float, reason: String) -> void:
 	_net().dodged.emit(peer_id, yaw, seconds, reason)
+
+
+# --- protocol v17: the sack you drop when knocked down (Sacks) ---
+
+## Your own sack, to you alone: [x, y, z, things in it] (Sacks.to_wire), or empty when you have
+## none (you took it all back). Sent at login while one lies out, on a knock-down and after you
+## open it. You open it with c2s_place("search") standing at it, like a ruin crate.
+@rpc("authority", "call_remote", "reliable")
+func s2c_sack(entries: PackedFloat32Array) -> void:
+	_net().sack_changed.emit(entries)
