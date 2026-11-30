@@ -55,3 +55,10 @@ and the bots with time left walked back and took it.
   meadow and at 60 m; if playtests say people lose it, a dim compass mark (client request).
 - The sack's y is the server's position when you fell; on a slope the client draws it at
   that height, which should sit on the ground (server positions follow Terrain.height).
+
+**CI fix (same PR):** the first CI run failed the bot test once: gameplay_gather_v3's payout
+check saw ash_wood go 4 to 2 and pine_wood 2 to 1 in the second after a gather, exactly
+Sacks.pick's halving. gameplay_vitals' `/hurt 1000` knock-down had landed inside that window.
+Before v17 a knock-down left the pack alone, so the race never showed. gather_v3 now notes
+Vitals.KNOCKED_DOWN_TEXT (and the "knocked_down_at" meta) and skips that one payout check
+when a knock-down falls inside it.
