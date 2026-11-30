@@ -115,6 +115,9 @@ signal benches_changed(entries: PackedFloat32Array)
 signal dodge_requested(peer_id: int, yaw: float)
 ## peer_id dodged heading yaw for seconds, or (to the dodger alone) was refused: seconds 0, reason.
 signal dodged(peer_id: int, yaw: float, seconds: float, reason: String)
+# --- protocol v17, carried by Net/Play: the sack you drop when knocked down ---
+## Your own sack (Sacks.to_wire): [x, y, z, things in it], empty for none.
+signal sack_changed(entries: PackedFloat32Array)
 
 var last_ack_seq := -1
 var play: Node
