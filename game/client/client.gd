@@ -98,6 +98,8 @@ var herd := HerdView.new() ## the grazers in view (protocol v6), smoothed
 var grazers: GrazerFigures ## draws them, in the world
 var zombai := ZombaiView.new() ## the Zombai walkers in view (protocol v10), smoothed
 var zombai_figures: ZombaiFigures ## draws them and gives them voices, in the world
+var night_rounds_cue := NightRoundsCue.new() ## hears a night's wave start (Gloam.night_round)
+var sfx_rising: AudioStreamPlayer ## the far chorus when a wave starts (Sfx.rising)
 var _args := {} ## command-line test hooks
 var place_ghost: PlaceGhost ## the campfire you are about to set down (B), in the world
 var placing := false ## B was pressed with a campfire in the pack: the ghost follows your aim
@@ -583,6 +585,8 @@ func _process(delta: float) -> void:
 	map_window.step(delta)
 	grazers.sync(herd, _now(), delta)
 	zombai_figures.sync(zombai, _now(), delta)
+	if logged_in and night_rounds_cue.step(delta, TimeDial.current_seconds()):
+		sfx_rising.play()
 	var move := _move_vector() if logged_in else Vector2.ZERO
 	if logged_in and prediction.has_position:
 		# seq + 1 is the input that will carry this frame's walk to the server.
@@ -893,6 +897,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 		return
 	my_id = id
 	logged_in = true
+	night_rounds_cue.reset() # a login mid-wave plays nothing; the next wave does
 	placed_benches.sync([]) # this server's benches follow as s2c_benches
 	dropped_sack.sync(PackedFloat32Array()) # and your sack, if one lies out, as s2c_sack
 	var saved := Benches.from_save(str(character.get("bench", "")))
@@ -1902,6 +1907,10 @@ func _build_audio() -> void:
 	sfx_craft.stream = Sfx.craft()
 	sfx_craft.volume_db = -4.0
 	add_child(sfx_craft)
+	sfx_rising = AudioStreamPlayer.new()
+	sfx_rising.stream = Sfx.rising()
+	sfx_rising.volume_db = -7.0
+	add_child(sfx_rising)
 	sfx_kindle = AudioStreamPlayer.new()
 	sfx_kindle.stream = Sfx.kindle()
 	sfx_kindle.volume_db = -5.0

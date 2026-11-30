@@ -38,6 +38,14 @@ class_name Gloam
 ##   server passes such a player with an `ashore` point (in_grace). The ones already about
 ##   go on wandering. Strike one and the grace is over (the server ends it), so a fight you
 ##   start is a real fight. A bound walker (/gloam) ignores the grace: it is a test.
+## - **Nights come in rounds** (basics 2, 2026-11-30). A night is not one long trickle: from
+##   nightfall the dead come in waves of ROUND_WAVE seconds, each followed by a ROUND_LULL in
+##   which nothing new rises in the open (the ones already up still hunt). A wave starts at
+##   once (every player's next rise is due within seconds), rises faster (RISE_EVERY_WAVE) and
+##   each round allows ROUND_CAP_STEP more about you than the last, up to ROUND_CAP_MAX extra:
+##   the deep of the night is the worst of it. Rounds are pure maths on the world clock
+##   (night_round), so the client hears a wave come without a protocol change. Only for
+##   players who are online, like every rise; ruin guards keep their own refill.
 ##
 ## Players call them the Zombai (owner's name, `docs/vision.md`); the code kept "Gloam".
 ## On by default since the client draws them (2026-11-25); `--gloam=0` / AIMMO_GLOAM=0 turns
@@ -101,6 +109,16 @@ const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to af
 const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
 const SUMMON_DISTANCE := 7.0 ## /gloam raises a walker this far in front of you
 
+## Night rounds (see the header). With WorldClock's 40-minute day a night is 1056 s: rounds
+## 1 to 4 are a full wave and lull each (240 s), round 5 a short last wave cut off by dawn.
+## Midnight falls 48 s into round 3.
+const ROUND_WAVE := 150.0
+const ROUND_LULL := 90.0
+const RISE_EVERY_WAVE := 8.0 ## seconds between rise attempts per player in a wave (12 at night otherwise)
+const WAVE_ARRIVE := 3.0 ## a wave's first rise for each player is due within this many seconds
+const ROUND_CAP_STEP := 1 ## each round allows this many more about each player than the last
+const ROUND_CAP_MAX := 3 ## ... up to this many on top of PER_PLAYER_NIGHT
+
 ## What a walker leaves (gameplay backlog "fighting pays into crafting", 2026-11-30): a scrap
 ## of the clothes it died in. The first one a player puts down in a login always leaves cloth,
 ## so the first won fight teaches that fighting pays; after that CLOTH_CHANCE, and never more
@@ -119,7 +137,49 @@ const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary"
 static func new_state(seed_extra: int = 0) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(WorldGen.config().seed) + 409 + seed_extra
-	return {"walkers": [], "next_id": 0, "rng": rng, "rise_at": {}, "guard_at": {}, "downs": 0}
+	return {"walkers": [], "next_id": 0, "rng": rng, "rise_at": {}, "guard_at": {}, "downs": 0, "wave_round": 0}
+
+
+## --- Night rounds ---
+
+## Seconds since nightfall (WorldClock.NIGHT_START) at `world_seconds`, or -1.0 when it isn't
+## night.
+static func night_elapsed(world_seconds: float) -> float:
+	if not WorldClock.is_night(world_seconds):
+		return -1.0
+	return fposmod(WorldClock.day_fraction(world_seconds) - WorldClock.NIGHT_START, 1.0) * WorldClock.DAY_SECONDS
+
+
+## Which round of the night it is at `world_seconds`: {round, wave, left}. round is 0 by day
+## (and wave false), else 1 for the first wave after nightfall, 2 for the next, and so on; wave
+## says whether the dead are coming (true) or it's the lull after that round's wave (false);
+## left is the seconds until that changes (or until dawn, whichever is first; 0 by day).
+static func night_round(world_seconds: float) -> Dictionary:
+	var e := night_elapsed(world_seconds)
+	if e < 0.0:
+		return {"round": 0, "wave": false, "left": 0.0}
+	var cycle := ROUND_WAVE + ROUND_LULL
+	var n := int(floor(e / cycle))
+	var into := e - float(n) * cycle
+	var wave := into < ROUND_WAVE
+	var left := (ROUND_WAVE - into) if wave else (cycle - into)
+	left = minf(left, WorldClock.seconds_until_next_phase(world_seconds))
+	return {"round": n + 1, "wave": wave, "left": maxf(left, 0.0)}
+
+
+## How many more walkers round `n` allows about each player than an ordinary night.
+static func round_bonus(n: int) -> int:
+	return clampi((n - 1) * ROUND_CAP_STEP, 0, ROUND_CAP_MAX)
+
+
+## One line for the server log when a wave starts or ends ("" when `r` is day).
+static func describe_round(r: Dictionary) -> String:
+	var n := int(r.get("round", 0))
+	if n <= 0:
+		return ""
+	if bool(r.wave):
+		return "night round %d: the dead are rising (%d about each player, %ds)" % [n, PER_PLAYER_NIGHT + round_bonus(n), roundi(float(r.left))]
+	return "night round %d is over: a lull (%ds)" % [n, roundi(float(r.left))]
 
 
 ## Whether a player who came ashore at `ashore_pos` at `ashore_at` (seconds; -INF when they
@@ -468,19 +528,33 @@ static func _guards_near(w: Dictionary, pos: Vector3) -> bool:
 ## SAFE_RADIUS of the world's spawn and never closer than RISE_MIN to any player, while the
 ## walkers about them are under cap_near and the world under MAX_WALKERS. Returns the new
 ## walkers' ids.
-static func rise_near_players(state: Dictionary, players: Array, now: float, night: bool) -> Array:
+##
+## `rounds` is night_round() at the world's time, or {} for the plain night and day rules (the
+## unit tests' and /gloam's world). In a round's lull nothing rises in the open; in its wave
+## rises come every RISE_EVERY_WAVE, the cap grows by round_bonus, and when a new wave starts
+## every player's next rise is brought forward to within WAVE_ARRIVE seconds.
+static func rise_near_players(state: Dictionary, players: Array, now: float, night: bool, rounds: Dictionary = {}) -> Array:
 	var rng: RandomNumberGenerator = state.rng
 	var risen: Array = rise_at_ruins(state, players, now, night, Ruins.all())
-	var every := RISE_EVERY_NIGHT if night else RISE_EVERY_DAY
+	var n := int(rounds.get("round", 0)) if night else 0
+	var wave := n > 0 and bool(rounds.get("wave", false))
+	var every := RISE_EVERY_WAVE if wave else (RISE_EVERY_NIGHT if night else RISE_EVERY_DAY)
+	var bonus := round_bonus(n) if wave else 0
+	var arriving := wave and int(state.get("wave_round", 0)) != n
+	state.wave_round = n if wave else 0
 	for p in players:
 		var key := str(p.id)
 		if not state.rise_at.has(key):
 			state.rise_at[key] = now + every * rng.randf_range(0.5, 1.0) # nobody is met by one on login
 			continue
+		if arriving:
+			state.rise_at[key] = now + WAVE_ARRIVE * rng.randf_range(0.2, 1.0) # staggered, so a band isn't met all at once
+		if n > 0 and not wave:
+			continue # the lull: nothing new in the open; rise_at stays as it is for the next wave
 		if now < float(state.rise_at[key]) or ashore(p):
 			continue # first minute ashore: nothing rises for them (rise_spot keeps others' off too)
 		state.rise_at[key] = now + every
-		if count(state) >= MAX_WALKERS or count_near(state, p.pos) >= cap_near(p, players, night):
+		if count(state) >= MAX_WALKERS or count_near(state, p.pos) >= cap_near(p, players, night) + bonus:
 			continue
 		var spot := rise_spot(p.pos, players, rng)
 		if spot == Vector3.INF:
@@ -669,7 +743,8 @@ static func describe_walker(w: Dictionary, from: Vector3) -> String:
 static func describe(on: bool) -> String:
 	if not on:
 		return "off (no walkers rise; /gloam raises one where dev commands are on)"
-	return "on: walkers rise near players, %d each by day, %d at night, ruins guarded by grade, at most %d" % [PER_PLAYER_DAY, PER_PLAYER_NIGHT, MAX_WALKERS]
+	return "on: walkers rise near players, %d each by day, %d at night (in rounds: %ds waves, %ds lulls, up to %d more), ruins guarded by grade, at most %d" % [
+		PER_PLAYER_DAY, PER_PLAYER_NIGHT, roundi(ROUND_WAVE), roundi(ROUND_LULL), ROUND_CAP_MAX, MAX_WALKERS]
 
 
 static func _yaw_to(from: Vector3, to: Vector3) -> float:

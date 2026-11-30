@@ -276,6 +276,9 @@ func test_on_by_default_and_off_switch() -> void:
 		srv._tick_gloam(srv.test_now)
 	check_eq(Gloam.count(srv.gloam), 0, "no walker rises while gloam_on is false")
 	srv.gloam_on = true
+	# Noon on the server's clock: a night's lull (night rounds) would hold every rise, and the
+	# test's ticks don't move the world clock.
+	srv.clock_offset = fposmod(0.5 - WorldClock.day_fraction(WorldClock.now_seconds()), 1.0) * WorldClock.DAY_SECONDS
 	for i in 3000:
 		srv.test_now += 1.0
 		srv._tick_gloam(srv.test_now)

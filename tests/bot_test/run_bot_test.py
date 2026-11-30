@@ -56,8 +56,8 @@ play on undisturbed (nobody inside is kicked, nobody sees a ninth player). Skip 
 --no-player-cap.
 
 Long runs also run the night phase (basics 2, zombie survival): a fourth server boots with
-`--gloam=1` and a `--clock-offset` that puts it at midnight, the way the live world runs after
-dark, and four bots (behaviour qa_night_walkers) walk out of Spawn Meadow to their own posts,
+`--gloam=1` and a `--clock-offset` that puts it just inside round 3's wave (night rounds; a
+little before midnight), the way the live world runs after dark, and four bots (behaviour qa_night_walkers) walk out of Spawn Meadow to their own posts,
 call walkers in with loud swings and fight the ones that rise on their own bare-handed. Every
 bot must see walkers rise near it; together they must be grabbed and put walkers down (the
 server log says both), with no error line, a knock-down just sends a bot back out. Skip it
@@ -112,15 +112,21 @@ CAP_PLAYERS = 8
 CAP_LEAVER_PLAY = 22.0
 CAP_INSIDE_PLAY = 55.0
 CAP_WAITER_PLAY = 30.0
-# Night phase (basics 2): bots out past Spawn Meadow at midnight on a server where the Zombai
-# rise on their own. How many, how long they play (a reconnect falls in the middle), and the
-# world clock it runs at (keep equal to game/shared/world_clock.gd; a unit test checks).
+# Night phase (basics 2): bots out past Spawn Meadow in the deep of the night on a server where
+# the Zombai rise on their own. How many, how long they play (a reconnect falls in the middle),
+# and the world clock it runs at (keep equal to game/shared/world_clock.gd and gloam.gd's night
+# rounds; a unit test checks): just after round 3's wave starts, so the whole phase is a wave.
 NIGHT_BOTS = 4
 NIGHT_PLAY = 60.0
 WORLD_EPOCH_UNIX = 1795154400.0
 DAY_SECONDS = 2400.0
 START_FRACTION = 0.25
-NIGHT_AT_FRACTION = 0.0  # midnight: night runs from 0.78 to 0.22, so the phase never sees dawn
+NIGHT_START = 0.78  # WorldClock.NIGHT_START
+ROUND_WAVE = 150.0  # Gloam.ROUND_WAVE: a night comes in rounds, a wave then a lull
+ROUND_LULL = 90.0  # Gloam.ROUND_LULL: nothing new rises in the open in a lull
+NIGHT_ROUND = 3  # the round the phase plays: the deep of the night, just before midnight
+NIGHT_INTO_WAVE = 5.0  # seconds into that round's wave when the server's clock starts
+NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL) + NIGHT_INTO_WAVE) / DAY_SECONDS) % 1.0
 
 REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / "game"
@@ -395,6 +401,8 @@ def night_log_problems(text: str) -> list:
         problems.append("the night server did not start with walkers rising")
     if not re.search(r"^\[server\] world clock: .*\(night\)$", text, re.M):
         problems.append("the night server's clock is not at night")
+    if not re.search(r"^\[gloam\] night round \d+: the dead are rising", text, re.M):
+        problems.append("the night server never said a round's wave started")
     if not re.search(r"^\[gloam\] walker \d+ grabbed ", text, re.M):
         problems.append("no walker grabbed anyone all night")
     if not re.search(r"^\[gloam\] \S+ put walker \d+ down", text, re.M):

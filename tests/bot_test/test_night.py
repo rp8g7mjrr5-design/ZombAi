@@ -9,6 +9,7 @@ import run_bot_test as r  # noqa: E402
 GOOD = "\n".join([
     "[server] world clock: Day 214, 00:00 (night)",
     "[server] gloam: on: walkers rise near players, 1 each by day, 3 at night, ruins guarded by grade, at most 32",
+    "[gloam] night round 3: the dead are rising (5 about each player, 145s)",
     "[gloam] walker 3 grabbed botx_night1 for 15",
     "[gloam] botx_night2 put walker 4 down",
 ]) + "\n"
@@ -19,17 +20,33 @@ def fraction(unix: float, offset: float) -> float:
 
 
 class NightClock(unittest.TestCase):
-    def test_offset_lands_on_midnight(self):
+    def test_offset_is_within_a_day(self):
         for unix in (r.WORLD_EPOCH_UNIX, r.WORLD_EPOCH_UNIX + 1234.5, 1796000000.0, 1800000123.0):
             off = r.night_clock_offset(unix)
             self.assertGreaterEqual(off, 0.0)
             self.assertLess(off, r.DAY_SECONDS)
-            f = fraction(unix, off)
-            self.assertAlmostEqual(min(f, 1.0 - f), 0.0, places=6)
 
-    def test_midnight_leaves_the_phase_in_the_dark(self):
-        # Night ends at 0.22 of the day (WorldClock.DAWN_START): the phase must fit before it.
-        self.assertGreater(0.22 * r.DAY_SECONDS, r.NIGHT_PLAY + 120)
+    def test_offset_lands_on_the_wave(self):
+        for unix in (r.WORLD_EPOCH_UNIX, 1796000000.0, 1800000123.0):
+            off = r.night_clock_offset(unix)
+            f = fraction(unix, off)
+            self.assertAlmostEqual(f, r.NIGHT_AT_FRACTION, places=6)
+
+    def test_the_phase_is_one_wave_in_the_dark(self):
+        # Seconds since nightfall at the phase's start, as Gloam.night_round counts them.
+        into_night = ((r.NIGHT_AT_FRACTION - r.NIGHT_START) % 1.0) * r.DAY_SECONDS
+        cycle = r.ROUND_WAVE + r.ROUND_LULL
+        self.assertEqual(int(into_night // cycle) + 1, r.NIGHT_ROUND)
+        wave_left = r.ROUND_WAVE - into_night % cycle
+        # Boot, NIGHT_PLAY and the reconnect must fit inside the wave, and the night (it ends
+        # at 0.22 of the day, WorldClock.DAWN_START) must outlast it.
+        self.assertGreater(wave_left, r.NIGHT_PLAY + 60)
+        night_left = ((0.22 - r.NIGHT_AT_FRACTION) % 1.0) * r.DAY_SECONDS
+        self.assertGreater(night_left, r.NIGHT_PLAY + 120)
+
+    def test_no_wave_line(self):
+        text = "\n".join(l for l in GOOD.splitlines() if "night round" not in l)
+        self.assertIn("the night server never said a round's wave started", r.night_log_problems(text))
 
 
 class NightLog(unittest.TestCase):

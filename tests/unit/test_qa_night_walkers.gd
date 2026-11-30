@@ -153,7 +153,8 @@ func test_phase_clock_matches_world_clock() -> void:
 	var text := FileAccess.get_file_as_string("res://tests/bot_test/run_bot_test.py")
 	check(text != "", "run_bot_test.py is readable")
 	for pair in [["WORLD_EPOCH_UNIX", WorldClock.WORLD_EPOCH_UNIX], ["DAY_SECONDS", WorldClock.DAY_SECONDS],
-			["START_FRACTION", WorldClock.START_FRACTION]]:
+			["START_FRACTION", WorldClock.START_FRACTION], ["NIGHT_START", WorldClock.NIGHT_START],
+			["ROUND_WAVE", Gloam.ROUND_WAVE], ["ROUND_LULL", Gloam.ROUND_LULL]]:
 		var re := RegEx.create_from_string("(?m)^%s = ([0-9.]+)" % pair[0])
 		var m := re.search(text)
 		check(m != null, "%s is set in run_bot_test.py" % pair[0])
