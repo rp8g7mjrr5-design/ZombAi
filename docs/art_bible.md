@@ -121,7 +121,38 @@ Rules of thumb:
   silhouette alone at 30 m. Tools and weapons are about 1.2x real size so they read in hand.
 
 ### Characters
-**Clean carved, real proportions** (owner direction, 2026-11-26). The sculpted grounded body
+**Realistic, slimmed to run well** (owner direction, 2026-11-30). After the realistic-figure
+experiment (`/art-direction/realistic/` in the project files: a full-detail traveller and Zombai
+at about 900k triangles each), the owner said "Lets rock with this it looks good and fun" and
+picked "Realistic, slimmed to run well" over keeping the carved figures. So every survivor and
+Zombai near the camera is a realistic sculpted body (`RealBody`), and the carved figure below
+stays as its far LOD and as the stand-in while a body builds.
+
+**The realistic look** (`RealBody`, `RealSculpt`):
+- **Sculpted in code** from signed distance fields (a skull with eye sockets, lids, a nose
+  with nostrils, lips, ears, muscles, hands with jointed fingers) and meshed with surface nets.
+  Clothes are their own layers over the body: a linen shirt-tunic with folds, a leather jerkin
+  with its lacing gap, a belt with an iron buckle, a pouch and a knife, wool trousers, boots
+  with turned cuffs, a pack and bedroll; hair, beards, the hood and the cap are layers too.
+  Skinned to `AvatarSkeleton` (never move its joints), so every clip poses it.
+- **Every Appearance option still shows**: build, face (four shapes), hair (six styles),
+  beard (stubble is painted), headwear, and the skin, hair, tunic and trouser dyes, which reach
+  the body as uniforms on a copy of the one shared shader's material, one per set of dyes and
+  shared by everyone wearing it (`RealBody.look_material`). Not instance uniforms: the
+  Compatibility renderer (older GPUs, and the smoke test) does not have them.
+- **Colour still lives in the shapes**: a multiplier pattern in the vertex colours (flush on
+  cheeks, ears and nose, stubble, mud toward the feet) with baked AO in alpha. What a 1 cm
+  vertex grid cannot hold is painted per pixel from the rest position (`CUSTOM0`): brows in the
+  hair's colour, lip colour, and the eyelids (an almond opening, a lash line, the lid's shadow)
+  on the eyeball. No texture files, no imported art (hard rule 3).
+- **Materials in code**: skin with pores, hair with strands, cloth and leather with grain and a
+  soft sheen, iron that is metal, eyes with an iris, pupil and a clear coat. Screen-space
+  subsurface scattering stays off: it smeared the painted brows and lips.
+- **The Zombai are the same folk, dead**: ash-grey mottled flesh with veins, bruises, the bite
+  wound and a blood drip, a dark open mouth, clouded eyes under heavier lids, torn and grimy
+  clothes drained of colour, no pack.
+
+**The carved figure** (owner direction, 2026-11-26, now the far LOD and the stand-in). The sculpted grounded body
 shipped and the owner said "this doesnt look good at all we need to rework our character
 entirely". Three directions were rendered in the game (small and chunky, clean carved, goofy
 cartoon). The goofy cartoon shipped first (#238); after seeing it in game the owner said "Now
@@ -152,9 +183,23 @@ grounded again, carved instead of sculpted.
   green), clothes drained of colour, pale dead eyes, a slack mouth and the wound they died
   of, no pack. The living read warm and the dead read cold at a glance.
 
-**Cost:** one skinned mesh per figure on the shared carved material: 1 draw call, about 1,100
-to 1,200 triangles for a survivor and about 1,000 for a walker (at most 3,000). A figure
-builds in about 3 ms of GDScript, so there is no thread or cache.
+**Cost of the realistic figures** (2026-11-30): one shader, one material per look, one surface
+per LOD.
+- **Near (LOD 0, inside 12 m on Medium):** about 17,000 to 25,000 triangles (`RealBody.MAX_TRIS`
+  26,000). It casts no shadow: the far body casts it, so the sun's cascades never draw the full
+  sculpt.
+- **Far (LOD 1, 12 to 32 m):** about 3,300 to 5,300 triangles (`MAX_TRIS_FAR` 5,000 bar the
+  hood), no eyes. Also the near body's shadow caster.
+- **Past 32 m:** the carved figure, about 1,100 triangles. Quality sets the two distances
+  (Low 6 and 18 m, Medium 12 and 32 m, High 16 and 45 m).
+- **Building:** about 4 to 5 s of GDScript per look on one low-priority thread of its own
+  (never the main thread; one core, so the game never stalls), cached by part for the session, so a server
+  full of travellers builds a few dozen parts, not a body each. The carved figure stands in
+  until it is ready. The headless server, bots and tests never build one.
+
+**Cost of the carved figure:** one skinned mesh on the shared carved material: 1 draw call,
+about 1,100 to 1,200 triangles for a survivor and about 1,000 for a walker (at most 3,000).
+It builds in about 3 ms of GDScript.
 
 **Animation** is its own piece of work (the owner asked for it on 2026-11-24): the same
 skeleton, weighty and grounded. Weight shifts onto the planted foot, swings wind up before
@@ -273,7 +318,9 @@ The look is designed so that it is cheap. These rules are as binding as the pale
   colour channel, so glow needs no extra material.
 - **Materials are built once and shared.** Per-object variation comes from vertex colours,
   instance custom data or instance uniforms, never from a new material. Target: 24 or fewer
-  distinct materials in the whole world.
+  distinct materials in the whole world. The one exception is the realistic figures' dyes
+  (section 3): one copy of their shared material per set of dyes, because the Compatibility
+  renderer has no instance uniforms; same shader, so no new pipeline.
 - **Textures are the exception.** Only UI icons and small lookup images, at most 256 px,
   generated once on first use and cached for the session (as `ItemIcons` does). In the world
   shaders, only `SurfaceTex`'s painted detail (2026-11-24, owner direction, the test-camp
@@ -302,7 +349,7 @@ The look is designed so that it is cheap. These rules are as binding as the pale
   and at most 8 lit at once near the player. Glow through emission instead of lights.
 - **Crowds** (servers of up to about 100, owner 2026-11-25): the client only draws the players,
   Zombai and animals the server tells it about (interest management, `docs/vision.md`). Bodies
-  past about 40 m use a cheaper LOD of the sculpted body, and past about 120 m a simple
+  past 12 m (Medium) use the realistic far body and past 32 m the carved figure, and past about 120 m a simple
   silhouette; a horde night at a busy hold must fit the same budget as the spawn shot. qa adds a
   crowd shot (about 30 players and 40 Zombai in view) to the smoke test before the live cap
   passes 24.

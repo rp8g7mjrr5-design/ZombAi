@@ -1447,6 +1447,7 @@ func _on_chat_submitted(text: String) -> void:
 
 func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, yaw: float, look: Dictionary = {}) -> void:
 	var node := wrap_avatar(Carved.build(player_name, appearance_seed, id == my_id, look))
+	RealBody.dress(node.get_node("Body/Skeleton"), Carved.style(look, appearance_seed)) # carved until it is built
 	node.position = pos
 	node.rotation.y = yaw
 	if id == my_id:
@@ -1470,6 +1471,7 @@ func _restyle(id: int, look: Dictionary) -> void:
 	var node: Node3D = a.node
 	var old: Node3D = a.body
 	var body := Carved.build(str(a.name), int(a.seed), id == my_id, look)
+	RealBody.dress(body.get_node("Skeleton"), Carved.style(look, int(a.seed)))
 	for tag in body.find_children("*", "Label3D", false, false):
 		body.remove_child(tag)
 		tag.free()
@@ -1944,6 +1946,7 @@ func _build_audio() -> void:
 
 func _exit_tree() -> void:
 	icon_shelf.finish() # join the icon thread so quitting never leaves it running
+	RealBody.finish() # and the realistic-body builder
 
 
 ## s2c_vitals (protocol v7): once at login, then on every whole-point change.

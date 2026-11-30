@@ -17,7 +17,7 @@ bot test still plays Ashgrove, so test island paths yourself.
 
 ## The current goal: the basics first (design bible, owner direction 9)
 Until these four play end to end in a real session, they come before any polish:
-1. **Character customization** on the carved body (clean carved, owner 2026-11-26): every saved Appearance choice shows,
+1. **Character customization** on the realistic body (owner 2026-11-30): every saved Appearance choice shows,
    and a new player picks a look before they play.
 2. **Zombie survival:** the Zombai walker on screen and in the fight, hunger and thirst,
    a workbench you build, the first night.
@@ -56,8 +56,8 @@ blend, feet hold the ground, nothing plays twice or snaps.
 ## The look (art bible sections 0, 11, 12)
 Grounded, not cute: real proportions, muted earthy colours (naturals under about 0.45
 saturation), the ember glow only on fire and things you can use (no magic), clear sunny days and real nights,
-restrained effects and UI. Characters are clean carved figures (`Carved`: real proportions,
-faceted solids, flat shading, no grain; owner, 2026-11-26; art bible section 3). Everything procedural (`game/procgen/`), colours from
+restrained effects and UI. Characters are realistic, slimmed (`RealBody`: sculpted in code,
+about 20k triangles near, 4k far, the carved figure past 32 m; owner, 2026-11-30; art bible section 3). Everything procedural (`game/procgen/`), colours from
 `palette.gd`, inside the render budget. Nothing named, shaped or laid out after another game.
 If your change shows something on screen, read art bible sections 0, 11 and 12 before you
 start, and put before/after shots in the PR.

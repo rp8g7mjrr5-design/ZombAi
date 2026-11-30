@@ -40,6 +40,7 @@ func setup() -> void:
 	name = "Zombai"
 	for v in ZombaiBody.VARIANTS:
 		_meshes.append(Carved.zombai_mesh(v))
+		RealBody.prepare(Carved.zombai_style(v)) # the realistic bodies build in the background
 	for v in Sfx.GROAN_VARIANTS:
 		_groans.append(Sfx.groan(v))
 	_rasp = Sfx.rasp()
@@ -144,6 +145,7 @@ func _make(id: int, pos: Vector3, now: float) -> Dictionary:
 	node.name = "Walker%d" % id
 	node.scale = Vector3.ONE * ZombaiBody.size_of(id)
 	var sk := Carved.rig(_meshes[ZombaiBody.variant_of(id)])
+	RealBody.dress(sk, Carved.zombai_style(ZombaiBody.variant_of(id)))
 	node.add_child(sk)
 	var voice := AudioStreamPlayer3D.new()
 	voice.name = "Voice"

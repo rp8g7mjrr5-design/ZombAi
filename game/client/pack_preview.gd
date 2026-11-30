@@ -101,6 +101,7 @@ func show_traveller(name_text: String, seed_value: int, look_in: Dictionary, inv
 		for c in _stage.get_children():
 			_drop(c)
 		_skel = Carved.skinned(seed_value, look_in) # the figure without its name tag
+		RealBody.dress(_skel, Carved.style(look_in, seed_value))
 		_skel.name = "Skeleton"
 		_stage.add_child(_skel)
 		_held = "~" # force the hand to be filled again
