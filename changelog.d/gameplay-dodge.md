@@ -1,1 +1,0 @@
-- **Dodge with Space.** See a Zombai's arms come up too late? Tap Space to dash a few steps the way you're moving (or straight back), out of its reach, and its grab closes on air. It costs a chunk of stamina and cuts your own swing short, so it's a way out you have to earn, not a free pass. Update your game to play (protocol v16).
