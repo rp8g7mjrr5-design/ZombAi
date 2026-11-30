@@ -105,6 +105,7 @@ var _place_sent := false ## c2s_place("campfire") is out; waiting for s2c_place_
 var fires: Array = [] ## the campfires the server last sent ({id, pos, left}, CampfireProps.from_wire)
 var _fires_follow := 0.0 ## seconds since the fire lights last moved to the nearest fires
 var _hurt_at := -INF ## seconds (engine clock) you last lost health: a fight is on for Vitals.COMBAT_SECONDS
+var _held_toasts: Array = [] ## [item, count] hauls that came in mid-fight, shown once it ends
 var sfx_kindle: AudioStreamPlayer ## a campfire you set down catches
 var placed_benches: PlacedBenches ## the workbenches players set down (s2c_benches, protocol v15)
 var dropped_sack: DroppedSack ## the sack you dropped when knocked down (s2c_sack, protocol v17)
@@ -571,6 +572,10 @@ func _process(delta: float) -> void:
 	thirst_icon.step(delta)
 	notice_line.step(delta)
 	_step_came_to(delta)
+	if not _held_toasts.is_empty() and not in_fight():
+		for h in _held_toasts:
+			gather_prompt.on_result(str(h[0]), int(h[1]))
+		_held_toasts.clear()
 	if settings_menu.visible and settings_menu.in_game:
 		settings_menu.refresh_home(Time.get_ticks_msec())
 	pack_window.step(delta, avatars[my_id].node.position if logged_in and avatars.has(my_id) else Vector3.INF)
@@ -1175,7 +1180,12 @@ func _on_gather_ended(peer: int, node_id: int, reason: String) -> void:
 
 
 func _on_gather_result(item_id: String, count: int) -> void:
-	gather_prompt.on_result(item_id, count)
+	if in_fight():
+		# A clean fight has no words on screen (owner direction 10): the haul sound says it
+		# now, and the toast waits until the fight is over (cloth off a walker, a hunt's hide).
+		_held_toasts.append([item_id, count])
+	else:
+		gather_prompt.on_result(item_id, count)
 	var kind := ""
 	for k in ResourceNodes.KINDS:
 		if str(ResourceNodes.KINDS[k].item) == item_id:

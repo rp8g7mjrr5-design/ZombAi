@@ -15,7 +15,8 @@ func test_recipes_are_well_formed() -> void:
 		check(not r.needs.is_empty(), "%s costs something" % id)
 		for item in r.needs:
 			var upgrade: bool = str(r.get("upgrades", "")) == item
-			check(Inventory.is_item(item) and (upgrade or not Crafting.is_recipe(item)), "%s needs raw %s (or the tool it upgrades)" % [id, item])
+			var found_raw: bool = item in Crafting.INTERMEDIATES # cloth: woven, or off a walker
+			check(Inventory.is_item(item) and (upgrade or found_raw or not Crafting.is_recipe(item)), "%s needs raw %s (or the tool it upgrades)" % [id, item])
 			check(int(r.needs[item]) > 0, "%s needs a positive %s" % [id, item])
 			check(Inventory.ITEM_ORDER.has(item), "%s's part %s shows in needs text" % [id, item])
 	for kind in Gathering.TOOLS:

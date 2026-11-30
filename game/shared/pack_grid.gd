@@ -37,6 +37,8 @@ const SHAPES := {
 	"stone_maul": [2, 3, 1],
 	"stone_spear": [1, 4, 1],
 	"bandage": [1, 1, 10],
+	"cloth": [1, 1, 10],
+	"cloth_bandage": [1, 1, 10],
 	"torch": [1, 2, 4],
 	"campfire": [2, 2, 1],
 	"cooked_meat": [1, 1, 5],

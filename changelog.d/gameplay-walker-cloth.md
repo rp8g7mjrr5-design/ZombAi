@@ -1,0 +1,3 @@
+- **Fights pay.** A Zombai you put down sometimes leaves a scrap of cloth in your pack, and the first one you beat each time you play always does.
+- **The cloth bandage.** Fold a scrap of cloth with a twist of fibre for a bandage that heals twice as much. H puts it on when you're badly hurt and saves it for when you need it. No walkers handy? Weave cloth from 5 plant fibre at a workbench.
+- Loot that lands mid-fight now waits to show its toast until the fight is over; you still hear it at once.

@@ -20,6 +20,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## with time left shows before the grab lands, every haymaker that connects comes back in
 ## s2c_gloam_hits naming it, the one that puts it down lists it as downed, and it drops out
 ## of s2c_gloam after that.
+## Fighting pays (2026-11-30): this is the first walker the bot puts down in this login, so it
+## always leaves a scrap of cloth (Gloam.drops_cloth): s2c_gather_result("cloth", 1) comes
+## within CLOTH_WITHIN of the put-down and the next s2c_inventory holds one more cloth. A pack
+## with no room for it is counted, not failed.
 ## A login too short to finish is counted, not failed.
 
 const MY_SUFFIX := "_3"
@@ -33,6 +37,7 @@ const MAX_SWINGS := 10
 const SWING_TIMEOUT := 3.0
 const DODGE_WITHIN := 10.0 ## from the first grab to its next windup: recovery, a step, the windup
 const DODGE_SETTLE := 0.4 ## past the windup's end before the grab counts as missed
+const CLOTH_WITHIN := 3.0 ## from the put-down to the cloth's toast and pack
 
 enum Step { WAIT, SUMMON, GRAB, DODGE, FIGHT, STATUS, DONE }
 
@@ -64,6 +69,11 @@ var _dodge_clear_at := -1.0 ## the raised grab has closed by then
 var dodges := 0 ## s2c_dodge naming us, ours
 var dodge_refusals := {}
 var grabs_dodged := 0
+var _inv := {} ## the last s2c_inventory
+var _cloth_before := -1 ## cloth in the pack when our walker went down; -1 = not watching
+var cloth_toasts := 0
+var cloth_in_pack := false
+var cloth_no_room := 0
 
 
 func setup(net: Node) -> void:
@@ -74,6 +84,8 @@ func setup(net: Node) -> void:
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_gloam_struck)
 	net.dodged.connect(_on_dodged)
+	net.gather_result.connect(_on_gather_result)
+	net.inventory_changed.connect(_on_inventory)
 
 
 func on_login(reconnect: bool, _character: Dictionary) -> void:
@@ -117,6 +129,14 @@ func _release(next: Step) -> void:
 
 
 func on_play(_delta: float) -> void:
+	if _cloth_before >= 0 and _down_at >= 0.0 and bot.elapsed - _down_at > CLOTH_WITHIN:
+		if cloth_toasts == 0 and PackGrid.room_for(_inv, [], Gloam.CLOTH_ITEM) <= 0:
+			cloth_no_room += 1
+		elif cloth_toasts == 0:
+			fail("walker %d went down and left no cloth (the first in a login always does)" % _walker)
+		elif not cloth_in_pack:
+			fail("the cloth toast came but the pack never held it")
+		_cloth_before = -1
 	if _step == Step.WAIT or _step == Step.DONE:
 		return
 	if _step != Step.SUMMON or _sent_at >= 0.0:
@@ -202,6 +222,8 @@ func _on_system(text: String) -> void:
 	elif _step == Step.STATUS:
 		if text == "Your walker %d is down." % _walker:
 			downs += 1
+			if _cloth_before < 0 and cloth_toasts == 0:
+				_cloth_before = Inventory.count(_inv, Gloam.CLOTH_ITEM)
 			_down_at = bot.elapsed
 			_release(Step.DONE)
 		elif text.begins_with("Zombai %d:" % _walker):
@@ -304,7 +326,28 @@ func _on_gloam_struck(peer: int, _kind: String, ids: Array, downed: Array) -> vo
 		wire_downed = true
 
 
+## The cloth arrives as soon as the blow lands: before s2c_gloam_hits names the put-down and
+## before /gloam status answers, and the pack (s2c_inventory) follows at the end of that tick.
+func _on_gather_result(item: String, count: int) -> void:
+	if item != Gloam.CLOTH_ITEM or _walker < 0 or not (_step in [Step.FIGHT, Step.STATUS] or wire_downed):
+		return
+	if count != 1:
+		fail("a walker left %d cloth, not 1" % count)
+	cloth_toasts += 1
+	if _cloth_before < 0:
+		_cloth_before = Inventory.count(_inv, Gloam.CLOTH_ITEM)
+
+
+func _on_inventory(items: Dictionary) -> void:
+	_inv = items
+	if cloth_toasts > 0 and _cloth_before >= 0 and Inventory.count(items, Gloam.CLOTH_ITEM) > _cloth_before:
+		cloth_in_pack = true
+
+
 func on_finish() -> void:
+	stat("cloth_toasts", cloth_toasts)
+	stat("cloth_in_pack", cloth_in_pack)
+	stat("cloth_no_room", cloth_no_room)
 	stat("summoned", summoned)
 	stat("grabs", grabs)
 	stat("swings", swings)

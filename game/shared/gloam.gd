@@ -101,6 +101,14 @@ const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to af
 const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
 const SUMMON_DISTANCE := 7.0 ## /gloam raises a walker this far in front of you
 
+## What a walker leaves (gameplay backlog "fighting pays into crafting", 2026-11-30): a scrap
+## of the clothes it died in. The first one a player puts down in a login always leaves cloth,
+## so the first won fight teaches that fighting pays; after that CLOTH_CHANCE, and never more
+## than CLOTH_PITY put-downs in a row without any (bad luck stays short).
+const CLOTH_ITEM := "cloth"
+const CLOTH_CHANCE := 0.4
+const CLOTH_PITY := 3
+
 const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary"]
 
 
@@ -671,3 +679,9 @@ static func _yaw_to(from: Vector3, to: Vector3) -> float:
 
 static func _flat(p: Vector3) -> Vector2:
 	return Vector2(p.x, p.z)
+
+
+## Does a walker put down now leave cloth? `downs_before` is how many this player put down
+## earlier in this login, `dry` how many of those in a row left nothing, `roll` a 0..1 draw.
+static func drops_cloth(downs_before: int, dry: int, roll: float) -> bool:
+	return downs_before == 0 or dry + 1 >= CLOTH_PITY or roll < CLOTH_CHANCE

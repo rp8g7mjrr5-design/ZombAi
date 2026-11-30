@@ -444,6 +444,8 @@ func place_request(id: int, item: String) -> Dictionary:
 		word = Campfires.ITEM
 	if word in [Vitals.BANDAGE_ITEM, "bandages"]:
 		return use_bandage(id)
+	if word in [Vitals.CLOTH_BANDAGE_ITEM, "cloth_bandages"]:
+		return use_bandage(id, Vitals.CLOTH_BANDAGE_ITEM)
 	if word == "eat":
 		return eat_request(id)
 	if Needs.is_food(word):
@@ -475,16 +477,23 @@ func place_request(id: int, item: String) -> Dictionary:
 ## bump); the client sends it on H. Refused ("no_item", "full", "busy", "dead") it costs
 ## nothing; on success one bandage leaves the pack and Vitals heals BANDAGE_HEAL over
 ## BANDAGE_SECONDS (the bar fills up through s2c_vitals). Returns {ok, reason, text, fire_id: -1}.
-func use_bandage(id: int) -> Dictionary:
+## Which bandage: `item` names one, or "" lets Vitals.pick_bandage choose (H sends "bandage":
+## the cloth one when you're hurt by more than a plain one heals, 2026-11-30).
+func use_bandage(id: int, item: String = "") -> Dictionary:
 	var s: Dictionary = sessions[id]
+	var inv: Dictionary = s.character.inventory
+	var v := vitals_of(id)
+	if item == "":
+		item = Vitals.pick_bandage(v, Inventory.has(inv, Vitals.BANDAGE_ITEM), Inventory.has(inv, Vitals.CLOTH_BANDAGE_ITEM))
 	var why := ""
-	if not Inventory.has(s.character.inventory, Vitals.BANDAGE_ITEM):
-		why = "dead" if Vitals.is_dead(vitals_of(id)) else "no_item"
+	if item == "" or not Inventory.has(inv, item):
+		why = "dead" if Vitals.is_dead(v) else "no_item"
 	else:
-		why = Vitals.apply_bandage(vitals_of(id))
+		why = Vitals.apply_bandage(v, Vitals.bandage_heal(item))
 	if why == "":
-		take_item(id, Vitals.BANDAGE_ITEM, 1)
-	return {"ok": why == "", "reason": why, "text": Vitals.bandage_text(why), "fire_id": -1}
+		take_item(id, item, 1)
+	var text := Vitals.bandage_text("cloth" if why == "" and item == Vitals.CLOTH_BANDAGE_ITEM else why)
+	return {"ok": why == "", "reason": why, "text": text, "fire_id": -1}
 
 
 ## Player `id` sets down a workbench from their pack, in front of them (Benches.place). Their
@@ -1959,8 +1968,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
 		if bool(r.get("down", false)):
 			downed.append(int(wid))
+			var spoils := _walker_spoils(id)
 			s.gloam_downs = int(s.get("gloam_downs", 0)) + 1
-			print("[gloam] %s put walker %d down" % [s.character.name, int(wid)])
+			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), " (+%d cloth)" % spoils if spoils > 0 else ""])
 	if not all_hits.is_empty():
 		Vitals.dealt(vitals_of(id), now)
 		s.swing_hits = int(s.get("swing_hits", 0)) + all_hits.size()
@@ -1980,6 +1990,23 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if not walkers.is_empty():
 			_send(other, "s2c_gloam_hits", [id, str(sw.kind), walkers.duplicate(), downed.duplicate()])
 	return hits
+
+
+## Fighting pays into crafting (2026-11-30): player `id` just put a walker down, and it may
+## leave a scrap of cloth (Gloam.drops_cloth: always the first in a login, then a chance with
+## a short run of bad luck at most). It goes straight into the pack with the hunt's toast
+## (s2c_gather_result, on Net/Play since v3; no new RPC). Returns how much cloth went in.
+func _walker_spoils(id: int) -> int:
+	var s: Dictionary = sessions[id]
+	var dry := int(s.get("cloth_dry", 0))
+	if not Gloam.drops_cloth(int(s.get("gloam_downs", 0)), dry, loot_rng.randf()):
+		s.cloth_dry = dry + 1
+		return 0
+	s.cloth_dry = 0
+	var added := give_item(id, Gloam.CLOTH_ITEM, 1)
+	if added > 0:
+		_send(id, "s2c_gather_result", [Gloam.CLOTH_ITEM, added])
+	return added
 
 
 ## The first hunt (2026-11-24): player `id`'s blow brought creature `cid` down, so its drops
