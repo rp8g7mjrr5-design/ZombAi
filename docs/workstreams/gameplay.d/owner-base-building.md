@@ -1,0 +1,8 @@
+Owner-approved plan (2026-11-29): **base building, milestone 1 "A roof over your head"**, roadmap Phase 3, Week 03. Design and numbers in `docs/research/base_building_plan.md`. Take these in order once Phase 2's basics are unblocked or done; each is its own PR.
+
+- [ ] **Building 1: movement solids.** Server-side collision for players and walkers against placed pieces (from the same parts the client draws), unit tested, no visuals. *Fun: a wall finally means something.*
+- [ ] **Building 2: the world structures table.** Add-only migration (world id, faction id, kind, tier, grid cell, turn, hit points) plus the same shape in `JsonStore`, loaded at boot whoever is online; benches move in, `characters.bench` stays for old saves. Replaces the "every saved workbench stands at server start" follow-up. *Fun: a friend's camp is there when you walk past.*
+- [ ] **Building 3: the hammer and build mode.** Hammer hand recipe (2 ash, 1 stone, 2 fibre), ghost, 3 m grid set by the first foundation, legs to 2.5 m on slopes, the six timber pieces, build area 20 m from your bench, 400-piece cap, chunked wire sync, merged meshes. *Fun: look, press, a wall goes up.*
+- [ ] **Building 4: doors, chests and taking pieces down.** Doors open for the owner only; a 20-slot chest; full refund in 60 s, half after. *Fun: your stuff is safe behind your door.*
+- [ ] **Building 5: walkers bash what is in the way.** Hit points by tier, hammer repair at half cost, hammer blows are noise, the breaking-wall look. *Fun: the first walker hammering on your door.*
+- [ ] **Building 6: the hut in the bot test.** Build on a hill, a walker breach, restart, reconnect; render budget on a walled hut. *Fun: proves it holds for everyone.*
