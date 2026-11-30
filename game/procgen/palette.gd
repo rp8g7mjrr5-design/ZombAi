@@ -149,6 +149,22 @@ const IRON := Color(0.42, 0.40, 0.36) ## a belt buckle and fittings: dull worn i
 const EYE := Color(0.13, 0.10, 0.08) ## painted eyes: a dark slit under the brow, never black, never a cut socket
 const COAT := Color(0.30, 0.27, 0.22) ## a long travelling coat: oiled wool, darker than the shirt under it
 const MOUTH := Color(0.27, 0.13, 0.12) ## a smile line, an open mouth: dark red-brown, never black
+## The realistic characters (RealBody, owner direction 2026-11-30). Tints are multipliers on a
+## dyed or skin base, so they work on every tone: 1.0 leaves the base as it is.
+const NO_TINT := Color(1.0, 1.0, 1.0) ## a tint that changes nothing
+const REAL_LIP_TINT := Color(0.86, 0.66, 0.68) ## lips: redder and a little darker than the skin
+const REAL_FLUSH_TINT := Color(1.0, 0.8, 0.78) ## cheeks, ears, nose, knuckles: blood near the skin
+const REAL_STUBBLE_TINT := Color(0.78, 0.74, 0.72) ## a day's stubble on the jaw
+const REAL_LID_TINT := Color(0.86, 0.78, 0.76) ## the crease above the eye and the shadow under it
+const MUD := Color(0.30, 0.25, 0.18) ## dried mud on boots and trouser hems
+const BLOOD_DRY := Color(0.24, 0.08, 0.06) ## old blood: dark red-brown, never bright
+const BRUISE := Color(0.40, 0.36, 0.42) ## a Zombai's bruising: cold purple-grey
+const VEIN := Color(0.36, 0.34, 0.40) ## veins showing through dead skin
+const GRIME := Color(0.27, 0.24, 0.20) ## a Zombai's clothes: earth and old sweat
+const SOLE := Color(0.13, 0.10, 0.08) ## a boot's leather sole
+const REAL_EYE_WHITE := Color(0.86, 0.80, 0.74) ## the white of the eye, never pure white
+const REAL_IRIS := Color(0.30, 0.26, 0.16) ## a hazel-brown iris
+const REAL_DEAD_EYE := Color(0.34, 0.34, 0.31) ## a Zombai's clouded eye
 const NAME_TAG := Color.WHITE ## name tags over other players
 const NAME_TAG_SELF := Color(1.0, 0.95, 0.7) ## ... and over your own (warmer)
 

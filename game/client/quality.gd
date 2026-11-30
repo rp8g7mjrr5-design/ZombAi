@@ -15,14 +15,19 @@ const NAMES := ["Low", "Medium", "High"]
 ## metres (600 m is where the valley haze is solid, so Medium and High end at the haze), the
 ## sun's shadow map size, the soft-shadow filter, the flora and mote multipliers world reads, and
 ## whether the world gets screen-space ambient occlusion (contact shadow where things meet the
-## ground and each other; Forward+ only, the Compatibility renderer ignores it).
+## ground and each other; Forward+ only, the Compatibility renderer ignores it), and how near
+## the realistic figures wear their full body and their far body (RealBody.ranges; past the
+## second the carved figure stands in).
 const PRESETS := [
 	{"shadow_quality": 1, "draw_distance": 400.0, "shadow_atlas": 2048,
-		"soft_shadows": RenderingServer.SHADOW_QUALITY_HARD, "flora": 0.5, "motes": 0.5, "ao": false},
+		"soft_shadows": RenderingServer.SHADOW_QUALITY_HARD, "flora": 0.5, "motes": 0.5, "ao": false,
+		"real_ranges": [6.0, 18.0]},
 	{"shadow_quality": 1, "draw_distance": 600.0, "shadow_atlas": 4096,
-		"soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "flora": 1.0, "motes": 1.0, "ao": true},
+		"soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "flora": 1.0, "motes": 1.0, "ao": true,
+		"real_ranges": [12.0, 32.0]},
 	{"shadow_quality": 2, "draw_distance": 600.0, "shadow_atlas": 4096,
-		"soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "flora": 1.0, "motes": 1.5, "ao": true},
+		"soft_shadows": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "flora": 1.0, "motes": 1.5, "ao": true,
+		"real_ranges": [16.0, 45.0]},
 ]
 
 ## The level in use on this computer. The client sets it from ClientSettings on start and on
@@ -61,6 +66,7 @@ static func ambient_occlusion(l: int = level) -> bool:
 ## The client calls it with the saved level before it builds the world, and on every change.
 static func use(l: int) -> void:
 	level = clamp_level(l)
+	RealBody.ranges = (preset(level).real_ranges as Array).duplicate()
 	apply_renderer(level)
 
 

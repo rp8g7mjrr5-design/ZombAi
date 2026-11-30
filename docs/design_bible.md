@@ -216,9 +216,11 @@ Emberlight is **grounded first**: read the art bible's section 0 (pillars) and s
 - **Grounded painted low-poly:** real proportions (never chibi), muted earthy naturals (no
   lime, no candy colours), weathered materials, big confident facets; colour painted into
   vertices and gradients by one shared shader, never photographic textures.
-- **Characters are clean carved figures** (owner, 2026-11-26: "B clean carved real
-  proportions"): real proportions, faceted low-poly solids with flat shading and flat dyes,
-  no paint grain; the Zombai are the same figures, dead and ash-grey (art bible section 3).
+- **Characters are realistic, slimmed to run well** (owner, 2026-11-30: "Lets rock with this
+  it looks good and fun", then "Realistic, slimmed to run well"): real proportions, sculpted
+  in code with skin, cloth, leather and hair that read as what they are, colour still in the
+  shapes, near and far LODs and the carved figure past 32 m; the Zombai are the same folk,
+  dead and ash-grey (art bible section 3). The world stays painted low-poly.
 - **Clear, sunny days and moody nights** (owner, 2026-11-25, approving the test-camp look): a
   clean blue sky and a strong sun with real shadows by day, no haze over the land; the mood
   comes from dawn, dusk and real night, and from the ruins and the Dimming.
@@ -271,7 +273,7 @@ design is `docs/vision.md`. Standing rules:
 The owner, tuning each worker one at a time: "we need to start with the basics: character
 customization and zombie survival, with a randomly generated map and landmarks and stuff for loot."
 Until those four work end to end in a real session, they come before any polish, in every stream:
-1. **Character customization** on the carved body (art bible section 3): every saved
+1. **Character customization** on the realistic body (art bible section 3): every saved
    Appearance choice shows on the new body, and a new player picks a look before they play.
 2. **Zombie survival:** the Zombai walker on screen and in the fight, hunger and the first night.
 3. **A generated map:** every world from a seed (Phase 1), big enough to explore and fast to load.
@@ -413,6 +415,7 @@ The goal is survival, with no story endgame (owner, 2026-11-24).
 - Database changes are add-only migrations. Every stored field has a default in `CharacterData` so old saves always load.
 
 ## Revision history
+- **Week 01 (2026-11-30, realistic characters):** The owner asked "how realistic you can make our characters", saw the experiment (a full-detail traveller and Zombai in the meadow, about 900k triangles each, with an honest cost note that called it a poor fit), and said "Lets rock with this it looks good and fun", then picked "Realistic, slimmed to run well" over keeping the carved figures. Direction 7's character line now reads realistic, slimmed: `RealBody` sculpts each look in code at about 17k to 25k triangles near and about 4k far, on one shared shader with a material per set of dyes, built on a background thread; the carved figure stays as the far LOD past 32 m and the stand-in while a body builds. The world keeps its painted low-poly look; the art bible's "a look of our own that is cheap to draw" holds through the LODs and the render budget. Art bible section 3 is rewritten.
 - **Week 01 (2026-11-28, biomes and hills):** The owner: "The map feels really flat in my opinion. We need to have different types of biomes i think. Like forests and flatlands and others let think of some." The island gets generator v3 (`IslandGen`): meadows (the flatlands) by the sea, broadleaf forest, pine hills (new, 15 to 40 m), marsh (new, along rivers and lakes, with pools and dead trees), moor, and taller crags with snow only at the heart. Version 2 stays frozen; a wiping island moves to v3 at its next wipe, so nothing built mid-month floats.
 - **Week 01 (2026-11-27, the grid pack):** The owner: "i want an inventory that works like tarkov or ARC Raiders". The pack is now a 10x6 grid (`PackGrid`): every item takes room by its shape (a log 1x2, a stone 1x1, an axe 1x3, a spear 1x4, a maul 2x3, a campfire 2x2), a stack holds a set amount in that shape, and a full pack refuses more (gathering says so before the bar starts). Drag to arrange, R to turn, drag out to drop. The server owns and saves the layout (migration 0007); counts stay in `inventory_items`. Nothing owned is ever lost: what doesn't fit (an old save's 999 logs) waits under the grid until there is room. Mechanics only: the look is Satchel and the shapes and sizes are our own.
 - **Week 01 (2026-11-27, one character level and a tree):** The same evening, the owner turned the six use-grown skills into "1 character level with the branches and points", with a tree screen laid out in the spirit of ARC Raiders' branching tree in our own Satchel style. Direction 5 now has one level (cap 30 to start), one point a level, five branches (Survival, Gathering, Crafting, Fighting, Scavenging), more nodes than points, a free daily respec at the bedroll, kept across wipes, and the guard rails from the earlier draft: no node unlocks an item and no node adds flat damage or health. The six use-grown skills are dropped before any were built. The vision's "Never" list follows.
