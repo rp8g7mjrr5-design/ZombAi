@@ -67,6 +67,7 @@ var max_players := 0
 ## dev command raises one bound to its caller either way. On the wire since v10, not saved.
 var gloam := Gloam.new_state()
 var gloam_on := false
+var _round_said := "" ## the last night round _say_round logged, "round:wave"
 ## Placed campfires (Phase 2 build-ahead, Campfires): set down from the pack (place_request,
 ## through c2s_place from protocol v9, or the /place and /kindle dev commands), burn out on
 ## their own, and keep the Gloam walkers away (gloam_fires). s2c_campfires goes out to
@@ -627,7 +628,10 @@ func _broadcast_campfires() -> void:
 func _tick_gloam(now: float) -> Dictionary:
 	var players := gloam_players()
 	var night := WorldClock.is_night(world_seconds())
-	var risen: Array = Gloam.rise_near_players(gloam, players, now, night) if gloam_on else []
+	var rounds := Gloam.night_round(world_seconds())
+	if gloam_on:
+		_say_round(rounds)
+	var risen: Array = Gloam.rise_near_players(gloam, players, now, night, rounds) if gloam_on else []
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
 	for g in r.grabs:
@@ -640,6 +644,18 @@ func _tick_gloam(now: float) -> Dictionary:
 		print("[gloam] walker %d grabbed %s for %d%s" % [int(g.walker), s.character.name, roundi(float(hit.get("taken", 0.0))),
 			" and knocked them down" if bool(hit.get("knocked_down", false)) else ""])
 	return r
+
+
+## The server log's line when a night's wave starts or ends (Gloam.night_round). The client
+## works the rounds out from the world clock itself, so nothing goes on the wire.
+func _say_round(rounds: Dictionary) -> void:
+	var key := "%d:%s" % [int(rounds.round), str(rounds.wave)]
+	if key == _round_said:
+		return
+	_round_said = key
+	var line := Gloam.describe_round(rounds)
+	if line != "":
+		print("[gloam] ", line)
 
 
 ## s2c_gloam to every logged-in player (protocol v10): the walkers within GameConfig.VIEW_RANGE

@@ -563,6 +563,47 @@ static func rasp() -> AudioStreamWAV:
 	return _wav(data)
 
 
+## A night's wave coming (Gloam.night_round, NightRoundsCue): the dead rising somewhere out
+## in the dark, far off. Several groaning throats (the groan's sagging sawtooth, each its own
+## pitch and start) under a low wind of breath, all heavily muffled by distance, swelling over
+## a couple of seconds and dying away. No horn, no sting (art bible section 11: restrained,
+## and nothing magic): it should make you look up from the fire, not jump.
+const RISING_LENGTH := 3.6
+const RISING_VOICES := 5
+
+
+static func rising() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7300
+	var voices: Array = []
+	for v in RISING_VOICES:
+		voices.append({"f0": rng.randf_range(52.0, 78.0), "start": rng.randf_range(0.0, 1.1),
+			"len": rng.randf_range(1.6, 2.4), "ph": 0.0, "wob": rng.randf_range(2.0, 4.0)})
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	var wind := 0.0
+	for i in int(RATE * RISING_LENGTH):
+		var t := float(i) / RATE
+		var sum := 0.0
+		for v in voices:
+			var k: float = (t - float(v.start)) / float(v.len)
+			if k <= 0.0 or k >= 1.0:
+				continue
+			var f: float = float(v.f0) * (1.0 - 0.22 * k) * (1.0 + 0.04 * sin(TAU * float(v.wob) * t))
+			v.ph = float(v.ph) + f / RATE
+			sum += (fposmod(float(v.ph), 1.0) * 2.0 - 1.0) * sin(PI * pow(k, 0.6))
+		wind += (rng.randf_range(-1.0, 1.0) - wind) * 0.02
+		var swell := sin(PI * clampf(t / RISING_LENGTH, 0.0, 1.0))
+		# Distance: two gentle low-passes take the rasp off and leave the throat.
+		lp += (sum * 0.35 + wind * 2.5 * swell - lp) * 0.08
+		lp2 += (lp - lp2) * 0.10
+		var s16 := int(clampf(lp2 * 0.6, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 static func _wav(data: PackedByteArray) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
