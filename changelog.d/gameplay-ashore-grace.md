@@ -1,1 +1,0 @@
-- **A quiet first minute ashore.** When you wash up (logging in, or coming to after a knock-down), the Zombai leave you be for about a minute while you look round your beach: none rise near you, none come for you, and your chopping doesn't draw them in. Wander off past your landing or take a swing at one and the grace is over.

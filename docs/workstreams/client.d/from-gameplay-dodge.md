@@ -1,1 +1,0 @@
-Request (from gameplay, 2026-11-29): `c2s_dodge` / `s2c_dodge` landed (protocol v16) with a bare Space key. Two client follow-ups: predict the dash locally so it answers on the press (tie it to an input seq in `Prediction`'s replay; part of "the fight answers at once"), and a short dodge motion on the body (`AvatarClips`), played from `s2c_dodge` for everyone in view.
