@@ -116,6 +116,30 @@ func test_drag_turn_and_drop() -> void:
 	w.free()
 
 
+func test_right_click_holds_up_what_you_set_down() -> void:
+	var w := PackWindow.new()
+	w.setup(Theme.new())
+	w.seed_pack({"ash_wood": 5, Campfires.ITEM: 1})
+	var asked: Array = []
+	w.place_requested.connect(func(i): asked.append(i))
+	var fire_at: Dictionary = {}
+	var wood_at: Dictionary = {}
+	for p in w.laid().placed:
+		if str(p.item) == Campfires.ITEM:
+			fire_at = p
+		elif str(p.item) == "ash_wood":
+			wood_at = p
+	var c := PackWindow.CELL
+	check(not w.use_at((Vector2(int(wood_at.x), int(wood_at.y)) + Vector2(0.5, 0.5)) * c), "wood is not set down")
+	check(w.use_at((Vector2(int(fire_at.x), int(fire_at.y)) + Vector2(0.5, 0.5)) * c), "the campfire is")
+	check_eq(asked, [Campfires.ITEM])
+	check(not w.use_at(Vector2(9.5, 5.5) * c), "nothing in an empty pocket")
+	check(PackWindow.tooltip_text(Campfires.ITEM, 1).contains("left click to set it down"), "the hover says how")
+	check(PackWindow.tooltip_text(Benches.ITEM, 1).contains("Right-click"), "the bench too")
+	check(not PackWindow.tooltip_text("ash_wood", 1).contains("Right-click"), "not wood")
+	w.free()
+
+
 func test_what_does_not_fit_waits_below() -> void:
 	var laid := PackGrid.layout({"ash_wood": 999}, [])
 	var t := PackWindow.over_text(laid)

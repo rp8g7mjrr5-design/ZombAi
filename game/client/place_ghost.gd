@@ -1,6 +1,7 @@
 class_name PlaceGhost
 extends Node3D
-## The campfire you are about to set down (B with a campfire in your pack): a see-through
+## The campfire you are about to set down (right-click it in the pack, or B; left click sets it
+## down, right click or Esc puts it away): a see-through
 ## ring of field stones and leaned logs, the same shapes CampfireProps draws for a lit fire,
 ## standing exactly where the server will put it (`Campfires.spot_in_front`). Pale and quiet
 ## when the spot is good; `SMOULDER` red when it isn't (on another fire, a node, the bench,
@@ -20,6 +21,9 @@ extends Node3D
 ## `bench_reason_at` (Benches.check_spot over the benches and fires the client was sent).
 
 const NODE_NAME := "PlaceGhost"
+## Everything you can pick up and set down, in the order B goes through them: a workbench you
+## carry first (it is rare and you made it to set it down), then a campfire.
+const ITEMS := [Benches.ITEM, Campfires.ITEM]
 const KINDS := ["stone", "log"] ## what the ghost shows of a fire: no flame, coal or ash
 const FIRE_LAYERS := ["FireStones", "FireLogs"]
 const BENCH_LAYERS := ["BenchWood", "BenchStone", "BenchLogs"] ## no lantern glass on a ghost
@@ -36,6 +40,32 @@ var _refused_left := 0.0
 var reason := "" ## why the spot is refused now ("" when good)
 var kind := Campfires.ITEM ## what is being set down: "campfire" or "workbench" (Benches.ITEM)
 var _rot := 0.0
+
+
+## Whether `item` is something you hold up and set down with a left click.
+static func can_place(item: String) -> bool:
+	return ITEMS.has(item)
+
+
+## What B holds up from `pack` when you hold nothing up: the first of ITEMS you carry, "" for none.
+static func first_kind(pack: Dictionary) -> String:
+	return next_kind(pack, "")
+
+
+## What B holds up next when you already hold `current` up: the next of ITEMS you carry after
+## it, or "" when there is no other (B then puts it away).
+static func next_kind(pack: Dictionary, current: String) -> String:
+	var from := ITEMS.find(current) + 1
+	for i in ITEMS.size():
+		var k: String = ITEMS[(from + i) % ITEMS.size()]
+		if k != current and int(pack.get(k, 0)) > 0:
+			return k
+	return ""
+
+
+## The line under the reticle while you hold something up (none in a fight: a clean fight).
+static func hint_text(what: String) -> String:
+	return "Left click: set down the %s  ·  Right click: put it away" % Inventory.label(what)
 
 
 ## The ghost's tint for a refusal reason: pale ash when good, smoulder red when not.

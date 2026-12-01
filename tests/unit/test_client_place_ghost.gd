@@ -87,6 +87,24 @@ func test_place_key_is_bound_and_listed() -> void:
 	check(ControlsOverlay.listed_actions().has("place"), "the F1 list shows it")
 
 
+func test_what_b_holds_up_and_left_click_sets_down() -> void:
+	check(PlaceGhost.can_place(Campfires.ITEM) and PlaceGhost.can_place(Benches.ITEM), "fire and bench")
+	check(not PlaceGhost.can_place("ash_wood") and not PlaceGhost.can_place(""), "nothing else")
+	var both := {Campfires.ITEM: 2, Benches.ITEM: 1}
+	check_eq(PlaceGhost.first_kind(both), Benches.ITEM, "the bench first")
+	check_eq(PlaceGhost.next_kind(both, Benches.ITEM), Campfires.ITEM, "B again: the fire")
+	check_eq(PlaceGhost.next_kind(both, Campfires.ITEM), Benches.ITEM, "and round again")
+	check_eq(PlaceGhost.next_kind({Campfires.ITEM: 1}, Campfires.ITEM), "", "only one kind: B puts it away")
+	check_eq(PlaceGhost.first_kind({"ash_wood": 3}), "", "nothing to set down")
+	check_eq(PlaceGhost.first_kind({Benches.ITEM: 0, Campfires.ITEM: 1}), Campfires.ITEM)
+	var hint := PlaceGhost.hint_text(Campfires.ITEM)
+	check(hint.begins_with("Left click"), hint)
+	check(hint.contains("Right click"), hint)
+	# Left click is the place key, right click puts it away, both in the F1 list.
+	ControlsOverlay.install_input()
+	check(ControlsOverlay.listed_actions().has("click_use") and ControlsOverlay.listed_actions().has("click_heavy"), "both clicks listed")
+
+
 func test_kindle_sound() -> void:
 	var w := Sfx.kindle()
 	var n := w.data.size() / 2

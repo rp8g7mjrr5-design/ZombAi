@@ -102,7 +102,7 @@ var night_rounds_cue := NightRoundsCue.new() ## hears a night's wave start (Gloa
 var sfx_rising: AudioStreamPlayer ## the far chorus when a wave starts (Sfx.rising)
 var _args := {} ## command-line test hooks
 var place_ghost: PlaceGhost ## the campfire you are about to set down (B), in the world
-var placing := false ## B was pressed with a campfire in the pack: the ghost follows your aim
+var placing := false ## a campfire or workbench is held up (pack right-click, or B): the ghost follows your aim
 var _place_sent := false ## c2s_place("campfire") is out; waiting for s2c_place_result
 var fires: Array = [] ## the campfires the server last sent ({id, pos, left}, CampfireProps.from_wire)
 var _fires_follow := 0.0 ## seconds since the fire lights last moved to the nearest fires
@@ -447,8 +447,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cam.turn(look_delta(event.relative, settings))
 	elif event is InputEventMouseButton and event.pressed and placing and (event.is_action("click_use") or event.is_action("click_heavy")):
-		# While the ghost is up, left-click sets the fire down and right-click puts it away:
-		# neither swings nor gathers.
+		# While the ghost is up, left click sets it down and right click puts it away (owner,
+		# 2026-12-01: "place stuff with left click like a regular game"): neither swings,
+		# gathers nor blocks.
 		if event.is_action("click_use"):
 			_confirm_place()
 		else:
@@ -472,9 +473,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			chat_edit.grab_focus()
 			get_viewport().set_input_as_handled()
 		elif event.is_action("place"):
-			# B: hold a campfire up where it would go; B again (or a click) sets it down.
+			# B: hold up the first thing you can set down; B again holds up the next one you
+			# carry, or puts it away. Left click sets it down.
 			if placing:
-				_confirm_place()
+				var nxt := PlaceGhost.next_kind(gather_prompt.pack, place_kind)
+				if nxt == "":
+					_cancel_place()
+				else:
+					_start_place(nxt)
 			else:
 				_start_place()
 			get_viewport().set_input_as_handled()
@@ -1327,13 +1333,9 @@ func has_campfire() -> bool:
 
 
 ## What B sets down from this pack: a workbench you carry first (it is rare and you made it
-## to set it down), else a campfire; "" for nothing.
+## to set it down), else a campfire; "" for nothing (PlaceGhost.first_kind).
 static func place_kind_for(pack: Dictionary) -> String:
-	if int(pack.get(Benches.ITEM, 0)) > 0:
-		return Benches.ITEM
-	if int(pack.get(Campfires.ITEM, 0)) > 0:
-		return Campfires.ITEM
-	return ""
+	return PlaceGhost.first_kind(pack)
 
 
 ## s2c_benches: every workbench players set down. Drawn by the world's PlacedBenches node.
@@ -1347,10 +1349,14 @@ func _on_sack(entries: PackedFloat32Array) -> void:
 	dropped_sack.sync(entries)
 
 
-func _start_place() -> void:
+## Hold `what` up (the pack's right-click, B's next pick), or the first thing B picks when "".
+func _start_place(what: String = "") -> void:
 	if window_open() or chat_edit.has_focus():
 		return
-	var what := place_kind_for(gather_prompt.pack)
+	if what == "":
+		what = place_kind_for(gather_prompt.pack)
+	if not PlaceGhost.can_place(what) or int(gather_prompt.pack.get(what, 0)) <= 0:
+		what = ""
 	if what == "":
 		if not in_fight():
 			notice_line.show_notice(Campfires.refusal_text("no_item"), true)
@@ -1415,6 +1421,8 @@ func _update_place(delta: float, my_pos: Vector3) -> void:
 	var spot := place_spot(my_pos)
 	var rot := Benches.rot_for(ActionCamera.facing_yaw(cam.move_yaw()))
 	place_ghost.show_at(spot, place_reason(spot), delta, place_kind, rot)
+	# How to set it down, under the reticle; nothing in a fight (the ghost's colour says enough).
+	gather_prompt.show_hint("" if in_fight() else PlaceGhost.hint_text(place_kind), true)
 
 
 func _on_inventory(items: Dictionary) -> void:
@@ -1836,6 +1844,11 @@ func _build_ui() -> void:
 	pack_window.move_requested.connect(func(item: String, index: int, x: int, y: int, turned: bool):
 		if multiplayer.multiplayer_peer != null and logged_in:
 			net.play.c2s_pack_move.rpc_id(1, item, index, x, y, turned))
+	# Right-click a campfire or workbench in the pack: the pack shuts and it is held up where it
+	# would go, ready for a left click (owner, 2026-12-01).
+	pack_window.place_requested.connect(func(item: String):
+		pack_window.close()
+		_start_place(item))
 	pack_window.drop_requested.connect(func(item: String, index: int):
 		if multiplayer.multiplayer_peer != null and logged_in:
 			net.play.c2s_pack_drop.rpc_id(1, item, index))

@@ -9,6 +9,8 @@ extends PanelContainer
 ##   one doesn't (the stack snaps back).
 ## - Drag it out of the grid and let go to drop it (it is gone).
 ## - Hover a stack: what it is, how many, what it's for.
+## - Right-click (or double-click) a campfire or workbench: the pack shuts and it is held up in
+##   the world, ready for a left click to set it down (`place_requested`; owner, 2026-12-01).
 ## - What doesn't fit (an old save's 999 logs) waits under the grid, never lost, until there's room.
 ## - Left of the grid your traveller stands facing you with your best kit in hand (PackPreview);
 ##   right of it the Craft column makes the hand recipes anywhere (CraftPanel; owner, 2026-11-28).
@@ -25,6 +27,8 @@ signal move_requested(item: String, index: int, x: int, y: int, turned: bool)
 signal drop_requested(item: String, index: int)
 ## Craft was pressed in the craft column: send it to the server (c2s_craft).
 signal craft_requested(recipe_id: String)
+## A campfire or workbench was right-clicked (or double-clicked): hold it up to set it down.
+signal place_requested(item: String)
 
 const CELL := 50.0 ## one grid cell in px
 const ICON := IconShelf.SLOT_SIZE
@@ -128,6 +132,8 @@ static func tooltip_text(item: String, n: int) -> String:
 		lines.append("Heals twice a fibre bandage: H puts it on when you're badly hurt")
 	elif item == Gloam.CLOTH_ITEM:
 		lines.append("Walkers you put down sometimes leave it")
+	elif PlaceGhost.can_place(item):
+		lines.append("Right-click to hold it up, then left click to set it down")
 	return "\n".join(lines)
 
 
@@ -355,10 +361,19 @@ func _grid_input(ev: InputEvent) -> void:
 			_grid.tooltip_text = stack_tooltip(str(p.item), int(p.n), Inventory.count(pack, str(p.item))) if not p.is_empty() else ""
 		else:
 			_grid.queue_redraw()
+	elif ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
+		var mb := ev as InputEventMouseButton
+		_mouse = mb.position
+		if mb.pressed and _drag.is_empty():
+			use_at(_mouse)
+		_grid.accept_event()
 	elif ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		var mb := ev as InputEventMouseButton
 		_mouse = mb.position
-		if mb.pressed:
+		if mb.pressed and mb.double_click and use_at(_mouse):
+			_drag = {}
+			_grid.queue_redraw()
+		elif mb.pressed:
 			pick_up_at(_mouse)
 		elif not _drag.is_empty():
 			put_down_at(_mouse)
@@ -374,6 +389,16 @@ func pick_up_at(pos: Vector2) -> bool:
 		"grab": pos / CELL - Vector2(int(p.x), int(p.y))}
 	_grid.tooltip_text = ""
 	_grid.queue_redraw()
+	return true
+
+
+## Right-click (or double-click) on the stack under `pos` (grid px): a campfire or workbench is
+## held up to set down (`place_requested`). Returns whether it was.
+func use_at(pos: Vector2) -> bool:
+	var p := _stack_under(pos)
+	if p.is_empty() or not PlaceGhost.can_place(str(p.item)):
+		return false
+	place_requested.emit(str(p.item))
 	return true
 
 
