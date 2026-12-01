@@ -446,7 +446,9 @@ static func count(kind: String) -> int:
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Flora"
-	var lay := layout(spots())
+	# The flowers' parts all go on the THINNED layers, which come from ranked_layout, so the
+	# plain layout skips them (the same instances, about 0.2 s less on a 3 km island).
+	var lay := layout(spots().filter(func(sp): return sp.kind != "flowers"))
 	var ranked := ranked_layout(spots())
 	var meshes := _meshes()
 	for l in LAYERS:

@@ -1117,6 +1117,11 @@ func _on_world_config(config: Dictionary) -> void:
 			shore_cover = ShoreCover.new()
 			add_child(shore_cover)
 		shore_cover.show_now()
+		# The beaches, coast, forest and flora from this machine's last visit when it has
+		# them (WorldCache): most of the old wait. The draw below only reads the caches.
+		var w := Time.get_ticks_msec()
+		var how := WorldCache.warm()
+		print("[client] world data %s in %d ms" % [how, Time.get_ticks_msec() - w])
 	var old := world
 	world = WorldBuilder.build()
 	world.add_child(RuinKit.build()) # the ruin set pieces (Basics 4); none on Ashgrove
