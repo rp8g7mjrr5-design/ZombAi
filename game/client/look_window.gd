@@ -12,11 +12,16 @@ extends PanelContainer
 ## and the client sends c2s_set_look; the server stores it and shows it to everyone.
 ## "Cancel" or Esc puts your old look back.
 ##
+## The keyboard works too: Up/Down (or W/S) pick a row, Left/Right (or A/D) step it, R rolls
+## and Enter saves. Every step and roll emits `ticked` (the client plays a short wooden click,
+## a touch higher going forward), so each press answers at once.
+##
 ## The texts are static over a look Dictionary, so unit tests check them without a window.
 
 signal previewed(look: Dictionary)
 signal saved(look: Dictionary)
 signal closed
+signal ticked(delta: int) ## a step (-1 or 1) or a roll (0): the client clicks
 
 const WIDTH := 360.0
 const ACCENT := Color(1.0, 0.56, 0.24) ## ember orange, as the other windows
@@ -25,13 +30,15 @@ const CREATE_TITLE := "Make your traveller"
 const EDIT_TITLE := "Your appearance"
 const CREATE_HINT := "How you look on the road. You can change it any time from the Esc menu."
 const EDIT_HINT := "Everyone sees your new look as soon as you save."
-const TURN_HINT := "Drag to turn around your traveller."
+const TURN_HINT := "Drag to turn around your traveller. Arrow keys pick and step a row."
 
 var look: Dictionary = {} ## what the rows show now (always complete while open)
 var original: Dictionary = {} ## what to put back on Cancel ({} = the seed look)
 var creating := false ## first time: "Set out" and no Cancel
 var orbit := 0.0 ## radians the camera has been dragged round the traveller
 var rng := RandomNumberGenerator.new()
+var row := 0 ## the row the keyboard steps (index into Appearance.ORDER)
+var _names := {} ## option key -> its name Label (the selected one is lit)
 var _title: Label
 var _hint: Label
 var _values := {} ## option key -> its value Label
@@ -95,6 +102,7 @@ func setup(theme_res: Theme) -> void:
 		name_label.text = str(Appearance.OPTIONS[key].label)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(name_label)
+		_names[key] = name_label
 		grid.add_child(_arrow("◀", key, -1))
 		var value := Label.new()
 		value.custom_minimum_size = Vector2(130, 0)
@@ -115,7 +123,7 @@ func setup(theme_res: Theme) -> void:
 	roll.text = "Roll"
 	roll.tooltip_text = "A random look"
 	roll.focus_mode = Control.FOCUS_NONE
-	roll.pressed.connect(func(): set_look(Appearance.random(rng)))
+	roll.pressed.connect(roll_look)
 	buttons.add_child(roll)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -136,7 +144,9 @@ func _arrow(text: String, key: String, delta: int) -> Button:
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(30, 0)
-	b.pressed.connect(func(): step(key, delta))
+	b.pressed.connect(func():
+		row = Appearance.ORDER.find(key)
+		step(key, delta))
 	return b
 
 
@@ -146,6 +156,7 @@ func open(current: Dictionary, appearance_seed: int, is_creating: bool) -> void:
 	creating = is_creating
 	original = current.duplicate()
 	orbit = 0.0
+	row = 0
 	look = Appearance.normalize(current) if Appearance.is_chosen(current) else Appearance.from_seed(appearance_seed)
 	if _title != null:
 		_title.text = HudStyle.title_case(title_text(creating))
@@ -159,6 +170,42 @@ func open(current: Dictionary, appearance_seed: int, is_creating: bool) -> void:
 
 func step(key: String, delta: int) -> void:
 	set_look(Appearance.stepped(look, key, delta))
+	ticked.emit(signi(delta))
+
+
+## A random look (the Roll button, or R).
+func roll_look() -> void:
+	set_look(Appearance.random(rng))
+	ticked.emit(0)
+
+
+## Moves the keyboard's row by `delta`, wrapping round the list.
+func select(delta: int) -> void:
+	row = posmod(row + delta, Appearance.ORDER.size())
+	_refresh()
+
+
+## A key pressed while the window is open: true if the window used it (so the client marks
+## it handled). Esc stays with the client, which cancels.
+func key(keycode: int) -> bool:
+	if not visible:
+		return false
+	match keycode:
+		KEY_UP, KEY_W:
+			select(-1)
+		KEY_DOWN, KEY_S:
+			select(1)
+		KEY_LEFT, KEY_A:
+			step(Appearance.ORDER[row], -1)
+		KEY_RIGHT, KEY_D:
+			step(Appearance.ORDER[row], 1)
+		KEY_R:
+			roll_look()
+		KEY_ENTER, KEY_KP_ENTER:
+			save()
+		_:
+			return false
+	return true
 
 
 func set_look(new_look: Dictionary) -> void:
@@ -200,3 +247,7 @@ func _refresh() -> void:
 	for r in rows(look):
 		if _values.has(r.key):
 			(_values[r.key] as Label).text = r.value
+	for i in Appearance.ORDER.size():
+		var k: String = Appearance.ORDER[i]
+		if _names.has(k):
+			(_names[k] as Label).modulate = ACCENT if i == row else Color.WHITE

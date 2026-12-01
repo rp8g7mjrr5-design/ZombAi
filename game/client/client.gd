@@ -38,6 +38,8 @@ var sfx_arrive: AudioStreamPlayer
 var settings: ClientSettings
 var settings_menu: SettingsMenu
 var look_window: LookWindow ## character creation (first login) and "Change appearance"
+var _look_hid: Array = [] ## the HUD pieces the appearance window hid, shown again on close
+var sfx_tick: AudioStreamPlayer ## a row stepped in the appearance window (Sfx.tick)
 var time_dial: TimeDial
 var compass: CompassStrip
 var gather_prompt: GatherPrompt
@@ -413,6 +415,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not logged_in or settings_menu.visible:
 		return
 	if look_window.visible:
+		# Up/Down pick a row, Left/Right step it, R rolls, Enter saves (keys held repeat).
+		if event is InputEventKey and event.pressed:
+			var code: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+			if look_window.key(code):
+				get_viewport().set_input_as_handled()
+				return
 		# Drag anywhere off the window to turn the camera round your traveller.
 		if event is InputEventMouseMotion and (event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT)) != 0:
 			look_window.drag(event.relative.x)
@@ -985,6 +993,7 @@ func _on_server_disconnected() -> void:
 	map_window.reset()
 	settings_menu.set_in_game(false)
 	look_window.reset()
+	_look_hid.clear() # the logout already hid the HUD; the next login shows it
 	players_button.visible = false
 	players_button.text = PlayersPanel.button_text(0)
 	reticle.visible = false
@@ -1534,7 +1543,30 @@ func _open_look(creating: bool) -> void:
 		if w.visible:
 			w.close()
 	chat_edit.release_focus()
+	_hide_hud_for_look(true)
 	look_window.open(avatars[my_id].look, int(avatars[my_id].seed), creating)
+
+
+## The HUD and chat step aside while you make your traveller, so the figure is all you see,
+## and come back as they were when the window shuts.
+func _hide_hud_for_look(hide: bool) -> void:
+	if hide:
+		for n in look_hud_nodes():
+			if n.visible and not _look_hid.has(n):
+				n.visible = false
+				_look_hid.append(n)
+		return
+	if logged_in:
+		for n in _look_hid:
+			if is_instance_valid(n):
+				n.visible = true
+	_look_hid.clear()
+
+
+## What steps aside for the appearance window: every HUD piece the login shows.
+func look_hud_nodes() -> Array:
+	return [chat_panel, time_dial, compass, gather_prompt, vitals_bar, needs_icon, thirst_icon,
+		hud_label, help_label, controls_button, pack_button, players_button]
 
 
 ## The appearance window's camera: in front of a traveller at `pos` facing `yaw`, at chest
@@ -1896,7 +1928,12 @@ func _build_ui() -> void:
 		if multiplayer.multiplayer_peer != null and logged_in:
 			net.play.c2s_set_look.rpc_id(1, lk)
 			avatars[my_id].look = lk)
-	look_window.closed.connect(func(): sfx_chime.play())
+	look_window.closed.connect(func():
+		_hide_hud_for_look(false)
+		sfx_chime.play())
+	look_window.ticked.connect(func(delta: int):
+		sfx_tick.pitch_scale = Sfx.tick_pitch(delta)
+		sfx_tick.play())
 	ui.add_child(look_window)
 
 
@@ -1915,6 +1952,10 @@ func _build_audio() -> void:
 	sfx_chime.stream = Sfx.chime()
 	sfx_chime.volume_db = -8.0
 	add_child(sfx_chime)
+	sfx_tick = AudioStreamPlayer.new()
+	sfx_tick.stream = Sfx.tick()
+	sfx_tick.volume_db = -10.0
+	add_child(sfx_tick)
 	for kind in ResourceNodes.KINDS:
 		var p := AudioStreamPlayer.new()
 		p.stream = Sfx.haul(kind)
