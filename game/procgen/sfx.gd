@@ -611,3 +611,33 @@ static func _wav(data: PackedByteArray) -> AudioStreamWAV:
 	wav.stereo = false
 	wav.data = data
 	return wav
+
+
+## A row stepped in the appearance window (LookWindow.ticked): a dry wooden click, like a peg
+## dropping into the next notch (about 45 ms). A short knock of band-limited noise over a
+## quick 1.1 kHz body that falls away at once, quiet (peak about 0.25 full scale, -10 dB on
+## top in client.gd) so a run of steps never tires the ear.
+const TICK_LENGTH := 0.045
+
+
+static func tick() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7100
+	var data := PackedByteArray()
+	var lp := 0.0
+	for i in int(RATE * TICK_LENGTH):
+		var t := float(i) / RATE
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.35 # soft low-pass: wood, not a digital beep
+		var v := lp * minf(1.0, t * 2000.0) * exp(-t * 160.0)
+		v += sin(TAU * 1100.0 * t) * minf(1.0, t * 1500.0) * exp(-t * 120.0) * 0.6
+		var fade := clampf((TICK_LENGTH - t) / 0.008, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf(v * fade * 0.25, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
+## The tick's pitch for a step: forward (▶) a touch higher, back (◀) a touch lower, a roll
+## in the middle, so you hear which way you went without looking.
+static func tick_pitch(delta: int) -> float:
+	return 1.0 + 0.08 * signi(delta)

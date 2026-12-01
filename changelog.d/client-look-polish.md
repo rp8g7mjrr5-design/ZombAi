@@ -1,0 +1,2 @@
+- **Making your traveller is calmer and quicker.** The chat and HUD step aside while the appearance window is open, so your figure is all you see.
+- **Use the keyboard:** Up and Down pick a row, Left and Right step it, R rolls a random look and Enter sets out. Every step answers with a soft wooden click, a little higher going forward.
