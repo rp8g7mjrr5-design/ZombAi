@@ -1,1 +1,0 @@
-- **Wash ashore faster.** Your game now remembers the island after your first visit, so every join after that lands you on the beach in about a third of the time (around 2 seconds instead of 6 to 7 on our test machine). The first visit after each update or wipe still takes the long way round.

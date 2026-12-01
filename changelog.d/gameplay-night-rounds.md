@@ -1,2 +1,0 @@
-- **Nights come in rounds.** From nightfall the Zombai rise in waves of about two and a half minutes, each a little thicker than the last, with a quiet lull between them to bandage up, stoke the fire and get ready. The deep of the night is the worst of it.
-- Listen for it: a far-off chorus of the dead tells you the next wave is on its way.
