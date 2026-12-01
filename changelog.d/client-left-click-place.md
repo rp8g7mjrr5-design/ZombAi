@@ -1,1 +1,0 @@
-- **Set things down like you'd expect.** Right-click a campfire or workbench in your pack (or press B) and it hangs in the world where it would go. Left click sets it down, right click or Esc puts it away. Carrying both? B again swaps between them.
