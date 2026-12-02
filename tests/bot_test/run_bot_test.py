@@ -63,6 +63,14 @@ bot must see walkers rise near it; together they must be grabbed and put walkers
 server log says both), with no error line, a knock-down just sends a bot back out. Skip it
 with --no-night.
 
+Long runs also run the island phase (basics 3, a generated map): the official world is a 3 km
+island (AIMMO_WORLD=1126:2:3000) and from the 3 December wipe new islands are generator v3, so
+two more servers boot side by side, one on each (ISLANDS), with dev commands off like the public
+server. Their bots (behaviour qa_island with gameplay_starting_beach) wash up on a beach, pick
+something off it, pull wood, make a wooden axe in their hands and log back in with it; every
+login must be answered within ISLAND_LOGIN_MAX seconds (the slowest is printed), and the server
+log must name the island it built. Skip it with --no-island.
+
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
 WebSocket runs the bytes per second to and from each player, measured on the wire with `ss`.
@@ -112,6 +120,13 @@ CAP_PLAYERS = 8
 CAP_LEAVER_PLAY = 22.0
 CAP_INSIDE_PLAY = 55.0
 CAP_WAITER_PLAY = 30.0
+# Island phase (basics 3): the live island (generator v2, AIMMO_WORLD in the Railway service) and
+# a v3 one (new islands from the 3 December wipe), how many bots wash up on each, how long each
+# plays (two logins: wash up, a beach picking, wood, an axe in hand, back in with it), and the
+# longest a login may wait for its answer (the owner once saw 8 bots time out on an island).
+ISLANDS = [("1126:3:3000", 8), ("1126:2:3000", 4)]
+ISLAND_PLAY = 75.0
+ISLAND_LOGIN_MAX = 8.0
 # Night phase (basics 2): bots out past Spawn Meadow in the deep of the night on a server where
 # the Zombai rise on their own. How many, how long they play (a reconnect falls in the middle),
 # and the world clock it runs at (keep equal to game/shared/world_clock.gd and gloam.gd's night
@@ -410,6 +425,82 @@ def night_log_problems(text: str) -> list:
     return problems
 
 
+def island_log_problems(text: str, spec: str) -> list:
+    """What an island server's log must say: it built the island `spec` (seed:gen:size) asked for."""
+    seed, gen, size = (int(float(p)) for p in spec.split(":"))
+    want = f"[server] world: kingdom seed {seed}, {size} m (gen {gen})"
+    if want not in text:
+        return [f"the server did not build island {spec} (no line starting {want!r})"]
+    return []
+
+
+def island_bot_problems(name: str, r: dict) -> list:
+    """One island bot's verdict: its own failures, and every login answered in time."""
+    problems = [f"{name}: {f}" for f in r.get("failures", [])]
+    waits = r.get("stats", {}).get("login_waits", [])
+    if not waits:
+        problems.append(f"{name}: no login was timed")
+    for w in waits:
+        if w > ISLAND_LOGIN_MAX:
+            problems.append(f"{name}: a login took {w:.1f}s, over {ISLAND_LOGIN_MAX:.0f}s")
+    return problems
+
+
+def run_island(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
+    """The island phase: one server per ISLANDS spec, side by side, bots washing up and making an axe."""
+    runs = []
+    for spec, count in ISLANDS:
+        tag = "v" + spec.split(":")[1]
+        d = work / f"island_{tag}"
+        d.mkdir()
+        port = free_port()
+        env = dict(base_env)
+        env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(d / "stop"), "AIMMO_DATA_DIR": str(d / "data")})
+        log = d / "server.log"
+        t0 = time.time()
+        server = start_server(env, log, f"--world={spec}", "--dev-commands=0", "--gloam=0")
+        if server is None:
+            return [f"island {spec}: server did not start"]
+        print(f"[bot-test] island {spec}: server listening after {time.time() - t0:.1f}s")
+        procs = []
+        for i in range(count):
+            name = f"bot{run_tag}_i{tag[1:]}n{i + 1}"  # at most 16 characters
+            result, blog = d / f"{name}.json", d / f"{name}.log"
+            cmd = bot_cmd(name, port, transport, ISLAND_PLAY, result,
+                          "--only-behaviour=gameplay_starting_beach,qa_island", "--island")
+            procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
+            time.sleep(0.3)
+        runs.append((spec, server, log, d / "stop", procs))
+    problems = []
+    for spec, server, log, stop_file, procs in runs:
+        found = []
+        for name, p, _, _ in procs:
+            try:
+                p.wait(timeout=ISLAND_PLAY + 90)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                found.append(f"{name}: hung and was killed")
+        found += stop_server(server, log, stop_file, "island server")
+        found += island_log_problems(log.read_text(errors="replace"), spec)
+        slowest = 0.0
+        for name, _, result, blog in procs:
+            found += scan_log(blog, name)
+            try:
+                r = json.loads(result.read_text())
+            except (OSError, ValueError):
+                found.append(f"{name}: no result file")
+                continue
+            found += island_bot_problems(name, r)
+            slowest = max([slowest] + r["stats"].get("login_waits", []))
+            q = r["stats"].get("behaviours", {}).get("qa_island", {})
+            print(f"[bot-test] island {spec} {name}: first_reward={q.get('first_reward_s')}s axe={q.get('axe_made_s')}s "
+                  f"kept={q.get('axe_kept')} gathers={q.get('gathers')} refusals={q.get('refusals')} "
+                  f"logins={r['stats'].get('login_waits')}")
+        print(f"[bot-test] island {spec}: {len(procs)} bots, slowest login {slowest:.2f}s")
+        problems += [f"island {spec}: {f}" for f in found]
+    return problems
+
+
 def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
     """The night phase: a server at midnight with natural rising, NIGHT_BOTS bots fighting walkers."""
     night = work / "night"
@@ -471,6 +562,7 @@ def main() -> int:
     ap.add_argument("--no-chat-gate", action="store_true", help="skip the chat-gate phase (dev commands off)")
     ap.add_argument("--no-player-cap", action="store_true", help="skip the player-cap phase (a full world of 8)")
     ap.add_argument("--no-night", action="store_true", help="skip the night phase (walkers rising on their own)")
+    ap.add_argument("--no-island", action="store_true", help="skip the island phase (the generated islands)")
     a = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="aimmo-bot-test-"))
@@ -694,6 +786,8 @@ def main() -> int:
         problems += run_player_cap(env, a.transport, work, run_tag)
     if a.duration >= gather_report.LONG_RUN and not a.no_night:
         problems += run_night(env, a.transport, work, run_tag)
+    if a.duration >= gather_report.LONG_RUN and not a.no_island:
+        problems += run_island(env, a.transport, work, run_tag)
 
     if fun_rows:
         summary = fun_report.summarise(fun_rows)

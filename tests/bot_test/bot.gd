@@ -68,13 +68,14 @@ var stats := {
 	"max_peers_seen": 0, "distance_walked": 0.0, "position_restored": false,
 	"spawn_before_disconnect": [], "spawn_after_reconnect": [],
 	"commands_sent": 0, "max_command_wait": 0.0, "play_sent": 0,
-	"full_refusals": 0,
+	"full_refusals": 0, "login_waits": [],
 }
 var _pos_at_disconnect := Vector3.ZERO
 var _others := {}
 var _phase_started := 0.0
 var _commands: Array = [] ## [text, on_sent: Callable, queued_at] waiting for the command gap
 var _last_command_at := -INF
+var _connect_at := 0.0 ## when the last connect began: stats.login_waits times each login from it
 
 
 func start(p_net: Node, p_args: Dictionary) -> void:
@@ -131,6 +132,7 @@ func _connect() -> void:
 		return
 	multiplayer.multiplayer_peer = made[0]
 	_phase_started = elapsed
+	_connect_at = elapsed
 
 
 func _on_connected() -> void:
@@ -153,6 +155,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 		_finish()
 		return
 	stats.logins += 1
+	stats.login_waits.append(snappedf(elapsed - _connect_at, 0.01))
 	my_id = id
 	if retry_when_full and stats.logins == 1:
 		stats.admitted_at = snappedf(elapsed, 0.1)
