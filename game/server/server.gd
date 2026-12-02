@@ -642,6 +642,15 @@ func _tick_gloam(now: float) -> Dictionary:
 		var s: Dictionary = sessions[pid]
 		s.gloam_grabbed = int(s.get("gloam_grabbed", 0)) + 1
 		var guarded := Guard.is_up(s.get("guard", {})) and Guard.covers(float(s.yaw), CharacterData.position(s.character), gloam_walker_pos(int(g.walker)))
+		var v := vitals_of(pid)
+		if guarded and not v.is_empty() and Guard.parries(s.guard, now, Vitals.is_winded(v, now)):
+			# The parry (Combat 2): the guard went up in the last instant. Nothing gets
+			# through, no stamina is paid, and the walker reels (Gloam.parried).
+			Gloam.parried(gloam, int(g.walker), now)
+			s.parries = int(s.get("parries", 0)) + 1
+			_send_block(pid, float(g.damage), "parry") # the hard crack, for everyone in view
+			print("[gloam] walker %d's grab on %s was parried" % [int(g.walker), s.character.name])
+			continue
 		var hit := hurt(pid, float(g.damage), guarded)
 		if float(hit.get("blocked", 0.0)) > 0.0:
 			s.blocked_grabs = int(s.get("blocked_grabs", 0)) + 1
@@ -2003,13 +2012,15 @@ func _lower_guard(id: int) -> void:
 
 
 ## A blow landed on player `id`'s raised guard, taking `blocked` damage off: everyone in view
-## hears and sees it (s2c_block with blocked > 0).
-func _send_block(id: int, blocked: float) -> void:
+## hears and sees it (s2c_block with blocked > 0). A parry (Guard.parries) says "parry" as
+## its reason, with the whole blow as `blocked`: a v18 client that doesn't know the word
+## still hears a knock on the guard.
+func _send_block(id: int, blocked: float, reason: String = "") -> void:
 	var s: Dictionary = sessions.get(id, {})
 	if s.is_empty():
 		return
 	for other in players_in_view(CharacterData.position(s.character)):
-		_send(other, "s2c_block", [id, true, blocked, ""])
+		_send(other, "s2c_block", [id, true, blocked, reason])
 
 
 ## Where walker `walker_id` stands (for which way its grab comes from), or far off if it is

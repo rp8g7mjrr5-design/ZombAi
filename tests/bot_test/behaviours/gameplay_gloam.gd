@@ -17,7 +17,12 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      s2c_block naming itself raised, and when the grab lands s2c_vitals drops by only the
 ##      share the guard lets through (Vitals.BLOCK_SHARE off) and s2c_block names the blow on
 ##      it; then lowers the guard (c2s_block(false), answered raised false);
-##   5. fights back with bare-handed haymakers, c2s_attack("heavy"), facing it, and asks
+##   5. parries its next grab (Combat 2): when s2c_gloam shows the arms up again it raises
+##      the guard PARRY_LEAD seconds before the grab closes (inside Guard.PARRY_WINDOW), hears
+##      s2c_block name the blow a "parry" with the whole grab as `blocked`, loses no health,
+##      and sees the walker reel ("stagger" in s2c_gloam); then lowers the guard. Network
+##      timing can miss the window, so up to PARRY_TRIES grabs get a try; all missed fails;
+##   6. fights back with bare-handed haymakers, c2s_attack("heavy"), facing it, and asks
 ##      /gloam status every few swings until the answer is "Your walker N is down."
 ##      within MAX_SWINGS haymakers.
 ## On the wire (v10): our walker shows in s2c_gloam while it stands, its arms-up "grab" state
@@ -42,9 +47,13 @@ const SWING_TIMEOUT := 3.0
 const DODGE_WITHIN := 10.0 ## from the first grab to its next windup: recovery, a step, the windup
 const DODGE_SETTLE := 0.4 ## past the windup's end before the grab counts as missed
 const BLOCK_WITHIN := 10.0 ## from raising the guard to the walker's next grab landing on it
+const PARRY_WITHIN := 10.0 ## from lowering the guard to the next windup we can parry
+const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_WINDOW is 0.25)
+const PARRY_TRIES := 3
+const STAGGER_WITHIN := 1.0 ## from the parry to s2c_gloam showing our walker reel
 const CLOTH_WITHIN := 3.0 ## from the put-down to the cloth's toast and pack
 
-enum Step { WAIT, SUMMON, GRAB, DODGE, BLOCK, FIGHT, STATUS, DONE }
+enum Step { WAIT, SUMMON, GRAB, DODGE, BLOCK, PARRY, FIGHT, STATUS, DONE }
 
 var _me := false
 var _step := Step.WAIT
@@ -80,6 +89,14 @@ var guard_down_seen := false ## and lowered, for our lower
 var grabs_blocked := 0 ## grabs that came through the guard at its share
 var blocked_wire := 0 ## s2c_block naming a blow on our guard
 var block_refusals := {}
+var _parry_from := -1.0 ## when the PARRY step began (or its last try ended)
+var _parry_raise_at := -1.0 ## when to raise for the windup we saw; -1 = none seen yet
+var _parry_raised := false
+var _parried_at := -1.0 ## s2c_block said "parry"; watching for the stagger since
+var parry_tries := 0
+var parries := 0 ## s2c_block "parry" naming us, with no health lost
+var parry_misses := 0 ## a try whose grab came through as a block or a full grab
+var parry_stagger_seen := false
 var _inv := {} ## the last s2c_inventory
 var _cloth_before := -1 ## cloth in the pack when our walker went down; -1 = not watching
 var cloth_toasts := 0
@@ -141,6 +158,9 @@ func _release(next: Step) -> void:
 
 
 func on_play(_delta: float) -> void:
+	if _parried_at >= 0.0 and not parry_stagger_seen and bot.elapsed - _parried_at > STAGGER_WITHIN:
+		fail("walker %d never reeled after our parry" % _walker)
+		_parried_at = -1.0
 	if _cloth_before >= 0 and _down_at >= 0.0 and bot.elapsed - _down_at > CLOTH_WITHIN:
 		if cloth_toasts == 0 and PackGrid.room_for(_inv, [], Gloam.CLOTH_ITEM) <= 0:
 			cloth_no_room += 1
@@ -189,6 +209,17 @@ func on_play(_delta: float) -> void:
 				fail("no s2c_dodge for our dodge")
 				_step = Step.FIGHT
 				_next_at = bot.elapsed + 0.2
+		Step.PARRY:
+			if _parry_raise_at >= 0.0 and not _parry_raised and bot.elapsed >= _parry_raise_at:
+				_parry_raised = true
+				parry_tries += 1
+				bot.send_play("c2s_block", [true])
+			elif _parry_raise_at < 0.0 and bot.elapsed - _parry_from > PARRY_WITHIN:
+				fail("walker %d never raised its arms again to parry" % _walker)
+				_lower_guard()
+			elif _parry_raised and bot.elapsed - _parry_raise_at > ANSWER_TIMEOUT:
+				fail("the grab we raised our guard for never landed")
+				_lower_guard()
 		Step.BLOCK:
 			if bot.elapsed - _block_from > BLOCK_WITHIN:
 				fail("walker %d never grabbed our guard in %.0f s" % [_walker, BLOCK_WITHIN])
@@ -281,6 +312,21 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 		else:
 			grabs_blocked += 1
 		_lower_guard()
+		_step = Step.PARRY
+		_parry_from = bot.elapsed
+		_parry_raise_at = -1.0
+		_parry_raised = false
+	elif _step == Step.PARRY and _hp >= 0 and hp < _hp:
+		grabs += 1 # a try that missed the window: a block's share, or the whole grab if late
+		parry_misses += 1
+		_lower_guard()
+		if parry_tries >= PARRY_TRIES:
+			fail("%d tries to parry walker %d all missed the window" % [parry_tries, _walker])
+		else:
+			_step = Step.PARRY
+			_parry_from = bot.elapsed
+			_parry_raise_at = -1.0
+			_parry_raised = false
 	elif _step == Step.FIGHT or _step == Step.STATUS:
 		if hp < _hp:
 			grabs += 1
@@ -296,6 +342,16 @@ func _lower_guard() -> void:
 ## s2c_block (v18): our raise answered, a blow on our guard, our lower answered.
 func _on_block(peer: int, raised: bool, blocked: float, reason: String) -> void:
 	if peer != bot.my_id or _block_from < 0.0:
+		return
+	if reason == "parry":
+		if _step != Step.PARRY or not _parry_raised:
+			fail("s2c_block said we parried walker %d without trying" % _walker)
+			return
+		if absf(blocked - Gloam.grab_damage("walker")) > 0.01:
+			fail("s2c_block said the parry took %.2f off a grab" % blocked)
+		parries += 1
+		_parried_at = bot.elapsed
+		_lower_guard() # on to the fight while it reels
 		return
 	if reason != "":
 		block_refusals[reason] = int(block_refusals.get(reason, 0)) + 1
@@ -345,6 +401,10 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			_down_at = -1.0
 		if str(w.state) == "grab" and float(w.windup_left) > 0.0 and _step == Step.GRAB:
 			windup_seen = true
+		if _parried_at >= 0.0 and str(w.state) == "stagger":
+			parry_stagger_seen = true
+		if str(w.state) == "grab" and float(w.windup_left) > PARRY_LEAD + 0.05 and _step == Step.PARRY and _parry_raise_at < 0.0:
+			_parry_raise_at = bot.elapsed + float(w.windup_left) - PARRY_LEAD
 		if str(w.state) == "grab" and float(w.windup_left) > 0.15 and _step == Step.DODGE and _dodge_sent_at < 0.0:
 			_dodge_sent_at = bot.elapsed
 			_dodge_clear_at = -1.0
@@ -415,6 +475,10 @@ func on_finish() -> void:
 	stat("guard_up_seen", guard_up_seen)
 	stat("guard_down_seen", guard_down_seen)
 	stat("block_refusals", block_refusals)
+	stat("parry_tries", parry_tries)
+	stat("parries", parries)
+	stat("parry_misses", parry_misses)
+	stat("parry_stagger_seen", parry_stagger_seen)
 	stat("windup_seen", windup_seen)
 	stat("wire_hits", wire_hits)
 	stat("wire_downed", wire_downed)

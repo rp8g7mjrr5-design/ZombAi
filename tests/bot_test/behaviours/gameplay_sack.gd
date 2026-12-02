@@ -15,6 +15,10 @@ const WALK_TIMEOUT := 25.0
 const ANSWER_TIMEOUT := 6.0 ## the search itself takes Loot.SEARCH_SECONDS
 const MAX_OPENS := 3
 const QUIET_BEFORE := 12.0
+## Don't open the sack this close to the bot's own mid-run hang-up: the take-back lands on the
+## server, but the pack's update can be cut off by the close, so this check and
+## qa_gather_ledger's reconnect check would both see a pack that "changed" (CI flake on #303).
+const QUIET_BEFORE_HANGUP := 4.0
 
 enum Step { WAIT, WALK, OPEN, DONE }
 
@@ -113,6 +117,8 @@ func on_play(_delta: float) -> void:
 	var d := Vector2(p.x - bot.my_pos.x, p.z - bot.my_pos.z)
 	if d.length() <= REACH:
 		bot.move = Vector2.ZERO
+		if bot.phase == "playing_1" and bot.disconnect_at - bot.elapsed < QUIET_BEFORE_HANGUP:
+			return # wait at the sack; after the reconnect on_login counts this walk as cut short
 		_opens += 1
 		_pack_before = _total(_pack)
 		_step = Step.OPEN

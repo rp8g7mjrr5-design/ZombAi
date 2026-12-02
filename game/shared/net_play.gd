@@ -346,7 +346,8 @@ func c2s_block(raised: bool) -> void:
 ## Player `peer_id`'s guard went up or down (to them and to everyone in view), or a blow
 ## landed on it: `blocked` is the damage it took off (> 0 only for a blow; raised stays true).
 ## A refused raise goes to the raiser alone with raised false, blocked 0 and a reason
-## (Guard.REASONS); `reason` is "" otherwise.
+## (Guard.REASONS); `reason` is "" otherwise, or "parry" (raised true, `blocked` the whole
+## blow) when the guard went up in the last instant and the blow staggered its maker.
 @rpc("authority", "call_remote", "reliable")
 func s2c_block(peer_id: int, raised: bool, blocked: float, reason: String) -> void:
 	_net().block_changed.emit(peer_id, raised, blocked, reason)

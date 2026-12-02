@@ -89,6 +89,7 @@ var guard_input := GuardInput.new() ## right click held: the block (protocol v18
 var _charge_at := -1.0 ## when a left press that wants a swing went down (AttackInput.charge), -1 for none
 var _charge_cancel := false ## that swing cancels a gather first
 var sfx_guard: AudioStreamPlayer ## a blow landing on your raised guard
+var sfx_parry: AudioStreamPlayer ## your guard raised in the last instant throws a grab off (Combat 2)
 var _swing_until := 0.0
 var _attack_sent_at := -INF
 var sfx_whoosh_light: AudioStreamPlayer
@@ -2078,6 +2079,10 @@ func _build_audio() -> void:
 	sfx_guard.stream = Sfx.guard_knock()
 	sfx_guard.volume_db = -4.0
 	add_child(sfx_guard)
+	sfx_parry = AudioStreamPlayer.new()
+	sfx_parry.stream = Sfx.parry_crack()
+	sfx_parry.volume_db = -2.0
+	add_child(sfx_parry)
 	sfx_whoosh_heavy = AudioStreamPlayer.new()
 	sfx_whoosh_heavy.stream = Sfx.whoosh(true)
 	sfx_whoosh_heavy.volume_db = -8.0
@@ -2237,15 +2242,23 @@ func _update_guard() -> void:
 
 ## s2c_block (v18): someone's guard went up or down, or a blow landed on it (blocked > 0).
 ## Yours follows GuardInput (the press already showed it); a blow on any guard in view is a
-## dull knock on the forearms and the body rocks back. No words (owner direction 10).
-func _on_block(peer_id: int, raised: bool, blocked: float, _reason: String) -> void:
+## dull knock on the forearms and the body rocks back. A parry (reason "parry", Combat 2) is a
+## hard crack instead, and yours holds the frame and kicks the camera like a landed heavy blow
+## while the walker reels (its stagger comes in s2c_gloam). No words (owner direction 10).
+func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> void:
 	if peer_id == my_id:
 		guard_input.on_server(raised, _now())
 		raised = guard_input.up
 	_show_guard(peer_id, raised)
-	if blocked > 0.0 and avatars.has(peer_id):
-		(avatars[peer_id].anim as AvatarAnimator).block_hit()
-		_guard_knock(peer_id)
+	if blocked <= 0.0 or not avatars.has(peer_id):
+		return
+	if reason == "parry":
+		_guard_sound(peer_id, sfx_parry, "ParryCrack")
+		if peer_id == my_id:
+			_feel_blow("heavy")
+		return
+	(avatars[peer_id].anim as AvatarAnimator).block_hit()
+	_guard_knock(peer_id)
 
 
 func _show_guard(peer_id: int, up: bool) -> void:
@@ -2255,20 +2268,25 @@ func _show_guard(peer_id: int, up: bool) -> void:
 
 ## A blow landing on a guard: yours flat, anyone else's from where they stand.
 func _guard_knock(peer_id: int) -> void:
+	_guard_sound(peer_id, sfx_guard, "GuardKnock")
+
+
+## `own` for you, or a 3D copy of its sound on player `peer_id`'s body (a child named `node_name`).
+func _guard_sound(peer_id: int, own: AudioStreamPlayer, node_name: String) -> void:
 	if peer_id == my_id:
-		sfx_guard.play()
+		own.play()
 		return
 	var node: Node3D = avatars[peer_id].node
 	if node == null or not is_instance_valid(node):
 		return
-	var p := node.get_node_or_null("GuardKnock") as AudioStreamPlayer3D
+	var p := node.get_node_or_null(node_name) as AudioStreamPlayer3D
 	if p == null:
 		p = AudioStreamPlayer3D.new()
-		p.name = "GuardKnock"
+		p.name = node_name
 		p.unit_size = 3.0
 		p.max_distance = Footsteps.HEAR_RANGE
 		p.volume_db = -6.0
-		p.stream = sfx_guard.stream
+		p.stream = own.stream
 		node.add_child(p)
 	p.play()
 

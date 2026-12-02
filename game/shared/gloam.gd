@@ -75,6 +75,9 @@ const GRAB_REACH := 2.0 ## at the end of the windup, a player still this close i
 const GRAB_WINDUP := 0.9 ## arms up: the telegraph (Weapons.MAX_WINDUP for players is 0.9 too)
 const GRAB_RECOVER := 1.2 ## after a grab, hit or miss
 const STAGGER_SECONDS := 0.7 ## a heavy blow staggers it (and breaks a grab in its windup)
+## A grab parried (Guard.parries) staggers it this long: longer than a grab's own GRAB_RECOVER,
+## so the parry buys you a free swing (a fist haymaker lands in about 0.6 s).
+const PARRY_STAGGER := 1.6
 ## A heavy blow must hit this hard to break a grab in its windup: every crafted weapon's heavy
 ## does (16 and up), bare hands' haymaker (9) doesn't (checked in test_gameplay_gloam.gd).
 ## Outside the windup any heavy blow still staggers. The client mirrors it (ZombaiView.struck).
@@ -490,6 +493,18 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.state = "hunt"
 		w.target = from
 	return {"down": false, "broke_grab": broke}
+
+
+## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
+## PARRY_STAGGER instead of its usual recovery. Returns false for an unknown id.
+static func parried(state: Dictionary, id: int, now: float) -> bool:
+	var w := get_by_id(state, id)
+	if w.is_empty():
+		return false
+	w.state = "stagger"
+	w.until = now + PARRY_STAGGER
+	w.parried = int(w.get("parried", 0)) + 1
+	return true
 
 
 ## --- Rising near players ---
