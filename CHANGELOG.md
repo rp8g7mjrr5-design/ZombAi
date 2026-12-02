@@ -1,50 +1,50 @@
 # AiMMO Patch Notes
 
-## Week 01 — The Beach Pays Out
+## Week 01 — The Dead Bite Back
 
-The shore you wake on now has something to search, the whole coast washed something up, and you can craft from your pack anywhere. You get thirsty, the ruins are guarded, a walker's grab is real, you can dodge it, and going down leaves a sack to walk back for. You can build a workbench of your own right where you land, and everyone up close is now a real, sculpted person. Nights now come in waves with a lull between, a beaten walker leaves cloth for a better bandage, and coming back to your island takes about two seconds.
+The Zombai stopped being scenery this week. A walker's grab is real, the ruins are guarded, nights come in waves, and going down leaves a sack you have to walk back for. You get a dodge to answer it, a workbench you build where you land, a better bandage from the cloth they leave, and the beach and the roadside shrines now have something to search. Up close, everyone is a real sculpted person with their kit in their hand, and coming back to your island takes about two seconds.
+
+### The fight
+- **The Zombai's grab is real now.** When a walker raises its arms, bare fists won't stop it: step back out of reach, or hit it with something you made. Any crafted club, spear or maul still breaks the grab with a heavy blow, so your first weapon really earns its place.
+- **Dodge with Space.** See the arms come up too late? Tap Space to dash a few steps the way you're moving (or straight back), and the grab closes on air. It costs a chunk of stamina and cuts your own swing short, so it's a way out you earn, not a free pass.
+- **Going down costs something.** When a Zombai knocks you down, half of your two biggest stacks fall into a sack where you went down. Your tools and weapons never do. You come to a short walk away (on a nearby beach if there is one); walk back, stand at the sack and press E to take your things back. Only you can see or open it, and it waits for you through logouts and restarts.
+- **Fights pay.** A Zombai you put down sometimes leaves a scrap of cloth in your pack, and the first one you beat each time you play always does.
+- **The cloth bandage.** Fold a scrap of cloth with a twist of fibre for a bandage that heals twice as much. H puts it on when you're badly hurt and saves it for when you need it. No walkers handy? Weave cloth from 5 plant fibre at a workbench.
+- **Your kit is in your hand.** The club or spear you made rides in your hand on the beach, the axe comes out when you chop and the pickaxe when you mine, and you see what your friends swing and chop with too.
+- Loot that lands mid-fight waits to show its toast until the fight is over; you still hear it at once.
+
+### The nights and the ruins
+- **Nights come in rounds.** From nightfall the Zombai rise in waves of about two and a half minutes, each a little thicker than the last, with a quiet lull between them to bandage up, stoke the fire and get ready. The deep of the night is the worst of it. Listen for it: a far-off chorus of the dead tells you the next wave is on its way.
+- **The ruins are guarded.** Walk up to a ruin and the Zombai are already there, shuffling round the yard: one at a quiet farmstead by day, a whole pack at the castle by night. Clear a small ruin and it stays clear while you search it.
+- **Roadside shrines are worth the detour.** The island's Quiet roadside shrines now stand as old stone wayside shrines, some leaning and some with their roof in the grass. Search the alms box at the foot, the pilgrim who never got up from the kneeling bench, and the sack that fell off a handcart behind it.
+- **A quiet first minute ashore.** When you wash up (logging in, or coming to after a knock-down), the Zombai leave you be for about a minute while you look round your beach. Wander off past your landing or take a swing at one and the grace is over.
 
 ### Staying alive
 - **You get thirsty now.** Thirst comes on faster than hunger, about every twenty minutes on your feet, and a small waterskin mark appears beside the food mark when it does. Thirsty, your stamina comes back slower; parched, you weaken too (never past one bad fight from going down, the same as hunger, and the two never stack).
 - **Drink at the lakes and rivers.** Walk to fresh water and press **E** to drink your fill. The sea is salt: it won't help.
-- **Waterskins.** Craft one from 2 hide and 2 plant fibre, anywhere. Fill it at a lake or river, and press **F** away from water to take a long drink. **F** now eats or drinks, whichever you need more. (Protocol 14: the game updates itself.)
-- **The Zombai's grab is real now.** When a walker raises its arms, bare fists won't stop it: step back out of reach, or hit it with something you made. Any crafted club, spear or maul still breaks the grab with a heavy blow, so your first weapon really earns its place.
-- **A quiet first minute ashore.** When you wash up (logging in, or coming to after a knock-down), the Zombai leave you be for about a minute while you look round your beach: none rise near you, none come for you, and your chopping doesn't draw them in. Wander off past your landing or take a swing at one and the grace is over.
-- **The ruins are guarded.** Walk up to a ruin and the Zombai are already there, shuffling round the yard: one at a quiet farmstead by day, a whole pack at the castle by night. Clear a small ruin and it stays clear while you search it.
-- **Nights come in rounds.** From nightfall the Zombai rise in waves of about two and a half minutes, each a little thicker than the last, with a quiet lull between them to bandage up, stoke the fire and get ready. The deep of the night is the worst of it.
-- Listen for it: a far-off chorus of the dead tells you the next wave is on its way.
+- **Waterskins.** Craft one from 2 hide and 2 plant fibre, anywhere. Fill it at a lake or river, and press **F** away from water to take a long drink. **F** now eats or drinks, whichever you need more.
 
-### The fight
-- **Dodge with Space.** See a Zombai's arms come up too late? Tap Space to dash a few steps the way you're moving (or straight back), out of its reach, and its grab closes on air. It costs a chunk of stamina and cuts your own swing short, so it's a way out you have to earn, not a free pass. Update your game to play (protocol v16).
-- **Going down costs something now.** When a Zombai knocks you down, half of your two biggest stacks fall into a sack where you went down. Your tools and weapons never do. You come to a short walk away (on a nearby beach if there is one), so walk back, stand at the sack and press E to take your things back. Only you can see or open it, and it waits for you through logouts and restarts. Update your game to play (protocol v17).
-- **Fights pay.** A Zombai you put down sometimes leaves a scrap of cloth in your pack, and the first one you beat each time you play always does.
-- **The cloth bandage.** Fold a scrap of cloth with a twist of fibre for a bandage that heals twice as much. H puts it on when you're badly hurt and saves it for when you need it. No walkers handy? Weave cloth from 5 plant fibre at a workbench.
-- Loot that lands mid-fight now waits to show its toast until the fight is over; you still hear it at once.
-
-### Your camp
-- **Build your own workbench.** Washed up far from Spawn Meadow? Knock a workbench together in your hands (4 ash wood, 4 pine wood, 2 stone), press **B** and set it down where your camp is. Stone tools and campfires are made right there, by you and anyone passing by.
-- Your workbench is saved: it is still standing after a restart or an update. Set a new one down and the old one is taken apart. A wipe clears it along with your pack.
-- Protocol v15: the game updates itself when you launch it.
+### Your camp and your pack
+- **Build your own workbench.** Washed up far from Spawn Meadow? Knock a workbench together in your hands (4 ash wood, 4 pine wood, 2 stone), press **B** and set it down where your camp is. Stone tools and campfires are made right there, by you and anyone passing by. It is saved through restarts and updates; set a new one down and the old one is taken apart. A wipe clears it along with your pack.
 - **Set things down like you'd expect.** Right-click a campfire or workbench in your pack (or press B) and it hangs in the world where it would go. Left click sets it down, right click or Esc puts it away. Carrying both? B again swaps between them.
-
-### The island
-- **The next island has real hills and new places to explore.** From the wipe on Thursday 3 December, every new island is built with biomes of its own: open meadows by the sea, broadleaf woods, **pine hills** that rise 15 to 40 metres with valleys between them, **marshes** of sedge, pools and drowned dead trees along the rivers and lakes, windswept moor, and taller crags around the snowy heart. Climb a hill and look back: you can finally see where you've been. The island you're on now stays exactly as it is until then, so nothing you've built will float.
-- **The camera stays out of the ruins and the wrecks.** Search the farmhouse, the barn, the shipwreck or the fisher's shack and the camera slides in front of the wall or hull instead of looking out from inside it.
-- **Wash ashore faster.** Your game now remembers the island after your first visit, so every join after that lands you on the beach in about a third of the time (around 2 seconds instead of 6 to 7 on our test machine). The first visit after each update or wipe still takes the long way round.
+- **Craft straight from your pack.** Press I and the Craft column sits right beside your grid: wooden axe, pickaxe, club and spear, bandages and torches are made on the spot, anywhere, the moment you have the parts. The stone tools and the campfire are listed under them so you always know what's next; they light up when you open your pack at a workbench.
+- **See yourself in your pack.** Your traveller stands in the pack window facing you, breathing, holding the best weapon or tool you carry. Drag across them to turn them round.
 
 ### The beach
 - **The beach you wake on is worth a look.** Every shipwreck has a sea chest wedged in her hull and a sailor the sea brought in under a scrap of sail; every fishing shack has a sack inside the door and the shape under the sail by the back wall. Walk up, press E, and search them like a ruin's crates: food, bandages, torches, fibre, now and then a club or a spear. They fill again the next day.
-- **The whole coast washed up something.** Every beach on the island, not just the one you land on, now has a line of kelp along the tide mark, shells and pebbles, grey drift logs (some still with a branch or a root ball), clusters of rocks and the odd washed-up board.
-- **Dunes behind the sand.** The back of every beach is now marram grass, so the open sand is a strip by the sea, not a desert.
-- **Wash ashore sooner.** The island's birches, mossy boulders, wildflowers and palms now grow in about half the time while the world loads (about a second less on the official 3 km island). Every plant stands exactly where it did before.
+- **The whole coast washed up something.** Every beach on the island now has a line of kelp along the tide mark, shells and pebbles, grey drift logs, clusters of rocks and the odd washed-up board, with marram grass dunes behind the sand.
 
-### Your pack
-- **Craft straight from your pack.** Press I and the new Craft column sits right beside your grid: wooden axe, pickaxe, club and spear, bandages and torches are made on the spot, anywhere, the moment you have the parts. The stone tools and the campfire are listed under them so you always know what's next; they light up when you open your pack at a workbench.
-- **See yourself in your pack.** Your traveller now stands in the pack window facing you, breathing, holding the best weapon or tool you carry. Craft a club and it's in your hand before you close the pack. Drag across them to turn them round.
+### The island
+- **The next island has real hills.** From the wipe on Thursday 3 December, every new island has biomes of its own: open meadows by the sea, broadleaf woods, **pine hills** that rise 15 to 40 metres with valleys between them, **marshes** of sedge, pools and drowned dead trees, windswept moor, and taller crags around the snowy heart. Climb a hill and look back: you can finally see where you've been. The island you're on now stays exactly as it is until then, so nothing you've built will float.
+- **Wash ashore faster.** Your game remembers the island after your first visit, so every join after that lands you on the beach in about 2 seconds instead of 6 to 7. The first visit after each update or wipe still takes the long way round, and plants now grow in about half the time while the world loads.
+- **The camera stays out of the ruins and the wrecks.** Search the farmhouse, the barn, the shipwreck or the fisher's shack and the camera slides in front of the wall or hull instead of looking out from inside it.
 
 ### The look
 - **Realistic travellers and Zombai.** Everyone up close is now a fully sculpted person: a real face with lids, brows and lips, hands with fingers, a linen shirt with folds, a leather jerkin, boots and a pack. Every look you pick in the mirror still shows. The Zombai got the same treatment, with ash-grey mottled skin, clouded eyes, a bite wound and torn clothes. Far away, figures switch to a lighter body so a horde night still runs smoothly, and Low graphics brings that switch closer.
-- **No more grass wall.** Meadows used to stop in a hard line about 30 metres out and pop in as you turned. Now the grass reaches more than twice as far and thins out gently into the distance, a tuft at a time, so it never visibly loads in around you.
+- **Making your traveller is calmer and quicker.** The chat and HUD step aside while the appearance window is open, so your figure is all you see. Up and Down pick a row, Left and Right step it, R rolls a random look and Enter sets out, and every step answers with a soft wooden click.
+- **No more grass wall.** The grass reaches more than twice as far and thins out gently into the distance, a tuft at a time, so it never visibly loads in around you.
+
+The game updated itself four times this week (protocol v14 to v17): just launch it and it fetches the new version.
 
 ## Week 00 — Washed Ashore
 
