@@ -2,7 +2,7 @@
 
 ## Week 01 — The Dead Bite Back
 
-The Zombai stopped being scenery this week. A walker's grab is real, the ruins are guarded, nights come in waves, and going down leaves a sack you have to walk back for. You get a dodge to answer it, a workbench you build where you land, a better bandage from the cloth they leave, and the beach, the roadside shrines, the woodcutter's huts and the abandoned villages now have something to search. Up close, everyone is a real sculpted person with their kit in their hand, and coming back to your island takes about two seconds.
+The Zombai stopped being scenery this week. A walker's grab is real, the ruins are guarded, nights come in waves, and going down leaves a sack you have to walk back for. You get a dodge to answer it, a workbench you build where you land, a better bandage from the cloth they leave, and the beach, the roadside shrines, the woodcutter's huts and the abandoned villages (look for the broken bell tower) now have something to search. Up close, everyone is a real sculpted person with their kit in their hand, and coming back to your island takes about two seconds.
 
 ### The fight
 - **The Zombai's grab is real now.** When a walker raises its arms, bare fists won't stop it: step back out of reach, or hit it with something you made. Any crafted club, spear or maul still breaks the grab with a heavy blow, so your first weapon really earns its place.
@@ -22,6 +22,7 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 - **Roadside shrines are worth the detour.** The island's Quiet roadside shrines now stand as old stone wayside shrines, some leaning and some with their roof in the grass. Search the alms box at the foot, the pilgrim who never got up from the kneeling bench, and the sack that fell off a handcart behind it.
 - **Woodcutter's huts** now stand in the island's clearings: a log hut with a stone chimney you can spot over the trees, a chopping block out front, a woodpile against the wall and the stumps of the trees he felled. Step inside for his tool crate, and check the woodcutter and the sack behind the woodpile.
 - **Abandoned villages** now stand on the island: four or five stone cottages round a green with a well, left when the dead came. One still has its thatched roof you can pick out from a long way off, and the best of the haul, a chest, waits inside it. Every other house has a crate, a cart in the lane lost a sack, and two villagers never made it off the green. Villages are "Uneasy" ground: more to search than a farmstead, and better finds.
+- **Follow the bell tower.** Every abandoned village now has a broken chapel on its open side: roof fallen in, pews tipped over, and a bell tower that stands twice as high as the gable, so you can pick a village out from across the island. Its bell lies cracked in the grass. Inside, a chest waits by the altar, and someone who sheltered there lies in the aisle: two more things to search.
 - **A quiet first minute ashore.** When you wash up (logging in, or coming to after a knock-down), the Zombai leave you be for about a minute while you look round your beach. Wander off past your landing or take a swing at one and the grace is over.
 
 ### Staying alive
