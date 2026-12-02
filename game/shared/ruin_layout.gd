@@ -8,18 +8,20 @@ class_name RuinLayout
 ##
 ## A plan is {pieces: Array, loot: Array}. Positions are local metres on the pad (x, z) before
 ## the site's `rot`; `to_world()` turns them into ground points.
-##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble"|"shrine"|"bench", pos: Vector2, rot: float,
+##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble"|"shrine"|"bench"|"hut"|"block"|
+##           "logpile"|"stumps", pos: Vector2, rot: float,
 ##           size: Vector2 (house, barn), seed: int, ...piece-specific}
 ##   loot:  {kind: "crate"|"chest"|"sack"|"body", pos: Vector2, rot: float}
 ##
-## The burned farmstead and the roadside shrine (both grade 1) have plans so far; other kinds
-## return an empty plan.
+## The burned farmstead, the roadside shrine and the woodcutter's hut (all grade 1) have plans
+## so far; other kinds return an empty plan.
 ## Pure and deterministic: safe on the server, in bots and in unit tests.
 
-const KINDS := ["burned_farmstead", "roadside_shrine"] ## ruin kinds with a set piece
+const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
+const HUT_YARD := 10.5 ## metres: everything at a woodcutter's hut stands inside this radius (pad is 12)
 
 
 ## True if `kind` has a set piece.
@@ -34,6 +36,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return farmstead(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"roadside_shrine":
 			return shrine(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"woodcutters_hut":
+			return woodcutter(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 	return {"pieces": [], "loot": []}
 
 
@@ -186,6 +190,78 @@ static func shrine(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictio
 		stones.append({"pos": pos + Vector2.from_angle(a) * rng.randf_range(1.2, 2.0), "size": rng.randf_range(0.25, 0.45), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": pos, "rot": 0.0, "stones": stones, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
+
+
+## The woodcutter's hut: a small log hut in a forest clearing with a stone chimney on one gable
+## end (about 4.6 m, the far landmark), its door off and lying in the grass. A chopping block
+## out front with the woodcutter who never finished the pile, a stack of split logs against one
+## side wall, a sack left behind it, and the stumps and one felled trunk of the trees he cut.
+## Loot: a tool crate inside against the back wall, the body by the block, the sack. Per seed
+## the hut's size, door, chimney end and log-pile side change, and about a third have the back
+## of the roof fallen in.
+static func woodcutter(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = layout_seed if layout_seed != 0 else hash(Vector2i(int(site_pos.x), int(site_pos.z)))
+	var pieces: Array = []
+	var loot: Array = []
+
+	# The hut near the middle, its door on the front (+z) long side.
+	var rot := rng.randf() * TAU
+	var pos := Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+	var size := Vector2(rng.randf_range(3.8, 4.4), rng.randf_range(3.0, 3.4))
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var door_x := rng.randf_range(-0.5, 0.5) * (hx - 1.0)
+	var chimney_end := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "hut", "pos": pos, "rot": rot, "size": size, "door_x": door_x,
+		"chimney_end": chimney_end, "caved": rng.randf() < 0.35, "seed": rng.randi()})
+	# The tool crate inside, against the back wall: step in through the open door for it.
+	loot.append({"kind": "crate", "pos": _hut_at(pos, rot, Vector2(rng.randf_range(-hx + 0.8, hx - 0.8), -hz + 0.6)),
+		"rot": rot + rng.randf_range(-0.25, 0.25)})
+
+	# The chopping block out front, and the woodcutter beside it.
+	var block_local := Vector2(door_x + rng.randf_range(-0.8, 0.8), hz + rng.randf_range(2.6, 3.3))
+	pieces.append({"piece": "block", "pos": _hut_at(pos, rot, block_local), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var bside := -1.0 if rng.randf() < 0.5 else 1.0
+	loot.append({"kind": "body", "pos": _hut_at(pos, rot, block_local + Vector2(bside * rng.randf_range(1.6, 1.9), rng.randf_range(-0.3, 0.6))),
+		"rot": rot + rng.randf_range(-PI, PI)})
+
+	# Split logs stacked against one side wall, ends out; the sack past the pile's back end.
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var pile_local := Vector2(side * (hx + 0.7), rng.randf_range(-0.3, 0.3))
+	pieces.append({"piece": "logpile", "pos": _hut_at(pos, rot, pile_local), "rot": rot + side * PI * 0.5,
+		"length": rng.randf_range(2.0, 2.6), "rows": rng.randi_range(3, 4), "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": _hut_at(pos, rot, Vector2(side * (hx + rng.randf_range(0.7, 1.1)), -hz - rng.randf_range(1.5, 1.9))),
+		"rot": rng.randf() * TAU})
+
+	# The clearing: stumps of the trees he felled, and one trunk he never got to.
+	var keep_clear: Array = [pos]
+	for piece in pieces:
+		keep_clear.append(piece.pos)
+	for l in loot:
+		keep_clear.append(l.pos)
+	var stumps: Array = []
+	for i in rng.randi_range(3, 5):
+		for _try in 8:
+			var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(5.5, 9.0)
+			var ok := p.distance_to(pos) > hx + 3.0
+			for c in keep_clear:
+				ok = ok and p.distance_to(c) > 2.0
+			if ok:
+				stumps.append({"pos": p, "size": rng.randf_range(0.4, 0.65), "h": rng.randf_range(0.3, 0.55), "rot": rng.randf() * TAU})
+				keep_clear.append(p)
+				break
+	var a_log := (_hut_at(pos, rot, Vector2(0.0, -1.0)) - pos).angle() + rng.randf_range(-0.9, 0.9) # behind the hut
+	var log_pos := pos + Vector2.from_angle(a_log) * rng.randf_range(6.5, 7.5)
+	pieces.append({"piece": "stumps", "pos": pos, "rot": 0.0, "stumps": stumps,
+		"felled": {"pos": log_pos, "rot": -a_log + rng.randf_range(-0.4, 0.4), "length": rng.randf_range(3.2, 4.0)},
+		"seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A point in the hut's frame (x along its length, z out of its door) on the pad.
+static func _hut_at(hut_pos: Vector2, hut_rot: float, local: Vector2) -> Vector2:
+	return hut_pos + _house_side(local, hut_rot)
 
 
 ## A point in a piece's own frame (x along its length, z out of its front) moved to the pad.

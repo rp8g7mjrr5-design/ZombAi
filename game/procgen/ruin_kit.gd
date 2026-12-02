@@ -1,7 +1,8 @@
 class_name RuinKit
-## The medieval ruin kit, the burned farmstead and the roadside shrine (Basics 4, grade 1):
-## weathered stone walls and rubble, charred and weathered timber frames, collapsed thatch, a
-## well, a fence, a cart wreck, a wayside shrine and its kneeling bench, and the loot you can
+## The medieval ruin kit, the burned farmstead, the roadside shrine and the woodcutter's hut
+## (Basics 4, grade 1): weathered stone walls and rubble, charred and weathered timber frames,
+## collapsed thatch, a well, a fence, a cart wreck, a wayside shrine and its kneeling bench, a
+## log hut with a stone chimney, a chopping block, a log pile and stumps, and the loot you can
 ## search (a crate, a chest, a sack, a body under a cloak).
 ##
 ## Built from `RuinLayout.plan()` alone, so every island lays its farmsteads out differently
@@ -21,6 +22,8 @@ const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
+const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
+const HUT_LOG := 0.26 ## metres: the hut's wall logs (diameter); a course is a little less, they sit notched
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
 # Colours: muted naturals from palette.gd (art bible section 2), all under 0.45 saturation.
@@ -44,6 +47,9 @@ static var ROPE := Palette.FIBRE
 static var CLAY := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.3) ## unglazed offering pots
 static var WAX := Palette.LINEN.darkened(0.25) ## old candle stubs, long burned out (no glow)
 static var MOSS := Palette.MOSS ## moss on the shrine's damp lower step
+static var HUT_LOGS := Palette.TRUNK.lerp(Palette.ROCK, 0.25) ## the hut's walls: bark gone grey with weather
+static var SHAKES := Palette.OLD_ASH_BARK.darkened(0.2) ## split-wood roof shingles, dark and wet
+static var FRESH_CUT := Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.35) ## split faces and stump tops, greyed a little
 
 
 ## Every part of one ruin in world space: Array of {name, layer, xform, color, far}.
@@ -61,6 +67,10 @@ static func parts(r: Dictionary) -> Array:
 			"rubble": _rubble(out, r, piece)
 			"shrine": _shrine(out, r, piece)
 			"bench": _bench(out, r, piece)
+			"hut": _hut(out, r, piece)
+			"block": _block(out, r, piece)
+			"logpile": _logpile(out, r, piece)
+			"stumps": _stumps(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -402,6 +412,157 @@ static func _bench(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		put.call("bench_seat", "RuinWood", Vector3(0.0, 0.31, 0.0), Vector3(1.4, 0.07, 0.32), wood)
 		for sx in [-1.0, 1.0]:
 			put.call("bench_leg", "RuinWood", Vector3(sx * 0.55, 0.14, 0.0), Vector3(0.12, 0.28, 0.3), OLD_TIMBER)
+
+
+## The woodcutter's log hut: walls of notched logs (the side walls half a course up, so the
+## corners interlock and stick out), a door gap in the front with its door lying in the grass,
+## log gables, a split-shake roof and a stone chimney on one gable end, the tallest thing in
+## the clearing (drawn far, with the roof). A `caved` hut has lost the back of its roof: that
+## slope lies slumped inside and the ridge has dropped at one end.
+static func _hut(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var door_x: float = piece.door_x
+	var cend: float = piece.chimney_end
+	var caved := bool(piece.get("caved", false))
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var along_x := Basis(Vector3.FORWARD, PI * 0.5) # a cylinder lying along the hut's length
+	var along_z := Basis(Vector3.RIGHT, PI * 0.5) # ... and across it
+	var course := HUT_LOG * 0.92
+	var courses := 8
+	var top := course * float(courses) + 0.05 # the wall plate height, about 2 m
+	for i in courses:
+		var y := course * (float(i) + 0.5)
+		var c := HUT_LOGS.darkened(rng.randf_range(0.0, 0.1) + (0.08 if i == 0 else 0.0)) # damp bottom course
+		# Back wall, whole.
+		put.call("hut_log", "RuinRound", Vector3(0.0, y, -hz), Vector3(HUT_LOG, size.x + 0.5, HUT_LOG), c, along_x)
+		# Front wall: split by the door below the lintel course.
+		if i < courses - 1:
+			var l0 := -hx - 0.25
+			var l1 := door_x - 0.45
+			var r0 := door_x + 0.45
+			var r1 := hx + 0.25
+			put.call("hut_log", "RuinRound", Vector3((l0 + l1) * 0.5, y, hz), Vector3(HUT_LOG, l1 - l0, HUT_LOG), c, along_x)
+			put.call("hut_log", "RuinRound", Vector3((r0 + r1) * 0.5, y, hz), Vector3(HUT_LOG, r1 - r0, HUT_LOG), c, along_x)
+		else:
+			put.call("hut_log", "RuinRound", Vector3(0.0, y, hz), Vector3(HUT_LOG, size.x + 0.5, HUT_LOG), c.darkened(0.04), along_x)
+		# Side walls, half a course up so the corners interlock.
+		for sx in [-1.0, 1.0]:
+			put.call("hut_log", "RuinRound", Vector3(sx * hx, y + course * 0.5, 0.0), Vector3(HUT_LOG, size.y + 0.5, HUT_LOG),
+				HUT_LOGS.darkened(rng.randf_range(0.0, 0.1)), along_z)
+	# Door posts either side of the gap.
+	for dx in [-0.47, 0.47]:
+		put.call("door_post", "RuinWood", Vector3(door_x + dx, top * 0.45, hz + 0.02), Vector3(0.1, top * 0.9, 0.18), OLD_TIMBER)
+	# The door, off its hinges and face down in the grass by the step.
+	put.call("hut_door", "RuinWood", Vector3(door_x + rng.randf_range(0.6, 1.0), 0.04, hz + rng.randf_range(0.8, 1.1)),
+		Vector3(0.85, 1.7, 0.06), OLD_PLANK.darkened(0.06), Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis(Vector3.RIGHT, PI * 0.5))
+	# Log gables at both ends, shortening toward the ridge.
+	var pitch := 0.62
+	var rise := hz * tan(pitch)
+	var gable_courses := int(rise / course)
+	for sx in [-1.0, 1.0]:
+		for j in gable_courses:
+			var y := top + course * (float(j) + 0.5)
+			var w := size.y * (1.0 - (float(j) + 0.8) / float(gable_courses + 1))
+			put.call("gable_log", "RuinRound", Vector3(sx * hx, y, 0.0), Vector3(HUT_LOG * 0.9, w, HUT_LOG * 0.9),
+				HUT_LOGS.darkened(rng.randf_range(0.02, 0.12)), along_z)
+	# The roof: two shake slopes on the eaves, a ridge pole. A caved hut keeps only the front one up.
+	var slope := hz / cos(pitch) + 0.45
+	var ridge_y := top + rise + 0.12
+	for sz_side in [1.0, -1.0]:
+		var c := SHAKES.darkened(rng.randf_range(0.0, 0.06))
+		if caved and sz_side < 0.0:
+			put.call("roof_fallen", "RuinWood", Vector3(rng.randf_range(-0.3, 0.3), top * 0.45, -hz * 0.35), Vector3(size.x * 0.85, 0.1, slope * 0.95),
+				c.darkened(0.06), Basis(Vector3.RIGHT, -1.05) * Basis(Vector3.FORWARD, rng.randf_range(-0.15, 0.15)))
+			continue
+		put.call("roof", "RuinWood", Vector3(0.0, top + rise * 0.5 + 0.1, sz_side * hz * 0.5),
+			Vector3(size.x + 0.8, 0.1, slope), c, Basis(Vector3.RIGHT, sz_side * pitch), true)
+	if caved:
+		# Snapped at one end: the ridge pole sags into the hut.
+		put.call("ridge", "RuinRound", Vector3(0.0, ridge_y - 0.45, -0.1), Vector3(0.18, size.x + 0.4, 0.18), OLD_TIMBER.darkened(0.1),
+			Basis(Vector3.BACK, 0.26) * along_x)
+	else:
+		put.call("ridge", "RuinRound", Vector3(0.0, ridge_y, 0.0), Vector3(0.18, size.x + 0.9, 0.18), OLD_TIMBER.darkened(0.1), along_x, true)
+	# The stone chimney outside one gable end: rubble stone, sooty at the top.
+	var cx := cend * (hx + 0.45)
+	var cz := rng.randf_range(-0.3, 0.3)
+	# A broad firebox to the eaves, then a narrower stack: the shape a real one has.
+	var stack_h := HUT_CHIMNEY_HEIGHT - 0.3 - 2.0
+	put.call("hut_chimney_base", "RuinStone", Vector3(cx, 1.0, cz), Vector3(0.8, 2.0, 1.05), STONE_DARK.lightened(0.04), Basis.IDENTITY, true)
+	put.call("hut_chimney", "RuinStone", Vector3(cx - cend * 0.08, 2.0 + stack_h * 0.5, cz), Vector3(0.58, stack_h, 0.72), STONE.darkened(0.1), Basis.IDENTITY, true)
+	put.call("hut_chimney_top", "RuinStone", Vector3(cx - cend * 0.08, HUT_CHIMNEY_HEIGHT - 0.15, cz), Vector3(0.66, 0.3, 0.8), STONE_SOOT, Basis.IDENTITY, true)
+	put.call("hut_hearth", "RuinStone", Vector3(cx - cend * 0.55, 0.05, cz), Vector3(0.3, 0.1, 1.1), STONE_DARK)
+	# Inside: a plank cot along the chimney wall.
+	put.call("cot", "RuinWood", Vector3(cend * (hx - 0.7), 0.35, hz * 0.2), Vector3(0.7, 0.1, size.y * 0.45), OLD_PLANK.darkened(0.12))
+
+
+## The chopping block: a broad stump of a round, a half-split billet still on it, split pieces
+## and chips round its foot.
+static func _block(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	put.call("chop_block", "RuinRound", Vector3(0.0, 0.27, 0.0), Vector3(0.62, 0.54, 0.62), Palette.TRUNK.darkened(0.05))
+	put.call("chop_top", "RuinRound", Vector3(0.0, 0.545, 0.0), Vector3(0.56, 0.02, 0.56), FRESH_CUT.darkened(0.12))
+	put.call("billet", "RuinWood", Vector3(0.08, 0.72, 0.0), Vector3(0.14, 0.34, 0.2), FRESH_CUT, Basis(Vector3.BACK, 0.12))
+	for i in rng.randi_range(4, 6):
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0.55, 1.1)
+		put.call("billet", "RuinWood", Vector3(cos(a) * d, 0.06, sin(a) * d), Vector3(0.13, 0.12, 0.42),
+			FRESH_CUT.darkened(rng.randf_range(0.0, 0.15)), Basis(Vector3.UP, rng.randf() * TAU))
+	for i in rng.randi_range(3, 5):
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0.4, 0.9)
+		put.call("chips", "RuinWood", Vector3(cos(a) * d, 0.01, sin(a) * d), Vector3(0.25, 0.02, 0.18),
+			FRESH_CUT.darkened(0.05), Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## The log pile against a side wall: rows of split logs, ends out, each row a log shorter, held
+## by a stake at each end. Its local x runs along the wall, z out from it.
+static func _logpile(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var length: float = piece.length
+	var rows: int = piece.rows
+	var d := 0.24
+	var lying := Basis(Vector3.RIGHT, PI * 0.5) # ends out from the wall
+	for row in rows:
+		var n := int(length / d) - row
+		var w := float(n) * d
+		for i in n:
+			if row == rows - 1 and rng.randf() < 0.25:
+				continue # a few gone from the top
+			put.call("pile_log", "RuinRound", Vector3(-w * 0.5 + d * (float(i) + 0.5), d * 0.5 + float(row) * d * 0.85, rng.randf_range(-0.05, 0.05)),
+				Vector3(d, rng.randf_range(0.8, 0.95), d), Palette.FIRE_LOG.lerp(Palette.TRUNK, rng.randf_range(0.4, 1.0)).darkened(rng.randf_range(0.0, 0.08)), lying)
+	for sx in [-1.0, 1.0]:
+		put.call("pile_stake", "RuinWood", Vector3(sx * (length * 0.5 + 0.08), 0.5, 0.0), Vector3(0.08, 1.0, 0.08), OLD_TIMBER)
+
+
+## The clearing: low stumps of the felled trees, and one trunk lying where it fell, never cut up.
+static func _stumps(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	for s in piece.stumps:
+		var sz: float = s.size
+		var h: float = s.h
+		_put(out, r, s.pos, s.rot, "stump", "RuinRound", Vector3(0.0, h * 0.5 - 0.05, 0.0), Vector3(sz, h + 0.1, sz),
+			Palette.TRUNK.darkened(rng.randf_range(0.0, 0.1)))
+		_put(out, r, s.pos, s.rot, "stump_top", "RuinRound", Vector3(0.0, h, 0.0), Vector3(sz * 0.9, 0.02, sz * 0.9), FRESH_CUT.darkened(0.2))
+	var f: Dictionary = piece.felled
+	var len_f: float = f.length
+	_put(out, r, f.pos, f.rot, "felled_log", "RuinRound", Vector3(0.0, 0.2, 0.0), Vector3(0.4, len_f, 0.4),
+		Palette.TRUNK.darkened(0.06), Basis(Vector3.FORWARD, PI * 0.5))
+	_put(out, r, f.pos, f.rot, "felled_end", "RuinRound", Vector3(len_f * 0.5, 0.2, 0.0), Vector3(0.38, 0.02, 0.38),
+		FRESH_CUT.darkened(0.15), Basis(Vector3.FORWARD, PI * 0.5))
 
 
 ## Stones fallen from the house walls.
