@@ -1097,7 +1097,7 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		return
 	var events := zombai.struck(kind, walker_ids, downed, _now())
 	if peer_id == my_id and not events.is_empty():
-		sfx_thwack.play()
+		_play_hit(Sfx.HIT_WALKER)
 		_feel_blow(kind)
 
 
@@ -2305,8 +2305,21 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 		if herd.has(int(id)):
 			grazers.bolt(int(id), herd, now)
 	if peer_id == my_id and not creature_ids.is_empty():
-		sfx_thwack.play()
+		_play_hit(Sfx.HIT_GRAZER)
 		_feel_blow(kind)
+
+
+## Your blow's smack, per weapon in hand and per target (Sfx.hit): built once per pair, then
+## swapped onto sfx_thwack, so a club on a walker and a spear in a deer each sound their own.
+var _hit_streams := {}
+
+
+func _play_hit(target: String) -> void:
+	var key := HitSound.key(SwingPrediction.weapon_for(gather_prompt.pack), target)
+	if not _hit_streams.has(key):
+		_hit_streams[key] = HitSound.stream(key)
+	sfx_thwack.stream = _hit_streams[key]
+	sfx_thwack.play()
 
 
 ## Your blow connected: the swing holds a hair at the impact and the camera dips and settles
