@@ -1,3 +1,0 @@
-- **Hold your ground.** Hold right click and your forearms come up: a Zombai's grab from in front lands on your guard for a dull knock and a little health, paid in stamina. Grabs from behind still get through, so turn to face them. You walk while you guard.
-- **Tap or hold to swing.** Left click is a quick jab on a tap and a heavy haymaker if you hold it a moment. Right click blocks now instead of swinging heavy (both rebindable; F1 shows them).
-- This is a protocol update (v18): your game updates itself when it starts.
