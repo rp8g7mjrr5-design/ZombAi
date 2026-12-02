@@ -41,7 +41,8 @@ unlock an item, recipe, node or place. Free daily respec at the bedroll; kept ac
 2026-11-24 XP stays in saves untouched and is not converted.
 
 ## A grounded survival kit (design bible, owner direction 11, 2026-11-26)
-No magic: no ember tools, glowing sap or enchanted anything; only fire glows. Tools and weapons
+A little magic is fine (owner, 2026-12-02): the faint ember glow on resource nodes stays, and
+potions and scrolls are welcome; still no magic tools, enchanting or spells. Tools and weapons
 come in tiers: wood by hand (axe, pickaxe, club, spear), then stone at the bench (made from the
 wooden one plus stone and plant fibre), metal later. Bare hands can't break rock. Survival
 basics over spells: plant fibre from scrub, bandages (H) heal; natural healing stops at half.
@@ -55,7 +56,7 @@ blend, feet hold the ground, nothing plays twice or snaps.
 
 ## The look (art bible sections 0, 11, 12)
 Grounded, not cute: real proportions, muted earthy colours (naturals under about 0.45
-saturation), the ember glow only on fire and things you can use (no magic), clear sunny days and real nights,
+saturation), the ember glow only on fire and things you can use (a little magic is fine), clear sunny days and real nights,
 restrained effects and UI. Characters are realistic, slimmed (`RealBody`: sculpted in code,
 about 20k triangles near, 4k far, the carved figure past 32 m; owner, 2026-11-30; art bible section 3). Everything procedural (`game/procgen/`), colours from
 `palette.gd`, inside the render budget. Nothing named, shaped or laid out after another game.
