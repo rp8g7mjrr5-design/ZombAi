@@ -359,6 +359,46 @@ static func guard_knock() -> AudioStreamWAV:
 	return wav
 
 
+## A parry (Combat 2): the guard meets the grab in the last instant and throws it off. A hard,
+## dry crack: a sharp snap of bright noise with a short high wooden ring over a quick low
+## thump, about 0.22 s. Sharper and brighter than guard_knock() (holding) and thwack()
+## (hitting): it should sound like the moment the fight turned. Peak about 0.42 full scale.
+const PARRY_CRACK_LENGTH := 0.22
+
+
+static func parry_crack() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7731
+	var data := PackedByteArray()
+	var hp_prev := 0.0
+	var hp := 0.0
+	var ring := 0.0
+	var thump := 0.0
+	var n := int(RATE * PARRY_CRACK_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		hp = 0.7 * (hp + white - hp_prev) # a one-pole high pass: the snap is bright
+		hp_prev = white
+		var snap := hp * exp(-t * 90.0)
+		ring += TAU * (1180.0 - 260.0 * minf(1.0, t * 20.0)) / RATE
+		var wood := (sin(ring) + 0.4 * sin(ring * 2.71)) * exp(-t * 32.0)
+		thump += TAU * (120.0 + 80.0 * exp(-t * 40.0)) / RATE
+		var low := sin(thump) * exp(-t * 26.0)
+		var attack := minf(1.0, t * 2500.0)
+		var fade := clampf((PARRY_CRACK_LENGTH - t) / 0.02, 0.0, 1.0)
+		var v := (snap * 0.9 + wood * 0.35 + low * 0.55) * attack * fade * 0.32
+		var s16 := int(clampf(v, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
 ## A campfire catching (the place key, CampfireProps): a soft low "whumph" as the kindling
 ## takes, a breath of rushing air and a few dry crackles, about 0.6 s. Warmer and longer than
 ## craft(), quieter than a blow: a small, good moment. Peak about 0.3 full scale.

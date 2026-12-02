@@ -1,0 +1,1 @@
+Request (from gameplay, 2026-12-02): a short shove-out of the forearms on your own parry (s2c_block reason "parry", PR ws/builder/parry) in `AvatarClips`, instead of no arm motion; the crack, hit-stop and the walker's reel already play. *Fun: the parry looks like you threw the grab off, not that it bounced.*

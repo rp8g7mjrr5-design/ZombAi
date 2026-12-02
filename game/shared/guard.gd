@@ -15,11 +15,20 @@ class_name Guard
 ## - Winded (Vitals.is_winded) the arms still come up but take nothing: the fair tell that
 ##   the bar is empty, as Vitals has it.
 ##
-## A state is {} (down) or {"since": seconds it went up}; `since` is for the parry (Combat 2).
+## - **The parry** (Combat 2): a guard raised no more than PARRY_WINDOW before a blow from in
+##   front lands takes the whole blow, costs no stamina, and staggers the attacker
+##   (Gloam.parried) with a hard crack. Raise it early and it is an ordinary block; raise it in
+##   the last instant and it is the moment worth clipping. Winded, there is no parry either.
+##
+## A state is {} (down) or {"since": seconds it went up}.
 
 ## How far off your facing a blow can come from and still land on the guard, in radians
 ## (100 degrees either side: the front and a little round the shoulders).
 const FRONT_ARC := deg_to_rad(100.0)
+## How late a guard can go up before a blow and still parry it, in seconds (Combat 2). A
+## walker's grab winds up for Gloam.GRAB_WINDUP (0.9 s), so the window is the last quarter
+## of the arms-up telegraph.
+const PARRY_WINDOW := 0.25
 ## Share of GameConfig.WALK_SPEED you may move at while guarding (a walk, like Movement.BACK_SPEED).
 const SPEED := 0.38
 ## Why a raise was refused, as the server says it (s2c_block's `blocked` is 0, raised false).
@@ -59,6 +68,15 @@ static func raise(now: float) -> Dictionary:
 
 static func is_up(state: Dictionary) -> bool:
 	return not state.is_empty()
+
+
+## Whether a blow landing at `now` on guard `state` (already known to cover it) is parried:
+## the guard went up no more than PARRY_WINDOW before, and its holder isn't `winded`.
+static func parries(state: Dictionary, now: float, winded: bool) -> bool:
+	if not is_up(state) or winded or not is_finite(now):
+		return false
+	var age := now - float(state.get("since", -INF))
+	return age >= 0.0 and age <= PARRY_WINDOW + 0.0001
 
 
 ## `move` (world x, z, length up to 1) capped to the guard's walk. Applying it twice changes
