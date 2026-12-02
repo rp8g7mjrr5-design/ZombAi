@@ -1,1 +1,0 @@
-- **You hear what you hit with.** Bare knuckles slap, a club knocks deep and round, the stone maul lands with a dry clack of stone, and a spear punches in with a sharp tear. A walker's dead body sounds dull and wet; a deer's hide sounds tight, with the animal thumping under it.

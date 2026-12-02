@@ -2134,3 +2134,81 @@ Not done / watch for
 - Holding left click on open ground and sweeping the reticle onto a node can start a gather
   while the swing is still charging (gather_prompt sees the held click). Harmless, but if it
   shows in play, stop `_click_down` while `_charge_at >= 0`.
+
+## 2026-12-02 — parry
+
+Combat 2, the parry (ws/builder/parry, no protocol bump). Picked as the top gameplay item and
+the digest's "next for the builder": no playtest reports, `main` green, no open PRs, and the
+fight is part of the zombie-survival basic. Fun: a grab read and met in the last instant turns
+the fight; it's the moment worth clipping, and it pays with a free swing.
+
+What shipped
+- `Guard.PARRY_WINDOW` (0.25 s, the last quarter of the walker's 0.9 s arms-up) and
+  `Guard.parries(state, now, winded)`: the guard's `since` (kept for this by #301) is no more
+  than the window before the blow. Winded: no parry, matching "a winded guard takes nothing".
+- `Gloam.PARRY_STAGGER` (1.6 s, longer than GRAB_RECOVER's 1.2 so the parry buys time: a fist
+  haymaker lands in about 0.6 s) and `Gloam.parried(state, id, now)`.
+- Server `_tick_gloam`: a grab that the guard covers and parries skips `hurt` entirely (no
+  health, no stamina), staggers the walker, counts `s.parries` and sends
+  `s2c_block(id, true, whole grab, "parry")` to everyone in view.
+- No protocol bump: s2c_block's arguments are unchanged; "parry" is a new `reason` on a
+  raised-true, blocked > 0 message. A v18 client that doesn't know it just plays the guard
+  knock. Documented on `NetPlay.s2c_block`.
+- Client: `Sfx.parry_crack()` (0.22 s: high-passed snap, a short wooden ring, a low thump; peak
+  about 0.33 full scale), played flat for you and in 3D on anyone else; yours also gets the
+  heavy blow's hit-stop and camera dip (`_feel_blow("heavy")`), no block_hit rock-back. The
+  walker's reel shows from the next s2c_gloam (5 Hz). `_guard_knock` became `_guard_sound`.
+- Tests: `test_gameplay_parry.gd` (the window, the stagger, a late guard parries, an early one
+  only blocks, no parry from behind or winded, the crack's own sound). Bot: `gameplay_gloam`
+  gets a PARRY step after BLOCK: it raises `PARRY_LEAD` (0.14 s) before the windup it saw ends,
+  expects "parry" with the whole grab, no health lost and the walker in "stagger"; up to 3
+  tries for network timing. Local 130 s websocket run: parried on the first try, reel seen.
+
+Calls I made (and why)
+- The window is measured on the server from when the raise arrives, so latency eats into it
+  for real players. 0.25 s on a 0.9 s telegraph felt fair for a first pass; if playtests say
+  it's too tight online, widen to 0.3 rather than predicting on the client.
+- The parry doesn't damage the walker, only staggers it: the free swing is the reward, and
+  you still have to land it.
+- No new animation: the guard holds firm (no rock-back) and the walker's own stagger pose plays.
+  A short shove-out on the arms would read better; left as a client follow-up.
+
+Not done / watch for
+- Only the walker's grab can be parried; Combat 5's sprinter swipe should pass through the same
+  `Guard.parries` check (the "one guard rule for every blow" follow-up).
+- Holding the guard and spamming it (lower, raise) to fish for parries is throttled only by the
+  play gap on raises (`_play_allowed`). If it shows in play, add a short lockout after a lower.
+
+**CI fix (next builder run, 10:07 Central):** the first CI run went red on the ENet smoke, not
+on the parry. One bot opened its knock-down sack in the last moment before its own mid-run
+hang-up: the server gave the things back, but the pack update was cut off by the close, so
+`gameplay_sack` ("pack didn't grow") and `qa_gather_ledger` ("pack changed across the
+reconnect") both failed on the same race. `gameplay_sack` now waits at the sack instead of
+opening it within 4 s of the bot's hang-up (`QUIET_BEFORE_HANGUP`), and the reconnect counts
+the walk as cut short, the same way `QUIET_BEFORE` guards the end of the run. Local 45 s ENet
+bot test passes.
+
+## 2026-12-02 — hit-sounds
+
+**A hit sound per weapon and target** (gameplay backlog, follow-up from #301; builder, 10:07 Central).
+
+Every landed blow of yours used to be one `Sfx.thwack()`. Now `Sfx.hit(weapon, target)` builds
+ten smacks: bare hands, wooden club, stone maul, wooden spear and stone spear, each on a walker
+(`HIT_WALKER`: lower, duller, a little longer) and on a grazer (`HIT_GRAZER`: higher, drier, a
+70 Hz thump of the live body). Shapes live in `Sfx.HIT_SHAPES`; the stone tier adds a dry
+clack (maul) or bright tick (spear), the spears a short high-passed tear at the front.
+
+Tried first: a fixed gain per shape. The noise and the stone clack stacked up to 0.83 full
+scale on the maul against a grazer, far over the 0.35 that `thwack()` keeps. Each sound is now
+normalised so its peak is exactly its shape's gain (0.26 fists to 0.42 maul), which also keeps
+"knuckles are quieter than the maul" true whatever the noise does.
+
+Client: `client.gd` builds each pair once (`_hit_streams`, keyed by `HitSound.key`) and swaps
+it onto the existing `sfx_thwack` player, so `_build_audio()` is untouched (it is the hunk the
+parry PR #303 edits). The weapon is `SwingPrediction.weapon_for(pack)`, the server's own pick.
+Walkers' own thud on going down (`ZombaiFigures._thud`) still uses `thwack()`.
+
+No bot behaviour: bots don't run the client's audio, and the blow landing itself is already
+checked by `gameplay_first_swing` and `gameplay_gloam`; `HitSound.key` is pure and unit tested.
+Not listened to by a human yet: the owner's ear is the real test. Next: other players' blows
+heard on their bodies in 3D (today only your own blow smacks).
