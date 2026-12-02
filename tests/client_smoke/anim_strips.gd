@@ -33,6 +33,7 @@ const CLIPS := {
 	"jump": [1.45, "Jump"],
 	"dodge_back": [0.9, "Dodge back (Space, no keys)"],
 	"dodge_side": [0.9, "Dodge left (Space + A)"],
+	"block": [1.6, "Block (right click held), a grab on it"],
 	"knockdown": [3.2, "Knocked down, getting up"],
 	"sit": [3.4, "Sit, rest, stand"],
 }
@@ -202,6 +203,17 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 			if t >= 0.1 and not state.has("fired"):
 				anim.dodge(PI if clip == "dodge_back" else PI * 0.5)
 				state.fired = true
+		"block":
+			# Raised at 0.1 s, a walker's grab lands on it at 0.8 s, lowered at 1.2 s.
+			if t >= 0.1 and not state.has("fired"):
+				anim.block(true)
+				state.fired = true
+			if t >= 0.8 and not state.has("hit"):
+				anim.block_hit()
+				state.hit = true
+			if t >= 1.2 and not state.has("down"):
+				anim.block(false)
+				state.down = true
 		"knockdown":
 			if t >= 0.15 and not state.has("fired"):
 				anim.knock_down()

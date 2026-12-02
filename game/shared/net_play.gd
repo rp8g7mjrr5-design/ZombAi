@@ -331,3 +331,22 @@ func s2c_dodge(peer_id: int, yaw: float, seconds: float, reason: String) -> void
 @rpc("authority", "call_remote", "reliable")
 func s2c_sack(entries: PackedFloat32Array) -> void:
 	_net().sack_changed.emit(entries)
+
+
+# --- protocol v18: the block (Guard) ---
+
+## Raise (true) or lower (false) your guard: sent when right click goes down and up. The
+## server answers with s2c_block; while you hold the button and the guard is still down
+## (refused "busy" mid-swing), the client asks again every GuardInput.RETRY seconds.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_block(raised: bool) -> void:
+	_net().block_requested.emit(_sender(), raised)
+
+
+## Player `peer_id`'s guard went up or down (to them and to everyone in view), or a blow
+## landed on it: `blocked` is the damage it took off (> 0 only for a blow; raised stays true).
+## A refused raise goes to the raiser alone with raised false, blocked 0 and a reason
+## (Guard.REASONS); `reason` is "" otherwise.
+@rpc("authority", "call_remote", "reliable")
+func s2c_block(peer_id: int, raised: bool, blocked: float, reason: String) -> void:
+	_net().block_changed.emit(peer_id, raised, blocked, reason)

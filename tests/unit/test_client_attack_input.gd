@@ -1,6 +1,7 @@
 extends TestCase
-## The attack keys (AttackInput): left click swings light whenever it isn't gathering, right
-## click always swings heavy (cancelling a gather first), mashing sends one swing per MIN_GAP
+## The attack keys (AttackInput): left click swings whenever it isn't gathering, light on a
+## tap and heavy on a hold (protocol v18; right click blocks now, GuardInput), a heavy still
+## cancels a gather first, nothing swings while the guard is up, mashing sends one swing per MIN_GAP
 ## and none while your own swing plays, and the whoosh lands with the blow. Plus the new
 ## sounds and the controls overlay line.
 
@@ -59,12 +60,33 @@ func test_swing_sounds() -> void:
 		check(peak < 32767 * 0.45, "restrained: under 0.45 full scale")
 
 
-func test_controls_list_the_swing() -> void:
+func test_tap_is_light_hold_is_heavy() -> void:
+	check_eq(AttackInput.charge(10.0, false, 10.08), "light", "a click let go at once: light, on the release")
+	check_eq(AttackInput.charge(10.0, true, 10.1), "", "still held, still deciding")
+	check_eq(AttackInput.charge(10.0, true, 10.0 + AttackInput.HEAVY_HOLD), "heavy", "held long enough: heavy, without waiting for the release")
+	check_eq(AttackInput.charge(10.0, false, 10.0 + AttackInput.HEAVY_HOLD + 0.2), "heavy", "a long hold seen late is still heavy")
+	check(AttackInput.HEAVY_HOLD <= 0.3, "the hold is short: a heavy is not a chore")
+	check(AttackInput.HEAVY_HOLD >= 0.18, "longer than any honest click")
+
+
+func test_no_swing_from_a_guard() -> void:
+	check(AttackInput.decide(true, false, {}, {}, false, false, false, INF, true).is_empty(), "guard up: the click does nothing")
+	check(not AttackInput.decide(true, false, {}, {}, false, false, false, INF, false).is_empty(), "guard down: it swings")
+
+
+func test_controls_list_the_swing_and_block() -> void:
 	ControlsOverlay.install_input()
-	check(InputMap.has_action("click_heavy"), "click_heavy is in the InputMap")
-	check_eq(ControlsOverlay.key_text("click_heavy"), "Right click")
-	var found := false
+	check(InputMap.has_action("click_use"), "click_use is in the InputMap")
+	check(InputMap.has_action("block"), "block is in the InputMap")
+	check_eq(ControlsOverlay.key_text("block"), "Right click")
+	check(not InputMap.has_action("click_heavy"), "no separate heavy button any more")
+	var swing := false
+	var block := false
 	for r in ControlsOverlay.rows():
-		if str(r[1]) == "Swing (light, heavy)":
-			found = true
-	check(found, "F1 lists the swing")
+		if str(r[1]).begins_with("Swing"):
+			swing = true
+		if str(r[1]).begins_with("Block"):
+			block = true
+			check_eq(r[2], ["Right click"], "block on right click")
+	check(swing, "F1 lists the swing")
+	check(block, "F1 lists the block")

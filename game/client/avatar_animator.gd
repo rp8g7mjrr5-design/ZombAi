@@ -51,6 +51,7 @@ const CHEST_KEEP := 0.75 ## share of the legs' turn the spine and chest undo
 const BACK_FROM := 1.9 ## rad off your facing past which a move is a backpedal (about 110 deg)
 const GETUP_BREAK := 1.2 ## m/s: walking off while getting up cuts it short (after GETUP_MIN)
 const GETUP_MIN := 0.45
+const JOLT_EASE := 5.0 ## 1/s: a blow on the guard settles in a fifth of a second
 
 # Footsteps (WalkAnim's interface)
 var footsteps := 0
@@ -66,7 +67,7 @@ var phase := 0.0 ## stride phase 0..1, the left foot strikes at 0
 var clock := 0.0 ## seconds alive, for idle breathing
 var body := "move"
 var body_t := 0.0 ## seconds in the current body state
-var action := "" ## "", "gather", "craft", "swing"
+var action := "" ## "", "gather", "craft", "swing", "block"
 var action_t := 0.0
 var action_weight := 0.0
 var action_args := {}
@@ -88,6 +89,7 @@ var _xfade_len := 0.0
 var _pose := {}
 var _sit_hold := false
 var hold := 0.0 ## seconds a connecting blow still holds the swing (hit_stop)
+var jolt := 0.0 ## 1 when a blow lands on a raised guard, easing to 0 (block_hit)
 var dodge_rel := 0.0 ## the dash's heading against the body's facing, rad (0 ahead, +-PI back)
 
 
@@ -155,6 +157,25 @@ func cancel_swing() -> void:
 	if action == "swing":
 		action = ""
 		hold = 0.0
+
+
+## The guard (protocol v18): up holds the block pose on the upper body until it goes down.
+## It takes over a gather; a swing or a dodge drops it, as they do on the server.
+func block(up: bool) -> void:
+	if up:
+		if body in ["down", "getup", "sit", "stand"] or action == "swing":
+			return
+		if action != "block":
+			action = "block"
+			action_t = 0.0
+	elif action == "block":
+		action = ""
+
+
+## A blow landed on the raised guard: the chest rocks back and the forearms take it.
+func block_hit() -> void:
+	if action == "block":
+		jolt = 1.0
 
 
 func craft() -> void:
@@ -292,6 +313,7 @@ func _body_transitions() -> void:
 
 func _actions(delta: float, ctx: Dictionary) -> void:
 	var node: Dictionary = ctx.get("gather", {})
+	jolt = maxf(jolt - delta * JOLT_EASE, 0.0)
 	if not node.is_empty() and action in ["", "gather"] and body == "move":
 		var st := GatherSwing.style_for(str(node.get("kind", "")))
 		if action == "" or st != gather_style:
@@ -381,6 +403,8 @@ func action_pose() -> Dictionary:
 			return AvatarClips.gather(gather_style, fposmod(action_t / period, 1.0))
 		"craft":
 			return AvatarClips.craft(action_t)
+		"block":
+			return AvatarClips.block(jolt)
 		"swing":
 			var a := action_args
 			return AvatarClips.swing(str(a.kind), action_t, float(a.windup), float(a.active), float(a.recovery))
