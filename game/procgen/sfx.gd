@@ -713,3 +713,74 @@ static func tick() -> AudioStreamWAV:
 ## in the middle, so you hear which way you went without looking.
 static func tick_pitch(delta: int) -> float:
 	return 1.0 + 0.08 * signi(delta)
+
+
+## Your blow landing, per weapon and per target (gameplay backlog, follow-up from #301): the
+## same short smack as thwack() in spirit, but you hear what you hit with and what you hit.
+## - Bare hands: a soft, short slap of knuckles, the quietest.
+## - Club: a low, round wooden knock; the stone maul is lower and heavier with a dry clack of
+##   stone on top, the loudest.
+## - Spear: a thinner, quicker punch with a sharp tear of air at the front; the stone head
+##   adds a bright tick as it bites.
+## - On a walker the body under it is dead and wet: the knock sits lower and the noise is
+##   duller and lasts a little longer. On a grazer it is hide over a live body: a touch
+##   higher, drier, with a deep thump of the animal under it.
+## All between about 0.10 and 0.17 s, peak at most about 0.45 full scale, faded at the end so
+## nothing clicks. `weapon` is a Weapons id (anything else sounds like bare hands); `target`
+## is HIT_WALKER or HIT_GRAZER.
+const HIT_WALKER := "walker"
+const HIT_GRAZER := "grazer"
+const HIT_SHAPES := {
+	# length s, knock Hz, knock drop Hz, knock decay, noise low-pass, noise gain, gain, stone clack Hz, tear
+	"fists": [0.10, 150.0, 60.0, 45.0, 0.16, 1.2, 0.26, 0.0, 0.0],
+	"wooden_club": [0.14, 115.0, 70.0, 30.0, 0.26, 1.6, 0.36, 0.0, 0.0],
+	"stone_maul": [0.17, 92.0, 60.0, 24.0, 0.30, 1.7, 0.42, 1750.0, 0.0],
+	"wooden_spear": [0.11, 185.0, 90.0, 50.0, 0.34, 1.3, 0.32, 0.0, 1.0],
+	"stone_spear": [0.12, 175.0, 90.0, 48.0, 0.38, 1.3, 0.34, 2400.0, 1.0],
+}
+
+
+static func hit(weapon: String, target: String) -> AudioStreamWAV:
+	var w := weapon if HIT_SHAPES.has(weapon) else "fists"
+	var s: Array = HIT_SHAPES[w]
+	var walker := target != HIT_GRAZER
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9300 + HIT_SHAPES.keys().find(w) * 10 + (0 if walker else 1)
+	var length: float = s[0] + (0.02 if walker else 0.0)
+	var pitch := 0.85 if walker else 1.1
+	var lp_k: float = s[4] * (0.7 if walker else 1.0) # a dead, wet body is duller
+	var smack_decay := 70.0 if walker else 95.0
+	var data := PackedByteArray()
+	var lp := 0.0
+	var hp := 0.0
+	var hp_prev := 0.0
+	var phase := 0.0
+	var body_phase := 0.0
+	var samples := PackedFloat32Array()
+	var peak := 0.0
+	for i in int(RATE * length):
+		var t := float(i) / RATE
+		phase += TAU * (float(s[1]) + float(s[2]) * exp(-t * 40.0)) * pitch / RATE
+		var v := sin(phase) * minf(1.0, t * 800.0) * exp(-t * float(s[3])) * 0.7
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += lp_k * (noise - lp)
+		v += lp * float(s[5]) * exp(-t * smack_decay)
+		if float(s[7]) > 0.0: # stone on top: a dry clack
+			v += sin(TAU * float(s[7]) * t) * minf(1.0, t * 3000.0) * exp(-t * 140.0) * 0.35
+		if float(s[8]) > 0.0: # a spear's point: a sharp tear of air at the front
+			hp = 0.55 * (hp + noise - hp_prev)
+			v += hp * float(s[8]) * minf(1.0, t * 2500.0) * exp(-t * 160.0) * 0.5
+		if not walker: # the live animal under the hide
+			body_phase += TAU * 70.0 / RATE
+			v += sin(body_phase) * minf(1.0, t * 600.0) * exp(-t * 30.0) * 0.35
+		hp_prev = noise
+		var fade := clampf((length - t) / 0.015, 0.0, 1.0) # no click at the end
+		samples.append(v * fade)
+		peak = maxf(peak, absf(v * fade))
+	# Each shape peaks at its own gain, whatever the noise did: bare hands quietest, the maul loudest.
+	var scale: float = float(s[6]) / peak if peak > 0.0 else 0.0
+	for v in samples:
+		var s16 := int(clampf(v * scale, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
