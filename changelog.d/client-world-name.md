@@ -1,0 +1,1 @@
+- **Every island has a name.** The top-left of your screen, the M map and the time dial now say where you really are. Ashgrove is still Ashgrove; each generated island gets an old sea-side name of its own from its seed (and a new one with every wipe), and new arrivals are welcomed by it.

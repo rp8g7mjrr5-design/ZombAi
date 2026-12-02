@@ -119,6 +119,7 @@ static var _size: float = ASHGROVE_SIZE
 static var _gen: int = ASHGROVE
 static var _L: Dictionary = {} ## the kingdom's layout, built on first use
 static var _building := false
+static var _name := "" ## world_name(), worked out on first use
 
 
 # ---------------------------------------------------------------------------------------
@@ -139,6 +140,7 @@ static func configure(seed: int, size_m: float, gen_version: int) -> void:
 		_seed = seed
 		_size = clampf(size_m, KINGDOM_SIZE_MIN, KINGDOM_SIZE_MAX)
 	_L = {}
+	_name = ""
 
 
 ## Back to the default: today's Ashgrove.
@@ -202,6 +204,38 @@ static func size_m() -> float:
 ## The playable world is a square from -half_size() to +half_size() metres.
 static func half_size() -> float:
 	return _size * 0.5
+
+
+## The world's name, the first thing the HUD reads out (client backlog, follow-up from #246).
+## Ashgrove is Ashgrove. A generated world is named from its seed, an old English sort of
+## place name (an island gets a sea-side ending: "Saltholm", "Wrenness"), so server and
+## client agree with nothing sent, and every wipe's new island has a name of its own.
+## Pure: it reads only the config, never the layout, so it costs nothing and never shifts
+## a world's land. Changing the lists renames worlds, so add new endings in a new list.
+const NAME_HEADS := ["Brack", "Cran", "Dun", "Ell", "Fen", "Gull", "Hare", "Holt", "Kel", "Lin",
+	"Mar", "Orr", "Rook", "Salt", "Sker", "Stan", "Thorn", "Wad", "Wren", "Yar"]
+const NAME_ISLAND_TAILS := ["holm", "ey", "ness", "sey", "wick", "by", "stack", "mouth"]
+const NAME_KINGDOM_TAILS := ["ford", "stead", "ley", "dale", "wick", "by", "ham", "thorpe"]
+
+
+static func world_name() -> String:
+	if _name == "": # the HUD asks every frame: name the world once per configure()
+		_name = name_for(config())
+	return _name
+
+
+static func name_for(cfg: Dictionary) -> String:
+	var gen := int(cfg.get("gen_version", ASHGROVE))
+	if gen <= ASHGROVE:
+		return "Ashgrove"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(cfg.get("seed", 0)) * 4099 + 71
+	var head: String = NAME_HEADS[rng.randi_range(0, NAME_HEADS.size() - 1)]
+	var tails: Array = NAME_ISLAND_TAILS if gen >= ISLAND else NAME_KINGDOM_TAILS
+	var tail: String = tails[rng.randi_range(0, tails.size() - 1)]
+	if head.right(1) == tail.left(1): # "Hare" + "ey": one e, not two
+		tail = tail.substr(1)
+	return head + tail
 
 
 # ---------------------------------------------------------------------------------------

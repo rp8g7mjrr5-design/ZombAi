@@ -679,7 +679,7 @@ func _process(delta: float) -> void:
 		_update_drink(me.position)
 		_update_place(delta, me.position)
 		_follow_fires(delta, me.position)
-		hud_label.text = "Ashgrove  ·  %d online  ·  %.0f, %.0f" % [avatars.size(), me.position.x, me.position.z]
+		hud_label.text = "%s  ·  %d online  ·  %.0f, %.0f" % [WorldGen.world_name(), avatars.size(), me.position.x, me.position.z]
 
 
 ## The "[E] Chop Ember Ash" prompt: press or hold E near a node to start a timed gather on
@@ -1685,7 +1685,7 @@ func _build_ui() -> void:
 	margin.add_child(box)
 
 	var title := Label.new()
-	title.text = "ZombAi · Ashgrove"
+	title.text = "ZombAi" # the world is named once you are in it (the server says which)
 	HudStyle.title(title, 30)
 	box.add_child(title)
 	var sub := Label.new()

@@ -838,7 +838,7 @@ func _on_login(id: int, protocol: int, username: String, password: String) -> vo
 	s.vitals = Vitals.full() # not saved: every login starts at full health
 	s.vitals_shown = Vitals.shown(s.vitals)
 	came_ashore(id) # a quiet first minute where you wash up (Gloam.in_grace)
-	_send(id, "s2c_login_result", [true, "Welcome to Ashgrove, %s!" % ch.name if is_new else "Welcome back, %s." % ch.name, id, ch])
+	_send(id, "s2c_login_result", [true, "Welcome to %s, %s!" % [WorldGen.world_name(), ch.name] if is_new else "Welcome back, %s." % ch.name, id, ch])
 	_send(id, "s2c_world", [WorldGen.config()]) # v9: build this world before anything in it
 	_send(id, "s2c_world_time", [world_seconds()])
 	_send_vitals(id) # the bar starts right, before anything changes it

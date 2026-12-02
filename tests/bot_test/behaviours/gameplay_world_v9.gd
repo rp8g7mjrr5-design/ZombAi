@@ -3,7 +3,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##
 ## - Every login must be followed within WORLD_TIMEOUT by s2c_world: a {seed, size_m,
 ##   gen_version} config that WorldGen.apply takes as is (applying it and reading it back gives
-##   the same config), as the client will do before building terrain.
+##   the same config), as the client will do before building terrain, and names a world
+##   (WorldGen.world_name, the HUD's first word): Ashgrove on Ashgrove, else one plain word.
 ## - Every s2c_campfires must be whole fires (5 floats each, ids > 0, a fire's time left never
 ##   above Campfires.burn_seconds()). The bot that kindles one (gameplay_campfires, *_5) must
 ##   hear its fire in an s2c_campfires; everyone else hears it too, so it is counted on all.
@@ -25,6 +26,7 @@ var worlds := 0
 var fire_lists := 0
 var place_results := 0
 var place_reason := ""
+var world_name := ""
 
 
 func setup(net: Node) -> void:
@@ -53,6 +55,13 @@ func _on_world(config: Dictionary) -> void:
 	if int(back.seed) != int(config.seed) or int(back.gen_version) != int(config.gen_version) \
 			or absf(float(back.size_m) - float(config.size_m)) > 0.01:
 		fail("s2c_world %s does not survive WorldGen.apply (read back %s)" % [config, back])
+		return
+	# The HUD's first word is the world's name, worked out from the config alone (client
+	# backlog, follow-up from #246): a real word, the same every time, Ashgrove on Ashgrove.
+	world_name = WorldGen.world_name()
+	if world_name != WorldGen.name_for(config) or not WorldGen.name_for(config).is_valid_identifier() \
+			or (int(config.gen_version) == WorldGen.ASHGROVE) != (world_name == "Ashgrove"):
+		fail("odd world name '%s' for %s" % [world_name, config])
 
 
 func _on_fires(entries: PackedFloat32Array) -> void:
@@ -104,6 +113,7 @@ func on_finish() -> void:
 	stat("fires_seen", _fires_seen.size())
 	stat("place_results", place_results)
 	stat("place_reason", place_reason)
+	stat("world_name", world_name)
 	if worlds < _logins:
 		fail("%d logins but %d s2c_world" % [_logins, worlds])
 	for b in bot.behaviours:

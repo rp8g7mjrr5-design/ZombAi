@@ -153,11 +153,7 @@ static func scale_metres(m_per_px: float, max_px: float) -> float:
 
 ## The map's title.
 static func title_text() -> String:
-	if WorldGen.is_island():
-		return "The Island"
-	if WorldGen.is_kingdom():
-		return "The Kingdom"
-	return "Ashgrove"
+	return WorldGen.world_name()
 
 
 func setup(theme_res: Theme) -> void:
