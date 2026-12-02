@@ -1,1 +1,0 @@
-- **Roadside shrines are worth the detour.** The island's two Quiet roadside shrines now stand as old stone wayside shrines, some leaning and some with their roof in the grass. Search the alms box at the foot, the pilgrim who never got up from the kneeling bench, and the sack that fell off a handcart behind it.

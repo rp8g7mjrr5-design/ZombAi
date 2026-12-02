@@ -1,1 +1,0 @@
-- **Your kit is in your hand.** The club or spear you made rides in your hand on the beach, the axe comes out when you chop and the pickaxe when you mine, and you see what your friends swing and chop with too.
