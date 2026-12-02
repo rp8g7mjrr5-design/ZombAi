@@ -6,7 +6,7 @@ at the owner's request) changes these numbers.
 
 | Setting | Value |
 |---|---|
-| Max PRs opened by the builder per week | 21 (3 runs a day) |
+| Max PRs opened by the builder per week | 35 (5 runs a day; raised from 21 by the owner on 2026-12-01, who had usage to spare) |
 | Budget week starts | Wednesday (when the owner's plan usage resets) |
 | Integrator | once a day, and only when something changed (cheap exit) |
 

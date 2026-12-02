@@ -131,7 +131,7 @@ America/Chicago:
 
 | Session | Runs at | Model |
 |---|---|---|
-| builder | 3 times a day: 07:07, 13:07, 21:07 | the strongest model |
+| builder | 5 times a day: 07:07, 11:07, 14:07, 17:07, 21:07 (Central) | the strongest model |
 | integrator | daily at 04:56 | a cheaper model (upkeep, no game code) |
 | weekly review | Fridays at 11:42 | a cheaper model |
 
