@@ -7,6 +7,9 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 ### The fight
 - **The Zombai's grab is real now.** When a walker raises its arms, bare fists won't stop it: step back out of reach, or hit it with something you made. Any crafted club, spear or maul still breaks the grab with a heavy blow, so your first weapon really earns its place.
 - **Dodge with Space.** See the arms come up too late? Tap Space to dash a few steps the way you're moving (or straight back), and the grab closes on air. It costs a chunk of stamina and cuts your own swing short, so it's a way out you earn, not a free pass.
+- **Space dodges the instant you press it.** You dash clear on the same frame, no waiting on the server, and your traveller drops low and skims out of the way instead of sliding upright. Hold a direction to dodge that way, or tap Space alone to step straight back out of a grab.
+- **You can see a friend dodge.** Anyone near you ducks and dashes with the same motion, so a fight with two of you reads at a glance.
+- Too winded to dodge? The stamina bar flashes, and you stay put.
 - **Going down costs something.** When a Zombai knocks you down, half of your two biggest stacks fall into a sack where you went down. Your tools and weapons never do. You come to a short walk away (on a nearby beach if there is one); walk back, stand at the sack and press E to take your things back. Only you can see or open it, and it waits for you through logouts and restarts.
 - **Fights pay.** A Zombai you put down sometimes leaves a scrap of cloth in your pack, and the first one you beat each time you play always does.
 - **The cloth bandage.** Fold a scrap of cloth with a twist of fibre for a bandage that heals twice as much. H puts it on when you're badly hurt and saves it for when you need it. No walkers handy? Weave cloth from 5 plant fibre at a workbench.
