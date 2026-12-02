@@ -2,6 +2,14 @@ class_name Transport
 ## Builds the MultiplayerPeer. ENet (UDP) is the default. WebSocket (TCP) carries the same
 ## high-level multiplayer API and is used where UDP is not available (see devlog week 00).
 
+## A WebSocket client's inbound room, in bytes, and how many packets may wait in it. Godot's
+## default (64 KiB) fills when a client misses a few frames (a loading hitch, a busy machine)
+## while the server streams the world, and every packet after that is dropped ("Buffer payload
+## full! Dropping data."), which is a desync. One client holds one buffer, so 4 MiB is cheap.
+## The server keeps the defaults: what clients send it is small, and it holds one per player.
+const WS_CLIENT_INBOUND_BYTES := 1 << 22
+const WS_CLIENT_MAX_QUEUED_PACKETS := 16384
+
 
 static func create_server(kind: String, port: int) -> Array:
 	if kind == "websocket":
@@ -16,6 +24,8 @@ static func create_server(kind: String, port: int) -> Array:
 static func create_client(kind: String, host: String, port: int) -> Array:
 	if kind == "websocket":
 		var ws := WebSocketMultiplayerPeer.new()
+		ws.inbound_buffer_size = WS_CLIENT_INBOUND_BYTES
+		ws.max_queued_packets = WS_CLIENT_MAX_QUEUED_PACKETS
 		var scheme := "ws://"
 		var err := ws.create_client("%s%s:%d" % [scheme, host, port])
 		return [ws, err]
