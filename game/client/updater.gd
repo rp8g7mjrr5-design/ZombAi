@@ -371,7 +371,7 @@ func _build_ui() -> void:
 	center.add_child(box)
 
 	_title = Label.new()
-	_title.text = "ZombAi · Ashgrove"
+	_title.text = "ZombAi"
 	_title.add_theme_font_size_override("font_size", 30)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_title)

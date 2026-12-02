@@ -11,7 +11,7 @@ class_name ChatCommands
 
 ## /gather is not listed (owner direction "How gathering feels"): players press E at a node
 ## since protocol v3; /gather stays as a hidden debug and bot command.
-const HELP := "Commands: /bag (what you carry), /time (time of day in Ashgrove), /who (who is online), /help."
+const HELP := "Commands: /bag (what you carry), /time (time of day), /who (who is online), /help."
 const GATHER_NAMES := ["gather", "g", "harvest", "chop", "mine"]
 const CRAFT_NAMES := ["craft", "make", "build", "recipes"]
 ## The retired timed-gather dev command. It no longer runs ("Unknown command"), but the

@@ -232,7 +232,7 @@ static func hint(state: Dictionary, player_pos: Vector3, now: float, world_secon
 		var off: Vector3 = n.pos - player_pos
 		var dist := roundi(Vector2(off.x, off.z).length())
 		return "The nearest %s is %d m to the %s." % [str(info.label).to_lower(), dist, direction_name(off)]
-	return "Nothing to gather nearby; try another part of Ashgrove."
+	return "Nothing to gather nearby; try another part of %s." % WorldGen.world_name()
 
 
 ## Turns a "/gather" argument into a node kind: "" for any, or a key of ResourceNodes.KINDS,

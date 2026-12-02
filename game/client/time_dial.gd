@@ -98,7 +98,7 @@ static func tooltip_text_at(world_seconds: float) -> String:
 		"Day %d, %02d:%02d" % [WorldClock.day_number(world_seconds), hh, mm],
 		"%s %s" % [PHASE_NAMES.get(next1, next1), until_text(first)],
 		"Then %s %s" % [String(PHASE_NAMES.get(next2, next2)).to_lower(), until_text(second)],
-		"A day in Ashgrove lasts %d minutes" % int(round(WorldClock.DAY_SECONDS / 60.0)),
+		"A day in %s lasts %d minutes" % [WorldGen.world_name(), int(round(WorldClock.DAY_SECONDS / 60.0))],
 	])
 	return "\n".join(lines)
 
