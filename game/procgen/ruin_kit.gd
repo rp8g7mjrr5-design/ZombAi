@@ -1,7 +1,8 @@
 class_name RuinKit
-## The medieval ruin kit and the burned farmstead (Basics 4, grade 1): weathered stone walls and
-## rubble, charred and weathered timber frames, collapsed thatch, a well, a fence, a cart wreck,
-## and the loot you can search (a crate, a chest, a sack, a body under a cloak).
+## The medieval ruin kit, the burned farmstead and the roadside shrine (Basics 4, grade 1):
+## weathered stone walls and rubble, charred and weathered timber frames, collapsed thatch, a
+## well, a fence, a cart wreck, a wayside shrine and its kneeling bench, and the loot you can
+## search (a crate, a chest, a sack, a body under a cloak).
 ##
 ## Built from `RuinLayout.plan()` alone, so every island lays its farmsteads out differently
 ## and gameplay's loot spots sit exactly on the crate, chest, sack and body drawn here.
@@ -20,6 +21,7 @@ const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
+const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
 # Colours: muted naturals from palette.gd (art bible section 2), all under 0.45 saturation.
 # Static vars because they are worked out from Palette, which a const can't call.
@@ -39,6 +41,9 @@ static var SACK := Palette.BEDROLL ## hessian sacking
 static var CLOAK := Palette.COAT ## the cloak over the body: dark oiled wool
 static var BOOT := Palette.LEATHER_DARK
 static var ROPE := Palette.FIBRE
+static var CLAY := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.3) ## unglazed offering pots
+static var WAX := Palette.LINEN.darkened(0.25) ## old candle stubs, long burned out (no glow)
+static var MOSS := Palette.MOSS ## moss on the shrine's damp lower step
 
 
 ## Every part of one ruin in world space: Array of {name, layer, xform, color, far}.
@@ -54,6 +59,8 @@ static func parts(r: Dictionary) -> Array:
 			"cart": _cart(out, r, piece)
 			"fence": _fence(out, r, piece)
 			"rubble": _rubble(out, r, piece)
+			"shrine": _shrine(out, r, piece)
+			"bench": _bench(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -333,6 +340,68 @@ static func _fence(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			# The rail that came down with the missing post.
 			put.call("fence_rail", "RuinWood", (p.pos as Vector2) + Vector2(0.3, 0.3), rng.randf() * TAU, Vector3(0.0, 0.05, 0.0),
 				Vector3(0.07, 0.1, 2.2), OLD_PLANK.darkened(0.08))
+
+
+## The wayside shrine: a two-step stone plinth, a pillar, a niche under a little gabled stone
+## roof (about 3.6 m, the shrine's landmark, drawn far), offering pots and burned-out candles on
+## the step. The pillar leans by `lean` from its foot; a `roof_fallen` shrine's roof lies in the
+## grass beside it.
+static func _shrine(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var lean: float = piece.get("lean", 0.0)
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	# A leaning part: rotated about the pillar's foot, so the pillar, niche and roof lean as one.
+	var leaning := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		var up := local.y - SHRINE_PILLAR_BASE
+		var moved := Vector3(local.x + sin(lean) * up, SHRINE_PILLAR_BASE + cos(lean) * up, local.z)
+		_put(out, r, o, rot, n, layer, moved, sz, c, Basis(Vector3.BACK, -lean) * tilt, far)
+	put.call("shrine_step", "RuinStone", Vector3(0.0, 0.17, 0.0), Vector3(1.6, 0.34, 1.6), STONE_DARK)
+	put.call("shrine_moss", "RuinStone", Vector3(rng.randf_range(-0.3, 0.3), 0.345, 0.62), Vector3(0.7, 0.02, 0.3), MOSS)
+	put.call("shrine_step", "RuinStone", Vector3(0.0, 0.49, 0.0), Vector3(1.15, 0.3, 1.15), STONE.darkened(0.05))
+	leaning.call("shrine_pillar", "RuinStone", Vector3(0.0, 1.74, 0.0), Vector3(0.42, 2.2, 0.42), STONE, Basis.IDENTITY, true)
+	leaning.call("shrine_niche", "RuinStone", Vector3(0.0, 3.17, 0.0), Vector3(0.72, 0.66, 0.56), STONE.lightened(0.03), Basis.IDENTITY, true)
+	leaning.call("shrine_recess", "RuinStone", Vector3(0.0, 3.15, 0.27), Vector3(0.44, 0.42, 0.04), STONE_SOOT)
+	var roof_far := not bool(piece.get("roof_fallen", false))
+	for sx in [-1.0, 1.0]:
+		if roof_far:
+			leaning.call("shrine_roof", "RuinStone", Vector3(sx * 0.21, 3.62, 0.0), Vector3(0.52, 0.08, 0.82), STONE_DARK,
+				Basis(Vector3.BACK, -sx * 0.62), true)
+		else:
+			# Slid off and broken in the grass at the shrine's side.
+			put.call("shrine_roof", "RuinStone", Vector3(sx * 0.35 + 1.25, 0.05, rng.randf_range(-0.4, 0.4)), Vector3(0.52, 0.08, 0.82),
+				STONE_DARK.darkened(0.05), Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)) * Basis(Vector3.BACK, rng.randf_range(-0.15, 0.15)))
+	# Offerings on the upper step: clay pots (one knocked over) and candle stubs, cold.
+	for i in 3:
+		var at := Vector3((float(i) - 1.0) * 0.38 + rng.randf_range(-0.05, 0.05), 0.0, rng.randf_range(0.38, 0.47))
+		if i == 2:
+			put.call("offering_pot", "RuinRound", at + Vector3(0.0, 0.72, 0.0), Vector3(0.16, 0.2, 0.16), CLAY.darkened(0.08), Basis(Vector3.FORWARD, PI * 0.5))
+		else:
+			put.call("offering_pot", "RuinRound", at + Vector3(0.0, 0.75, 0.0), Vector3(0.16, 0.2, 0.16), CLAY.darkened(rng.randf_range(0.0, 0.1)))
+	for i in rng.randi_range(2, 4):
+		var h := rng.randf_range(0.04, 0.1)
+		var x := rng.randf_range(0.2, 0.5) * (-1.0 if i % 2 == 0 else 1.0)
+		put.call("candle", "RuinRound", Vector3(x, 0.64 + h * 0.5, rng.randf_range(0.24, 0.3)), Vector3(0.05, h, 0.05), WAX)
+
+
+## The kneeling bench in front of the shrine: a plank on two blocks, sometimes knocked over.
+static func _bench(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var wood := OLD_PLANK.darkened(rng.randf_range(0.0, 0.1))
+	if bool(piece.get("toppled", false)):
+		put.call("bench_seat", "RuinWood", Vector3(0.0, 0.17, 0.05), Vector3(1.4, 0.07, 0.32), wood, Basis(Vector3.RIGHT, 1.45))
+		for sx in [-1.0, 1.0]:
+			put.call("bench_leg", "RuinWood", Vector3(sx * 0.55, 0.07, -0.18), Vector3(0.12, 0.28, 0.3), OLD_TIMBER, Basis(Vector3.RIGHT, PI * 0.5))
+	else:
+		put.call("bench_seat", "RuinWood", Vector3(0.0, 0.31, 0.0), Vector3(1.4, 0.07, 0.32), wood)
+		for sx in [-1.0, 1.0]:
+			put.call("bench_leg", "RuinWood", Vector3(sx * 0.55, 0.14, 0.0), Vector3(0.12, 0.28, 0.3), OLD_TIMBER)
 
 
 ## Stones fallen from the house walls.

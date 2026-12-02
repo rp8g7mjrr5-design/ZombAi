@@ -99,7 +99,8 @@ func test_build_makes_a_node_per_farmstead_with_ranges() -> void:
 	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND)
 	var root := RuinKit.build()
 	check_eq(str(root.name), RuinKit.NODE_NAME)
-	check_eq(root.get_child_count(), _farmsteads().size(), "one node per farmstead")
+	var planned := Ruins.all().filter(func(r): return RuinLayout.has_plan(str(r.kind)))
+	check_eq(root.get_child_count(), planned.size(), "one node per set piece (farmsteads and shrines)")
 	var ruin := root.get_child(0)
 	var far := 0
 	for c in ruin.get_children():

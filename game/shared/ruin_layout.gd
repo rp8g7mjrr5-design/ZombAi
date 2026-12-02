@@ -8,16 +8,18 @@ class_name RuinLayout
 ##
 ## A plan is {pieces: Array, loot: Array}. Positions are local metres on the pad (x, z) before
 ## the site's `rot`; `to_world()` turns them into ground points.
-##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble", pos: Vector2, rot: float,
+##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble"|"shrine"|"bench", pos: Vector2, rot: float,
 ##           size: Vector2 (house, barn), seed: int, ...piece-specific}
 ##   loot:  {kind: "crate"|"chest"|"sack"|"body", pos: Vector2, rot: float}
 ##
-## Only the burned farmstead (grade 1) has a plan so far; other kinds return an empty plan.
+## The burned farmstead and the roadside shrine (both grade 1) have plans so far; other kinds
+## return an empty plan.
 ## Pure and deterministic: safe on the server, in bots and in unit tests.
 
-const KINDS := ["burned_farmstead"] ## ruin kinds with a set piece
+const KINDS := ["burned_farmstead", "roadside_shrine"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
+const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
 
 
 ## True if `kind` has a set piece.
@@ -30,6 +32,8 @@ static func plan(r: Dictionary) -> Dictionary:
 	match str(r.get("kind", "")):
 		"burned_farmstead":
 			return farmstead(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"roadside_shrine":
+			return shrine(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 	return {"pieces": [], "loot": []}
 
 
@@ -133,6 +137,54 @@ static func farmstead(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 		var d := Vector2(absf(cos(a)) * house_size.x, absf(sin(a)) * house_size.y).length() * 0.5 + rng.randf_range(0.3, 2.2)
 		stones.append({"pos": house_pos + Vector2.from_angle(a) * d, "size": rng.randf_range(0.3, 0.7), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": house_pos, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## The roadside shrine: a small stone wayside shrine (a stepped plinth, a pillar, a niche under
+## a little stone roof, about 3.6 m tall) where travellers stopped on the king's road. An alms
+## box at its foot, a kneeling bench in front with a pilgrim who never got up, and a handcart
+## behind it that lost a sack. Per seed the shrine leans a little or a lot, sometimes its roof
+## has fallen into the grass, and the bench, the pilgrim and the cart move round it.
+static func shrine(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = layout_seed if layout_seed != 0 else hash(Vector2i(int(site_pos.x), int(site_pos.z)))
+	var pieces: Array = []
+	var loot: Array = []
+
+	# The shrine near the middle of the pad, its front (+z) toward the road side.
+	var rot := rng.randf() * TAU
+	var pos := Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.6, 0.6))
+	var lean := rng.randf_range(0.02, 0.09) * (-1.0 if rng.randf() < 0.5 else 1.0)
+	var roof_fallen := rng.randf() < 0.3
+	pieces.append({"piece": "shrine", "pos": pos, "rot": rot, "lean": lean, "roof_fallen": roof_fallen, "seed": rng.randi()})
+	# The alms box at the plinth's front: the reason to stop.
+	loot.append({"kind": "chest", "pos": pos + _house_side(Vector2(rng.randf_range(-0.25, 0.25), 1.3), rot),
+		"rot": rot + rng.randf_range(-0.2, 0.2)})
+
+	# The kneeling bench in front, a little askew, and the pilgrim beside it.
+	var bench_rot := rot + rng.randf_range(-0.35, 0.35)
+	var bench_pos := pos + _house_side(Vector2(rng.randf_range(-0.3, 0.3), 2.9), rot)
+	pieces.append({"piece": "bench", "pos": bench_pos, "rot": bench_rot, "toppled": rng.randf() < 0.35, "seed": rng.randi()})
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	loot.append({"kind": "body", "pos": pos + _house_side(Vector2(side * rng.randf_range(1.9, 2.2), rng.randf_range(2.6, 3.2)), rot),
+		"rot": rot + side * rng.randf_range(0.9, 1.4)})
+
+	# The handcart behind the shrine, and the sack it lost.
+	var front := _house_side(Vector2(0.0, 1.0), rot)
+	var a_cart := front.angle() + PI + rng.randf_range(-1.0, 1.0)
+	var cart_pos := pos + Vector2.from_angle(a_cart) * rng.randf_range(4.3, 4.7)
+	var cart_rot := rng.randf() * TAU
+	pieces.append({"piece": "cart", "pos": cart_pos, "rot": cart_rot, "seed": rng.randi()})
+	# The sack falls on the far side of the cart from the shrine.
+	var away := (cart_pos - pos).normalized()
+	loot.append({"kind": "sack", "pos": cart_pos + away * 1.3 + away.orthogonal() * rng.randf_range(-0.4, 0.4), "rot": rng.randf() * TAU})
+
+	# Stones knocked off the plinth.
+	var stones: Array = []
+	for i in rng.randi_range(4, 6):
+		var a := rng.randf() * TAU
+		stones.append({"pos": pos + Vector2.from_angle(a) * rng.randf_range(1.2, 2.0), "size": rng.randf_range(0.25, 0.45), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": pos, "rot": 0.0, "stones": stones, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
 
 
