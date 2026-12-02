@@ -1,1 +1,0 @@
-- **Woodcutter's huts** now stand in the island's clearings: a log hut with a stone chimney you can spot over the trees, a chopping block out front, a woodpile against the wall and the stumps of the trees he felled. Step inside for his tool crate, and check the woodcutter and the sack behind the woodpile.
