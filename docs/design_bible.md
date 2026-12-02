@@ -296,14 +296,17 @@ shouldn't be able to run backwards." So:
 - **Clean motion:** feet hold the ground, strides run the way you travel, every state change
   blends, and nothing plays twice or snaps.
 
-### 11. A grounded survival kit: no magic, wood then stone (owner direction, 2026-11-26)
+### 11. A grounded survival kit: a little magic, wood then stone (owner direction, 2026-11-26; magic eased 2026-12-02)
 The owner, looking at the ember lantern, ember axe and ember pickaxe recipes: "lets remove these
 and go for basic zombie survival tools ... Wooden pic and axe first. then stone. maybe a wooden
 club ... We dont need magic or anything. Were looking for a full zombie survival. Bandages and
 other things like that." ("Lets copy minecraft" is read as the tier idea only: wood, then stone,
 then later metal. Never its names, recipes grid, blocks or look; "Inspired by, never copied".) So:
-- **No magic.** No ember tools, glowing sap, enchanted or "imbued" anything. Fire is the only
-  thing that glows. Items that were magic are retired and converted in saves (ember axe to a stone
+- **A little magic is fine** (owner, 2026-12-02: "A little bit of magic is fine"). The world
+  stays grounded and survival comes first, but a light touch of the kingdom's old ember is
+  allowed: the faint ember veins and night glow on resource nodes stay, and the vision's potions
+  and scrolls are welcome. Still no magic tools, enchanting or spells you learn; the ember tools
+  stay retired. (Was "No magic. Fire is the only thing that glows", 2026-11-26.) Items that were magic are retired and converted in saves (ember axe to a stone
   axe, ember pickaxe to a stone pickaxe, ember lantern to 3 torches, heartwood to ash wood,
   veinstone to stone, ember sap to plant fibre), so nobody loses what they earned.
 - **Tools come in tiers you can see.** Bare hands fell wood slowly and cannot break rock. A
@@ -415,6 +418,7 @@ The goal is survival, with no story endgame (owner, 2026-11-24).
 - Database changes are add-only migrations. Every stored field has a default in `CharacterData` so old saves always load.
 
 ## Revision history
+- **Week 02 (2026-12-02, a little magic):** The owner: "A little bit of magic is fine." Direction 11's "No magic, only fire glows" eases to a light touch: the ember glow on resource nodes stays (the world backlog's "No magic on the nodes" item is dropped), potions and scrolls from the vision stay welcome, and the grounded wood-then-stone tools and retired ember tools are unchanged.
 - **Week 01 (2026-11-30, combat plan):** The owner: "We also have to think about how combat should work", then took every recommended pick ("ok"). `docs/research/combat_plan.md` sets it: hold left click for heavy and hold right click to block, a generous 0.25 s parry that staggers, a four-slot hand bar (you fight with what you hold, tools hit weaker; direction 11's "you swing the best one you carry" changes to match), weapons and tools that wear and are repaired at the bench, the sprinter next (brute with base building milestone 2), difficulty that scales only the Zombai, a short bow in combat milestone 2 (ahead of Phase 4, for hunting), and PvP unchanged. The block that already existed as a rule gets an input first. The vision and roadmap Phase 2 link to it.
 - **Week 01 (2026-11-30, realistic characters):** The owner asked "how realistic you can make our characters", saw the experiment (a full-detail traveller and Zombai in the meadow, about 900k triangles each, with an honest cost note that called it a poor fit), and said "Lets rock with this it looks good and fun", then picked "Realistic, slimmed to run well" over keeping the carved figures. Direction 7's character line now reads realistic, slimmed: `RealBody` sculpts each look in code at about 17k to 25k triangles near and about 4k far, on one shared shader with a material per set of dyes, built on a background thread; the carved figure stays as the far LOD past 32 m and the stand-in while a body builds. The world keeps its painted low-poly look; the art bible's "a look of our own that is cheap to draw" holds through the LODs and the render budget. Art bible section 3 is rewritten.
 - **Week 01 (2026-11-29, base building plan):** The owner: "I want to start thinking about base building as well", then approved the plan ("I like it"). `docs/research/base_building_plan.md` sets it: a hammer and build mode, timber pieces on a 3 m grid set by the first foundation with legs on slopes, props placed free, building within 20 m of your bench until the claim marker comes, Zombai that bash the piece in their way (no pathfinding), no upkeep but a 14-day abandoned claim crumbles, 400 pieces per claim to start, wipes clear bases. Movement solids and a world-level structures table come first. The vision and roadmap Phase 3 link to it.
