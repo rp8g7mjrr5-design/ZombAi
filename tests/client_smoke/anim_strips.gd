@@ -31,6 +31,8 @@ const CLIPS := {
 	"swing_heavy": [1.35, "Heavy swing (haymaker)"],
 	"swing_run": [1.2, "Jab while running"],
 	"jump": [1.45, "Jump"],
+	"dodge_back": [0.9, "Dodge back (Space, no keys)"],
+	"dodge_side": [0.9, "Dodge left (Space + A)"],
 	"knockdown": [3.2, "Knocked down, getting up"],
 	"sit": [3.4, "Sit, rest, stand"],
 }
@@ -156,6 +158,10 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 		"strafe": # holding D
 			v = GameConfig.WALK_SPEED * Movement.SIDE_SPEED
 			dir = Vector3(-1, 0, 0)
+		"dodge_back", "dodge_side": # the dash (Dodge): DISTANCE in DASH_SECONDS from t = 0.1
+			if t >= 0.1 and t < 0.1 + Dodge.DASH_SECONDS:
+				v = Dodge.DISTANCE / Dodge.DASH_SECONDS
+			dir = Vector3(0, 0, -1) if clip == "dodge_back" else Vector3(1, 0, 0)
 	var ctx := {}
 	match clip:
 		"chop":
@@ -192,6 +198,10 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 				var g := 15.0
 				ctx.height = maxf(vy0 * ta - 0.5 * g * ta * ta, 0.0)
 				v = 2.0
+		"dodge_back", "dodge_side":
+			if t >= 0.1 and not state.has("fired"):
+				anim.dodge(PI if clip == "dodge_back" else PI * 0.5)
+				state.fired = true
 		"knockdown":
 			if t >= 0.15 and not state.has("fired"):
 				anim.knock_down()

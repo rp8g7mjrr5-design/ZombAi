@@ -12,6 +12,7 @@ extends RefCounted
 ##     takeoff   the dip before a jump leaves the ground
 ##     air       off the ground (height above the turf > AIR_HEIGHT)
 ##     land      soaking up the landing
+##     dodge     the dash out of a grab (AvatarClips.dodge), then straight back to move
 ##     down      knocked down: the fall, then lying there
 ##     getup     getting back up
 ##     sit       sitting down, sitting, then standing up again (stand)
@@ -24,7 +25,7 @@ extends RefCounted
 ## Usage, every frame:
 ##   anim.step(delta, {pos, yaw, gather = {kind, pos} or {}, height = metres above the turf})
 ##   anim.apply(skeleton)
-## and on events: anim.jump(), anim.swing(kind, windup, active, recovery), anim.craft(),
+## and on events: anim.jump(), anim.dodge(rel), anim.swing(kind, windup, active, recovery), anim.craft(),
 ## anim.knock_down(), anim.get_up(), anim.sit(), anim.stand().
 ##
 ## Footsteps keep WalkAnim's interface (stepped, foot, footsteps), so Footsteps plays in time
@@ -39,7 +40,7 @@ const ACTION_IN := 12.0 ## 1/s
 const ACTION_OUT := 6.0 ## 1/s
 const TURN_RATE := 9.0 ## 1/s, the body turning to face the node being gathered
 const MIN_FACE_DIST := 0.15
-const XFADE := {"move": 0.25, "takeoff": 0.08, "air": 0.12, "land": 0.06, "down": 0.08, "getup": 0.15, "sit": 0.2, "stand": 0.1}
+const XFADE := {"dodge": 0.04, "move": 0.25, "takeoff": 0.08, "air": 0.12, "land": 0.06, "down": 0.08, "getup": 0.15, "sit": 0.2, "stand": 0.1}
 const CRAFT_SECONDS := 1.9 ## a craft plays two beats at the bench
 ## Moving any way but ahead: the legs turn to the line of travel (up to STRIDE_TURN_MAX rad)
 ## and the chest turns back against them, so a strafe is a sidestep, not a forward stride
@@ -86,6 +87,7 @@ var _xfade := 0.0 ## seconds of cross-fade left
 var _xfade_len := 0.0
 var _pose := {}
 var _sit_hold := false
+var dodge_rel := 0.0 ## the dash's heading against the body's facing, rad (0 ahead, +-PI back)
 
 
 ## Walking amount 0..1, as WalkAnim had it (for anything that keys off "is it walking").
@@ -149,6 +151,19 @@ func craft() -> void:
 	if body == "move":
 		action = "craft"
 		action_t = 0.0
+
+
+## A dodge heading `rel` rad off where the body faces (protocol v16). Any swing or gather is
+## cut (the server cuts them too); the arms are taken by the dodge, nothing snaps. Lying down
+## or getting up, there is no dodge to show.
+func dodge(rel: float) -> void:
+	if body in ["down", "getup"]:
+		return
+	_sit_hold = false
+	action = ""
+	dodge_rel = wrapf(rel, -PI, PI)
+	_go("dodge")
+	body_t = 0.0 # a second dodge straight after the first starts its own
 
 
 func busy() -> bool:
@@ -248,6 +263,9 @@ func _body_transitions() -> void:
 		"land":
 			if body_t >= AvatarClips.LAND:
 				_go("move")
+		"dodge":
+			if body_t >= AvatarClips.DODGE:
+				_go("move")
 		"getup":
 			# Walking off cuts getting up short (the cross-fade carries it), so you never
 			# glide across the grass half-crouched.
@@ -281,7 +299,7 @@ func _actions(delta: float, ctx: Dictionary) -> void:
 				action = ""
 		elif action == "craft" and action_t >= CRAFT_SECONDS:
 			action = ""
-	var suppressed := body in ["down", "getup", "sit", "stand"]
+	var suppressed := body in ["down", "getup", "sit", "stand", "dodge"]
 	var want := 0.0 if action == "" or suppressed else 1.0
 	var rate := ACTION_IN if want > action_weight else ACTION_OUT
 	action_weight = lerpf(action_weight, want, 1.0 - exp(-rate * delta))
@@ -318,6 +336,8 @@ func body_pose() -> Dictionary:
 			return AvatarClips.jump_air(body_t, vy)
 		"land":
 			return AvatarClips.jump_land(body_t, land_hard)
+		"dodge":
+			return AvatarClips.dodge(body_t, dodge_rel)
 		"down":
 			if body_t < AvatarClips.KNOCKDOWN:
 				return AvatarClips.knockdown(body_t)
