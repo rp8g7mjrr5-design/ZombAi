@@ -13,7 +13,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   3. dodges its next grab (protocol v16): when s2c_gloam shows the arms up again it sends
 ##      c2s_dodge straight back (Dodge.heading with no keys held), hears s2c_dodge naming
 ##      itself, and the grab closes on air: no health lost within the windup and a little more;
-##   4. fights back with bare-handed haymakers, c2s_attack("heavy"), facing it, and asks
+##   4. blocks its next grab (protocol v18): sends c2s_block(true) facing it, hears
+##      s2c_block naming itself raised, and when the grab lands s2c_vitals drops by only the
+##      share the guard lets through (Vitals.BLOCK_SHARE off) and s2c_block names the blow on
+##      it; then lowers the guard (c2s_block(false), answered raised false);
+##   5. fights back with bare-handed haymakers, c2s_attack("heavy"), facing it, and asks
 ##      /gloam status every few swings until the answer is "Your walker N is down."
 ##      within MAX_SWINGS haymakers.
 ## On the wire (v10): our walker shows in s2c_gloam while it stands, its arms-up "grab" state
@@ -37,9 +41,10 @@ const MAX_SWINGS := 10
 const SWING_TIMEOUT := 3.0
 const DODGE_WITHIN := 10.0 ## from the first grab to its next windup: recovery, a step, the windup
 const DODGE_SETTLE := 0.4 ## past the windup's end before the grab counts as missed
+const BLOCK_WITHIN := 10.0 ## from raising the guard to the walker's next grab landing on it
 const CLOTH_WITHIN := 3.0 ## from the put-down to the cloth's toast and pack
 
-enum Step { WAIT, SUMMON, GRAB, DODGE, FIGHT, STATUS, DONE }
+enum Step { WAIT, SUMMON, GRAB, DODGE, BLOCK, FIGHT, STATUS, DONE }
 
 var _me := false
 var _step := Step.WAIT
@@ -69,6 +74,12 @@ var _dodge_clear_at := -1.0 ## the raised grab has closed by then
 var dodges := 0 ## s2c_dodge naming us, ours
 var dodge_refusals := {}
 var grabs_dodged := 0
+var _block_from := -1.0 ## when we raised the guard
+var guard_up_seen := false ## s2c_block naming us raised, for our raise
+var guard_down_seen := false ## and lowered, for our lower
+var grabs_blocked := 0 ## grabs that came through the guard at its share
+var blocked_wire := 0 ## s2c_block naming a blow on our guard
+var block_refusals := {}
 var _inv := {} ## the last s2c_inventory
 var _cloth_before := -1 ## cloth in the pack when our walker went down; -1 = not watching
 var cloth_toasts := 0
@@ -84,6 +95,7 @@ func setup(net: Node) -> void:
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_gloam_struck)
 	net.dodged.connect(_on_dodged)
+	net.block_changed.connect(_on_block)
 	net.gather_result.connect(_on_gather_result)
 	net.inventory_changed.connect(_on_inventory)
 
@@ -166,8 +178,9 @@ func on_play(_delta: float) -> void:
 		Step.DODGE:
 			if _dodge_clear_at >= 0.0 and bot.elapsed >= _dodge_clear_at:
 				grabs_dodged += 1 # no health lost while it closed: on air
-				_step = Step.FIGHT
-				_next_at = bot.elapsed + 0.2
+				_step = Step.BLOCK
+				_block_from = bot.elapsed
+				bot.send_play("c2s_block", [true])
 			elif _dodge_sent_at < 0.0 and bot.elapsed - _dodge_from > DODGE_WITHIN:
 				fail("walker %d never raised its arms again to dodge" % _walker)
 				_step = Step.FIGHT
@@ -176,6 +189,10 @@ func on_play(_delta: float) -> void:
 				fail("no s2c_dodge for our dodge")
 				_step = Step.FIGHT
 				_next_at = bot.elapsed + 0.2
+		Step.BLOCK:
+			if bot.elapsed - _block_from > BLOCK_WITHIN:
+				fail("walker %d never grabbed our guard in %.0f s" % [_walker, BLOCK_WITHIN])
+				_lower_guard()
 		Step.GRAB:
 			if bot.elapsed - _summoned_at > GRAB_WITHIN:
 				fail("walker %d never grabbed us in %.0f s" % [_walker, GRAB_WITHIN])
@@ -253,10 +270,45 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 			fail("walker %d's grab landed through our dodge" % _walker)
 		_step = Step.FIGHT
 		_next_at = bot.elapsed + 0.2
+	elif _step == Step.BLOCK and _hp >= 0 and hp < _hp:
+		grabs += 1
+		var drop := _hp - hp
+		var through := Gloam.grab_damage("walker") * (1.0 - Vitals.BLOCK_SHARE)
+		if not guard_up_seen:
+			fail("walker %d grabbed before s2c_block said our guard was up" % _walker)
+		elif absf(float(drop) - through) > 1.0:
+			fail("a grab on our guard took %d health, not about %.1f" % [drop, through])
+		else:
+			grabs_blocked += 1
+		_lower_guard()
 	elif _step == Step.FIGHT or _step == Step.STATUS:
 		if hp < _hp:
 			grabs += 1
 	_hp = hp
+
+
+func _lower_guard() -> void:
+	bot.send_play("c2s_block", [false])
+	_step = Step.FIGHT
+	_next_at = bot.elapsed + 0.3
+
+
+## s2c_block (v18): our raise answered, a blow on our guard, our lower answered.
+func _on_block(peer: int, raised: bool, blocked: float, reason: String) -> void:
+	if peer != bot.my_id or _block_from < 0.0:
+		return
+	if reason != "":
+		block_refusals[reason] = int(block_refusals.get(reason, 0)) + 1
+		fail("our guard against walker %d was refused: %s" % [_walker, reason])
+		return
+	if blocked > 0.0:
+		blocked_wire += 1
+		if absf(blocked - Gloam.grab_damage("walker") * Vitals.BLOCK_SHARE) > 0.01:
+			fail("s2c_block said the guard took %.2f off a grab" % blocked)
+	elif raised:
+		guard_up_seen = true
+	else:
+		guard_down_seen = true
 
 
 func _on_landed(peer: int, kind: String, _ids: Array) -> void:
@@ -358,6 +410,11 @@ func on_finish() -> void:
 	stat("dodges", dodges)
 	stat("grabs_dodged", grabs_dodged)
 	stat("dodge_refusals", dodge_refusals)
+	stat("grabs_blocked", grabs_blocked)
+	stat("blocked_wire", blocked_wire)
+	stat("guard_up_seen", guard_up_seen)
+	stat("guard_down_seen", guard_down_seen)
+	stat("block_refusals", block_refusals)
 	stat("windup_seen", windup_seen)
 	stat("wire_hits", wire_hits)
 	stat("wire_downed", wire_downed)
@@ -369,5 +426,9 @@ func on_finish() -> void:
 		fail("walker %d went down but s2c_gloam_hits said hits=%d downed=%s" % [_walker, wire_hits, wire_downed])
 	if _me and summoned > 0 and grabs > 0 and skipped == 0 and grabs_dodged == 0:
 		fail("never dodged walker %d's grab" % _walker)
+	if _me and summoned > 0 and grabs_dodged > 0 and skipped == 0 and (grabs_blocked == 0 or blocked_wire == 0):
+		fail("never blocked walker %d's grab (blocked %d, on the wire %d)" % [_walker, grabs_blocked, blocked_wire])
+	if grabs_blocked > 0 and not guard_down_seen:
+		fail("our guard never came down after the block")
 	if _me and summoned > 0 and downs == 0 and skipped == 0:
 		fail("summoned a walker and never put it down")

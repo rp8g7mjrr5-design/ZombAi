@@ -141,6 +141,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.pack_move_requested.connect(_on_pack_move)
 	net.pack_drop_requested.connect(_on_pack_drop)
 	net.dodge_requested.connect(_on_dodge)
+	net.block_requested.connect(_on_block)
 	get_tree().set_auto_accept_quit(false)
 	print("[server] listening on port %d via %s, protocol v%d" % [port, transport, GameConfig.PROTOCOL_VERSION])
 	print("[server] world clock: ", WorldClock.describe(world_seconds()))
@@ -640,8 +641,14 @@ func _tick_gloam(now: float) -> Dictionary:
 			continue
 		var s: Dictionary = sessions[pid]
 		s.gloam_grabbed = int(s.get("gloam_grabbed", 0)) + 1
-		var hit := hurt(pid, float(g.damage))
-		print("[gloam] walker %d grabbed %s for %d%s" % [int(g.walker), s.character.name, roundi(float(hit.get("taken", 0.0))),
+		var guarded := Guard.is_up(s.get("guard", {})) and Guard.covers(float(s.yaw), CharacterData.position(s.character), gloam_walker_pos(int(g.walker)))
+		var hit := hurt(pid, float(g.damage), guarded)
+		if float(hit.get("blocked", 0.0)) > 0.0:
+			s.blocked_grabs = int(s.get("blocked_grabs", 0)) + 1
+			if not bool(hit.get("knocked_down", false)):
+				_send_block(pid, float(hit.blocked)) # the thud on the guard, for everyone in view
+		print("[gloam] walker %d grabbed %s for %d%s%s" % [int(g.walker), s.character.name, roundi(float(hit.get("taken", 0.0))),
+			" through a block" if float(hit.get("blocked", 0.0)) > 0.0 else "",
 			" and knocked them down" if bool(hit.get("knocked_down", false)) else ""])
 	return r
 
@@ -875,6 +882,8 @@ func _on_input(id: int, seq: int, move: Vector2, yaw: float) -> void:
 	s.yaw = wrapf(yaw, -PI, PI) if is_finite(yaw) else s.yaw
 	# Full speed only where you face: a backpedal is a walk (Movement.limit_for_facing).
 	s.move = Movement.limit_for_facing(move, float(s.yaw))
+	if Guard.is_up(s.get("guard", {})):
+		s.move = Guard.limit_move(s.move) # a guard is held at a walk (Guard.SPEED)
 
 
 func _on_chat(id: int, text: String) -> void:
@@ -995,6 +1004,14 @@ func _on_dodge(id: int, yaw: float) -> void:
 	if not _play_allowed(id, "_last_dodge"):
 		return
 	dodge_request(id, yaw)
+
+
+## c2s_block(raised): right click held or let go (protocol v18). Lowering is never rate
+## limited, so a quick tap can't leave a guard stuck up; raising shares the play gap.
+func _on_block(id: int, raised: bool) -> void:
+	if raised and not _play_allowed(id, "_last_block"):
+		return
+	block_request(id, raised)
 
 
 ## c2s_set_look(look): the character-creation window saved a look (protocol v8).
@@ -1800,6 +1817,7 @@ func knock_down(id: int) -> void:
 	Needs.after_knockdown(s.character)
 	s.swing = {}
 	s.dodge = {}
+	_lower_guard(id)
 	s.knocked_down_at = now_seconds()
 	s.knockdowns = int(s.get("knockdowns", 0)) + 1
 	came_ashore(id) # you come to somewhere quiet, not into the same walkers
@@ -1902,6 +1920,7 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 		return {"ok": false, "reason": why}
 	yaw = wrapf(yaw, -PI, PI)
 	s.yaw = yaw
+	_lower_guard(id) # a swing drops the guard (Guard: it never locks you in)
 	s.swing = {"weapon": weapon, "kind": kind, "yaw": yaw, "started": now,
 		"lands_at": now + Weapons.hit_at(weapon, kind), "done_at": now + Weapons.swing_seconds(weapon, kind), "landed": false}
 	s.swings = int(s.get("swings", 0)) + 1
@@ -1933,6 +1952,7 @@ func dodge_request(id: int, yaw: float) -> Dictionary:
 		gather_cancel(id, "moved")
 	var cut: bool = not s.get("swing", {}).is_empty() and not bool(s.swing.landed)
 	s.swing = {}
+	_lower_guard(id) # dodging out of a guard drops it
 	s.dodge = Dodge.start(yaw, now)
 	s.dodges = int(s.get("dodges", 0)) + 1
 	_send_vitals_if_changed(id)
@@ -1940,6 +1960,65 @@ func dodge_request(id: int, yaw: float) -> Dictionary:
 	for other in players_in_view(CharacterData.position(s.character)):
 		_send(other, "s2c_dodge", [id, float(s.dodge.yaw), Dodge.DASH_SECONDS, ""])
 	return {"ok": true, "reason": ""}
+
+
+## Raise or lower player `id`'s guard (c2s_block, protocol v18; Guard). Lowering always goes.
+## A raise is refused (Guard.check: "busy" mid-swing or mid-dash, "dead") with
+## s2c_block(id, false, 0, reason) to the raiser alone; otherwise any gather stops, the guard
+## goes up and everyone in view, the raiser too, gets s2c_block(id, true, 0, ""). Raising an
+## already raised guard changes nothing and says nothing. Returns {ok, reason}.
+func block_request(id: int, raised: bool) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return {}
+	var s: Dictionary = sessions[id]
+	if not raised:
+		_lower_guard(id)
+		return {"ok": true, "reason": ""}
+	if Guard.is_up(s.get("guard", {})):
+		return {"ok": true, "reason": ""}
+	var now := now_seconds()
+	var sw: Dictionary = s.get("swing", {})
+	var why := Guard.check(vitals_of(id), not sw.is_empty() and now < float(sw.done_at), Dodge.is_dashing(s.get("dodge", {}), now))
+	if why != "":
+		_send(id, "s2c_block", [id, false, 0.0, why])
+		return {"ok": false, "reason": why}
+	if GatherChannel.is_active(s.channel):
+		gather_cancel(id, "moved")
+	s.guard = Guard.raise(now)
+	s.guards = int(s.get("guards", 0)) + 1
+	s.move = Guard.limit_move(s.get("move", Vector2.ZERO))
+	for other in players_in_view(CharacterData.position(s.character)):
+		_send(other, "s2c_block", [id, true, 0.0, ""])
+	return {"ok": true, "reason": ""}
+
+
+## Drops player `id`'s guard if it is up, and tells everyone in view (s2c_block raised false).
+func _lower_guard(id: int) -> void:
+	var s: Dictionary = sessions.get(id, {})
+	if s.is_empty() or not Guard.is_up(s.get("guard", {})):
+		return
+	s.guard = {}
+	for other in players_in_view(CharacterData.position(s.character)):
+		_send(other, "s2c_block", [id, false, 0.0, ""])
+
+
+## A blow landed on player `id`'s raised guard, taking `blocked` damage off: everyone in view
+## hears and sees it (s2c_block with blocked > 0).
+func _send_block(id: int, blocked: float) -> void:
+	var s: Dictionary = sessions.get(id, {})
+	if s.is_empty():
+		return
+	for other in players_in_view(CharacterData.position(s.character)):
+		_send(other, "s2c_block", [id, true, blocked, ""])
+
+
+## Where walker `walker_id` stands (for which way its grab comes from), or far off if it is
+## gone (a grab from a walker that crumbled this tick then counts as not in front).
+func gloam_walker_pos(walker_id: int) -> Vector3:
+	for w in gloam.get("walkers", []):
+		if int(w.id) == walker_id:
+			return w.pos
+	return Vector3(INF, 0.0, INF)
 
 
 ## Every tick: swings whose windup is over land. The blow is checked from where the swinger

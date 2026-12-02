@@ -327,6 +327,38 @@ static func thwack() -> AudioStreamWAV:
 	return wav
 
 
+## A blow landing on a raised guard (protocol v18): a dull, low knock on braced forearms with
+## a short scuff of cloth, about 0.16 s. Lower and rounder than thwack() and without hurt()'s
+## sting, so taking a grab on the guard sounds like holding, not like being hit. Peak about
+## 0.35 full scale.
+const GUARD_KNOCK_LENGTH := 0.16
+
+
+static func guard_knock() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9180
+	var data := PackedByteArray()
+	var lp := 0.0
+	var phase := 0.0
+	var n := int(RATE * GUARD_KNOCK_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		phase += TAU * (85.0 + 55.0 * exp(-t * 30.0)) / RATE
+		var knock := sin(phase) * minf(1.0, t * 600.0) * exp(-t * 22.0)
+		lp += 0.12 * (rng.randf_range(-1.0, 1.0) - lp)
+		var scuff := lp * 1.6 * exp(-t * 45.0)
+		var fade := clampf((GUARD_KNOCK_LENGTH - t) / 0.02, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf((knock * 0.85 + scuff) * fade * 0.3, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
 ## A campfire catching (the place key, CampfireProps): a soft low "whumph" as the kindling
 ## takes, a breath of rushing air and a few dry crackles, about 0.6 s. Warmer and longer than
 ## craft(), quieter than a blow: a small, good moment. Peak about 0.3 full scale.

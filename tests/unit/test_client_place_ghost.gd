@@ -102,7 +102,7 @@ func test_what_b_holds_up_and_left_click_sets_down() -> void:
 	check(hint.contains("Right click"), hint)
 	# Left click is the place key, right click puts it away, both in the F1 list.
 	ControlsOverlay.install_input()
-	check(ControlsOverlay.listed_actions().has("click_use") and ControlsOverlay.listed_actions().has("click_heavy"), "both clicks listed")
+	check(ControlsOverlay.listed_actions().has("click_use") and ControlsOverlay.listed_actions().has("block"), "both clicks listed")
 
 
 func test_kindle_sound() -> void:

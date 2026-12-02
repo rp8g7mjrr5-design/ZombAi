@@ -118,6 +118,12 @@ signal dodged(peer_id: int, yaw: float, seconds: float, reason: String)
 # --- protocol v17, carried by Net/Play: the sack you drop when knocked down ---
 ## Your own sack (Sacks.to_wire): [x, y, z, things in it], empty for none.
 signal sack_changed(entries: PackedFloat32Array)
+# --- protocol v18, carried by Net/Play: the block ---
+## peer_id raises (true) or lowers (false) their guard (Guard).
+signal block_requested(peer_id: int, raised: bool)
+## peer_id's guard is up or down; blocked > 0 when a blow just landed on it; a refused raise
+## (to the raiser alone) carries a reason.
+signal block_changed(peer_id: int, raised: bool, blocked: float, reason: String)
 
 var last_ack_seq := -1
 var play: Node

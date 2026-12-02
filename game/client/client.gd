@@ -85,7 +85,10 @@ var _click_down := false
 var _winded_until := -INF ## when the stamina bar last ran dry, plus Vitals.WINDED_SECONDS
 ## The attack keys (AttackInput): a right-click the game took since the last frame, when your
 ## own swing ends (from s2c_swing, on the _now() clock), and when the last c2s_attack went out.
-var _heavy_tap := false
+var guard_input := GuardInput.new() ## right click held: the block (protocol v18)
+var _charge_at := -1.0 ## when a left press that wants a swing went down (AttackInput.charge), -1 for none
+var _charge_cancel := false ## that swing cancels a gather first
+var sfx_guard: AudioStreamPlayer ## a blow landing on your raised guard
 var _swing_until := 0.0
 var _attack_sent_at := -INF
 var sfx_whoosh_light: AudioStreamPlayer
@@ -192,6 +195,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.swing_begun.connect(_on_swing_begun)
 	net.dodged.connect(_on_dodged)
 	net.swing_landed.connect(_on_swing_landed)
+	net.block_changed.connect(_on_block)
 	net.look_changed.connect(_on_look)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func(): _set_status("Could not reach the server.", true))
@@ -459,7 +463,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cam.turn(look_delta(event.relative, settings))
-	elif event is InputEventMouseButton and event.pressed and placing and (event.is_action("click_use") or event.is_action("click_heavy")):
+	elif event is InputEventMouseButton and event.pressed and placing and (event.is_action("click_use") or event.is_action("block")):
 		# While the ghost is up, left click sets it down and right click puts it away (owner,
 		# 2026-12-01: "place stuff with left click like a regular game"): neither swings,
 		# gathers nor blocks.
@@ -473,9 +477,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_click_tap = true
 			_click_down = true
 			get_viewport().set_input_as_handled()
-		elif event.is_action("click_heavy") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			_heavy_tap = true
-			get_viewport().set_input_as_handled()
+		elif event.is_action("block") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			get_viewport().set_input_as_handled() # held, read each frame in _update_guard
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam.zoom(-1.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -584,7 +587,8 @@ func _move_vector() -> Vector2:
 	var r := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 	# You face where the camera looks while you move, so backing off is a walk, not a run
 	# (Movement.limit_for_facing; the server caps it the same way).
-	return Movement.limit_for_facing(ActionCamera.move_vector(f, r, cam.move_yaw()), ActionCamera.facing_yaw(cam.move_yaw()))
+	var m := Movement.limit_for_facing(ActionCamera.move_vector(f, r, cam.move_yaw()), ActionCamera.facing_yaw(cam.move_yaw()))
+	return Guard.limit_move(m) if guard_input.up else m # a guard is held at a walk, as on the server
 
 
 func _process(delta: float) -> void:
@@ -667,6 +671,7 @@ func _process(delta: float) -> void:
 		if map_window.visible:
 			map_window.feed(me.position, CompassStrip.heading(cam.yaw))
 		_update_gather(delta, me.position, xf.origin, -xf.basis.z)
+		_update_guard()
 		_update_bench(delta, me.position)
 		_update_cook(me.position)
 		_update_search(me.position)
@@ -688,14 +693,26 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 	_click_down = _click_down and free and Input.is_action_pressed("click_use")
 	var click_pressed := _click_tap and free
 	_click_tap = false
-	var heavy_pressed := _heavy_tap and free
-	_heavy_tap = false
 	var now := Time.get_ticks_msec() / 1000.0
 	var was_gathering := gather_prompt.gathering()
 	var op := gather_prompt.update(delta, my_pos, TimeDial.current_seconds(), now, held, pressed, _move_vector() != Vector2.ZERO, eye, look, _click_down, click_pressed)
 	var t := gather_prompt.current_target()
 	var swinging := _now() < _swing_until
-	var attack := AttackInput.decide(click_pressed, heavy_pressed, op, t, was_gathering, false, swinging, _now() - _attack_sent_at)
+	var attack := AttackInput.decide(click_pressed, false, op, t, was_gathering, false, swinging, _now() - _attack_sent_at, guard_input.up)
+	if not attack.is_empty():
+		# Tap or hold? The press starts a charge; the release (light) or the hold (heavy)
+		# sends the swing (AttackInput.charge).
+		_charge_at = _now()
+		_charge_cancel = bool(attack.cancel_gather)
+		attack = {}
+	if _charge_at >= 0.0:
+		if guard_input.up or not free:
+			_charge_at = -1.0
+		else:
+			var kind := AttackInput.charge(_charge_at, Input.is_action_pressed("click_use"), _now())
+			if kind != "":
+				attack = {"kind": kind, "cancel_gather": _charge_cancel or gather_prompt.gathering()}
+				_charge_at = -1.0
 	if attack.is_empty() and gather_prompt.click_missed and not swinging and sfx_miss != null:
 		sfx_miss.play()
 	reticle.active = not t.is_empty() and bool(t.can)
@@ -955,6 +972,8 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	prediction.reset()
 	swing_prediction.reset()
 	hit_feel.reset()
+	guard_input.reset()
+	_charge_at = -1.0
 	prediction.place(Terrain.clamp_to_world(Vector3(character.x, character.y, character.z)))
 	cam.place(Vector3(character.x, character.y, character.z), character.yaw + PI)
 	craft_window.seed_pack(character.get("inventory"))
@@ -2055,6 +2074,10 @@ func _build_audio() -> void:
 	sfx_whoosh_light.stream = Sfx.whoosh(false)
 	sfx_whoosh_light.volume_db = -10.0
 	add_child(sfx_whoosh_light)
+	sfx_guard = AudioStreamPlayer.new()
+	sfx_guard.stream = Sfx.guard_knock()
+	sfx_guard.volume_db = -4.0
+	add_child(sfx_guard)
 	sfx_whoosh_heavy = AudioStreamPlayer.new()
 	sfx_whoosh_heavy.stream = Sfx.whoosh(true)
 	sfx_whoosh_heavy.volume_db = -8.0
@@ -2193,6 +2216,61 @@ func _on_dodged(peer_id: int, yaw: float, seconds: float, reason: String) -> voi
 		prediction.confirm_dash()
 		return
 	_show_dodge(peer_id, yaw)
+
+
+## The block (protocol v18): right click held raises your guard, answered on the press
+## (GuardInput); while you hold it and can't guard yet (your swing or dash still playing) it
+## asks again until the arms come up. Not while a window, the chat or a placing ghost has the mouse.
+func _update_guard() -> void:
+	var free := not chat_edit.has_focus() and not window_open() and not placing and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var held := free and Input.is_action_pressed("block")
+	var can := _now() >= _swing_until and not Dodge.is_dashing(prediction.dash, prediction.clock)
+	match guard_input.update(held, can, _now()):
+		"raise":
+			_charge_at = -1.0
+			net.play.c2s_block.rpc_id(1, true)
+			_show_guard(my_id, true)
+		"lower":
+			net.play.c2s_block.rpc_id(1, false)
+			_show_guard(my_id, false)
+
+
+## s2c_block (v18): someone's guard went up or down, or a blow landed on it (blocked > 0).
+## Yours follows GuardInput (the press already showed it); a blow on any guard in view is a
+## dull knock on the forearms and the body rocks back. No words (owner direction 10).
+func _on_block(peer_id: int, raised: bool, blocked: float, _reason: String) -> void:
+	if peer_id == my_id:
+		guard_input.on_server(raised, _now())
+		raised = guard_input.up
+	_show_guard(peer_id, raised)
+	if blocked > 0.0 and avatars.has(peer_id):
+		(avatars[peer_id].anim as AvatarAnimator).block_hit()
+		_guard_knock(peer_id)
+
+
+func _show_guard(peer_id: int, up: bool) -> void:
+	if avatars.has(peer_id):
+		(avatars[peer_id].anim as AvatarAnimator).block(up)
+
+
+## A blow landing on a guard: yours flat, anyone else's from where they stand.
+func _guard_knock(peer_id: int) -> void:
+	if peer_id == my_id:
+		sfx_guard.play()
+		return
+	var node: Node3D = avatars[peer_id].node
+	if node == null or not is_instance_valid(node):
+		return
+	var p := node.get_node_or_null("GuardKnock") as AudioStreamPlayer3D
+	if p == null:
+		p = AudioStreamPlayer3D.new()
+		p.name = "GuardKnock"
+		p.unit_size = 3.0
+		p.max_distance = Footsteps.HEAR_RANGE
+		p.volume_db = -6.0
+		p.stream = sfx_guard.stream
+		node.add_child(p)
+	p.play()
 
 
 ## The air moving as a blow comes through: yours flat, anyone else's from where they stand.

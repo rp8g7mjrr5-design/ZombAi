@@ -33,10 +33,11 @@ const DEFAULT_BINDS := {
 }
 ## The game's default mouse button for every rebindable mouse action (same rules as above).
 ## Left-click gathers the node under the reticle (action camera: "E or left-click") and swings
-## light anywhere else; right-click swings heavy (AttackInput).
+## anywhere else, light on a tap and heavy on a hold (AttackInput); right-click held raises
+## your guard (GuardInput, protocol v18; it swung heavy before).
 const DEFAULT_MOUSE := {
 	"click_use": [MOUSE_BUTTON_LEFT],
-	"click_heavy": [MOUSE_BUTTON_RIGHT],
+	"block": [MOUSE_BUTTON_RIGHT],
 }
 
 ## What the overlay lists, in order: [section title, [[what it does, keys], ...]].
@@ -53,13 +54,14 @@ const SECTIONS := [
 	]],
 	["Doing", [
 		["Gather what you look at", ["interact", "click_use"]],
-		["Swing (light, heavy)", ["click_use", "click_heavy"]],
+		["Swing (tap light, hold heavy)", ["click_use"]],
+		["Block (hold; turn to face the blow)", ["block"]],
 		["Dodge (the way you move, or back)", ["dodge"]],
 		["Use the workbench", ["interact"]],
 		["Put on a bandage", ["use_bandage"]],
 		["Eat (cook raw meat with E at a lit campfire)", ["eat"]],
 		["Hold up a campfire or workbench (or right-click it in the pack)", ["place"]],
-		["Set it down, put it away", ["click_use", "click_heavy"]],
+		["Set it down, put it away", ["click_use", "block"]],
 	]],
 	["Talking and menus", [
 		["Chat", ["=Enter"]],

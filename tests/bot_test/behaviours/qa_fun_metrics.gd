@@ -53,6 +53,10 @@ func setup(net: Node) -> void:
 	net.dodged.connect(func(peer: int, _yaw: float, _secs: float, _reason: String):
 		if peer == bot.my_id:
 			m.feedback(bot.elapsed))
+	# The block (protocol v18) is answered by s2c_block naming us: up, down, or refused.
+	net.block_changed.connect(func(peer: int, _raised: bool, _blocked: float, _reason: String):
+		if peer == bot.my_id:
+			m.feedback(bot.elapsed))
 	# Combat (protocol v7): a swing beginning, refused, or its blow landing (the swinger
 	# always hears back, hit or miss) answers the press; a kill is counted from its drops.
 	net.swing_begun.connect(func(peer: int, _weapon: String, _kind: String, _secs: float):
