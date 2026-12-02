@@ -58,7 +58,7 @@ func _on_swing(peer: int, weapon: String, _kind: String, seconds: float) -> void
 
 func on_play(_delta: float) -> void:
 	var held := _kit.want(bot.my_id, bot.elapsed, _pack)
-	if held != "" and not HeldItems.has(held):
+	if held != "" and HandKit.drawable(held) != held: # art-free: HandKit asks HeldItems for us
 		fail("my hand would hold %s, which can't be drawn" % held)
 
 
