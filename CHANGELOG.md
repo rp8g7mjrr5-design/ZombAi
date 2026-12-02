@@ -11,6 +11,8 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 - **You can see a friend dodge.** Anyone near you ducks and dashes with the same motion, so a fight with two of you reads at a glance.
 - Too winded to dodge? The stamina bar flashes, and you stay put.
 - **Your swing answers the click.** Your character winds up the instant you click, weapon in hand, and the whoosh lands with the blow, instead of waiting a round trip for the server. If the server says no (out of breath, still mid-swing), your arms simply ease back out of it.
+- **Blows you can feel.** When your swing connects, it catches for a heartbeat at the impact and the camera dips with the blow; heavy swings bite harder.
+- **Grabs you can feel too.** A Zombai's grab jolts your view and a dull red edge flares round the screen for half a second. Hunger and thirst wearing you down stay quiet.
 - **Going down costs something.** When a Zombai knocks you down, half of your two biggest stacks fall into a sack where you went down. Your tools and weapons never do. You come to a short walk away (on a nearby beach if there is one); walk back, stand at the sack and press E to take your things back. Only you can see or open it, and it waits for you through logouts and restarts.
 - **Fights pay.** A Zombai you put down sometimes leaves a scrap of cloth in your pack, and the first one you beat each time you play always does.
 - **The cloth bandage.** Fold a scrap of cloth with a twist of fibre for a bandage that heals twice as much. H puts it on when you're badly hurt and saves it for when you need it. No walkers handy? Weave cloth from 5 plant fibre at a workbench.
