@@ -2236,3 +2236,73 @@ or Esc leaves, and benches and fires stay free placement.
 Not done: no hotbar exists, so "pick the item" is the pack's right-click or B. A craft of a
 campfire or bench does not hold it up on its own; worth trying once the hammer lands. No protocol
 change; the server path (c2s_place) is untouched.
+
+## 2026-12-01 — look-polish
+
+Picked "Basics 1: polish character creation" from the client backlog: Basics 1 is the basic with
+the least recent work, and the item was small and client-only. Fun: making your traveller feels
+quick and yours, with nothing on screen but the figure and every press clicking back.
+
+What shipped:
+- `LookWindow` keeps a keyboard `row` (lit in ember on its name). `key(keycode)` handles
+  Up/Down/W/S (pick, wrapping), Left/Right/A/D (step), R (roll) and Enter (save), and returns
+  false for anything else, so Esc still reaches the client's cancel. Clicking an arrow moves the
+  row there too, so mouse and keys never disagree.
+- `ticked(delta)` fires on every step and roll; the client plays `Sfx.tick()` (a 45 ms dry
+  wooden click) at `Sfx.tick_pitch(delta)`: +8% forward, -8% back, flat on a roll.
+- `client._hide_hud_for_look()` hides `look_hud_nodes()` (chat panel, time dial, compass, gather
+  prompt, vitals, needs and thirst icons, the top-left labels and the three buttons) on open and
+  shows back only what it hid on close; logout clears the list. `notice_line` is left alone on
+  purpose: it fades itself in and out every frame, and a notice during creation is worth seeing.
+- Key repeats (echo) are accepted, so holding Right scrolls through a row.
+- The client reads `physical_keycode` first, like the input table, so W/S/A/D sit in the same
+  place on any layout.
+
+Not done: the carved hood (split into a follow-up; the carved figure is only the far LOD since
+#273, so it needs a look at range before spending on it).
+
+Owner's files: owner branches pushed in the last 3 days touch `client.gd`, but all of them are
+already squash-merged into `main` (#273, #279), so nothing here can collide with open work.
+
+Bot test: no server or protocol change, and bots don't drive the window (it is client UI), so no
+new bot behaviour; the unit tests cover the window's logic and CI's client smoke opens it with
+`--open-look`.
+
+## 2026-12-02 — held-in-world
+
+Item: "Basics 2: the weapon in your hand in the world" (client backlog, follow-up from #261).
+Fun: what you just crafted is in your hand on the beach, and a friend's stone axe reads as a
+stone axe from across the clearing.
+
+What shipped:
+- `game/client/hand_kit.gd` (`HandKit`, pure, unit tested): what each traveller in view holds.
+  Gathering shows the tool at work; a swing shows the swung weapon (from `s2c_swing`) for the
+  swing plus `SWING_HOLD` (1.5 s); at rest you hold `PackPreview.held_for(your pack)` (the
+  same as your pack figure) and anyone else holds the last thing seen in their hand.
+- No protocol change. Other players' gather tools are read from the gather's length in
+  `s2c_gather_begin`: the server computes it as `GatherChannel.seconds_at(node, inv)`, which
+  only depends on the best tool for that kind (`Gathering.tool_for`), so matching each
+  candidate's seconds is exact (tolerance 0.02 s; the tools are 0.75x and 0.5x apart). Bare
+  hands match no tool and hold nothing.
+- `client.gd` feeds it from gather begin/end, swing and dodge, and `_update_hand` calls
+  `HeldItems.attach` each frame only when the wanted item differs from `HeldItems.held(skel)`,
+  so a rebuilt body (`_restyle`) gets its item back the next frame.
+- Bot behaviour `client_hand_kit.gd`: each bot checks that what others would see in its hand
+  for its own gathers (read from seconds) is the tool the server used for its pack.
+
+Decisions:
+- Others at rest hold the last thing seen, not their best kit: nobody is told another
+  traveller's pack, and sending it would be a protocol bump for a small gain. If it reads
+  wrong in play (a friend "keeps" an axe after chopping), a v-next could add a held id to the
+  snapshot or the roster.
+- The bandaging motion on H was left out (it needs a new clip); it is a follow-up.
+
+Checks: unit tests 1181 green; 45 s websocket bot test with 8 bots passed (that short run had
+no gathers, so `own_gathers` was 0; CI's 3-minute run exercises it). Shots at noon and night,
+before and after: project files `animation/held-in-world/`. The four figures are idle with a
+club, walking with a stone spear, mid-chop with a stone axe, and mid-swing with a wooden
+pickaxe. Items are the existing HeldItems meshes (a few hundred triangles, one draw call each).
+
+Notes to next run: the spear held at a walk points forward level with the ground; if it looks
+like a lance in play, a rest angle for long hafts (carried sloped over the shoulder) is a
+small `HeldItems`/`AvatarClips` follow-up.

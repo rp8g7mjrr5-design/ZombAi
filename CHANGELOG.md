@@ -31,6 +31,7 @@ The shore you wake on now has something to search, the whole coast washed someth
 - **The next island has real hills and new places to explore.** From the wipe on Thursday 3 December, every new island is built with biomes of its own: open meadows by the sea, broadleaf woods, **pine hills** that rise 15 to 40 metres with valleys between them, **marshes** of sedge, pools and drowned dead trees along the rivers and lakes, windswept moor, and taller crags around the snowy heart. Climb a hill and look back: you can finally see where you've been. The island you're on now stays exactly as it is until then, so nothing you've built will float.
 - **The camera stays out of the ruins and the wrecks.** Search the farmhouse, the barn, the shipwreck or the fisher's shack and the camera slides in front of the wall or hull instead of looking out from inside it.
 - **Wash ashore faster.** Your game now remembers the island after your first visit, so every join after that lands you on the beach in about a third of the time (around 2 seconds instead of 6 to 7 on our test machine). The first visit after each update or wipe still takes the long way round.
+- **Roadside shrines are worth the detour.** The island's two Quiet roadside shrines now stand as old stone wayside shrines, some leaning and some with their roof in the grass. Search the alms box at the foot, the pilgrim who never got up from the kneeling bench, and the sack that fell off a handcart behind it.
 
 ### The beach
 - **The beach you wake on is worth a look.** Every shipwreck has a sea chest wedged in her hull and a sailor the sea brought in under a scrap of sail; every fishing shack has a sack inside the door and the shape under the sail by the back wall. Walk up, press E, and search them like a ruin's crates: food, bandages, torches, fibre, now and then a club or a spear. They fill again the next day.
@@ -41,10 +42,13 @@ The shore you wake on now has something to search, the whole coast washed someth
 ### Your pack
 - **Craft straight from your pack.** Press I and the new Craft column sits right beside your grid: wooden axe, pickaxe, club and spear, bandages and torches are made on the spot, anywhere, the moment you have the parts. The stone tools and the campfire are listed under them so you always know what's next; they light up when you open your pack at a workbench.
 - **See yourself in your pack.** Your traveller now stands in the pack window facing you, breathing, holding the best weapon or tool you carry. Craft a club and it's in your hand before you close the pack. Drag across them to turn them round.
+- **Your kit is in your hand.** The club or spear you made rides in your hand on the beach, the axe comes out when you chop and the pickaxe when you mine, and you see what your friends swing and chop with too.
 
 ### The look
 - **Realistic travellers and Zombai.** Everyone up close is now a fully sculpted person: a real face with lids, brows and lips, hands with fingers, a linen shirt with folds, a leather jerkin, boots and a pack. Every look you pick in the mirror still shows. The Zombai got the same treatment, with ash-grey mottled skin, clouded eyes, a bite wound and torn clothes. Far away, figures switch to a lighter body so a horde night still runs smoothly, and Low graphics brings that switch closer.
 - **No more grass wall.** Meadows used to stop in a hard line about 30 metres out and pop in as you turned. Now the grass reaches more than twice as far and thins out gently into the distance, a tuft at a time, so it never visibly loads in around you.
+- **Making your traveller is calmer and quicker.** The chat and HUD step aside while the appearance window is open, so your figure is all you see.
+- **Use the keyboard:** Up and Down pick a row, Left and Right step it, R rolls a random look and Enter sets out. Every step answers with a soft wooden click, a little higher going forward.
 
 ## Week 00 — Washed Ashore
 
