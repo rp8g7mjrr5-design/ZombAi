@@ -2389,3 +2389,36 @@ changes (the same swing clip plays, only earlier), so no shots.
 
 Next: part 2, the hit-stop and camera kick on a landed blow; `_on_swing_landed` and
 `_on_zombai_struck` are where they hook in, and `ActionCamera` has no kick yet.
+
+## 2026-12-02 — hit-feel
+
+Picked "Basics 2: the fight answers at once", part 2 of 2 (top of client; the digest's "next
+for the builder"). Not the owner's area: no open owner PRs, and the owner's survival thread
+(warmth, wounds) doesn't touch the fight feel. Fun: every blow that connects catches for a
+heartbeat and nudges the camera, and a grab on you is felt as a jolt and a red flare, so
+the fight reads through your hands and eyes, not only your ears.
+
+- `HitFeel` (`game/client/hit_feel.gd`): static maths (`stop_seconds`, `kick_amount`,
+  `settle`, `edge_alpha`, `kicked`) plus a small state object. Hit-stop 40 ms light, 65 ms
+  heavy (the owner's combat plan said about 60 ms heavy). Kick 0.006/0.011 rad dip, 0.16 s,
+  eased with `(1-k)^2 cos(2.5k)` (one tiny overshoot, ends at exactly 0).
+- The hit-stop lives in `AvatarAnimator.hit_stop(seconds)`: only a swing holds, `action_t`
+  stops advancing for those seconds, legs and body keep moving (so `_measure` never sees a
+  frozen delta and a speed spike). `swing()` and `cancel_swing()` clear it.
+- The kick is applied after `ActionCamera.step` to `camera.transform` only (`HitFeel.kicked`);
+  the reticle ray `_update_gather` uses is the unkicked `xf`, and yaw/pitch never change, so
+  aim never drifts.
+- Grab trigger: `_on_vitals` with `c.lost >= JOLT_MIN_LOST` (3). There is no "you were
+  grabbed" event, and a walker's grab is 15 (a block takes BLOCK_SHARE off, still above 3),
+  while hunger and thirst wear 1 point per s2c_vitals. Decision: trigger on the loss size, not
+  a new protocol event; if a slow drain ever drops 3+ at once, add an event.
+- Red edge: `HurtEdge` ColorRect over the UI with a small canvas shader (SMOULDER, clear middle,
+  a band about 16% deep at the edges, peak 0.24 alpha, in 50 ms, gone by 0.5 s).
+- Bot check `client_hit_feel.gd` feeds a HitFeel from the real events. In the 45 s websocket
+  run (8 bots) no bot landed a blow (whiffs only) and each took one hit that jolted; CI's
+  3-minute run with the night phase should land some.
+
+Checks: unit tests 1219 green (8 new); 45 s websocket bot test with 8 bots passed. No shots:
+the effect lasts under half a second and headless can't render; follow-up noted.
+
+Next: the stamina bar spent on the press (client backlog), or holding the struck figure too.

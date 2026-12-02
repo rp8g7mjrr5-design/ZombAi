@@ -1,2 +1,0 @@
-- **Blows you can feel.** When your swing connects, it catches for a heartbeat at the impact and the camera dips with the blow; heavy swings bite harder.
-- **Grabs you can feel too.** A Zombai's grab jolts your view and a dull red edge flares round the screen for half a second. Hunger and thirst wearing you down stay quiet.
