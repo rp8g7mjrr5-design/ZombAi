@@ -65,6 +65,7 @@ const CAME_TO_DARK := 0.35
 const CAME_TO_FADE := 1.1
 const CAME_TO_LIE := 0.7 ## s you lie there before getting up
 var gather_watch := GatherWatch.new() ## everyone's gathers -> node hits and empty looks
+var hand_kit := HandKit.new() ## what each traveller in view holds: the tool at work, the weapon swung
 var sfx_haul := {} ## node kind -> AudioStreamPlayer for Sfx.haul(kind)
 var craft_window: CraftWindow
 var sfx_craft: AudioStreamPlayer
@@ -621,6 +622,7 @@ func _process(delta: float) -> void:
 		var gathering: Dictionary = ResourceNodes.get_by_id(int(gather_watch.running[id])) if gather_watch.running.has(id) else {}
 		anim.step(delta, {"pos": n.position, "yaw": n.rotation.y, "gather": gathering})
 		anim.apply(a.skel)
+		_update_hand(id, a)
 		footsteps.step(id, n, anim, my_id, ear)
 	if not logged_in:
 		# Slow orbit over the world behind the login screen.
@@ -1010,6 +1012,7 @@ func _on_player_joined(id: int, player_name: String, appearance_seed: int) -> vo
 
 func _on_player_left(id: int) -> void:
 	gather_watch.forget(id)
+	hand_kit.forget(id)
 	footsteps.forget(id)
 	if avatars.has(id):
 		avatars[id].node.queue_free()
@@ -1192,12 +1195,14 @@ func _on_system(text: String) -> void:
 
 func _on_gather_begun(peer: int, node_id: int, seconds: float) -> void:
 	gather_watch.begun(peer, node_id)
+	hand_kit.gather_begun(peer, HandKit.own_tool(node_id, gather_prompt.pack) if peer == my_id else HandKit.tool_from_seconds(node_id, seconds))
 	if peer == my_id:
 		gather_prompt.on_begun(node_id, seconds, Time.get_ticks_msec() / 1000.0)
 
 
 func _on_gather_ended(peer: int, node_id: int, reason: String) -> void:
 	_apply_node_ops(gather_watch.ended(peer, node_id, reason))
+	hand_kit.gather_ended(peer)
 	if peer == my_id:
 		if gather_prompt.on_ended(node_id, reason) != "":
 			notice_line.note_refusal(reason) # the server's longer line may only repeat it
@@ -1497,6 +1502,15 @@ func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, ya
 	avatars[id] = {"node": node, "body": node.get_node("Body"), "skel": node.get_node("Body/Skeleton"), "anim": anim, "target": pos, "yaw": yaw, "name": player_name, "seed": appearance_seed, "look": look}
 	if id == my_id:
 		pack_window.set_traveller(player_name, appearance_seed, look) # you, facing you, in the pack
+
+
+## Puts what avatar `id` holds now (HandKit) in its right hand. HeldItems.attach keeps the
+## node when nothing changed, and a rebuilt body (_restyle) gets its item back next frame.
+func _update_hand(id: int, a: Dictionary) -> void:
+	var want := hand_kit.want(id, _now(), gather_prompt.pack if id == my_id else null)
+	var skel: Skeleton3D = a.skel
+	if HeldItems.held(skel) != want:
+		HeldItems.attach(skel, want)
 
 
 ## Redraws avatar `id` in `look` (Appearance; {} = their seed look) where it stands, keeping
@@ -2047,6 +2061,7 @@ func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
 	var total := float(a.windup) + float(a.active) + float(a.recovery)
 	var k := seconds / total if seconds > 0.0 and total > 0.0 else 1.0
 	(avatars[peer_id].anim as AvatarAnimator).swing(kind, float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
+	hand_kit.swung(peer_id, weapon, _now(), seconds if seconds > 0.0 else total)
 	if peer_id == my_id:
 		_swing_until = _now() + (seconds if seconds > 0.0 else total)
 	# The whoosh comes with the blow, not the wind-up: the wind-up is the quiet telegraph.
@@ -2069,6 +2084,7 @@ func _on_dodged(peer_id: int, _yaw: float, seconds: float, reason: String) -> vo
 		return
 	avatars[peer_id].swing_token = int(avatars[peer_id].get("swing_token", 0)) + 1
 	(avatars[peer_id].anim as AvatarAnimator).cancel_swing()
+	hand_kit.swing_cut(peer_id)
 	if peer_id == my_id:
 		_swing_until = 0.0
 	_whoosh(peer_id, false)
