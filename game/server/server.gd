@@ -257,24 +257,57 @@ static func parse_gloam(args: Dictionary, env: Callable = Callable(OS, "get_envi
 	return e == "" or ChatCommands._truthy(e)
 
 
-## A character saved somewhere this world has no dry land for (out past its border, in a
-## river, a lake or the sea) comes to at this world's spawn instead. Only position changes:
-## pack and everything else are untouched. On Ashgrove nobody is ever moved, so the
-## live world behaves exactly as before; on a kingdom it keeps a character from another world
-## (or an old save) from logging in under water. Returns true if it moved them.
+## How far `place_on_this_world` looks for dry ground around a character saved in the water.
+const NEAREST_DRY_M := 60.0
+## Ring spacing for that search, in metres.
+const NEAREST_DRY_STEP := 2.0
+## How far above the waterline the dry ground they are moved to must be.
+const DRY_ABOVE_WATER := 0.3
+
+
+## A character comes back where they logged out whenever that ground is still dry on this
+## world, even right at the waterline (a tideline, a river bank, a ford). Saved in the water,
+## they come to on the nearest dry ground within NEAREST_DRY_M; out past the border, or far
+## out in a lake or the sea, at this world's spawn. Only position changes: pack and
+## everything else are untouched. On Ashgrove nobody is ever moved, so the live world behaves
+## exactly as before. Returns true if it moved them.
 static func place_on_this_world(ch: Dictionary) -> bool:
 	if not WorldGen.is_kingdom():
 		return false
 	var x := float(ch.get("x", 0.0))
 	var z := float(ch.get("z", 0.0))
 	var lim := WorldGen.half_size() - 2.0
-	if absf(x) <= lim and absf(z) <= lim and Terrain.height(x, z) >= Terrain.water_level() + 0.3:
+	var inside := absf(x) <= lim and absf(z) <= lim
+	if inside and Terrain.height(x, z) >= Terrain.water_level():
 		return false
-	var sp := WorldGen.spawn_point()
-	ch.x = sp.x
-	ch.y = sp.y
-	ch.z = sp.z
+	var to := nearest_dry(x, z) if inside else Vector3.INF
+	if to == Vector3.INF:
+		to = WorldGen.spawn_point()
+	ch.x = to.x
+	ch.y = to.y
+	ch.z = to.z
 	return true
+
+
+## The nearest point at least DRY_ABOVE_WATER above the water within NEAREST_DRY_M of (x, z)
+## and inside the map, searched in rings outward; Vector3.INF if there is none.
+static func nearest_dry(x: float, z: float) -> Vector3:
+	var lim := WorldGen.half_size() - 2.0
+	var dry_at := Terrain.water_level() + DRY_ABOVE_WATER
+	var r := NEAREST_DRY_STEP
+	while r <= NEAREST_DRY_M + 0.001:
+		var n := maxi(8, ceili(TAU * r / NEAREST_DRY_STEP))
+		for i in n:
+			var a := TAU * float(i) / float(n)
+			var px := x + sin(a) * r
+			var pz := z + cos(a) * r
+			if absf(px) > lim or absf(pz) > lim:
+				continue
+			var h := Terrain.height(px, pz)
+			if h >= dry_at:
+				return Vector3(px, h, pz)
+		r += NEAREST_DRY_STEP
+	return Vector3.INF
 
 
 ## One line for the log: which world this is, where its spawn is and what ruins it has.

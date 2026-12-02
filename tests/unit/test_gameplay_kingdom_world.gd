@@ -217,6 +217,44 @@ func test_a_fresh_character_gathers_and_crafts_on_a_kingdom() -> void:
 	_ashgrove()
 
 
+## #306 found it: logging out at the water's edge sent you to the far side of the island.
+func test_logging_out_at_the_water_comes_back_on_your_own_shore() -> void:
+	_kingdom(SEEDS[0])
+	var wl := Terrain.water_level()
+	var sp := WorldGen.spawn_point()
+	# A tideline spot (dry, under 0.3 m above the water) and a wading spot (just under it,
+	# with dry ground close by).
+	var tide := Vector3.INF
+	var wade := Vector3.INF
+	for x in range(-600, 600, 3):
+		for z in range(-600, 600, 3):
+			var h := Terrain.height(x, z)
+			if tide == Vector3.INF and h >= wl and h < wl + 0.25:
+				tide = Vector3(x, h, z)
+			if wade == Vector3.INF and h < wl - 0.1 and h > wl - 0.6:
+				wade = Vector3(x, h, z)
+		if tide != Vector3.INF and wade != Vector3.INF:
+			break
+	check(tide != Vector3.INF, "this kingdom has a tideline")
+	check(wade != Vector3.INF, "this kingdom has shallows")
+	var beach := {"x": tide.x, "y": tide.y, "z": tide.z}
+	check(not ServerScript.place_on_this_world(beach), "at the waterline: left where they were")
+	check(_flat(Vector3(beach.x, 0, beach.z), tide) < 0.001, "on your own beach")
+	var wader := {"x": wade.x, "y": wade.y, "z": wade.z, "inventory": {"ash_wood": 3}}
+	check(ServerScript.place_on_this_world(wader), "in the water: moved")
+	var to := Vector3(wader.x, wader.y, wader.z)
+	check(_flat(to, wade) <= ServerScript.NEAREST_DRY_M + 0.01, "to the nearest dry ground, not the spawn: %s from %s" % [to, wade])
+	check(Terrain.height(to.x, to.z) >= wl + ServerScript.DRY_ABOVE_WATER, "on dry ground")
+	check(absf(to.y - Terrain.height(to.x, to.z)) < 0.01, "standing on it")
+	check_eq(wader.inventory, {"ash_wood": 3}, "only the position changes")
+	# The nearest: nothing dry is closer than where they were put.
+	var near := ServerScript.nearest_dry(wade.x, wade.z)
+	check(near != Vector3.INF and _flat(near, to) < 0.001, "the same answer every time")
+	# Logging in again where they were put leaves them there.
+	check(not ServerScript.place_on_this_world(wader), "and they stay put next time")
+	_ashgrove()
+
+
 func test_a_character_from_elsewhere_never_logs_in_under_water() -> void:
 	_ashgrove()
 	var ch := {"x": 9999.0, "y": 0.0, "z": 0.0}

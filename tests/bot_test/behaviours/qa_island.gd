@@ -33,7 +33,7 @@ const END_SLACK := 3.0 ## past a gather's own seconds, the "done" must have come
 const RETRY_SOON := 0.8 ## after "cooldown" or "busy"
 const CRAFT_TIMEOUT := 4.0
 const WOOD_KINDS := ["driftwood", "ash"] ## both give ash_wood by hand
-const DRY_MARGIN := 0.6 ## metres above the water: Server.place_on_this_world wants 0.3
+const DRY_MARGIN := 0.05 ## metres above the water: Server.place_on_this_world keeps anyone at or above it
 const HOME_RADIUS := 25.0
 
 var active := false
@@ -175,8 +175,9 @@ func _pick() -> int:
 	return -1
 
 
-## Kept off the waterline: the server moves a character saved in water to the world's spawn
-## (Server.place_on_this_world), which would read as a lost position on the reconnect.
+## Kept out of the water: the server moves a character saved in it to the nearest dry ground
+## (Server.place_on_this_world), which would read as a lost position on the reconnect. The
+## waterline itself is fine since #306 was fixed.
 func _dry(p: Vector3) -> bool:
 	return Terrain.height(p.x, p.z) >= Terrain.water_level() + DRY_MARGIN
 

@@ -1,0 +1,1 @@
+- **Back on your own beach.** Logging out at the water's edge (a tideline, a river bank, a ford) now brings you back right where you stood, not to the far side of the island. Logged out wading? You come to on the nearest dry ground.
