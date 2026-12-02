@@ -1,2 +1,0 @@
-- **The parry.** Raise your guard (right click) in the last instant before a Zombai's grab closes and you throw it off: nothing gets through, it costs no stamina, and the walker reels back long enough for a free swing. Listen for the crack.
-- Raise it early and it's still the ordinary block, so holding your ground never got worse.

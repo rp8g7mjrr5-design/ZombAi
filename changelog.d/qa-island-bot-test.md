@@ -1,1 +1,0 @@
-- Every update is now played on the islands before it reaches you: bots wash up on the live island and on a new-style one, pick through the beach, make a wooden axe in their hands and log back in with it. If that loop ever breaks, the update doesn't ship.
