@@ -1378,7 +1378,7 @@ files and every open owner PR (#252 thirst: server, client.gd, crafting, net) st
 - Players still walk through walls (no movement collision); that is a gameplay question, not
   this item.
 
-## 2026-12-01 — roadside-shrine
+## 2026-12-02 — roadside-shrine
 
 Split "Basics 4: the abandoned village (grade 2) and the small grade 1 landmarks": this run
 did the roadside shrine only, the smallest grade 1 kind, so it fits one run. The village and

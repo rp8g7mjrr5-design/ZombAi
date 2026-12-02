@@ -1494,7 +1494,7 @@ Fix: `count_materials` skips a hidden Node3D and everything under it, as its com
 ghost is one more material for those seconds only. Landed with the beach-trees PR (#247), which
 was the first PR to reach the smoke step after #243.
 
-## 2026-12-01 — ashore-grace-retry
+## 2026-12-02 — ashore-grace-retry
 
 **What broke.** `gameplay_ashore_grace` (bot *_5 asks `/gloam status` 2 s after washing up)
 failed with "no answer to /gloam status after washing up" twice on 2026-12-02: on main's push
