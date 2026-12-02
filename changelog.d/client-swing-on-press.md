@@ -1,0 +1,1 @@
+- **Your swing answers the click.** Your character winds up the instant you click, weapon in hand, and the whoosh lands with the blow, instead of waiting a round trip for the server. If the server says no (out of breath, still mid-swing), your arms simply ease back out of it.

@@ -18,6 +18,7 @@ var _last_sent := Vector2(INF, INF)
 ## Your own avatar walks the moment you press a key and is reconciled with the server's
 ## snapshots (client-side prediction); everyone else is eased toward their snapshots.
 var prediction := Prediction.new()
+var swing_prediction := SwingPrediction.new() ## your own swing, shown on the press
 
 var ui: CanvasLayer
 var shore_cover: ShoreCover ## "Washing ashore" over a big world's build (made on first use)
@@ -710,6 +711,7 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 		_attack_sent_at = _now()
 		if avatars.has(my_id):
 			avatars[my_id].yaw = swing_yaw # turn into the blow now, not the old heading
+			_predict_swing(str(attack.kind))
 	_apply_node_ops(gather_watch.tick(now))
 
 
@@ -948,6 +950,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	zombai.clear()
 	zombai_figures.clear()
 	prediction.reset()
+	swing_prediction.reset()
 	prediction.place(Terrain.clamp_to_world(Vector3(character.x, character.y, character.z)))
 	cam.place(Vector3(character.x, character.y, character.z), character.yaw + PI)
 	craft_window.seed_pack(character.get("inventory"))
@@ -963,6 +966,7 @@ func _on_server_disconnected() -> void:
 		_on_player_left(id)
 	logged_in = false
 	prediction.reset()
+	swing_prediction.reset()
 	DayNight.clear_sync() # back to this machine's clock (same epoch, so the sky doesn't jump)
 	multiplayer.multiplayer_peer = null
 	login_panel.visible = true
@@ -2059,6 +2063,29 @@ func _on_vitals(hp: int, max_hp: int, stamina: int, max_stamina: int) -> void:
 func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float) -> void:
 	if not avatars.has(peer_id):
 		return
+	if peer_id == my_id and swing_prediction.on_swing(weapon, kind, _now()) == "confirm":
+		return # already on screen since the press
+	_show_swing(peer_id, weapon, kind, seconds)
+
+
+## Your own click, the frame it goes out: unless the server is sure to refuse it (winded, short
+## of stamina, knocked down), the swing plays now, wind-up, weapon and whoosh, instead of a
+## round trip later (SwingPrediction). s2c_swing then only confirms it.
+func _predict_swing(kind: String) -> void:
+	var weapon := SwingPrediction.weapon_for(gather_prompt.pack)
+	if not SwingPrediction.predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until, weapon, kind):
+		return
+	var secs := swing_prediction.start(weapon, kind, _now())
+	if secs > 0.0:
+		_show_swing(my_id, weapon, kind, secs)
+		_swing_until = swing_prediction.ends_at()
+
+
+## Someone's swing, shown: the body plays it, the weapon is in hand, and the whoosh is timed
+## to the blow.
+func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> void:
+	if not avatars.has(peer_id):
+		return
 	var a := Weapons.attack(weapon, kind)
 	if a.is_empty():
 		return
@@ -2172,6 +2199,12 @@ func _on_swing_landed(peer_id: int, _kind: String, creature_ids: Array) -> void:
 ## reddens the stamina bar with the nope, so the "no" points at the bar (no words mid-fight,
 ## owner, 2026-11-25).
 func _on_attack_refused(_kind: String, reason: String) -> void:
+	if swing_prediction.on_refused(_now()) and avatars.has(my_id):
+		# The swing shown on the press is taken back: the arms ease out of it, no blow sounds.
+		avatars[my_id].swing_token = int(avatars[my_id].get("swing_token", 0)) + 1
+		(avatars[my_id].anim as AvatarAnimator).cancel_swing()
+		hand_kit.swing_cut(my_id)
+		_swing_until = 0.0
 	if reason == "winded" or reason == "tired":
 		vitals_bar.flash_stamina()
 		sfx_nope.play()

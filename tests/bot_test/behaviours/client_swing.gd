@@ -1,0 +1,122 @@
+extends "res://tests/bot_test/bot_behaviour.gd"
+## Client: your own swing on the press (SwingPrediction). Each bot keeps a SwingPrediction fed
+## from the same events client.gd uses (its pack from s2c_inventory, its bars from s2c_vitals)
+## and, whenever this bot sends c2s_attack (gameplay_first_swing, gameplay_gloam, gameplay_hunt
+## and others do), predicts the swing as a click does. It sends nothing itself.
+##
+## Fails if a predicted swing never hears back, if the server swings a different weapon than
+## the one shown on the press, or if more than MAX_TAKEN_BACK_SHARE of the swings shown on
+## the press are then refused for stamina ("winded" or "tired": the bars said it was sure).
+## Presses a real client would never send (mid-swing, or mid-gather without the cancel) are
+## not predicted, as client.gd's AttackInput drops or cancels them.
+
+const ANSWER_TIMEOUT := 4.0
+const MAX_TAKEN_BACK_SHARE := 0.25
+
+var _pred := SwingPrediction.new()
+var _pack := {}
+var _known := false
+var _hp := 0
+var _stamina := 0
+var _winded_until := -INF
+var _gathering := false
+var _shown_until := -INF
+var _sent_at := -1.0
+var predicted := 0
+var confirmed := 0
+var wrong_weapon := 0
+var taken_back_stamina := 0
+var taken_back_other := 0
+var unpredicted := 0
+
+
+func setup(net: Node) -> void:
+	net.inventory_changed.connect(func(items: Dictionary) -> void: _pack = items)
+	net.vitals_changed.connect(_on_vitals)
+	net.swing_begun.connect(_on_swing)
+	net.attack_refused.connect(_on_refused)
+	net.gather_begun.connect(func(peer: int, _node: int, _s: float) -> void:
+		if peer == bot.my_id:
+			_gathering = true)
+	net.gather_ended.connect(func(peer: int, _node: int, _r: String) -> void:
+		if peer == bot.my_id:
+			_gathering = false)
+
+
+func on_login(_reconnect: bool, character: Dictionary) -> void:
+	_pred.reset()
+	_known = false
+	_gathering = false
+	_shown_until = -INF
+	_sent_at = -1.0
+	_winded_until = -INF
+	var inv = character.get("inventory", {})
+	_pack = inv if inv is Dictionary else {}
+	if not bot.play_sent.is_connected(_on_play_sent):
+		bot.play_sent.connect(_on_play_sent)
+
+
+func _on_vitals(hp: int, _max_hp: int, stamina: int, _max_stamina: int) -> void:
+	if stamina <= 0 and _stamina > 0:
+		_winded_until = bot.elapsed + Vitals.WINDED_SECONDS
+	_known = true
+	_hp = hp
+	_stamina = stamina
+
+
+func _on_play_sent(method: String, args: Array) -> void:
+	if method != "c2s_attack" or args.is_empty():
+		return
+	var kind := str(args[0])
+	if bot.elapsed < _shown_until or _gathering or not _pred.pending.is_empty():
+		unpredicted += 1
+		return
+	var weapon := SwingPrediction.weapon_for(_pack)
+	if not SwingPrediction.predictable(_known, _hp, _stamina, bot.elapsed, _winded_until, weapon, kind):
+		unpredicted += 1
+		return
+	if _pred.start(weapon, kind, bot.elapsed) > 0.0:
+		predicted += 1
+		_sent_at = bot.elapsed
+		_shown_until = _pred.ends_at()
+
+
+func _on_swing(peer: int, weapon: String, kind: String, _seconds: float) -> void:
+	if peer != bot.my_id or _pred.pending.is_empty():
+		return
+	var guessed := str(_pred.pending.weapon)
+	if _pred.on_swing(weapon, kind, bot.elapsed) == "confirm":
+		confirmed += 1
+	elif guessed != weapon:
+		wrong_weapon += 1
+		fail("shown with %s on the press, but the server swung %s" % [guessed, weapon])
+	_sent_at = -1.0
+
+
+func _on_refused(_kind: String, reason: String) -> void:
+	if not _pred.on_refused(bot.elapsed):
+		return
+	_sent_at = -1.0
+	_shown_until = -INF
+	if reason == "winded" or reason == "tired":
+		taken_back_stamina += 1
+	else:
+		taken_back_other += 1
+
+
+func on_play(_delta: float) -> void:
+	if _sent_at >= 0.0 and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
+		fail("a swing shown on the press got no answer in %.0f s" % ANSWER_TIMEOUT)
+		_sent_at = -1.0
+		_pred.reset()
+
+
+func on_finish() -> void:
+	stat("predicted", predicted)
+	stat("confirmed", confirmed)
+	stat("wrong_weapon", wrong_weapon)
+	stat("taken_back_stamina", taken_back_stamina)
+	stat("taken_back_other", taken_back_other)
+	stat("unpredicted", unpredicted)
+	if predicted >= 4 and float(taken_back_stamina) / float(predicted) > MAX_TAKEN_BACK_SHARE:
+		fail("%d of %d swings shown on the press were refused for stamina" % [taken_back_stamina, predicted])
