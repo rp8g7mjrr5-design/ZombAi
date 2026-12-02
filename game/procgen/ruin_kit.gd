@@ -1,6 +1,6 @@
 class_name RuinKit
 ## The medieval ruin kit, the burned farmstead, the roadside shrine and the woodcutter's hut
-## (Basics 4, grade 1): weathered stone walls and rubble, charred and weathered timber frames,
+## (Basics 4, grade 1) and the abandoned village's cottages (grade 2): weathered stone walls and rubble, charred and weathered timber frames,
 ## collapsed thatch, a well, a fence, a cart wreck, a wayside shrine and its kneeling bench, a
 ## log hut with a stone chimney, a chopping block, a log pile and stumps, and the loot you can
 ## search (a crate, a chest, a sack, a body under a cloak).
@@ -50,6 +50,7 @@ static var MOSS := Palette.MOSS ## moss on the shrine's damp lower step
 static var HUT_LOGS := Palette.TRUNK.lerp(Palette.ROCK, 0.25) ## the hut's walls: bark gone grey with weather
 static var SHAKES := Palette.OLD_ASH_BARK.darkened(0.2) ## split-wood roof shingles, dark and wet
 static var FRESH_CUT := Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.35) ## split faces and stump tops, greyed a little
+static var LIME := STONE.lerp(Palette.LINEN, 0.35).darkened(0.08) ## old limewash on cottage walls, gone grey and patchy
 
 
 ## Every part of one ruin in world space: Array of {name, layer, xform, color, far}.
@@ -71,6 +72,7 @@ static func parts(r: Dictionary) -> Array:
 			"block": _block(out, r, piece)
 			"logpile": _logpile(out, r, piece)
 			"stumps": _stumps(out, r, piece)
+			"cottage": _cottage(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -499,6 +501,121 @@ static func _hut(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	put.call("hut_hearth", "RuinStone", Vector3(cx - cend * 0.55, 0.05, cz), Vector3(0.3, 0.1, 1.1), STONE_DARK)
 	# Inside: a plank cot along the chimney wall.
 	put.call("cot", "RuinWood", Vector3(cend * (hx - 0.7), 0.35, hz * 0.2), Vector3(0.7, 0.1, size.y * 0.45), OLD_PLANK.darkened(0.12))
+
+
+## A village cottage: rubble-stone walls (limewashed in patches) with a door gap in the front
+## (+z) and stepped stone gables. `roof` is "whole" (a thatched roof on a ridge pole, its door
+## hanging open, a table and stool inside: drawn far with its gables, the village's roofline
+## seen from a distance), "half" (the front slope still up, the back one fallen in, the back
+## wall broken down) or "gone" (walls broken to different heights, a few stones missing,
+## rotten thatch and fallen rafters on the floor, the door in the grass). Not burned: the
+## village was left, not fired.
+static func _cottage(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var roof: String = piece.roof
+	var door_x: float = piece.door_x
+	var t := 0.5 # wall thickness
+	var wall_h := 2.4
+	var whole := roof == "whole"
+	var keeps_gables := roof != "gone"
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var wall_colour := func() -> Color:
+		return (LIME if rng.randf() < 0.45 else STONE).darkened(rng.randf_range(0.0, 0.1))
+	# One run of wall from a to b along x (z fixed) or along z (x fixed), in blocks.
+	var run := func(a: float, b: float, fixed: float, along_x: bool, lo: float, hi: float, gone: float) -> void:
+		var at := a
+		while at < b - 0.1:
+			var w := minf(rng.randf_range(0.9, 1.5), b - at)
+			var c := at + w * 0.5
+			at += w
+			if rng.randf() < gone:
+				continue
+			var h := rng.randf_range(lo, hi)
+			var local := Vector3(c, h * 0.5 - 0.05, fixed) if along_x else Vector3(fixed, h * 0.5 - 0.05, c)
+			var sz := Vector3(w - 0.03, h, t) if along_x else Vector3(t, h, w - 0.03)
+			put.call("cottage_wall", "RuinStone", local, sz, wall_colour.call(), Basis.IDENTITY, whole)
+	var x0 := -hx + t
+	var x1 := hx - t
+	# Front wall either side of the door, a timber lintel over it on houses that still stand.
+	var front_lo := wall_h if roof != "gone" else 0.6
+	var front_hi := wall_h if roof != "gone" else 2.0
+	var front_gone := 0.0 if roof != "gone" else 0.12
+	run.call(x0, door_x - 0.55, hz - t * 0.5, true, front_lo, front_hi, front_gone)
+	run.call(door_x + 0.55, x1, hz - t * 0.5, true, front_lo, front_hi, front_gone)
+	if roof != "gone":
+		put.call("lintel", "RuinWood", Vector3(door_x, 2.1, hz - t * 0.5), Vector3(1.4, 0.2, t + 0.04), OLD_TIMBER)
+		put.call("cottage_wall", "RuinStone", Vector3(door_x, 2.3, hz - t * 0.5), Vector3(1.1, 0.2, t), wall_colour.call(), Basis.IDENTITY, whole)
+	# Back wall: whole on the roofed house, broken where the back slope came down.
+	match roof:
+		"whole": run.call(x0, x1, -hz + t * 0.5, true, wall_h, wall_h, 0.0)
+		"half": run.call(x0, x1, -hz + t * 0.5, true, 1.2, 2.2, 0.1)
+		_: run.call(x0, x1, -hz + t * 0.5, true, 0.5, 1.8, 0.15)
+	# End walls, full depth, with stepped gables on the houses that keep them.
+	var pitch := 0.62
+	var rise := hz * tan(pitch)
+	for sx in [-1.0, 1.0]:
+		var gx: float = sx * (hx - t * 0.5)
+		if keeps_gables:
+			put.call("cottage_end", "RuinStone", Vector3(gx, wall_h * 0.5 - 0.05, 0.0), Vector3(t, wall_h, size.y), wall_colour.call(), Basis.IDENTITY, true)
+			# Each step as wide as the roof is at its top, so none pokes through the thatch.
+			for i in 4:
+				var frac := 1.0 - (float(i) + 1.0) / 4.0
+				put.call("cottage_gable", "RuinStone", Vector3(gx, wall_h + rise / 4.0 * (float(i) + 0.5), 0.0),
+					Vector3(t, rise / 4.0, size.y * frac + 0.35), STONE.darkened(0.03 * float(i)), Basis.IDENTITY, true)
+		else:
+			run.call(-hz, hz, gx, false, 0.6, 2.2, 0.15)
+	# The roof.
+	var slope := hz / cos(pitch) + 0.45
+	var ridge_y := wall_h + rise + 0.15
+	if roof == "whole" or roof == "half":
+		for sz_side in [1.0, -1.0]:
+			if roof == "half" and sz_side < 0.0:
+				# The back slope slumped inside, its low edge on the floor.
+				put.call("cottage_roof_fallen", "RuinThatch", Vector3(rng.randf_range(-0.3, 0.3), 1.0, -hz * 0.3),
+					Vector3(size.x * 0.85, 0.3, slope * 0.9), THATCH_ROT.darkened(0.08),
+					Basis(Vector3.RIGHT, -0.75) * Basis(Vector3.FORWARD, rng.randf_range(-0.12, 0.12)))
+				continue
+			put.call("cottage_roof", "RuinThatch", Vector3(0.0, wall_h + 0.15 + rise * 0.5, sz_side * hz * 0.5),
+				Vector3(size.x + 0.7, 0.3, slope), THATCH_ROT.darkened(rng.randf_range(0.0, 0.06)), Basis(Vector3.RIGHT, sz_side * pitch), true)
+		if whole:
+			put.call("cottage_ridge", "RuinWood", Vector3(0.0, ridge_y, 0.0), Vector3(size.x + 0.8, 0.2, 0.2), OLD_TIMBER.darkened(0.1), Basis.IDENTITY, true)
+		else:
+			put.call("cottage_ridge", "RuinWood", Vector3(0.0, ridge_y - 0.35, -0.15), Vector3(size.x + 0.4, 0.18, 0.18), OLD_TIMBER.darkened(0.1),
+				Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+	else:
+		# Roof gone: rotten thatch heaps and a couple of rafters on the floor.
+		for i in rng.randi_range(2, 3):
+			var w := rng.randf_range(1.4, 2.2)
+			put.call("cottage_thatch", "RuinThatch", Vector3(rng.randf_range(-hx * 0.6, hx * 0.6), 0.15, rng.randf_range(-hz * 0.4, hz * 0.2)),
+				Vector3(w, 0.26, w * rng.randf_range(0.6, 0.9)), THATCH_ROT.darkened(rng.randf_range(0.04, 0.12)),
+				Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.05, 0.25)))
+		for i in 2:
+			put.call("rafter", "RuinWood", Vector3(rng.randf_range(-hx * 0.5, hx * 0.5), 0.35, rng.randf_range(-0.6, 0.6)),
+				Vector3(0.14, 0.12, size.y * 0.8), OLD_TIMBER.darkened(0.08),
+				Basis(Vector3.UP, rng.randf_range(-0.7, 0.7)) * Basis(Vector3.RIGHT, rng.randf_range(0.1, 0.25)))
+	# The door: hanging open on the house that stands, face down in the grass on the rest.
+	if whole:
+		var swing := rng.randf_range(0.9, 1.3)
+		var hinge := Vector3(door_x - 0.5, 1.0, hz - t)
+		put.call("cottage_door", "RuinWood", hinge + Vector3(cos(swing) * 0.45, 0.0, -sin(swing) * 0.45), Vector3(0.9, 1.9, 0.06),
+			OLD_PLANK.darkened(0.05), Basis(Vector3.UP, swing))
+		# A table and a stool inside, at the end away from the chest.
+		var ts: float = piece.get("table_side", 1.0)
+		var tx := ts * (hx - t - 0.75)
+		put.call("table_top", "RuinWood", Vector3(tx, 0.74, 0.0), Vector3(0.8, 0.07, 1.5), OLD_PLANK.darkened(0.08))
+		for dz in [-0.55, 0.55]:
+			put.call("table_leg", "RuinWood", Vector3(tx, 0.36, dz), Vector3(0.6, 0.72, 0.08), OLD_TIMBER)
+		put.call("stool", "RuinRound", Vector3(tx - ts * 0.75, 0.22, rng.randf_range(-0.4, 0.4)), Vector3(0.32, 0.44, 0.32), OLD_PLANK.darkened(0.12),
+			Basis(Vector3.FORWARD, PI * 0.5) if rng.randf() < 0.4 else Basis.IDENTITY)
+	else:
+		put.call("cottage_door", "RuinWood", Vector3(door_x + rng.randf_range(-0.6, 0.6), 0.04, hz + rng.randf_range(0.9, 1.3)),
+			Vector3(0.9, 1.9, 0.06), OLD_PLANK.darkened(0.08), Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)) * Basis(Vector3.RIGHT, PI * 0.5))
 
 
 ## The chopping block: a broad stump of a round, a half-split billet still on it, split pieces

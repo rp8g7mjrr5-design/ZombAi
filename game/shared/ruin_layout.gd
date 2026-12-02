@@ -9,19 +9,22 @@ class_name RuinLayout
 ## A plan is {pieces: Array, loot: Array}. Positions are local metres on the pad (x, z) before
 ## the site's `rot`; `to_world()` turns them into ground points.
 ##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble"|"shrine"|"bench"|"hut"|"block"|
-##           "logpile"|"stumps", pos: Vector2, rot: float,
+##           "logpile"|"stumps"|"cottage", pos: Vector2, rot: float,
 ##           size: Vector2 (house, barn), seed: int, ...piece-specific}
 ##   loot:  {kind: "crate"|"chest"|"sack"|"body", pos: Vector2, rot: float}
 ##
-## The burned farmstead, the roadside shrine and the woodcutter's hut (all grade 1) have plans
-## so far; other kinds return an empty plan.
+## The burned farmstead, the roadside shrine and the woodcutter's hut (all grade 1) and the
+## abandoned village (grade 2: its houses round the well so far) have plans; other kinds
+## return an empty plan.
 ## Pure and deterministic: safe on the server, in bots and in unit tests.
 
-const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut"] ## ruin kinds with a set piece
+const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
 const HUT_YARD := 10.5 ## metres: everything at a woodcutter's hut stands inside this radius (pad is 12)
+const VILLAGE_YARD := 26.0 ## metres: the village's houses, well and loot stand inside this (pad is 42)
+const VILLAGE_GAP := 0.65 ## radians either side of the plan's `gap` angle that no house takes (the landmark's side)
 
 
 ## True if `kind` has a set piece.
@@ -38,6 +41,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return shrine(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"woodcutters_hut":
 			return woodcutter(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"abandoned_village":
+			return village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 	return {"pieces": [], "loot": []}
 
 
@@ -257,6 +262,90 @@ static func woodcutter(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Di
 		"felled": {"pos": log_pos, "rot": -a_log + rng.randf_range(-0.4, 0.4), "length": rng.randf_range(3.2, 4.0)},
 		"seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
+
+
+## The abandoned village (grade 2): four or five stone cottages round a green with a well,
+## each facing the well, left when the dead came. One still has its whole thatched roof (the
+## best of the haul, a chest, waits inside it); the rest have lost half their roof or all of
+## it. A cart stands in the lane between two houses with a sack fallen off it, and two
+## villagers lie on the green. Loot: the chest, a crate inside each other house, two bodies
+## and the sack: seven or eight spots to the grade 1 ruins' three or four, and a grade 2 table.
+## The houses keep out of one side (`gap`, +-VILLAGE_GAP): the village's tall far landmark
+## (a church or a barn) stands there in a later version of this plan, drawn last from the rng
+## so these houses never move when it lands. Per seed the green, the houses' number, size,
+## angle and roofs, the doors and the cart all change.
+static func village(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = layout_seed if layout_seed != 0 else hash(Vector2i(int(site_pos.x), int(site_pos.z)))
+	var pieces: Array = []
+	var loot: Array = []
+
+	# The green, with its well a little off the middle.
+	var well_pos := Vector2(rng.randf_range(-2.0, 2.0), rng.randf_range(-2.0, 2.0))
+	pieces.append({"piece": "well", "pos": well_pos, "rot": rng.randf() * TAU, "seed": rng.randi()})
+
+	# The houses round the green, each with its front (+z) to the well, kept out of the gap.
+	var gap := rng.randf() * TAU
+	var n := rng.randi_range(4, 5)
+	var roofed := rng.randi_range(0, n - 1)
+	var span := TAU - 2.0 * VILLAGE_GAP
+	var angles: Array = []
+	for i in n:
+		var a := gap + VILLAGE_GAP + span * (float(i) + 0.5) / float(n) + rng.randf_range(-0.1, 0.1)
+		angles.append(a)
+		var size := Vector2(rng.randf_range(5.6, 7.0), rng.randf_range(4.2, 5.0))
+		var hpos := well_pos + Vector2.from_angle(a) * rng.randf_range(13.0, 16.0)
+		var hrot := -a - PI * 0.5 + rng.randf_range(-0.15, 0.15)
+		var roof := "whole" if i == roofed else ("half" if rng.randf() < 0.4 else "gone")
+		var hx := size.x * 0.5
+		var hz := size.y * 0.5
+		var door_x := rng.randf_range(-0.4, 0.4) * (hx - 1.2)
+		# The whole house keeps its table at one end: the chest stands at the other.
+		var table_side := -1.0 if rng.randf() < 0.5 else 1.0
+		pieces.append({"piece": "cottage", "pos": hpos, "rot": hrot, "size": size, "roof": roof,
+			"door_x": door_x, "table_side": table_side, "seed": rng.randi()})
+		var back := -hz + 0.55 + 0.5 # off the back wall's inner face
+		if roof == "whole":
+			var cx := -table_side * rng.randf_range(0.2, hx - 0.55 - 0.7)
+			loot.append({"kind": "chest", "pos": _hut_at(hpos, hrot, Vector2(cx, back)), "rot": hrot + rng.randf_range(-0.15, 0.15)})
+		else:
+			var cx := rng.randf_range(-hx + 0.55 + 0.7, hx - 0.55 - 0.7)
+			loot.append({"kind": "crate", "pos": _hut_at(hpos, hrot, Vector2(cx, back)), "rot": hrot + rng.randf_range(-0.3, 0.3)})
+
+	# Two who didn't get away, on the green between the well and the doors.
+	var bodies := 0
+	for _try in 20:
+		if bodies == 2:
+			break
+		var p := well_pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.4, 5.5)
+		var ok := true
+		for l in loot:
+			ok = ok and p.distance_to(l.pos) > 2.0
+		if ok:
+			loot.append({"kind": "body", "pos": p, "rot": rng.randf() * TAU})
+			bodies += 1
+
+	# A cart in the lane between two neighbouring houses (never across the gap), its sack fallen.
+	var k := rng.randi_range(0, n - 2)
+	var a_cart := (float(angles[k]) + float(angles[k + 1])) * 0.5
+	var cart_pos := well_pos + Vector2.from_angle(a_cart) * rng.randf_range(8.5, 10.0)
+	pieces.append({"piece": "cart", "pos": cart_pos, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var away := (cart_pos - well_pos).normalized()
+	loot.append({"kind": "sack", "pos": cart_pos + away * 1.5 + away.orthogonal() * rng.randf_range(-0.4, 0.4), "rot": rng.randf() * TAU})
+
+	# Stones fallen from the roofless houses' walls, outside them.
+	var stones: Array = []
+	for piece in pieces:
+		if piece.piece != "cottage" or piece.roof == "whole":
+			continue
+		var hs: Vector2 = piece.size * 0.5
+		for i in rng.randi_range(2, 4):
+			var local := Vector2(rng.randf_range(-hs.x, hs.x), (hs.y + rng.randf_range(0.5, 1.4)) * (-1.0 if rng.randf() < 0.6 else 1.0))
+			if absf(local.x - float(piece.door_x)) < 1.0:
+				local.x += 1.6 # keep the doorway clear
+			stones.append({"pos": _hut_at(piece.pos, piece.rot, local), "size": rng.randf_range(0.3, 0.6), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": well_pos, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot, "gap": gap}
 
 
 ## A point in the hut's frame (x along its length, z out of its door) on the pad.
