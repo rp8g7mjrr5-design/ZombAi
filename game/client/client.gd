@@ -19,6 +19,7 @@ var _last_sent := Vector2(INF, INF)
 ## snapshots (client-side prediction); everyone else is eased toward their snapshots.
 var prediction := Prediction.new()
 var swing_prediction := SwingPrediction.new() ## your own swing, shown on the press
+var hit_feel := HitFeel.new() ## hit-stop and camera kick on a landed blow, jolt and red edge on a grab
 
 var ui: CanvasLayer
 var shore_cover: ShoreCover ## "Washing ashore" over a big world's build (made on first use)
@@ -61,6 +62,7 @@ var _loot_cfg := {}
 ## Knocked down: the screen goes dark and you come to, lying in Spawn Meadow, and get up.
 ## No words (owner, 2026-11-25); CAME_TO_DARK s fully dark, then CAME_TO_FADE s back to light.
 var came_to_shade: ColorRect
+var hurt_edge: ColorRect ## HitFeel's red edge when a blow lands on you
 var _came_to_t := INF
 const CAME_TO_DARK := 0.35
 const CAME_TO_FADE := 1.1
@@ -592,6 +594,7 @@ func _process(delta: float) -> void:
 	thirst_icon.step(delta)
 	notice_line.step(delta)
 	_step_came_to(delta)
+	_step_hurt_edge()
 	if not _held_toasts.is_empty() and not in_fight():
 		for h in _held_toasts:
 			gather_prompt.on_result(str(h[0]), int(h[1]))
@@ -658,7 +661,7 @@ func _process(delta: float) -> void:
 			var portrait := look_camera(me.position, avatars[my_id].yaw + look_window.orbit)
 			camera.transform = camera.transform.interpolate_with(portrait, 1.0 - exp(-8.0 * delta))
 		else:
-			camera.transform = xf
+			camera.transform = HitFeel.kicked(xf, hit_feel.camera_tilt(_now()))
 		if compass.due(delta):
 			compass.feed(cam.yaw, me.position, other_positions())
 		if map_window.visible:
@@ -951,6 +954,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	zombai_figures.clear()
 	prediction.reset()
 	swing_prediction.reset()
+	hit_feel.reset()
 	prediction.place(Terrain.clamp_to_world(Vector3(character.x, character.y, character.z)))
 	cam.place(Vector3(character.x, character.y, character.z), character.yaw + PI)
 	craft_window.seed_pack(character.get("inventory"))
@@ -1075,6 +1079,7 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	var events := zombai.struck(kind, walker_ids, downed, _now())
 	if peer_id == my_id and not events.is_empty():
 		sfx_thwack.play()
+		_feel_blow(kind)
 
 
 ## Vitals.KNOCKED_DOWN_TEXT arrived: you were knocked down and the server moved you to Spawn
@@ -1109,6 +1114,27 @@ func _step_came_to(delta: float) -> void:
 		came_to_shade.visible = came_to_shade.color.a > 0.0
 	if _came_to_t >= CAME_TO_DARK + CAME_TO_FADE and _came_to_t >= CAME_TO_DARK + CAME_TO_LIE:
 		_came_to_t = INF
+
+
+## The red edge: SMOULDER, clear in the middle, rising only in a band round the screen's edge,
+## so the fight stays in view (art bible section 10). `strength` is HitFeel.edge().
+static func _hurt_edge_material() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform vec4 tint : source_color;
+uniform float strength = 0.0;
+void fragment() {
+	vec2 d = min(UV, 1.0 - UV);
+	float e = min(d.x * 1.6, d.y);
+	float band = 1.0 - smoothstep(0.0, 0.16, e);
+	COLOR = vec4(tint.rgb, tint.a * strength * band * band);
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tint", HitFeel.EDGE_COLOR)
+	return m
 
 
 static func _now() -> float:
@@ -1801,6 +1827,13 @@ func _build_ui() -> void:
 	came_to_shade.color = Color(0.02, 0.015, 0.01, 0.0)
 	came_to_shade.visible = false
 	ui.add_child(came_to_shade)
+	hurt_edge = ColorRect.new()
+	hurt_edge.name = "HurtEdge"
+	hurt_edge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hurt_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hurt_edge.material = _hurt_edge_material()
+	hurt_edge.visible = false
+	ui.add_child(hurt_edge)
 
 	# Centre reticle for the action camera: what you look at is what E gathers.
 	reticle = Reticle.new()
@@ -2055,6 +2088,8 @@ func _on_vitals(hp: int, max_hp: int, stamina: int, max_stamina: int) -> void:
 	if c.thump:
 		sfx_hurt.play()
 		_hurt_at = Time.get_ticks_msec() / 1000.0
+	if c.hurt:
+		hit_feel.hurt(int(c.lost), _now()) # a grab, not hunger's slow wear: jolt and red edge
 
 
 ## s2c_swing (v7): someone in view, maybe you, started a swing. Their body plays it: the
@@ -2186,13 +2221,32 @@ func _whoosh(peer_id: int, heavy: bool) -> void:
 ## s2c_swing_hits: yours always (even [] for a whiff), others' only on a hit. Every grazer
 ## struck flinches at once, a jolt of dust and a snort, before the next s2c_wildlife has it
 ## bolt; your own connecting blow lands with a dull smack.
-func _on_swing_landed(peer_id: int, _kind: String, creature_ids: Array) -> void:
+func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 	var now := _now()
 	for id in creature_ids:
 		if herd.has(int(id)):
 			grazers.bolt(int(id), herd, now)
 	if peer_id == my_id and not creature_ids.is_empty():
 		sfx_thwack.play()
+		_feel_blow(kind)
+
+
+## Your blow connected: the swing holds a hair at the impact and the camera dips and settles
+## (HitFeel). Motion only, no words (owner direction 10).
+func _feel_blow(kind: String) -> void:
+	var stop := hit_feel.blow_landed(kind, _now())
+	if avatars.has(my_id):
+		(avatars[my_id].anim as AvatarAnimator).hit_stop(stop)
+
+
+## The red edge follows HitFeel: in at once when a blow lands on you, gone in half a second.
+func _step_hurt_edge() -> void:
+	if hurt_edge == null:
+		return
+	var a := hit_feel.edge(_now())
+	hurt_edge.visible = a > 0.0
+	if hurt_edge.visible:
+		(hurt_edge.material as ShaderMaterial).set_shader_parameter("strength", a)
 
 
 ## s2c_attack_refused: "busy" is dropped quietly (a mashed button); being winded or tired

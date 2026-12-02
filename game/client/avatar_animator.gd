@@ -87,6 +87,7 @@ var _xfade := 0.0 ## seconds of cross-fade left
 var _xfade_len := 0.0
 var _pose := {}
 var _sit_hold := false
+var hold := 0.0 ## seconds a connecting blow still holds the swing (hit_stop)
 var dodge_rel := 0.0 ## the dash's heading against the body's facing, rad (0 ahead, +-PI back)
 
 
@@ -138,13 +139,22 @@ func swing(kind: String, windup: float, active: float, recovery: float) -> void:
 	if not body in ["down", "getup", "sit", "stand"]:
 		action = "swing"
 		action_t = 0.0
+		hold = 0.0
 		action_args = {"kind": kind, "windup": windup, "active": active, "recovery": recovery}
+
+
+## A blow that connected (HitFeel): the swing holds where it is for `seconds`, then carries on
+## from the same pose, so the impact is felt. Only a swing holds; a longer stop wins.
+func hit_stop(seconds: float) -> void:
+	if action == "swing":
+		hold = maxf(hold, seconds)
 
 
 ## A dodge (protocol v16) cuts the swing short: the arms ease back out of it, nothing snaps.
 func cancel_swing() -> void:
 	if action == "swing":
 		action = ""
+		hold = 0.0
 
 
 func craft() -> void:
@@ -292,7 +302,12 @@ func _actions(delta: float, ctx: Dictionary) -> void:
 	elif action == "gather" and node.is_empty():
 		action = ""
 	if action != "":
-		action_t += delta
+		var run := delta
+		if hold > 0.0:
+			var held := minf(hold, delta)
+			hold -= held
+			run -= held
+		action_t += run
 		if action == "swing":
 			var a := action_args
 			if action_t >= float(a.windup) + float(a.active) + float(a.recovery):
