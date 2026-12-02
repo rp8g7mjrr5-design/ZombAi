@@ -1,0 +1,3 @@
+- **Space dodges the instant you press it.** You dash clear on the same frame, no waiting on the server, and your traveller drops low and skims out of the way instead of sliding upright. Hold a direction to dodge that way, or tap Space alone to step straight back out of a grab.
+- **You can see a friend dodge.** Anyone near you ducks and dashes with the same motion, so a fight with two of you reads at a glance.
+- Too winded to dodge? The stamina bar flashes, and you stay put.

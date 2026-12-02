@@ -11,6 +11,13 @@ extends RefCounted
 ## (`CORRECTION_RATE`), so small disagreements never pop and nothing rubber-bands. A big one
 ## (a teleport, the unstuck button, a reconnect) snaps (`SNAP_DISTANCE`).
 ##
+## The dodge (Dodge, protocol v16) is predicted the same way: Space starts the dash here at
+## once (`start_dash`), it replaces the walk for Dodge.DASH_SECONDS as the server's does, and
+## until the server's own dash shows in the snapshots its unseen share is added to the replay
+## (`dash_unseen`); corrections wait until the server has shown the whole dash (`dash_held`),
+## so the press answers the same frame and the server's later dash never pulls you back. s2c_dodge naming you confirms it (`confirm_dash`); a refusal, or no answer
+## within DASH_ANSWER_SECONDS, drops it (`cancel_dash`) and the easing walks you back.
+##
 ## The server stays authoritative: this only decides where your own avatar is drawn.
 ## Pure (no nodes), so tests/unit/test_client_prediction.gd and the client_prediction bot
 ## behaviour drive it directly.
@@ -27,6 +34,8 @@ const WALK_DEADZONE := GameConfig.WALK_SPEED * GameConfig.TICK_DT * 1.2
 ## At most this many walk entries waiting for an ack (merged per seq and move, so ~one per tick;
 ## 256 ticks is 12.8 s of lost acks). Older ones are dropped.
 const MAX_PENDING := 256
+## A predicted dash the server hasn't answered by then is dropped (a lost or refused press).
+const DASH_ANSWER_SECONDS := 1.0
 
 ## Where your avatar is drawn.
 var position := Vector3.ZERO
@@ -43,6 +52,12 @@ var last_error := 0.0
 var max_error := 0.0
 var snaps := 0
 var reconciles := 0
+## Seconds of advance() since reset: the clock a predicted dash runs on.
+var clock := 0.0
+## The dash predicted on the press (Dodge.start on `clock`), or {}. Also "answered": the
+## clock when s2c_dodge confirmed it, -1 until then.
+var dash := {}
+var dashes := 0
 
 
 ## Forget everything (logout, reconnect: seqs and ids start over).
@@ -55,6 +70,9 @@ func reset() -> void:
 	max_error = 0.0
 	snaps = 0
 	reconciles = 0
+	clock = 0.0
+	dash = {}
+	dashes = 0
 
 
 ## Put yourself at `pos` with nothing in flight (first sighting, or a snap).
@@ -73,9 +91,16 @@ func advance(seq: int, move: Vector2, dt: float) -> Vector3:
 	if not is_finite(move.x) or not is_finite(move.y):
 		move = Vector2.ZERO
 	move = move.limit_length(1.0)
-	if move != Vector2.ZERO: # standing still replays as nothing, so it isn't kept
-		_record(seq, move, dt)
-	position = Movement.step(position, move, dt)
+	clock += dt
+	if not dash.is_empty() and float(dash.answered) < 0.0 and clock - float(dash.started) > DASH_ANSWER_SECONDS:
+		cancel_dash() # never answered: the press was lost
+	if dashing():
+		# The dash replaces the walk, as on the server: these walks are never replayed.
+		position = Dodge.advance(dash, position, clock)
+	else:
+		if move != Vector2.ZERO: # standing still replays as nothing, so it isn't kept
+			_record(seq, move, dt)
+		position = Movement.step(position, move, dt)
 	if correction != Vector3.ZERO:
 		var k := 1.0 - exp(-CORRECTION_RATE * dt)
 		var step := correction * k
@@ -106,6 +131,12 @@ func reconcile(server_pos: Vector3, ack_seq: int) -> float:
 		snaps += 1
 		place(target)
 		return last_error
+	if dash_held():
+		# Mid-dash the server's progress is only known to a frame or a tick, so a correction
+		# would shake you back and forth along the line. Both dashes are the same length:
+		# trust the press, and settle whatever is left once the server has shown all of it.
+		correction = Vector3.ZERO
+		return last_error
 	max_error = maxf(max_error, last_error)
 	if not pending.is_empty() and last_error < WALK_DEADZONE: # walking (only walks are kept)
 		correction = Vector3.ZERO
@@ -114,12 +145,69 @@ func reconcile(server_pos: Vector3, ack_seq: int) -> float:
 	return last_error
 
 
-## `from` with every unacknowledged walk applied, the way the server will apply it.
+## `from` with every unacknowledged walk applied, the way the server will apply it, plus the
+## share of a predicted dash the server hasn't shown yet.
 func replay(from: Vector3) -> Vector3:
-	var p := from
+	var p := from + dash_unseen()
 	for e in pending:
 		p = Movement.step(p, e[1], e[2])
 	return p
+
+
+## Starts a dash heading `yaw` (Dodge.heading) the moment you press: false (and nothing
+## starts) before the first snapshot, or while the last dash and its recovery are still on
+## (Dodge.is_busy: the server would refuse it as "busy" too).
+func start_dash(yaw: float) -> bool:
+	if not has_position or not is_finite(yaw) or Dodge.is_busy(dash, clock):
+		return false
+	dash = Dodge.start(yaw, clock)
+	dash.answered = -1.0
+	dashes += 1
+	return true
+
+
+## s2c_dodge named you with a dash: the server started it about now (its snapshots carry it
+## from here, as late as this answer was). Nothing to confirm if no dash was predicted.
+func confirm_dash() -> void:
+	if not dash.is_empty() and float(dash.answered) < 0.0:
+		dash.answered = clock
+
+
+## The server refused the dash (or never answered): forget it. Where you were drawn along it
+## is eased back by the next reconcile, as any other disagreement (DISTANCE < SNAP_DISTANCE).
+func cancel_dash() -> void:
+	dash = {}
+
+
+## Whether a predicted dash is still moving you.
+func dashing() -> bool:
+	return not dash.is_empty() and float(dash.done) < 1.0
+
+
+## Whether corrections wait for the dash: from the press until the server's dash has shown
+## in full, plus two ticks for the snapshot that carries its end.
+func dash_held() -> bool:
+	if dash.is_empty():
+		return false
+	var answered := float(dash.answered)
+	return answered < 0.0 or clock - answered < Dodge.DASH_SECONDS + 2.0 * GameConfig.TICK_DT
+
+
+## The part of the predicted dash already drawn that the server's snapshots don't show yet:
+## all of it until s2c_dodge confirms it, then less and less as the server's own dash, started
+## when that answer left, plays out at the same speed (the answer and the snapshots come down
+## the same wire, so their delays cancel).
+func dash_unseen() -> Vector3:
+	if dash.is_empty():
+		return Vector3.ZERO
+	var seen := 0.0
+	if float(dash.answered) >= 0.0:
+		seen = clampf((clock - float(dash.answered)) / Dodge.DASH_SECONDS, 0.0, 1.0)
+	var unseen := float(dash.done) - seen
+	if unseen <= 0.0:
+		return Vector3.ZERO
+	var d := Dodge.direction(float(dash.yaw)) * Dodge.DISTANCE * unseen
+	return Vector3(d.x, 0.0, d.y)
 
 
 ## Seconds of walk waiting for an ack.

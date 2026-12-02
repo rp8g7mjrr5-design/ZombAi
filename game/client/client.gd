@@ -79,6 +79,7 @@ var reticle: Reticle
 ## under it) since the last frame, and whether that press is still held.
 var _click_tap := false
 var _click_down := false
+var _winded_until := -INF ## when the stamina bar last ran dry, plus Vitals.WINDED_SECONDS
 ## The attack keys (AttackInput): a right-click the game took since the last frame, when your
 ## own swing ends (from s2c_swing, on the _now() clock), and when the last c2s_attack went out.
 var _heavy_tap := false
@@ -501,9 +502,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			net.play.c2s_place.rpc_id(1, NeedsIcon.f_word(needs_icon.hunger, thirst_icon.hunger, gather_prompt.pack, Needs.at_fresh_water(me_pos)))
 			get_viewport().set_input_as_handled()
 		elif event.is_action("dodge"):
-			# Space: dodge the way you hold the move keys, or straight back (Dodge.heading). The
-			# server moves you (Prediction eases you along) and s2c_dodge is the answer.
-			net.play.c2s_dodge.rpc_id(1, Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
+			# Space: dodge the way you hold the move keys, or straight back (Dodge.heading). It
+			# answers on the press: the dash, the body's dodge and the rush of air start here
+			# (Prediction), and s2c_dodge confirms it or takes it back.
+			_dodge(Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
 			get_viewport().set_input_as_handled()
 		elif event.is_action("use_bandage"):
 			# Put a bandage on (Server.use_bandage, carried by c2s_place). The health bar
@@ -2043,6 +2045,8 @@ func _exit_tree() -> void:
 
 ## s2c_vitals (protocol v7): once at login, then on every whole-point change.
 func _on_vitals(hp: int, max_hp: int, stamina: int, max_stamina: int) -> void:
+	if stamina <= 0 and vitals_bar.stamina > 0:
+		_winded_until = _now() + Vitals.WINDED_SECONDS # running dry winds you (Vitals.spend)
 	var c := vitals_bar.on_vitals(hp, max_hp, stamina, max_stamina)
 	if c.thump:
 		sfx_hurt.play()
@@ -2076,18 +2080,57 @@ func _swing_whoosh(peer_id: int, heavy: bool, token: int) -> void:
 		_whoosh(peer_id, heavy)
 
 
-## s2c_dodge (v16): someone in view, maybe you, dodged. Their swing is cut short (no blow, no
-## whoosh for it) and the dash itself is a light rush of air; the move comes in the snapshots.
-## A refused dodge (seconds 0) says nothing: no words in a fight (owner direction 10).
-func _on_dodged(peer_id: int, _yaw: float, seconds: float, reason: String) -> void:
-	if reason != "" or seconds <= 0.0 or not avatars.has(peer_id):
-		return
-	avatars[peer_id].swing_token = int(avatars[peer_id].get("swing_token", 0)) + 1
-	(avatars[peer_id].anim as AvatarAnimator).cancel_swing()
+## Space: a dodge heading `yaw`. Unless the server is sure to refuse it (knocked down, winded,
+## no stamina, or the last dash and its recovery still on), it starts here at once: you dash
+## (Prediction.start_dash), your body dodges and the air rushes, the same frame. Always asks
+## the server, which answers with s2c_dodge.
+func _dodge(yaw: float) -> void:
+	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \
+			and avatars.has(my_id) and prediction.start_dash(yaw):
+		_show_dodge(my_id, yaw)
+	elif Dodge.is_busy(prediction.dash, prediction.clock):
+		return # mashing Space mid-dash: the server would only say "busy"
+	net.play.c2s_dodge.rpc_id(1, yaw)
+
+
+## Whether a dodge pressed now is shown before the server answers: only when it will almost
+## surely be allowed (Vitals.check's "dead", "winded" and "tired" read off the bars), so a
+## refused press never drags you back. Pure, for tests.
+static func dodge_predictable(known: bool, hp: int, stamina: int, now: float, winded_until: float) -> bool:
+	return known and hp > 0 and stamina > 0 and now >= winded_until
+
+
+## Someone's dodge heading `yaw`, shown: their swing is cut short (no blow, no whoosh for it),
+## their body dodges (AvatarClips.dodge) and the dash is a light rush of air.
+func _show_dodge(peer_id: int, yaw: float) -> void:
+	var a: Dictionary = avatars[peer_id]
+	a.swing_token = int(a.get("swing_token", 0)) + 1
+	var anim := a.anim as AvatarAnimator
+	anim.dodge(wrapf(yaw - float(a.yaw), -PI, PI))
 	hand_kit.swing_cut(peer_id)
 	if peer_id == my_id:
 		_swing_until = 0.0
 	_whoosh(peer_id, false)
+
+
+## s2c_dodge (v16): someone in view, maybe you, dodged; the move comes in the snapshots. Your
+## own was shown on the press, so its answer only confirms it (Prediction.confirm_dash); one
+## you didn't see coming (refused locally, then allowed) shows now. A refused dodge (seconds 0)
+## takes your predicted dash back, eased, and says nothing: no words in a fight (owner
+## direction 10). Winded or tired, the stamina bar flashes with the nope, as for a swing.
+func _on_dodged(peer_id: int, yaw: float, seconds: float, reason: String) -> void:
+	if peer_id == my_id and (reason != "" or seconds <= 0.0):
+		prediction.cancel_dash()
+		if reason == "winded" or reason == "tired":
+			vitals_bar.flash_stamina()
+			sfx_nope.play()
+		return
+	if reason != "" or seconds <= 0.0 or not avatars.has(peer_id):
+		return
+	if peer_id == my_id and not prediction.dash.is_empty() and float(prediction.dash.answered) < 0.0:
+		prediction.confirm_dash()
+		return
+	_show_dodge(peer_id, yaw)
 
 
 ## The air moving as a blow comes through: yours flat, anyone else's from where they stand.

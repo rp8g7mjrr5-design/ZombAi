@@ -433,7 +433,7 @@ static func swing(kind: String, t: float, windup: float, active: float, recovery
 	return timeline(keys, t)
 
 
-## --- full-body moves: jump, knockdown and getting up, sitting ---
+## --- full-body moves: jump, dodge, knockdown and getting up, sitting ---
 
 ## Jump take-off, `t` seconds after the press: a quick dip that loads the legs, arms drawn
 ## back, then the drive up. `TAKEOFF` long; the body leaves the ground at its end.
@@ -483,6 +483,55 @@ static func jump_land(t: float, hard: float = 1.0) -> Dictionary:
 	})
 	p.root_pos = Vector3(0.0, -sink * 1.6, 0.0)
 	plant_legs(p, {"Left": Vector2(0.09, ANKLE), "Right": Vector2(-0.07, ANKLE)})
+	return p
+
+
+## The dodge (Dodge, protocol v16), `t` seconds after the press, dashing `rel` rad off where
+## the body faces (0 ahead, +PI/2 to its own left, +-PI straight back: the usual step out of a
+## grab). The hips drop to load, a low skimming push along the line with the leading foot
+## reaching and the chest leaning in, the feet set wide to catch it, then up out of the crouch.
+## It never turns the body: you keep facing what you are fighting. `DODGE` long, the dash and
+## its recovery (Dodge), so you are standing just as the next one is allowed.
+const DODGE := Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS
+static func dodge(t: float, rel: float) -> Dictionary:
+	var f := cos(rel)
+	var s := sin(rel)
+	var stand := make({})
+	stand_legs(stand, 0.0)
+	var load := _dodge_pose(f, s, 0.16, 0.25, 0.0, 0.08)
+	var drive := _dodge_pose(f, s, 0.1, 1.0, 0.09, 0.3)
+	var catch := _dodge_pose(f, s, 0.2, 0.5, 0.0, 0.24)
+	return timeline([[0.0, stand], [0.05, load, "out"], [Dodge.DASH_SECONDS * 0.7, drive, "smooth"],
+		[Dodge.DASH_SECONDS + 0.04, catch, "in"], [DODGE, stand, "smooth"]], t)
+
+
+## One beat of the dodge: hips `sink` m down, `lean` (0..1) into the line of travel (f ahead,
+## s to the body's own left, both -1..1), the feet `lift` m off the turf and `reach` m apart
+## along the line. Ahead the chest leans in; going back it braces a little forward instead of
+## tipping over backwards; to a side the spine tilts over the leading leg.
+static func _dodge_pose(f: float, s: float, sink: float, lean: float, lift: float, reach: float) -> Dictionary:
+	var pitch := 0.35 * sink + lean * (0.2 * maxf(f, 0.0) + 0.1 * maxf(-f, 0.0))
+	var roll := -0.22 * lean * s # +z tilts an upright bone to its own right
+	var p := make({
+		"Hips": Vector3(pitch * 0.8, 0.0, roll * 0.5),
+		"Spine": Vector3(pitch * 0.6, 0.0, roll * 0.6),
+		"Chest": Vector3(pitch * 0.3, 0.0, roll * 0.4),
+		"Neck": Vector3(-pitch * 0.4, 0.0, -roll * 0.4),
+		"Head": Vector3(-pitch * 0.6, 0.0, -roll * 0.6),
+		"arms": {"x": -0.3 - 0.25 * lean, "z": 0.22 + 0.3 * lean, "elbow": -1.0 - 0.3 * lean},
+	})
+	p.root_pos = Vector3(0.0, -sink, 0.0)
+	var lead := "Right" if s < -0.3 else "Left"
+	var trail := "Left" if lead == "Right" else "Right"
+	plant_legs(p, {
+		lead: Vector2(reach * f * 0.55, ANKLE + lift),
+		trail: Vector2(-reach * f * 0.45, ANKLE + lift * 0.4),
+	}, {lead: -0.2 * lift / 0.09, trail: 0.35 * lift / 0.09})
+	# To a side the legs part across the line instead: the leading one reaches out, the other
+	# pushes off wide.
+	var wide := absf(s) * reach / 0.3
+	p[lead + "UpperLeg"] = (p[lead + "UpperLeg"] as Vector3) + Vector3(0.0, 0.0, side(lead) * 0.32 * wide)
+	p[trail + "UpperLeg"] = (p[trail + "UpperLeg"] as Vector3) + Vector3(0.0, 0.0, side(trail) * 0.12 * wide)
 	return p
 
 
