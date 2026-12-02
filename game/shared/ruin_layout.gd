@@ -9,12 +9,12 @@ class_name RuinLayout
 ## A plan is {pieces: Array, loot: Array}. Positions are local metres on the pad (x, z) before
 ## the site's `rot`; `to_world()` turns them into ground points.
 ##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble"|"shrine"|"bench"|"hut"|"block"|
-##           "logpile"|"stumps"|"cottage", pos: Vector2, rot: float,
+##           "logpile"|"stumps"|"cottage"|"chapel", pos: Vector2, rot: float,
 ##           size: Vector2 (house, barn), seed: int, ...piece-specific}
 ##   loot:  {kind: "crate"|"chest"|"sack"|"body", pos: Vector2, rot: float}
 ##
 ## The burned farmstead, the roadside shrine and the woodcutter's hut (all grade 1) and the
-## abandoned village (grade 2: its houses round the well so far) have plans; other kinds
+## abandoned village (grade 2: houses round the well and a chapel) have plans; other kinds
 ## return an empty plan.
 ## Pure and deterministic: safe on the server, in bots and in unit tests.
 
@@ -23,8 +23,10 @@ const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
 const HUT_YARD := 10.5 ## metres: everything at a woodcutter's hut stands inside this radius (pad is 12)
-const VILLAGE_YARD := 26.0 ## metres: the village's houses, well and loot stand inside this (pad is 42)
+const VILLAGE_YARD := 26.0 ## metres: the village's houses, well and their loot stand inside this (pad is 42)
 const VILLAGE_GAP := 0.65 ## radians either side of the plan's `gap` angle that no house takes (the landmark's side)
+const VILLAGE_CHAPEL_YARD := 35.0 ## metres: the chapel and its tower, at `gap`, stand inside this (pad is 42)
+const CHAPEL_WALL := 0.7 ## metres: the chapel's wall thickness
 
 
 ## True if `kind` has a set piece.
@@ -270,10 +272,11 @@ static func woodcutter(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Di
 ## it. A cart stands in the lane between two houses with a sack fallen off it, and two
 ## villagers lie on the green. Loot: the chest, a crate inside each other house, two bodies
 ## and the sack: seven or eight spots to the grade 1 ruins' three or four, and a grade 2 table.
-## The houses keep out of one side (`gap`, +-VILLAGE_GAP): the village's tall far landmark
-## (a church or a barn) stands there in a later version of this plan, drawn last from the rng
-## so these houses never move when it lands. Per seed the green, the houses' number, size,
-## angle and roofs, the doors and the cart all change.
+## The houses keep out of one side (`gap`, +-VILLAGE_GAP): the village's tall far landmark, a
+## broken chapel with a bell tower, stands there 18-21 m from the well. It is drawn last from
+## the rng and its two spots (a chest by the altar, a body in the nave) come last in `loot`,
+## so the houses and their spots never moved when it landed. Per seed the green, the houses'
+## number, size, angle and roofs, the doors, the cart and the chapel all change.
 static func village(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = layout_seed if layout_seed != 0 else hash(Vector2i(int(site_pos.x), int(site_pos.z)))
@@ -345,6 +348,26 @@ static func village(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dicti
 				local.x += 1.6 # keep the doorway clear
 			stones.append({"pos": _hut_at(piece.pos, piece.rot, local), "size": rng.randf_range(0.3, 0.6), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": well_pos, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+
+	# The chapel, the village's far landmark, on the side the houses left open: a stone nave
+	# with its roof fallen in, the door to the green, and a square bell tower at the far end,
+	# broken at the top. Drawn from the rng after everything above and its loot appended last,
+	# so no house, loot spot or searched-spot index moved when it landed on live islands.
+	var ch_size := Vector2(rng.randf_range(5.8, 6.6), rng.randf_range(9.5, 11.0)) # width (x), length (z)
+	var ch_pos := well_pos + Vector2.from_angle(gap + rng.randf_range(-0.1, 0.1)) * rng.randf_range(18.0, 21.0)
+	var ch_rot := -gap - PI * 0.5 + rng.randf_range(-0.12, 0.12) # front (+z, the door) to the green
+	var tower := rng.randf_range(3.6, 4.0)
+	var chx := ch_size.x * 0.5 - CHAPEL_WALL
+	var chz := ch_size.y * 0.5 - CHAPEL_WALL
+	var chest_side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "chapel", "pos": ch_pos, "rot": ch_rot, "size": ch_size, "tower": tower,
+		"tower_h": rng.randf_range(12.5, 14.0), "broken": rng.randi_range(0, 3), "chest_side": chest_side,
+		"seed": rng.randi()})
+	# The parish chest beside the altar at the far end, and one who sheltered there, in the aisle.
+	loot.append({"kind": "chest", "pos": _hut_at(ch_pos, ch_rot, Vector2(chest_side * rng.randf_range(1.2, chx - 0.6), -chz + 1.4)),
+		"rot": ch_rot + rng.randf_range(-0.2, 0.2)})
+	loot.append({"kind": "body", "pos": _hut_at(ch_pos, ch_rot, Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, chz - 1.6))),
+		"rot": ch_rot + rng.randf_range(-0.25, 0.25)}) # face down in the aisle
 	return {"pieces": pieces, "loot": loot, "gap": gap}
 
 

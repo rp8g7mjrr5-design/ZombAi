@@ -23,6 +23,7 @@ const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across t
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
+const CHAPEL_WALL_HEIGHT := 4.2 ## metres: the chapel's nave walls where they still stand full
 const HUT_LOG := 0.26 ## metres: the hut's wall logs (diameter); a course is a little less, they sit notched
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
@@ -51,6 +52,8 @@ static var HUT_LOGS := Palette.TRUNK.lerp(Palette.ROCK, 0.25) ## the hut's walls
 static var SHAKES := Palette.OLD_ASH_BARK.darkened(0.2) ## split-wood roof shingles, dark and wet
 static var FRESH_CUT := Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.35) ## split faces and stump tops, greyed a little
 static var LIME := STONE.lerp(Palette.LINEN, 0.35).darkened(0.08) ## old limewash on cottage walls, gone grey and patchy
+static var DRESSED := STONE.lerp(Palette.LINEN, 0.15).darkened(0.04) ## the chapel's dressed stone: paler, squarer than the cottages'
+static var BELL := Palette.IRON.lerp(Palette.MOSS, 0.4).darkened(0.1) ## the fallen bell: old bronze gone dull green-brown
 
 
 ## Every part of one ruin in world space: Array of {name, layer, xform, color, far}.
@@ -73,6 +76,7 @@ static func parts(r: Dictionary) -> Array:
 			"logpile": _logpile(out, r, piece)
 			"stumps": _stumps(out, r, piece)
 			"cottage": _cottage(out, r, piece)
+			"chapel": _chapel(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -616,6 +620,142 @@ static func _cottage(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	else:
 		put.call("cottage_door", "RuinWood", Vector3(door_x + rng.randf_range(-0.6, 0.6), 0.04, hz + rng.randf_range(0.9, 1.3)),
 			Vector3(0.9, 1.9, 0.06), OLD_PLANK.darkened(0.08), Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)) * Basis(Vector3.RIGHT, PI * 0.5))
+
+
+## The village chapel, its far landmark: a dressed-stone nave whose roof has fallen in, the
+## door in the front gable (+z, to the green) and three tall window gaps a side, two or three
+## rafter couples still standing against the sky, the rest of the roof's slates heaped on the
+## floor among tipped pews, a stone altar at the far end. Behind the altar the square bell
+## tower stands about 12-14 m, twice the gable, with its belfry open on every side, one face broken down at the
+## top; its bell lies cracked in the grass below. The tower, the gable and the walls are drawn
+## far (900 m): the tower is what you see from across the island.
+static func _chapel(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var t := RuinLayout.CHAPEL_WALL
+	var wall_h := CHAPEL_WALL_HEIGHT
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var stone := func() -> Color:
+		return DRESSED.darkened(rng.randf_range(0.0, 0.12))
+	# A block of wall from y0 to y1, centred at (x, z), w long along x or z.
+	var block := func(n: String, x: float, z: float, w: float, along_x: bool, y0: float, y1: float) -> void:
+		var sz := Vector3(w, y1 - y0, t) if along_x else Vector3(t, y1 - y0, w)
+		put.call(n, "RuinStone", Vector3(x, (y0 + y1) * 0.5 - 0.05, z), sz, stone.call(), Basis.IDENTITY, true)
+
+	# Side walls: three bays a side, each a tall window gap between two piers. A bay's top is
+	# broken somewhere between 2.6 m and the full height; the lowest lose the stone over the window.
+	var bay := (size.y - 2.0 * t) / 3.0
+	var win := 0.7
+	var sill := 1.3
+	var head := 3.3
+	for sx in [-1.0, 1.0]:
+		var wx: float = sx * (hx - t * 0.5)
+		for i in 3:
+			var c := -hz + t + bay * (float(i) + 0.5)
+			var top := wall_h if rng.randf() < 0.45 else rng.randf_range(2.6, wall_h - 0.2)
+			var pier := (bay - win) * 0.5
+			for side in [-1.0, 1.0]:
+				var ptop := top if rng.randf() > 0.2 else rng.randf_range(2.0, top)
+				block.call("chapel_wall", wx, c + side * (win + pier) * 0.5, pier, false, 0.0, ptop)
+			block.call("chapel_wall", wx, c, win, false, 0.0, sill)
+			if top > head + 0.4:
+				block.call("chapel_wall", wx, c, win + 0.1, false, head, top)
+	# The front gable with its door gap and a stone lintel, the gable stepped up to the ridge.
+	var fz := hz - t * 0.5
+	var door := 1.6
+	var fw := (size.x - door) * 0.5
+	for side in [-1.0, 1.0]:
+		block.call("chapel_front", side * (door + fw) * 0.5, fz, fw, true, 0.0, wall_h)
+	block.call("chapel_front", 0.0, fz, door + 0.2, true, 2.9, wall_h)
+	# Eight thin courses so it reads as a gable, not a stepped heap; its top course or two fell.
+	var pitch := 0.7
+	var rise := hx * tan(pitch)
+	var courses := 8 - rng.randi_range(1, 2)
+	for i in courses:
+		var frac := 1.0 - (float(i) + 1.0) / 8.0
+		put.call("chapel_gable", "RuinStone", Vector3(rng.randf_range(-0.05, 0.05), wall_h + rise / 8.0 * (float(i) + 0.5), fz),
+			Vector3(size.x * frac + 0.3, rise / 8.0, t), DRESSED.darkened(0.02 * float(i) + rng.randf_range(0.0, 0.04)), Basis.IDENTITY, true)
+	# The back wall either side of the tower (whose own face closes the middle), broken lower.
+	var tw: float = piece.tower
+	var bw := hx - tw * 0.5
+	for side in [-1.0, 1.0]:
+		block.call("chapel_back", side * (tw * 0.5 + bw * 0.5), -hz + t * 0.5, bw, true, 0.0, rng.randf_range(3.2, wall_h))
+	# Rafter couples still standing, the ridge long gone.
+	var slope := hx / cos(pitch) + 0.2
+	var couples := rng.randi_range(2, 3)
+	for i in couples:
+		var z := rng.randf_range(-hz + t + 0.6, hz - t - 0.6) if couples == 2 else -hz + t + bay * (float(i) + 0.5)
+		for sx in [-1.0, 1.0]:
+			put.call("chapel_rafter", "RuinWood", Vector3(sx * hx * 0.5, wall_h + rise * 0.5, z), Vector3(slope, 0.2, 0.2),
+				OLD_TIMBER.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.BACK, -sx * pitch), true)
+	# Inside: the fallen roof's slates and rafters, pews tipped every way, the altar at the far end.
+	for i in rng.randi_range(3, 4):
+		var w := rng.randf_range(1.0, 1.8)
+		put.call("chapel_slates", "RuinStone", Vector3(rng.randf_range(-hx + 1.2, hx - 1.2), 0.12, rng.randf_range(-hz + 2.0, hz - 2.0)),
+			Vector3(w, 0.24, w * rng.randf_range(0.6, 0.9)), STONE_DARK.darkened(rng.randf_range(0.0, 0.1)),
+			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.05, 0.2)))
+	for i in 2:
+		put.call("rafter", "RuinWood", Vector3(rng.randf_range(-hx * 0.4, hx * 0.4), 0.3, rng.randf_range(-hz * 0.5, hz * 0.5)),
+			Vector3(0.18, 0.16, size.x * 0.75), OLD_TIMBER.darkened(0.08),
+			Basis(Vector3.UP, PI * 0.5 + rng.randf_range(-0.5, 0.5)) * Basis(Vector3.RIGHT, rng.randf_range(0.1, 0.25)))
+	var row := 0.0
+	while row < hz * 2.0 - 5.0:
+		var pz := hz - t - 1.6 - row
+		row += 1.3
+		for sx in [-1.0, 1.0]:
+			if rng.randf() < 0.3:
+				continue # gone for firewood
+			var px: float = sx * (hx - t - 0.95)
+			if rng.randf() < 0.35:
+				put.call("pew", "RuinWood", Vector3(px, 0.2, pz), Vector3(1.6, 0.08, 0.4), OLD_PLANK.darkened(0.1),
+					Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis(Vector3.RIGHT, PI * 0.5)) # tipped on its back
+			else:
+				put.call("pew", "RuinWood", Vector3(px, 0.44, pz), Vector3(1.6, 0.07, 0.4), OLD_PLANK.darkened(rng.randf_range(0.0, 0.08)))
+				put.call("pew_back", "RuinWood", Vector3(px, 0.7, pz - 0.2), Vector3(1.6, 0.5, 0.06), OLD_PLANK.darkened(0.1))
+	put.call("altar", "RuinStone", Vector3(0.0, 0.45, -hz + t + 0.55), Vector3(1.7, 0.9, 0.8), DRESSED.darkened(0.06))
+	put.call("altar_top", "RuinStone", Vector3(0.0, 0.95, -hz + t + 0.55), Vector3(1.9, 0.1, 0.95), DRESSED.darkened(0.02))
+
+	# The tower behind the back wall: a square shaft up to the belfry, a pier at each corner of
+	# the belfry, one face broken down. Its front face shares the nave's back wall.
+	var th: float = piece.tower_h
+	var tz := -hz - tw * 0.5 + t
+	var belfry := th - 2.6
+	var broken: int = piece.broken
+	for f in 4:
+		var n := Vector2.from_angle(float(f) * PI * 0.5) # the face's outward normal in (x, z)
+		var along_x := absf(n.y) > 0.5
+		var cx := n.x * (tw - t) * 0.5
+		var cz := tz + n.y * (tw - t) * 0.5
+		var w := tw if along_x else tw - 2.0 * t
+		var shaft_top := belfry if f != broken else belfry - rng.randf_range(0.6, 1.8)
+		block.call("tower_wall", cx, cz, w, along_x, 0.0, shaft_top) # face 1 is the nave's back wall
+		if f == broken:
+			# Its belfry fell: one jagged pier left on one corner.
+			var off := (w - 0.9) * 0.5 * (-1.0 if rng.randf() < 0.5 else 1.0)
+			block.call("tower_pier", cx + (off if along_x else 0.0), cz + (0.0 if along_x else off), 0.9, along_x, shaft_top, th - rng.randf_range(0.8, 1.6))
+			continue
+		for side in [-1.0, 1.0]:
+			var off2: float = side * (w - 0.9) * 0.5
+			block.call("tower_pier", cx + (off2 if along_x else 0.0), cz + (0.0 if along_x else off2), 0.9, along_x, belfry, th - rng.randf_range(0.0, 0.4))
+	# The belfry's floor beam, and the bell that fell through it into the grass below.
+	put.call("bell_beam", "RuinWood", Vector3(0.0, belfry + 0.3, tz), Vector3(tw - 0.4, 0.24, 0.24), OLD_TIMBER.darkened(0.12), Basis.IDENTITY, true)
+	var bs := -1.0 if rng.randf() < 0.5 else 1.0
+	var bell_at := Vector3(bs * (tw * 0.5 + 1.4), 0.42, tz - rng.randf_range(0.2, 1.0))
+	var lying := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5 - 0.25)
+	put.call("bell", "RuinRound", bell_at, Vector3(0.85, 0.8, 0.85), BELL, lying)
+	put.call("bell_lip", "RuinRound", bell_at + lying * Vector3(0.0, -0.38, 0.0), Vector3(1.0, 0.1, 1.0), BELL.darkened(0.12), lying)
+	# Stones from the broken face at the tower's foot.
+	for i in rng.randi_range(3, 5):
+		var a := rng.randf_range(PI - 0.3, TAU + 0.3) # behind and beside the tower, never in the nave
+		var d := tw * 0.5 + rng.randf_range(0.6, 2.4)
+		var sz := rng.randf_range(0.4, 0.75)
+		put.call("rubble", "RuinStone", Vector3(cos(a) * d, sz * 0.25, tz + sin(a) * d), Vector3(sz, sz * 0.6, sz * 0.8),
+			DRESSED.darkened(rng.randf_range(0.05, 0.18)), Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3)))
 
 
 ## The chopping block: a broad stump of a round, a half-split billet still on it, split pieces
