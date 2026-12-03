@@ -36,6 +36,13 @@ const DEFAULTS := {
 	## JSON {x, y, z, items}, "" for none). Stored in characters.sack (migration 0010); older
 	## saves have none.
 	"sack": "",
+	## Days survived (Nights): the nights lived through in this run, the best run ever (kept
+	## across wipes), and the night being lived through now (its id, minus it after a fall, 0
+	## for none). Stored in characters.days_survived, best_days_survived and night_seen
+	## (migration 0011); older saves have none and start at 0.
+	"days_survived": 0,
+	"best_days": 0,
+	"night_seen": 0,
 }
 
 
@@ -90,6 +97,9 @@ static func from_pg_row(row: Dictionary) -> Dictionary:
 		"pack": str(row.get("pack_layout", "")),
 		"bench": row.get("bench"),
 		"sack": row.get("sack"),
+		"days_survived": row.get("days_survived"),
+		"best_days": row.get("best_days_survived"),
+		"night_seen": row.get("night_seen"),
 	})
 
 

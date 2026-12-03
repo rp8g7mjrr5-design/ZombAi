@@ -828,6 +828,12 @@ func _on_login(id: int, protocol: int, username: String, password: String) -> vo
 		return # disconnected while we were talking to the database
 	s.logged_in = true
 	var washed := WorldWipe.on_login(store, ch, world_record)
+	if washed:
+		Nights.new_world(ch) # a new island, a new run; the best is kept
+	if Nights.tick(ch, world_seconds()): # a night you logged out in, before its dawn
+		print("[nights] %s lived through night %d while away (days %d, best %d)" % [ch.name, Nights.last_night_id(world_seconds()), Nights.days(ch), Nights.best(ch)])
+		if not washed and not store.save_character(ch):
+			push_error("[server] could not save %s's days survived: %s" % [ch.name, store.last_error])
 	if washed and not store.save_character(ch):
 		push_error("[server] could not save %s after the wipe: %s" % [ch.name, store.last_error])
 	place_on_this_world(ch)
@@ -1555,10 +1561,13 @@ func vitals_of(id: int) -> Dictionary:
 ## Every tick: stamina and health come back (Vitals.tick), and a player whose whole points
 ## changed gets s2c_vitals(hp, max_hp, stamina, max_stamina) (protocol v7, also sent once at login).
 func _tick_vitals(now: float) -> void:
+	var ws := world_seconds()
 	for id in sessions:
 		if not sessions[id].logged_in:
 			continue
 		var s: Dictionary = sessions[id]
+		if Nights.tick(s.character, ws):
+			_lived_through_the_night(id, ws)
 		var v := vitals_of(id)
 		var tier := Needs.tick(s.character, v, GameConfig.TICK_DT)
 		Vitals.tick(v, now, GameConfig.TICK_DT, Needs.stamina_regen(s.character), Needs.can_heal(s.character))
@@ -1602,14 +1611,32 @@ func _tick_needs(id: int, tier: String) -> void:
 		s.thirst_tier = thirst
 		if Needs.TIERS.find(thirst) > Needs.TIERS.find(was_thirst) and Needs.text("thirst_" + thirst) != "":
 			_send(id, "s2c_system", [Needs.text("thirst_" + thirst)])
-	if Needs.to_wire(s.character) != s.get("needs_shown", {}):
+	if needs_wire(s.character) != s.get("needs_shown", {}):
 		_send_needs(id)
 
 
-## s2c_needs({"hunger": 0..100}) (protocol v12), and remember what was shown.
+## What s2c_needs carries: the needs (Needs.to_wire) and days survived (Nights.to_wire), so
+## the client hears the count at login and the moment a dawn adds to it.
+static func needs_wire(ch: Dictionary) -> Dictionary:
+	var wire := Needs.to_wire(ch)
+	wire.merge(Nights.to_wire(ch))
+	return wire
+
+
+## Player `id` lived through the night that just ended (Nights.tick counted it): saved at
+## once, so a crash at dawn never takes a night back, and the new count goes out in s2c_needs.
+func _lived_through_the_night(id: int, ws: float) -> void:
+	var s: Dictionary = sessions[id]
+	print("[nights] %s lived through night %d (days %d, best %d)" % [s.character.name, Nights.last_night_id(ws), Nights.days(s.character), Nights.best(s.character)])
+	if store != null and not store.save_character(s.character):
+		push_error("[server] could not save %s's days survived: %s" % [s.character.name, store.last_error])
+	_send_needs(id)
+
+
+## s2c_needs({"hunger": 0..100, ...}) (protocol v12), and remember what was shown.
 func _send_needs(id: int) -> void:
 	var s: Dictionary = sessions[id]
-	var wire := Needs.to_wire(s.character)
+	var wire := needs_wire(s.character)
 	s.needs_shown = wire
 	_send(id, "s2c_needs", [wire])
 
@@ -1846,8 +1873,11 @@ func knock_down(id: int) -> void:
 			dropped.erase(item)
 	var old := sack_of(id)
 	var items := Sacks.merge(old.get("items", {}), dropped)
+	var had_run := Nights.days(s.character) > 0
+	Nights.down(s.character, world_seconds()) # the run is over, and this night can't count
 	if not items.is_empty():
 		s.character.sack = Sacks.to_save({"pos": Terrain.clamp_to_world(pos), "items": items})
+	if not items.is_empty() or had_run:
 		if store != null and not store.save_character(s.character):
 			push_error("[server] failed to save %s's dropped sack: %s" % [s.character.name, store.last_error])
 	var spot := come_to_spot(id, pos)
@@ -1866,6 +1896,8 @@ func knock_down(id: int) -> void:
 	_send_vitals_if_changed(id)
 	_send(id, "s2c_system", [Vitals.KNOCKED_DOWN_TEXT])
 	_send_sack(id)
+	if needs_wire(s.character) != s.get("needs_shown", {}):
+		_send_needs(id) # the run went back to 0
 	print("[combat] %s was knocked down at %s, dropped %s (sack holds %d) and came to at %s" % [s.character.name, pos,
 		str(dropped), Sacks.total(sack_of(id)), spot])
 
@@ -2214,6 +2246,15 @@ func vitals_command(id: int, line: String) -> String:
 				Needs.set_hunger(sessions[id].character, arg[1].to_float())
 				_tick_needs(id, Needs.tier_of(sessions[id].character))
 			return "%s %s" % [Vitals.describe(vitals_of(id), now_seconds()), Needs.describe(sessions[id].character)]
+		if arg.size() >= 1 and arg[0] == "days":
+			# "/vitals days" reads days survived; "/vitals days night" (bots, dev servers) counts
+			# you as having been out in the last night that ended, so the next tick settles it
+			# as it would at dawn (a bot can't wait out a 40-minute day).
+			if arg.size() == 2 and arg[1] == "night":
+				sessions[id].character.night_seen = Nights.last_night_id(world_seconds())
+				if Nights.tick(sessions[id].character, world_seconds()):
+					_lived_through_the_night(id, world_seconds())
+			return Nights.describe(sessions[id].character)
 		if arg.size() >= 1 and arg[0] == "thirst":
 			# "/vitals thirst" reads thirst, "/vitals thirst 30" sets it (bots, dev servers).
 			if arg.size() == 2 and arg[1].is_valid_float():
