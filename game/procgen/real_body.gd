@@ -28,14 +28,20 @@ const VERSION := 1
 const RANGES := [12.0, 32.0] ## metres: LOD 0 inside the first, LOD 1 to the second, the carved figure past it
 const MAX_TRIS := 26000 ## LOD 0 for any look (tests)
 const MAX_TRIS_FAR := 5000 ## LOD 1 for any look (tests)
-const LOD_SCALE := [1.0, 2.1] ## how much coarser each LOD samples
+const LOD_SCALE := [1.0, 2.2] ## how much coarser each LOD samples
 const FINE := ["head", "hair", "beard", "hands", "belt"] ## parts sampled finer than the clothes (face, fingers, buckle)
 const FINE_SCALE := 1.25 ## the fine parts, against the cells written in part() (the near face
 ## and a hood's thin cowl keep the cell written there)
-const CLOTHES_SCALE := 1.7 ## everything else, coarser: folds read at a 2 cm cell
+const FAR_INSET := 0.006 ## metres the far body sits inside the near one (it casts both shadows)
+const CLOTHES_SCALE := 1.8 ## everything else, coarser (folds read at a 3 cm cell; seams and stitches are painted)
 
 ## What a vertex is made of (the shader's UV.x): decides its dye, roughness and grain.
 enum { SKIN, HAIR, TUNIC, TROUSERS, LEATHER, METAL, EYE, CLOTH, ZSKIN }
+## Which garment a vertex belongs to (the shader's UV.y; the eyes keep it for "dead"): the
+## shader draws that garment's seams, stitching, panels and weave per pixel from the rest
+## position, detail a 2 cm vertex grid cannot hold (owner, 2026-12-03: "everything looks too
+## smooth").
+enum { R_NONE, R_SLEEVE, R_JERKIN, R_BELT, R_BOOT, R_PACK, R_HOOD, R_SHIRT, R_TROUSER, R_CAP, R_ZSHIRT }
 
 ## Joints at rest (AvatarSkeleton).
 const SHOULDER := Vector3(0.235, 1.42, 0.0)
@@ -130,7 +136,7 @@ static func parts_of(shape: Dictionary) -> Array:
 	var face: int = shape.face
 	var out := ["head:%d:%d:%s" % [face, 1 if shape.beard == 1 else 0, z],
 		"hands:%d" % shape.build,
-		"shirt:%d:%s" % [shape.build, z], "belt:%d" % shape.build,
+		"shirt:%d:%s" % [shape.build, z], "sleeves:%d:%s" % [shape.build, z], "belt:%d" % shape.build,
 		"trousers:%d:%s" % [shape.build, z], "boots", "eyes:%s" % z]
 	if not shape.zombai:
 		out.append("jerkin:%d" % shape.build)
@@ -322,6 +328,8 @@ static func part(key: String) -> Dictionary:
 				"kind": ZSKIN, "paint": func(p: Vector3) -> Color: return _paint_skin(p, true, false, false)}
 		"shirt":
 			return _shirt(b, g, z)
+		"sleeves":
+			return _sleeves(b, g, z)
 		"jerkin":
 			return _jerkin(b)
 		"belt":
@@ -343,62 +351,145 @@ static func part(key: String) -> Dictionary:
 	return {}
 
 
-static func _shirt(b: float, g: float, z: bool) -> Dictionary:
-	var arms := []
-	for x in [-1.0, 1.0]:
-		arms.append(S.group(_arm(x, b, g) + [S.plane(Vector3.DOWN, -0.875, S.CLIP, 0.004)], S.MIN, 0.0, 0.013))
-	var ops := [S.group(_torso(b, g), S.UNION, 0.0, 0.01),
-		S.rc(Vector3(0, 1.0, -0.005), Vector3(0, 0.79, -0.01), 0.16 * b, 0.172 * b, S.UNION, 0.03),
+## The shirt-tunic's body. The sleeves are their own part (`_sleeves`), meshed apart from it,
+## so an arm never webs to the side, the belt or the hip however close they hang (owner,
+## 2026-12-03: "our arms look connected weird to our belt"). The torso grown 1 cm, a skirt
+## that follows the hips under the jerkin and flares below its hem, the neck opening and the
+## slit at the throat.
+static func _shirt_ops(b: float, g: float) -> Array:
+	return [S.group(_torso(b, g), S.UNION, 0.0, 0.01),
+		S.ell(Vector3(0, 0.84, -0.02), Vector3(0.205 * b, 0.19, 0.138 * b), S.UNION, 0.03),
 		S.plane(Vector3.DOWN, -0.79, S.CLIP, 0.004),
-		S.group(arms, S.UNION, 0.02),
 		S.ell(Vector3(0, 1.5, 0.015), Vector3(0.072, 0.06, 0.075), S.CUT, 0.008),
 		S.box(Vector3(0, 1.44, 0.12), Vector3(0.006, 0.04, 0.05), 0.003, S.CUT, 0.004)]
+
+
+static func _shirt(b: float, g: float, z: bool) -> Dictionary:
+	var ops := _shirt_ops(b, g)
+	var over: Array = [S.group(_belt_ring(b))] + _sleeve_ops(b, g)
+	if not z:
+		over.append(S.group(_jerkin_ops(b)))
+		# under the jerkin only what shows is kept (the skirt, the shoulders, the armholes, the
+		# neck and the lacing gap), so the triangles go where they are seen
+		ops.append(S.group([S.plane(Vector3.UP, 0.985, S.MIN), S.plane(Vector3.DOWN, -1.42, S.MIN),
+			S.ell(Vector3(0.215, 1.37, 0.0), Vector3(0.1, 0.15, 0.12), S.MIN),
+			S.ell(Vector3(-0.215, 1.37, 0.0), Vector3(0.1, 0.15, 0.12), S.MIN),
+			S.ell(Vector3(0, 1.47, 0.07), Vector3(0.08, 0.15, 0.11), S.MIN),
+			S.box(Vector3(0, 1.17, 0.15 * b), Vector3(0.035, 0.26, 0.08), 0.0, S.MIN)], S.CLIP, 0.004))
 	var fn := func(p: Vector3) -> float:
 		var d := S.eval(ops, p)
 		if d > 0.03:
 			return d
+		var y := p.y
 		var w := _fbm(p, 16.0, 2, 3.0)
-		var bunch := 0.0
-		if absf(p.x) > 0.19:
-			bunch = exp(-pow((p.y - 1.11) / 0.06, 2.0)) + exp(-pow((p.y - 0.9) / 0.035, 2.0))
-		var drape := 0.0
-		if absf(p.x) < 0.2:
-			drape = clampf((1.0 - p.y) / 0.2, 0.0, 1.0)
-		d -= (0.0016 + 0.0045 * bunch) * w + sin(atan2(p.x, p.z + 0.01) * 9.0 + 2.0 * w) * 0.004 * drape
+		# the skirt hangs in folds below the jerkin, flares a little, and ends in a turned hem
+		var drape := _ss(0.95, 0.8, y)
+		var ang := atan2(p.x, p.z + 0.01)
+		d -= 0.022 * drape + 0.0018 * w + (sin(ang * 11.0 + 2.5 * w) * 0.0045) * drape
+		d -= 0.003 * _ss(0.816, 0.797, y)
+		# pull folds from the shoulder blades and the chest where the arms hang
+		d -= 0.002 * sin(ang * 7.0 + y * 30.0 + 2.0 * w) * _ss(1.15, 1.3, y) * _ss(1.47, 1.38, y)
 		if z:
 			d = S.smax(d, (_fbm(p, 14.0, 2, 100.0) - 0.3) * 0.05, 0.003)
+		return S.smax(d, 0.79 - y, 0.004) # the flare never drops the hem
+	return {"fn": fn, "lo": Vector3(-0.29, 0.77, -0.19), "hi": Vector3(0.29, 1.57, 0.2), "cell": 0.019 * (1.2 if z else 1.0),
+		"kind": CLOTH if z else TUNIC, "region": R_ZSHIRT if z else R_SHIRT, "occ": func(p: Vector3) -> float: return S.eval(over, p),
+		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, true)}
+
+
+## The x of an arm's bone at height `y`, at rest (shoulder, elbow, wrist).
+static func _arm_x(y: float) -> float:
+	if y > ELBOW.y:
+		return lerpf(ELBOW.x, SHOULDER.x, clampf((y - ELBOW.y) / (SHOULDER.y - ELBOW.y), 0.0, 1.0))
+	return lerpf(ELBOW.x, WRIST.x, clampf((ELBOW.y - y) / (ELBOW.y - WRIST.y), 0.0, 1.0))
+
+
+## Both sleeves: each arm grown 1.1 cm, ending in a cuff above the wrist and cut off inside the
+## shoulder, where the shirt's body covers the seam.
+static func _sleeve_ops(b: float, g: float) -> Array:
+	var o := []
+	for x in [-1.0, 1.0]:
+		o.append(S.group([S.group(_arm(x, b, g), S.UNION, 0.0, 0.011),
+			S.plane(Vector3.DOWN, -0.875, S.CLIP, 0.004),
+			S.plane(Vector3(-x, 0, 0), -0.17, S.CLIP, 0.006)], S.MIN))
+	return o
+
+
+static func _sleeves(b: float, g: float, z: bool) -> Dictionary:
+	var ops := _sleeve_ops(b, g)
+	var body := _shirt_ops(b, g)
+	var fn := func(p: Vector3) -> float:
+		var d := S.eval(ops, p)
+		if d > 0.03:
+			return d
+		var y := p.y
+		var w := _fbm(p, 18.0, 2, 4.0)
+		# cloth bunches in rings at the elbow and above the cuff
+		var bunch := exp(-pow((y - 1.1) / 0.05, 2.0)) + 0.8 * exp(-pow((y - 0.93) / 0.04, 2.0))
+		d -= 0.0015 * w + (0.0034 * sin(y * 130.0 + 4.0 * w) + 0.0012) * bunch
+		# and twists in long diagonal folds down the upper arm and forearm
+		var around := atan2(p.z, absf(p.x) - _arm_x(y))
+		d -= 0.0018 * sin(around * 3.0 + y * 55.0 + 3.0 * w) * (1.0 - bunch * 0.5)
+		d -= 0.003 * _ss(0.9, 0.882, y) # the cuff, turned back once
+		if z:
+			d = S.smax(d, (_fbm(p, 14.0, 2, 101.0) - 0.3) * 0.05, 0.003)
 		return d
-	return {"fn": fn, "lo": Vector3(-0.37, 0.77, -0.19), "hi": Vector3(0.37, 1.57, 0.2), "cell": 0.022,
-		"kind": CLOTH if z else TUNIC, "paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, true)}
+	return {"fn": fn, "lo": Vector3(-0.36, 0.85, -0.12), "hi": Vector3(0.36, 1.5, 0.12), "cell": 0.0165 * (1.2 if z else 1.0),
+		"kind": CLOTH if z else TUNIC, "region": R_SLEEVE, "occ": func(p: Vector3) -> float: return S.eval(body, p),
+		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, true)}
 
 
-static func _jerkin(b: float) -> Dictionary:
+static func _jerkin_ops(b: float) -> Array:
 	var ops := [S.group(_torso(b, 1.0), S.UNION, 0.0, 0.024),
 		S.plane(Vector3.DOWN, -0.93, S.CLIP, 0.004), S.plane(Vector3.UP, 1.47, S.CLIP, 0.01)]
 	for x in [-1.0, 1.0]:
 		ops.append(S.ell(Vector3(0.215 * x, 1.39, 0.0), Vector3(0.07, 0.11, 0.09), S.CUT, 0.01))
 	ops.append(S.ell(Vector3(0, 1.47, 0.07), Vector3(0.05, 0.12, 0.08), S.CUT, 0.006))
 	ops.append(S.box(Vector3(0, 1.15, 0.15 * b), Vector3(0.009, 0.25, 0.06), 0.003, S.CUT, 0.003))
-	return {"fn": func(p: Vector3) -> float: return S.eval(ops, p) - 0.0025 * _n(p, 22.0, 9.0),
-		"lo": Vector3(-0.25, 0.9, -0.18), "hi": Vector3(0.25, 1.5, 0.21), "cell": 0.02,
-		"kind": LEATHER, "paint": func(p: Vector3) -> Color:
+	return ops
+
+
+static func _jerkin(b: float) -> Dictionary:
+	var ops := _jerkin_ops(b)
+	var over: Array = [S.group(_belt_ring(b))] + _sleeve_ops(b, 1.0)
+	var fn := func(p: Vector3) -> float:
+		var d := S.eval(ops, p)
+		if d > 0.03:
+			return d
+		d -= 0.0025 * _n(p, 22.0, 9.0)
+		d -= 0.0025 * _ss(0.955, 0.934, p.y) # the hem, turned and stitched
+		# the leather creases across the belly where it bends
+		d -= 0.0016 * sin(p.y * 150.0 + 5.0 * _n(p, 9.0, 8.0)) * _ss(1.14, 1.04, p.y)
+		return d
+	return {"fn": fn, "lo": Vector3(-0.25, 0.9, -0.18), "hi": Vector3(0.25, 1.5, 0.21), "cell": 0.02,
+		"kind": LEATHER, "region": R_JERKIN, "occ": func(p: Vector3) -> float: return S.eval(over, p),
+		"paint": func(p: Vector3) -> Color:
 			var scuff := clampf(_fbm(p, 50.0, 2, 36.0) * 1.4, 0.0, 1.0)
-			return Palette.LEATHER.darkened(0.15).lerp(Palette.LEATHER.lightened(0.25), 0.3 * scuff)}
+			var c := Palette.LEATHER.darkened(0.15).lerp(Palette.LEATHER.lightened(0.25), 0.3 * scuff)
+			# worn paler at the hem and over the chest, where hands and weather rub it
+			return c.lerp(Palette.LEATHER.lightened(0.18), 0.35 * _ss(0.99, 0.935, p.y) + 0.15 * _blob(p, Vector3(0, 1.3, 0.12), Vector3(0.12, 0.08, 0.05)))}
+
+
+## The belt's band: a ring 3.3 cm proud of the torso, over the jerkin.
+static func _belt_ring(b: float) -> Array:
+	var t := _torso(b, 1.0)
+	return [S.group(t, S.UNION, 0.0, 0.033), S.plane(Vector3.UP, 1.016, S.CLIP, 0.002),
+		S.plane(Vector3.DOWN, -0.974, S.CLIP, 0.002), S.group(t, S.CUT, 0.002, 0.022)]
 
 
 static func _belt(b: float) -> Dictionary:
-	var t := _torso(b, 1.0)
-	var ring := [S.group(t, S.UNION, 0.0, 0.033), S.plane(Vector3.UP, 1.016, S.CLIP, 0.002),
-		S.plane(Vector3.DOWN, -0.974, S.CLIP, 0.002), S.group(t, S.CUT, 0.002, 0.022)]
-	var ops := [S.group(ring),
+	var ops := [S.group(_belt_ring(b)),
 		S.box(Vector3(0.0, 0.995, 0.142 * b), Vector3(0.026, 0.026, 0.006), 0.003, S.UNION, 0.002),
 		S.box(Vector3(0.11 * b, 0.93, 0.118 * b), Vector3(0.04, 0.05, 0.022), 0.012, S.UNION, 0.004),
 		S.box(Vector3(-0.135 * b, 0.9, -0.08), Vector3(0.012, 0.09, 0.022), 0.008, S.UNION, 0.004, Basis(Vector3.BACK, 0.12))]
 	var buckle := [S.box(Vector3(0.0, 0.995, 0.15 * b), Vector3(0.024, 0.024, 0.004), 0.002),
 		S.box(Vector3(0.0, 0.995, 0.15 * b), Vector3(0.015, 0.015, 0.01), 0.001, S.CUT, 0.0)]
+	# the pouch's flap: a lip over its top third
+	var flap := S.box(Vector3(0.11 * b, 0.955, 0.142 * b), Vector3(0.042, 0.022, 0.004), 0.003)
+	ops.append(S.group([flap], S.UNION, 0.003))
 	return {"fn": func(p: Vector3) -> float: return S.eval(ops, p),
-		"lo": Vector3(-0.24, 0.8, -0.2), "hi": Vector3(0.24, 1.04, 0.2), "cell": 0.013,
-		"kind": LEATHER, "paint": func(p: Vector3) -> Color:
+		"lo": Vector3(-0.24, 0.8, -0.2), "hi": Vector3(0.24, 1.04, 0.2), "cell": 0.014,
+		"kind": LEATHER, "region": R_BELT, "paint": func(p: Vector3) -> Color:
 			return Palette.IRON if S.eval(buckle, p) < 0.003 else Palette.LEATHER_DARK.lightened(0.05 * _n(p, 25.0, 4.0)),
 		"metal": buckle}
 
@@ -410,22 +501,32 @@ static func _trousers(b: float, g: float, z: bool) -> Dictionary:
 	var ops: Array = legs + [S.ell(Vector3(0, 0.95, -0.01), Vector3(0.168 * b, 0.11, 0.108 * b), S.UNION, 0.03)]
 	for x in [-1.0, 1.0]:
 		ops.append(S.ell(Vector3(0.075 * x, 0.89, -0.06), Vector3(0.088 * b, 0.092, 0.078 * b), S.UNION, 0.03))
-	ops.append(S.plane(Vector3.UP, 1.02, S.CLIP, 0.004))
+	ops.append(S.plane(Vector3.UP, 0.9, S.CLIP, 0.004)) # under the shirt's skirt from there up
 	ops.append(S.plane(Vector3.DOWN, -0.2, S.CLIP, 0.004))
+	var over: Array = [S.group(_shirt_ops(b, g)), S.group(_boot_ops())]
 	var fn := func(p: Vector3) -> float:
 		var d := S.eval(ops, p)
 		if d > 0.03:
 			return d
+		# drawn in under the shirt's skirt, so a hip never shows through it
+		d += 0.03 * _ss(0.78, 0.88, p.y)
+		# folds behind and over the knee, and wool bunched where it drops into the boots
 		var knee := exp(-pow((p.y - 0.47) / 0.07, 2.0)) + exp(-pow((p.y - 0.3) / 0.06, 2.0)) * 0.8
 		d -= (0.002 + 0.004 * knee) * _fbm(p, 30.0, 2, 5.0)
+		# long pull folds down the thighs from the seat and the crotch
+		var leg := atan2(p.z, absf(p.x) - 0.1)
+		d -= 0.0022 * sin(leg * 4.0 + p.y * 22.0 + 3.0 * _n(p, 10.0, 7.0)) * _ss(0.5, 0.6, p.y) * _ss(0.88, 0.78, p.y)
+		var top := exp(-pow((p.y - 0.33) / 0.035, 2.0))
+		d -= (0.0025 * sin(p.y * 120.0 + 5.0 * _n(p, 12.0, 6.0)) + 0.002) * top
 		if z:
 			d = S.smax(d, (_fbm(p, 14.0, 2, 102.0) - 0.35) * 0.05, 0.003)
 		return d
-	return {"fn": fn, "lo": Vector3(-0.24, 0.17, -0.21), "hi": Vector3(0.24, 1.04, 0.17), "cell": 0.021,
-		"kind": CLOTH if z else TROUSERS, "paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, false)}
+	return {"fn": fn, "lo": Vector3(-0.24, 0.17, -0.21), "hi": Vector3(0.24, 0.96, 0.17), "cell": 0.019 * (1.2 if z else 1.0),
+		"kind": CLOTH if z else TROUSERS, "region": R_TROUSER, "occ": func(p: Vector3) -> float: return S.eval(over, p),
+		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, false)}
 
 
-static func _boots() -> Dictionary:
+static func _boot_ops() -> Array:
 	var ops := []
 	for x in [-1.0, 1.0]:
 		var an := _m(ANKLE, x)
@@ -436,9 +537,20 @@ static func _boots() -> Dictionary:
 			S.plane(Vector3.DOWN, 0.0, S.CLIP, 0.004)]
 		ops.append(S.group([S.group(shin), S.group(foot, S.UNION, 0.035), S.plane(Vector3.UP, 0.3, S.CLIP, 0.004),
 			S.group([S.group(shin, S.UNION, 0.0, 0.009), S.plane(Vector3.UP, 0.32, S.CLIP, 0.004), S.plane(Vector3.DOWN, -0.26, S.CLIP, 0.004)], S.UNION, 0.003)], S.MIN))
-	return {"fn": func(p: Vector3) -> float: return S.eval(ops, p) - 0.0015 * _n(p, 40.0, 7.0),
-		"lo": Vector3(-0.17, -0.01, -0.12), "hi": Vector3(0.17, 0.34, 0.23), "cell": 0.017,
-		"kind": LEATHER, "paint": func(p: Vector3) -> Color:
+	return ops
+
+
+static func _boots() -> Dictionary:
+	var ops := _boot_ops()
+	var fn := func(p: Vector3) -> float:
+		var d := S.eval(ops, p)
+		if d > 0.02:
+			return d
+		# creases across the instep and the ankle, where the leather bends with every step
+		var bend := _ss(0.05, 0.08, p.y) * _ss(0.16, 0.11, p.y)
+		return d - 0.0015 * _n(p, 40.0, 7.0) - 0.0018 * sin(p.y * 260.0 + 3.0 * _n(p, 30.0, 8.0)) * bend
+	return {"fn": fn, "lo": Vector3(-0.17, -0.01, -0.12), "hi": Vector3(0.17, 0.34, 0.23), "cell": 0.016,
+		"kind": LEATHER, "region": R_BOOT, "paint": func(p: Vector3) -> Color:
 			if p.y < 0.016:
 				return Palette.SOLE
 			var mud := clampf(_ss(0.12, 0.0, p.y) * (0.7 + 0.6 * _n(p, 25.0, 38.0)), 0.0, 1.0)
@@ -452,13 +564,13 @@ static func _pack(b: float) -> Dictionary:
 		S.box(Vector3(0, 1.31, back - 0.07), Vector3(0.12, 0.05, 0.075), 0.03, S.UNION, 0.01),
 		S.rc(Vector3(-0.17, 1.39, back - 0.075), Vector3(0.17, 1.39, back - 0.075), 0.048, 0.048, S.MIN)]
 	for x in [-1.0, 1.0]:
+		# over the shoulders; down the front they are painted flat on the jerkin (a 1.6 cm cord
+		# there broke into floating sticks at this cell)
 		ops.append(S.rc(Vector3(0.085 * x, 1.33, back - 0.01), Vector3(0.1 * x, 1.48, -0.03), 0.008, 0.008, S.MIN))
-		ops.append(S.rc(Vector3(0.1 * x, 1.48, -0.03), Vector3(0.105 * x, 1.4, 0.1 * b), 0.008, 0.008, S.UNION, 0.01))
-		ops.append(S.rc(Vector3(0.105 * x, 1.4, 0.1 * b), Vector3(0.1 * x, 1.2, 0.125 * b), 0.008, 0.008, S.UNION, 0.01))
 	var roll := [S.rc(Vector3(-0.17, 1.39, back - 0.075), Vector3(0.17, 1.39, back - 0.075), 0.048, 0.048)]
 	return {"fn": func(p: Vector3) -> float: return S.eval(ops, p) - 0.0015 * _n(p, 35.0, 12.0),
-		"lo": Vector3(-0.23, 1.0, -0.32 * b), "hi": Vector3(0.23, 1.5, 0.16 * b), "cell": 0.018,
-		"kind": LEATHER, "paint": func(p: Vector3) -> Color:
+		"lo": Vector3(-0.23, 1.0, -0.32 * b), "hi": Vector3(0.23, 1.5, 0.0), "cell": 0.018,
+		"kind": LEATHER, "region": R_PACK, "paint": func(p: Vector3) -> Color:
 			if S.eval(roll, p) < 0.004:
 				return Palette.BEDROLL.darkened(0.1 * (0.5 + 0.5 * sin(atan2(p.y - 1.39, p.z - back + 0.075) * 3.0 + p.x * 40.0)))
 			if p.z > back - 0.005:
@@ -525,6 +637,7 @@ static func _hair(style: int, face: int, headwear: int, z: bool) -> Dictionary:
 			d = S.smax(d, (_fbm(p, 22.0, 2, 77.0) - 0.3) * 0.05, 0.003)
 		if headwear == 1:
 			d = S.smax(d, -(p.z - 0.03) * 4.0, 0.004) # only the fringe shows inside a hood
+			d = S.smax(d, p.y - 1.735, 0.004) # (and never through its crown)
 		elif headwear == 2:
 			d = S.smax(d, p.y - 1.716, 0.004) # under a cap only what shows below the brim
 		return d
@@ -567,14 +680,40 @@ static func _beard(style: int, face: int) -> Dictionary:
 
 ## A wool hood up over the head, open at the face, its cowl over the shoulders.
 static func _hood(face: int) -> Dictionary:
+	# the cowl is a short cape: the shoulders grown 3 cm, ending in a hem over the collarbones
+	# and the shoulder blades, so it sits on the body instead of floating round the neck
+	var cape := [S.group(_torso(1.0, 1.0), S.UNION, 0.0, 0.042),
+		S.rc(Vector3(0, 1.42, -0.012), Vector3(0, 1.6, -0.005), 0.095, 0.085, S.UNION, 0.04),
+		S.plane(Vector3.DOWN, -1.34, S.CLIP, 0.008),
+		S.ell(Vector3(0, 1.46, -0.01), Vector3(0.215, 0.2, 0.175), S.CLIP, 0.01)]
 	var ops := [S.group(_skull(), S.UNION, 0.0, 0.036),
-		S.ell(Vector3(0, 1.48, -0.01), Vector3(0.2, 0.09, 0.15), S.UNION, 0.05),
+		S.group(cape, S.UNION, 0.04),
 		S.ell(Vector3(0, 1.64, 0.13), Vector3(0.062, 0.095, 0.09), S.CUT, 0.01),
-		S.plane(Vector3.DOWN, -1.4, S.CLIP, 0.01),
-		S.group([S.group(_skull(), S.UNION, 0.0, 0.012), S.ell(Vector3(0, 1.48, -0.01), Vector3(0.17, 0.07, 0.12), S.UNION, 0.05)], S.CUT, 0.004)]
-	return {"fn": func(p: Vector3) -> float: return S.eval(ops, p) - 0.003 * _fbm(p, 18.0, 2, 70.0),
-		"lo": Vector3(-0.24, 1.36, -0.18), "hi": Vector3(0.24, 1.86, 0.16), "cell": 0.015,
-		"kind": CLOTH, "paint": func(p: Vector3) -> Color: return Palette.WOOL.darkened(0.18 + 0.05 * _n(p, 20.0, 71.0))}
+		# hollow only at the front, round the face and below the brow: behind and above it the
+		# wool is solid, so a thin shell never opens holes at the crown, its top never breaks
+		# through over the brow, and no triangles go to an inside nobody sees
+		S.group([S.group(_skull(), S.UNION, 0.0, 0.005), S.plane(Vector3(0, 0, -1), -0.03, S.CLIP, 0.01),
+			S.plane(Vector3.UP, 1.7, S.CLIP, 0.01)], S.CUT, 0.004)]
+	var opening := S.ell(Vector3(0, 1.64, 0.13), Vector3(0.062, 0.095, 0.09))
+	var fn := func(p: Vector3) -> float:
+		var d := S.eval(ops, p)
+		if d > 0.03:
+			return d
+		var w := _fbm(p, 18.0, 2, 70.0)
+		d -= 0.002 * w
+		# the cowl falls in folds over the shoulders, the hood in a few soft ones over the crown
+		var ang := atan2(p.x, p.z)
+		var cowl := _ss(1.56, 1.36, p.y)
+		d -= 0.0035 * (1.0 + sin(ang * 9.0 + 3.0 * w)) * cowl
+		# and the hood itself hangs in a few long folds down the back of the head
+		d -= 0.0025 * sin(p.x * 55.0 + 2.0 * w) * _ss(0.0, -0.06, p.z) * _ss(1.52, 1.6, p.y) * _ss(1.78, 1.7, p.y)
+		# a rolled edge round the face
+		var e := S.prim(opening, p)
+		d -= 0.004 * exp(-pow((e - 0.012) / 0.012, 2.0))
+		return d
+	return {"fn": fn,
+		"lo": Vector3(-0.25, 1.3, -0.2), "hi": Vector3(0.25, 1.86, 0.18), "cell": 0.0215,
+		"kind": CLOTH, "region": R_HOOD, "paint": func(p: Vector3) -> Color: return Palette.WOOL.darkened(0.18 + 0.05 * _n(p, 20.0, 71.0))}
 
 
 ## A felt cap on the crown with a rolled brim.
@@ -585,7 +724,7 @@ static func _cap(face: int) -> Dictionary:
 			S.plane(Vector3.DOWN, -1.708, S.CLIP, 0.003)], S.UNION, 0.004)]
 	return {"fn": func(p: Vector3) -> float: return S.eval(ops, p) - 0.001 * _n(p, 50.0, 72.0),
 		"lo": Vector3(-0.11, 1.68, -0.14), "hi": Vector3(0.11, 1.82, 0.11), "cell": 0.011,
-		"kind": CLOTH, "paint": func(p: Vector3) -> Color: return Palette.WOOL.darkened(0.3 + 0.04 * _n(p, 30.0, 73.0))}
+		"kind": CLOTH, "region": R_CAP, "paint": func(p: Vector3) -> Color: return Palette.WOOL.darkened(0.3 + 0.04 * _n(p, 30.0, 73.0))}
 
 
 # ------------------------------------------------------------------ paint
@@ -752,11 +891,13 @@ static func _limb_of(name: String, p: Vector3, lo: Dictionary) -> String:
 		return "head" if p.y > 1.5 or name in ["head", "eyes", "beard", "cap"] else "torso"
 	if name == "pack":
 		return "torso"
-	if name == "hands":
+	if name == "hands" or name == "sleeves":
 		return "Left" if p.x > 0.0 else "Right"
 	var best := "torso"
 	var bd := S.eval(lo.torso, p)
-	if name in ["shirt", "body", "jerkin", "belt"]:
+	# only the shoulders of the shirt and jerkin may ride an arm: lower down, a hip or a belt
+	# that rode the nearest arm swung out with it, and read as an arm joined to the belt
+	if name == "body" or (name in ["shirt", "jerkin"] and p.y > 1.28):
 		for s in ["Left", "Right"]:
 			var d := S.eval(lo[s], p)
 			if d < bd:
@@ -786,7 +927,7 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 	var z := key.ends_with(":z")
 	var bi := 1
 	var a := key.split(":")
-	if a.size() > 1 and a[1].is_valid_int() and name in ["hands", "shirt", "belt", "trousers", "jerkin", "pack", "body"]:
+	if a.size() > 1 and a[1].is_valid_int() and name in ["hands", "shirt", "sleeves", "belt", "trousers", "jerkin", "pack", "body"]:
 		bi = int(a[1])
 	var b := girth(bi)
 	var geo: Dictionary
@@ -799,7 +940,12 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 	else:
 		pdef = part(key)
 		var cell: float = pdef.cell * LOD_SCALE[lod] * (1.0 if name == "hood" or (name == "head" and lod == 0) else FINE_SCALE if name in FINE else CLOTHES_SCALE)
-		geo = S.mesh(pdef.fn, pdef.lo, pdef.hi, cell)
+		var shape_fn: Callable = pdef.fn
+		if lod == 1:
+			# the far body also casts the near body's shadow, so it sits a few mm inside it:
+			# where its coarser surface bulged out, it shadowed the near body in dark spots
+			shape_fn = func(p: Vector3) -> float: return pdef.fn.call(p) + FAR_INSET
+		geo = S.mesh(shape_fn, pdef.lo, pdef.hi, cell)
 		kind = pdef.kind
 		if z and pdef.has("zkind"):
 			kind = pdef.zkind
@@ -816,6 +962,8 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 	bones.resize(n * 4)
 	weights.resize(n * 4)
 	var fn: Callable = pdef.get("fn", Callable())
+	var over: Callable = pdef.get("occ", Callable()) # the layers over or beside this one
+	var region: int = pdef.get("region", R_NONE)
 	var lops := _limb_ops(b)
 	for i in n:
 		var p: Vector3 = geo.verts[i]
@@ -832,11 +980,17 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 				c = _paint_skin(p, true, false, false)
 			# ambient occlusion: how buried the vertex is, two probes along the normal
 			var nn: Vector3 = geo.normals[i]
+			# (and the layers over it: a shirt darkens under the jerkin's hem and the belt, a
+			# wrist under its cuff, so each layer reads as its own)
 			var occ := 0.0
 			for h in [0.012, 0.035]:
-				occ += (h - minf(fn.call(p + nn * h), h)) / h
+				var q: Vector3 = p + nn * h
+				var dq: float = fn.call(q)
+				if over.is_valid():
+					dq = minf(dq, over.call(q))
+				occ += (h - clampf(dq, 0.0, h)) / h
 			c.a = clampf(1.0 - 0.3 * occ, 0.35, 1.0)
-			uvs[i] = Vector2(k, 0.0)
+			uvs[i] = Vector2(k, region)
 		colors[i] = c
 		var bw := _weights(p, _limb_of(name, p, lops))
 		for j in 4:
@@ -1126,6 +1280,7 @@ uniform vec4 dead_lid : source_color;
 varying vec3 lp;
 varying vec3 ln;
 varying flat int kind;
+varying flat int region;
 
 float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vn(vec3 x) {
@@ -1138,12 +1293,123 @@ float height(vec3 p, int k) {
 	if (k == 1) return vn(p * vec3(2400.0, 500.0, 260.0)); // strands
 	if (k == 4) return vn(p * 260.0) * 0.6 + vn(p * 600.0) * 0.4; // grain
 	if (k == 5) return vn(p * 500.0);
-	return vn(p * 300.0); // cloth
+	if (k == 3) return vn(p * vec3(260.0, 900.0, 260.0)) * 0.5 + vn(p * 700.0) * 0.5; // wool
+	return vn(p * vec3(900.0, 240.0, 900.0)) * 0.5 + vn(p * vec3(240.0, 900.0, 240.0)) * 0.5; // linen slubs
+}
+
+// --- garment detail, per pixel from the rest position (RealBody's R_* regions): seams, rows of
+// stitches, patches, laces and eyelets. Each comes back as a weight; `near` fades them out
+// before they could shimmer (a 1 mm line is under a pixel past about 10 m).
+float line1(float d, float w) { return 1.0 - smoothstep(0.0, w, abs(d)); }
+float stitches(float d, float along) {
+	float f = fract(along / 0.0065);
+	return line1(d, 0.0011) * smoothstep(0.1, 0.25, f) * smoothstep(0.8, 0.65, f);
+}
+// the x of an arm's bone at height y (AvatarSkeleton at rest: shoulder, elbow, wrist)
+float arm_x(float y) {
+	return y > 1.1113 ? mix(0.2629, 0.235, clamp((y - 1.1113) / 0.3087, 0.0, 1.0))
+		: mix(0.2629, 0.2872, clamp((1.1113 - y) / 0.2689, 0.0, 1.0));
+}
+// the pack's straps down the front, painted flat on the shirt and jerkin
+float strap(vec3 p) {
+	float sx = abs(abs(p.x) - 0.1);
+	return (1.0 - smoothstep(0.013, 0.016, sx)) * step(-0.03, p.z) * step(1.2, p.y) * step(p.y, 1.56);
+}
+// x: seam grooves, y: stitches, z: a patch or panel, w: laces (dark holes on leather)
+vec4 marks(vec3 p, int r) {
+	vec4 m = vec4(0.0);
+	float ax = abs(p.x);
+	float th = atan(p.x, p.z + 0.01);
+	float rr = length(p.xz);
+	if (r == 7 || r == 10) { // the shirt's body: side seams, shoulder seams, the hem, the neck's binding, laces
+		m.x += line1((abs(th) - 1.5708) * rr, 0.0024);
+		if (p.y > 1.4) m.x += line1(p.z + 0.012, 0.002) * step(0.06, ax);
+		m.y += stitches(p.y - 0.807, th * rr);
+		float e = length((p - vec3(0.0, 1.5, 0.015)) / vec3(0.072, 0.06, 0.075));
+		float nb = step(1.36, p.y);
+		m.z += smoothstep(1.34, 1.27, e) * nb;
+		m.y += stitches((e - 1.3) * 0.07, th * rr) * nb;
+		if (r == 7 && ax < 0.016 && p.z > 0.06 && p.y > 0.94 && p.y < 1.395) {
+			float t = abs(fract(p.y / 0.03) * 2.0 - 1.0) * 2.0 - 1.0;
+			m.w = max(line1(p.x - 0.011 * t, 0.0019), line1(p.x + 0.011 * t, 0.0019));
+		}
+	}
+	else if (r == 1) { // sleeves: a seam down the back of the arm, the cuff, a darned elbow
+		float bx = ax - arm_x(p.y);
+		m.x += line1(bx, 0.0022) * step(p.z, 0.0);
+		m.y += stitches(p.y - 0.894, atan(p.z, bx) * 0.04);
+		if (p.x > 0.0 && p.z < -0.012) {
+			vec2 u = vec2(bx / 0.028, (p.y - 1.095) / 0.036);
+			float q = max(abs(u.x), abs(u.y));
+			m.z += smoothstep(1.0, 0.94, q);
+			m.y += stitches((q - 0.88) * 0.03, (u.x + u.y) * 0.03);
+		}
+	}
+	else if (r == 2) { // the jerkin: front panels and a back seam, a yoke, the hem, eyelets
+		if (p.z > 0.02) {
+			m.x += line1(ax - 0.088, 0.0026);
+			m.y += stitches(ax - 0.094, p.y) + stitches(ax - 0.082, p.y);
+			m.z += step(0.088, ax);
+		}
+		if (p.z < -0.03) {
+			m.x += line1(p.x, 0.0026) + line1(p.y - 1.33, 0.0026);
+			m.y += stitches(p.y - 1.337, p.x) * step(0.012, ax);
+			m.z += step(p.y, 1.33);
+		}
+		m.y += stitches(p.y - 0.946, th * rr);
+		if (p.z > 0.06 && p.y > 0.955 && p.y < 1.385) {
+			float cy = (fract(p.y / 0.03 + 0.5) - 0.5) * 0.03;
+			m.w = 1.0 - smoothstep(0.0017, 0.0027, length(vec2(ax - 0.019, cy)));
+		}
+	}
+	else if (r == 3) { // the belt: a row of stitches along each edge
+		m.y += stitches(p.y - 0.98, th * rr) + stitches(p.y - 1.01, th * rr);
+	}
+	else if (r == 4) { // boots: the welt, a seam up the front, the turned cuff
+		float bx = ax - 0.095;
+		m.y += stitches(p.y - 0.03, th * 0.15 + p.z);
+		if (p.z > 0.02 && p.y > 0.09 && p.y < 0.255) {
+			m.x += line1(bx, 0.002);
+			m.y += stitches(bx - 0.0045, p.y) + stitches(bx + 0.0045, p.y);
+		}
+		m.y += stitches(p.y - 0.272, atan(p.z, bx) * 0.05);
+	}
+	else if (r == 5) { // the pack: two straps down its face, the flap's edge
+		float face = step(p.z, -0.2);
+		float sx = ax - 0.065;
+		m.w = (1.0 - smoothstep(0.007, 0.009, abs(sx))) * face * step(1.06, p.y);
+		m.y += (stitches(sx - 0.0055, p.y) + stitches(sx + 0.0055, p.y)) * face;
+		m.x += line1(p.y - 1.268, 0.003) * face;
+		m.y += stitches(p.y - 1.276, p.x) * face;
+	}
+	else if (r == 6) { // the hood: a seam over the crown, stitched round the face and the cowl
+		if (p.y > 1.68 && p.z < 0.08) { m.x += line1(p.x, 0.0026); m.y += stitches(ax - 0.006, p.y + p.z); }
+		float e = length((p - vec3(0.0, 1.64, 0.13)) / vec3(0.062, 0.095, 0.09));
+		m.y += stitches((e - 1.22) * 0.07, p.y + p.x) * step(1.45, p.y);
+		m.y += stitches(p.y - 1.352, th * rr);
+	}
+	else if (r == 8) { // trousers: an outer seam down each leg, a patched knee
+		if (ax > 0.1) m.x += line1(p.z + 0.004, 0.0024) * step(0.3, p.y);
+		if (p.x < 0.0 && p.z > 0.02) {
+			vec2 u = vec2((p.x + 0.098) / 0.05, (p.y - 0.47) / 0.062);
+			float q = max(abs(u.x), abs(u.y));
+			m.z += smoothstep(1.0, 0.95, q);
+			m.y += stitches((q - 0.9) * 0.05, (u.x + u.y) * 0.05);
+		}
+	}
+	return m;
+}
+// the surface's relief from those marks, in metres: seams sunk, stitches and laces proud
+float relief(vec3 p, int r, float near) {
+	vec4 m = marks(p, r);
+	float st = (r == 2 || r == 7) ? strap(p) : 0.0;
+	return near * (-0.0007 * min(m.x, 1.0) + 0.00035 * min(m.y, 1.0) + 0.0003 * m.z + 0.0007 * m.w * (r == 7 || r == 5 ? 1.0 : -1.0) + 0.0012 * st);
 }
 void vertex() {
 	lp = CUSTOM0.xyz;
 	ln = NORMAL;
 	kind = int(UV.x + 0.5);
+	region = int(UV.y + 0.5);
 }
 void fragment() {
 	int k = kind;
@@ -1177,8 +1443,8 @@ void fragment() {
 		float s = vn(lp * vec3(1800.0, 420.0, 200.0)) * 0.6 + vn(lp * vec3(700.0, 160.0, 90.0)) * 0.4;
 		c = hair_dye.rgb * pat * 2.0 * (0.7 + 0.6 * s); rough = 0.55; spec = 0.45; amp = 0.00012;
 	}
-	else if (k == 2) { c = tunic_dye.rgb * pat * 2.0; rough = 0.95; }
-	else if (k == 3) { c = trousers_dye.rgb * pat * 2.0; rough = 0.97; spec = 0.25; amp = 0.0001; }
+	else if (k == 2) { c = tunic_dye.rgb * pat * 2.0; rough = 0.95; amp = 0.00016; }
+	else if (k == 3) { c = trousers_dye.rgb * pat * 2.0; rough = 0.97; spec = 0.25; amp = 0.00018; }
 	else if (k == 4) { c = pow(pat, vec3(2.2)); rough = 0.55; spec = 0.4; amp = 0.0003; }
 	else if (k == 5) { c = pow(pat, vec3(2.2)); rough = 0.38; metal = 1.0; amp = 0.0002; }
 	else if (k == 6) {
@@ -1206,8 +1472,33 @@ void fragment() {
 		CLEARCOAT = 1.0 - lid; CLEARCOAT_ROUGHNESS = 0.02;
 	}
 	else if (k == 8) { c = pow(pat, vec3(2.2)); rough = 0.62; spec = 0.4; amp = 0.00022; }
-	else { c = pow(pat, vec3(2.2)); rough = 0.95; }
+	else { c = pow(pat, vec3(2.2)); rough = 0.95; amp = 0.00016; }
 	c *= 0.96 + 0.08 * vn(lp * 60.0);
+	int r = k == 6 ? 0 : region;
+	float near = 1.0 - smoothstep(5.0, 11.0, -VERTEX.z);
+	if (r > 0 && k != 5) {
+		vec4 m = marks(lp, r) * near;
+		bool hide = k == 4;
+		// cloth and leather wear unevenly: darker in the folds of use, paler where it rubs
+		c *= 0.93 + 0.14 * vn(lp * 14.0 + vec3(3.1));
+		c *= 1.0 - 0.32 * min(m.x, 1.0); // dirt in the seams
+		if (hide) {
+			c = mix(c, vec3(0.36, 0.3, 0.22), 0.45 * min(m.y, 1.0)); // waxed linen thread
+			c *= 1.0 - 0.1 * m.z; // a second hide on the side and lower back panels
+			c = r == 5 ? mix(c, vec3(0.1, 0.075, 0.055), m.w) : c * (1.0 - 0.8 * m.w); // straps, eyelets
+			rough = mix(rough, 0.75, 0.6 * m.z);
+		} else {
+			c *= 1.0 - 0.22 * min(m.y, 1.0);
+			c = mix(c, c * vec3(0.74, 0.7, 0.64), m.z); // a patch, a darn, the neck's binding
+			c = mix(c, vec3(0.1, 0.07, 0.05), 0.9 * m.w); // leather laces
+			rough = mix(rough, 0.6, m.w);
+		}
+		if (r == 2 || r == 7) {
+			float sp = strap(lp);
+			c = mix(c, vec3(0.13, 0.09, 0.06), sp); // the pack's straps
+			rough = mix(rough, 0.85, sp);
+		}
+	}
 	ALBEDO = c * mix(1.0, ao, k == 0 ? 0.35 : 0.6);
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.2;
@@ -1218,8 +1509,13 @@ void fragment() {
 		float e = 0.00035;
 		float h0 = height(lp, k);
 		vec3 g = vec3(height(lp + vec3(e,0,0), k) - h0, height(lp + vec3(0,e,0), k) - h0, height(lp + vec3(0,0,e), k) - h0) / e;
+		g *= amp;
+		if (r > 0 && k != 5 && near > 0.0) {
+			float r0 = relief(lp, r, near);
+			g += vec3(relief(lp + vec3(e,0,0), r, near) - r0, relief(lp + vec3(0,e,0), r, near) - r0, relief(lp + vec3(0,0,e), r, near) - r0) / e;
+		}
 		vec3 n = normalize(ln);
-		vec3 nb = normalize(n - amp * (g - dot(g, n) * n));
+		vec3 nb = normalize(n - (g - dot(g, n) * n));
 		vec3 nv = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(nb, 0.0))).xyz);
 		NORMAL = nv;
 	}

@@ -1,0 +1,1 @@
+- **Your traveller up close.** Shirts have seams and a stitched hem, the leather jerkin has panels, eyelets and laces across the front, your belt is stitched, one knee is patched and one elbow darned, and the pack's straps run down your chest. Arms swing free of the belt instead of looking glued to your hips, and the hood's cowl now sits on your shoulders like a short cape.
