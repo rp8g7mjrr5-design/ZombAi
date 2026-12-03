@@ -77,8 +77,9 @@ func load_or_create_character(account: Dictionary) -> Dictionary:
 
 func save_character(ch: Dictionary) -> bool:
 	var r: Variant = _q(
-		"UPDATE characters SET pos_x = $2, pos_y = $3, pos_z = $4, yaw = $5, appearance = $6, world_id = $7, hunger = $8, pack_layout = $9, thirst = $10, bench = $11, sack = $12, updated_at = now() WHERE id = $1",
-		[ch.id, ch.x, ch.y, ch.z, ch.yaw, Appearance.to_json(ch.get("look", {})), int(ch.get("world_id", 0)), Needs.hunger_of(ch), PackGrid.to_json(ch.get("pack", [])), Needs.thirst_of(ch), str(ch.get("bench", "")), str(ch.get("sack", ""))])
+		"UPDATE characters SET pos_x = $2, pos_y = $3, pos_z = $4, yaw = $5, appearance = $6, world_id = $7, hunger = $8, pack_layout = $9, thirst = $10, bench = $11, sack = $12, days_survived = $13, best_days_survived = $14, night_seen = $15, updated_at = now() WHERE id = $1",
+		[ch.id, ch.x, ch.y, ch.z, ch.yaw, Appearance.to_json(ch.get("look", {})), int(ch.get("world_id", 0)), Needs.hunger_of(ch), PackGrid.to_json(ch.get("pack", [])), Needs.thirst_of(ch), str(ch.get("bench", "")), str(ch.get("sack", "")),
+			Nights.days(ch), Nights.best(ch), int(ch.get("night_seen", 0))])
 	if r == null:
 		return false
 	if not _save_inventory(int(ch.id), Inventory.normalize(ch.get("inventory", {}))):
