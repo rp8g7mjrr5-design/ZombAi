@@ -1,1 +1,0 @@
-- **No more dropped world data on a hitch.** If your game stutters for a moment while the island streams in, it now keeps everything the server sent instead of throwing some of it away, so the world around you stays in step.
