@@ -1,6 +1,7 @@
 class_name Flora
 ## Biome variety: birch groves on the lake shores, mossy boulders in the pine forests,
-## wildflower patches in the grassy lowlands, and on an island, palms on the sea beaches.
+## wildflower patches in the grassy lowlands, on an island, palms on the sea beaches, and in a
+## v3 island's marshes, reed clumps on the wet ground and lily pads on the pools.
 ## All deterministic from the world seed.
 ##
 ## This is a second, independent scatter on its own seed, so the existing forest from
@@ -32,6 +33,19 @@ const PALM_CHANCE := 0.55 ## chance a look inside a grove grows a palm
 const PALM_LANDING_CLEAR := 6.0 ## metres past BeachGen.CLEAR kept open round a landing
 const PALM_SEGMENTS := 6 ## trunk pieces: each leans a little more than the last, so the trunk curves
 const PALM_FRONDS := 11
+## The marsh (island v3 only; world backlog "Basics 3: marsh dressing"). The marsh is a few per
+## cent of an island, so it is walked as a grid of MARSH_CELL squares: one look at each cell's
+## middle, and only a marshy cell gets MARSH_TRIES spots tried inside it. That finds the marsh
+## in a tenth of the time random tries over the whole island would.
+const MARSH_CELL := 20.0 ## metres per side of a marsh look
+const MARSH_TRIES := 6 ## spots tried in each marshy cell
+const MARSH_CELL_MIN := 0.2 ## a cell's middle must be at least this marshy (edges are tried too)
+const MARSH_MIN := 0.35 ## a reed or lily spot's own marsh weight (the same as the biome's)
+const REED_GROUND := Vector2(-0.45, 0.9) ## reeds root from shallow water up to this far above it
+const LILY_DEPTH := Vector2(0.45, 1.7) ## lily pads float where the pool is this deep
+const REED_SLOPE := 0.8
+const REED_BLADES := 13 ## blades in a clump, give or take two
+const LILY_PADS := 6 ## pads in a bed, give or take two
 
 const BARK := Color(0.90, 0.88, 0.82) ## birch bark: chalk white, a little warm
 const BARK_MARK := Color(0.20, 0.18, 0.17)
@@ -42,7 +56,7 @@ const STEM := Color(0.30, 0.48, 0.22)
 const BLOOMS := [Color(0.97, 0.86, 0.38), Color(0.66, 0.50, 0.86), Color(0.96, 0.95, 0.90), Color(0.92, 0.42, 0.30), Color(0.55, 0.70, 0.95)]
 
 const LAYERS := ["BirchBark", "BirchMarks", "BirchCrowns", "MossRocks", "Moss", "FlowerStems", "FlowerBlooms",
-	"PalmTrunks", "PalmRings", "PalmFronds", "PalmNuts"]
+	"PalmTrunks", "PalmRings", "PalmFronds", "PalmNuts", "ReedBlades", "ReedHeads", "LilyPads", "LilyBlooms"]
 ## Layers the Graphics quality thins (art bible section 7, client's `Quality.flora_density()`).
 ## Only the wildflowers: they are most of flora's triangles (12 stems and 12 blooms a patch)
 ## and have no camera solid. Birches and boulders stay whole on every level, because they are
@@ -61,7 +75,8 @@ const KINGDOM_MAX_SCALE := 6.0
 const KINGDOM_TRIES := 20 ## tries per spot on a kingdom (Ashgrove: 60), so a big world grows in about a second
 
 
-## Every flora spot: Array of {kind: "birch"|"boulder"|"flowers"|"palm", pos: Vector3 (on the ground),
+## Every flora spot: Array of {kind: "birch"|"boulder"|"flowers"|"palm"|"reeds"|"lilies", pos: Vector3
+## (on the ground; a lily bed's is on the water, its pool bed below),
 ## rot: float, scale: float, tone: float (0..1, small colour variation), bloom: int (flowers)}.
 ## Built once and cached; treat it as read-only.
 static func spots() -> Array:
@@ -97,7 +112,15 @@ static func generate() -> Array:
 		_gentle(0.5) if k else _is_grassland)
 	if WorldGen.is_island():
 		_place_palms(out, blockers) # appended last, so every other spot is where it was
+	if WorldGen.gen_version() >= WorldGen.ISLAND_HILLS:
+		_place_marsh(out, blockers) # after the palms: v2 islands and kingdoms never change
 	return out
+
+
+## Kinds the camera and WorldSolids treat as solid: not the wildflowers, reeds or lily pads,
+## which you walk straight through.
+static func is_solid(kind: String) -> bool:
+	return kind != "flowers" and kind != "reeds" and kind != "lilies"
 
 
 ## How many times Ashgrove's flora this world gets: 1 on Ashgrove, its area (capped) on a kingdom.
@@ -241,6 +264,53 @@ static func _place_palms(out: Array, blockers: _Grid) -> void:
 		out.append({"kind": "palm", "pos": pos, "rot": -sea.angle() + rot, "scale": s, "tone": tone, "bloom": 0})
 
 
+## A v3 island's marsh dressing: reed clumps on the wet ground and in the shallows, lily beds
+## floating on the deeper pools. Clear of the spawn, nodes, roads, ruin pads and other flora.
+static func _place_marsh(out: Array, blockers: _Grid) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _world_seed() + SEED_OFFSET + 7
+	var wl := Terrain.water_level()
+	var h := WorldGen.half_size() - 4.0
+	var n := int(2.0 * h / MARSH_CELL)
+	var sp := WorldGen.spawn_point()
+	var pads := Props.ruin_pads(WorldGen.ruin_sites())
+	for gx in n:
+		for gz in n:
+			var x0 := -h + gx * MARSH_CELL
+			var z0 := -h + gz * MARSH_CELL
+			if WorldGen.marsh_at(x0 + MARSH_CELL * 0.5, z0 + MARSH_CELL * 0.5) < MARSH_CELL_MIN:
+				continue # most cells: one cheap look and no rng drawn
+			for t in MARSH_TRIES:
+				var x := x0 + rng.randf() * MARSH_CELL
+				var z := z0 + rng.randf() * MARSH_CELL
+				var rot := rng.randf() * TAU
+				var s := rng.randf_range(0.8, 1.25)
+				var tone := rng.randf()
+				if WorldGen.marsh_at(x, z) < MARSH_MIN:
+					continue
+				var y := Terrain.height(x, z)
+				var kind := ""
+				if y >= wl + REED_GROUND.x and y <= wl + REED_GROUND.y:
+					kind = "reeds"
+				elif y <= wl - LILY_DEPTH.x and y >= wl - LILY_DEPTH.y:
+					kind = "lilies"
+				else:
+					continue
+				if Vector2(x - sp.x, z - sp.z).length() < SPAWN_CLEAR:
+					continue
+				if WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or Props.on_pad(x, z, pads):
+					continue
+				if kind == "reeds":
+					var slope := absf(Terrain.height(x + 1.0, z) - y) + absf(Terrain.height(x, z + 1.0) - y)
+					if slope > REED_SLOPE:
+						continue
+				var p := Vector3(x, y if kind == "reeds" else wl, z)
+				if not ResourceNodes.near(p, NODE_CLEARANCE).is_empty() or blockers.hit(p):
+					continue
+				blockers.add(p)
+				out.append({"kind": kind, "pos": p, "rot": rot, "scale": s, "tone": tone, "bloom": 0})
+
+
 static func _near_beach_things(q: Vector2, lands: Array, marks: Array) -> bool:
 	for l in lands:
 		if q.distance_to(l) < BeachGen.CLEAR + PALM_LANDING_CLEAR:
@@ -307,6 +377,10 @@ static func parts(spot: Dictionary) -> Array:
 				put.call("Moss", Vector3(1.3 * s, 0.4 * s, 0.5 * s), Vector3(0.62, 0.22, 0.55) * s, MOSS)
 		"palm":
 			_palm_parts(spot, vary, put)
+		"reeds":
+			_reed_parts(spot, vary, put)
+		"lilies":
+			_lily_parts(spot, vary, put)
 		"flowers":
 			var base: Color = BLOOMS[spot.bloom]
 			for i in FLOWERS_PER_PATCH:
@@ -352,6 +426,51 @@ static func _palm_parts(spot: Dictionary, vary: Array, put: Callable) -> void:
 	for n in 3:
 		var a: float = TAU * n / 3.0 + vary[3]
 		put.call("PalmNuts", top + Vector3(cos(a) * 0.17 * s, -0.22 * s, sin(a) * 0.17 * s), Vector3(0.2, 0.22, 0.2) * s, Palette.PALM_NUT)
+
+
+## A clump of reeds: thin tapering blades standing out of one root, each leaning a little away
+## from the middle, green ones mixed with last year's straw, and on most clumps a dark seed
+## head or two partway up the tallest blades. Its root is on the ground or the pool's bed, so
+## in the shallows the water hides the foot.
+static func _reed_parts(spot: Dictionary, vary: Array, put: Callable) -> void:
+	var s: float = spot.scale
+	var tone: float = spot.tone
+	var blades := REED_BLADES - 2 + int(tone * 5.0)
+	var heads := 0 if tone < 0.3 else (1 if tone < 0.75 else 2)
+	for i in blades:
+		var u: float = fposmod(vary[i % 4] * 3.7 + i * 0.618, 1.0) # a stable 0..1 per blade
+		var a: float = TAU * float(i) / blades + vary[(i + 1) % 4] * 0.6
+		var r := (0.06 + 0.55 * u) * s
+		var tall := (1.25 + 0.85 * fposmod(u * 7.3 + 0.2, 1.0)) * s
+		var lean := 0.05 + 0.16 * u # the outer blades lean out most
+		var out_dir := Vector3(cos(a), 0.0, sin(a))
+		var tilt := Basis(Vector3.UP.cross(out_dir).normalized(), lean)
+		var up := tilt * Vector3.UP
+		var foot := out_dir * r + Vector3(0, -0.12, 0)
+		var dry := fposmod(u * 5.1 + tone, 1.0)
+		var col := Palette.REED.lerp(Palette.REED_DRY, 0.85 if dry > 0.7 else dry * 0.35)
+		put.call("ReedBlades", foot + up * tall * 0.5, Vector3(0.09 * s, tall, 0.09 * s), col, tilt)
+		if i < heads: # a seed head on the first blade or two
+			put.call("ReedHeads", foot + up * tall * 0.72, Vector3(0.08 * s, 0.24 * s, 0.08 * s), Palette.REED_HEAD, tilt)
+
+
+## A bed of lily pads on a marsh pool: flat round pads of a few sizes spread round the spot,
+## each turned its own way, floating a hair above the water, and on a few beds one pale lily.
+## The spot is on the water (its y is the water's surface).
+static func _lily_parts(spot: Dictionary, vary: Array, put: Callable) -> void:
+	var s: float = spot.scale
+	var tone: float = spot.tone
+	var count := LILY_PADS - 2 + int(tone * 5.0)
+	for i in count:
+		var u: float = fposmod(vary[i % 4] * 5.3 + i * 0.618, 1.0)
+		var a: float = TAU * float(i) / count + vary[(i + 2) % 4] * 0.9
+		var r := (0.2 + 1.2 * u) * s if i > 0 else 0.0
+		var d := (0.38 + 0.36 * fposmod(u * 3.1 + 0.4, 1.0)) * s
+		var off := Vector3(cos(a) * r, 0.02 + 0.004 * i, sin(a) * r) # never two pads at one height
+		var col := Palette.LILY_PAD.lerp(Palette.REED, 0.25 * fposmod(u * 9.7, 1.0))
+		put.call("LilyPads", off, Vector3(d, 0.02, d), col, Basis(Vector3.UP, u * TAU))
+	if tone > 0.65:
+		put.call("LilyBlooms", Vector3(0.0, 0.07, 0.0), Vector3(0.17, 0.09, 0.17) * s, Palette.LILY_BLOOM)
 
 
 ## The trunk's bark: PALM_BARK, a little lighter or darker per tree.
@@ -546,6 +665,27 @@ static func _meshes() -> Dictionary:
 	nut.height = 1.0
 	nut.radial_segments = 5
 	nut.rings = 2
+	var blade := CylinderMesh.new() # a reed blade: a thin three-sided spike
+	blade.top_radius = 0.0
+	blade.bottom_radius = 0.5
+	blade.height = 1.0
+	blade.radial_segments = 3
+	blade.rings = 0
+	blade.cap_top = false
+	blade.cap_bottom = false
+	var head := CylinderMesh.new()
+	head.top_radius = 0.42
+	head.bottom_radius = 0.5
+	head.height = 1.0
+	head.radial_segments = 4
+	head.rings = 0
+	var pad := CylinderMesh.new()
+	pad.top_radius = 0.5
+	pad.bottom_radius = 0.5
+	pad.height = 1.0
+	pad.radial_segments = 7
+	pad.rings = 0
+	pad.cap_bottom = false
 	# Baked vertex colours (Emberlight): dark at the foot, lighter up the height. Same
 	# vertices, so WorldSolids (which reads these meshes) is unchanged.
 	return {
@@ -560,6 +700,10 @@ static func _meshes() -> Dictionary:
 		"PalmRings": Emberlight.bake(band, 0.0),
 		"PalmFronds": Emberlight.bake(_frond_mesh(), 0.25),
 		"PalmNuts": Emberlight.bake(nut, 0.3),
+		"ReedBlades": Emberlight.bake(blade, 0.45, 1.4),
+		"ReedHeads": Emberlight.bake(head, 0.15),
+		"LilyPads": Emberlight.bake(pad, 0.0),
+		"LilyBlooms": bloom,
 	}
 
 

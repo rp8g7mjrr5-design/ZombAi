@@ -137,6 +137,13 @@ const PALM_RING := Color(0.33, 0.28, 0.22) ## the old leaf scars round the trunk
 const PALM_FROND := Color(0.36, 0.43, 0.25) ## living fronds: sea-dulled olive, near GRASS, never tropical green
 const PALM_FROND_DRY := Color(0.55, 0.50, 0.33) ## the old, sun-burned lower fronds: straw
 const PALM_NUT := Color(0.36, 0.27, 0.18) ## a palm's nut cluster: brown husk
+## The marsh's own plants (island v3, world backlog "marsh dressing"): reeds in muted olive going
+## to straw, a few dark seed heads, flat lily pads on the pools. Naturals, under 0.45 saturation.
+const REED := Color(0.40, 0.43, 0.26) ## green reed: a shade lighter and yellower than MARSH sedge
+const REED_DRY := Color(0.58, 0.52, 0.35) ## last year's reed, bleached to straw
+const REED_HEAD := Color(0.28, 0.21, 0.16) ## a reed's seed head: dark brown, like wet peat
+const LILY_PAD := Color(0.27, 0.34, 0.21) ## a floating pad: dark wet green, darker than GRASS
+const LILY_BLOOM := Color(0.86, 0.83, 0.75) ## the odd water lily: off-white, never pink
 const DEAD_FLESH := Color(0.46, 0.46, 0.43) ## a dead Zombai's hand in the fishing shack (about ZombaiBody.flesh)
 const STILL_WATER := Color(1.0, 1.0, 1.0, 0.2) ## instance colour for a tide pool: alpha calms the Sea shader's surf
 const WORKED_WOOD := Color(0.52, 0.38, 0.24) ## a carved wooden tool head or club: darker than a fresh cut
