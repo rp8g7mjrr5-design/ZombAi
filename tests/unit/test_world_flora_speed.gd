@@ -3,7 +3,8 @@ extends TestCase
 ## ground's height and biome before the roads, the ruins and the beach ring), so an island's
 ## flora grows in under half the time. The order must never change what grows: this test
 ## holds Flora.generate() to a copy of the old scatter, spot for spot, on Ashgrove, a kingdom
-## and an island, and Props.on_pad to Props._on_ruin.
+## and an island, and Props.on_pad to Props._on_ruin. Its beach ring is the frozen one in
+## test_world_props_speed.gd, so the open-sea skip and the reused slope reads are held too.
 
 
 func test_same_flora_as_the_old_order_on_ashgrove() -> void:
@@ -115,7 +116,7 @@ func _old_scatter(out: Array, kind: String, count: int, seed_offset: int, blocke
 		var slope := absf(Terrain.height(x + 1.0, z) - y) + absf(Terrain.height(x, z + 1.0) - y)
 		if not fits.call(x, z, y, slope):
 			continue
-		if k and WorldGen.near_sand(x, z):
+		if k and preload("res://tests/unit/test_world_props_speed.gd")._old_near_sand(x, z, WorldGen.SAND_CLEAR):
 			continue
 		var p := Vector3(x, y, z)
 		if not ResourceNodes.near(p, Flora.NODE_CLEARANCE).is_empty() or blockers.hit(p):

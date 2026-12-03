@@ -138,18 +138,22 @@ static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blo
 		var bloom := rng.randi_range(0, BLOOMS.size() - 1)
 		if Vector2(x - sp.x, z - sp.z).length() < SPAWN_CLEAR:
 			continue
+		if WorldGen.open_sea(x, z):
+			continue # no flora grows in the open sea (every `ground` says no to water)
 		var y := Terrain.height(x, z)
 		if not ground.call(x, z, y):
 			continue
 		if k and (WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or Props.on_pad(x, z, pads)):
 			continue # the king's roads and the ruins' pads stay clear
-		var slope := absf(Terrain.height(x + 1.0, z) - y) + absf(Terrain.height(x, z + 1.0) - y)
+		var hx := Terrain.height(x + 1.0, z)
+		var hz := Terrain.height(x, z + 1.0)
+		var slope := absf(hx - y) + absf(hz - y)
 		if not fits.call(x, z, y, slope):
 			continue
 		var p := Vector3(x, y, z)
 		if not ResourceNodes.near(p, NODE_CLEARANCE).is_empty() or blockers.hit(p):
 			continue
-		if k and WorldGen.near_sand(x, z):
+		if k and WorldGen.near_sand_at(x, z, y, hx, hz):
 			continue # birches, boulders and flowers keep off the beach (palms grow there)
 		blockers.add(p) # flora doesn't stack on flora either
 		out.append({"kind": kind, "pos": p, "rot": rot, "scale": s, "tone": tone, "bloom": bloom})
