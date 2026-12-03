@@ -144,7 +144,7 @@ func test_every_part_is_closed_and_knows_its_garment() -> void:
 	var shape := RealBody.shape_of(Carved.style({"body": 1, "headwear": 1, "hair": 0, "beard": 0}, 7))
 	var want := {"shirt": RealBody.R_SHIRT, "sleeves": RealBody.R_SLEEVE, "jerkin": RealBody.R_JERKIN,
 		"belt": RealBody.R_BELT, "boots": RealBody.R_BOOT, "trousers": RealBody.R_TROUSER, "hood": RealBody.R_HOOD,
-		"pack": RealBody.R_PACK}
+		"pack": RealBody.R_PACK, "bracers": RealBody.R_BRACER, "wraps": RealBody.R_WRAP}
 	for key in RealBody.parts_of(shape):
 		if key.begins_with("eyes") or key.begins_with("head"):
 			continue # (the face's eyelids are thinner than the far cell)

@@ -142,7 +142,9 @@ stays as its far LOD and as the stand-in while a body builds.
   it). Shirt under jerkin under belt, each proud of the one beneath, with the skirt flaring
   below the jerkin's hem over the trousers. Each layer's ambient occlusion also sees the
   layers over it, so a shirt darkens under the jerkin's hem and the belt and a wrist under
-  its cuff. The hood's cowl is a short cape that sits on the shoulders, not a ring round the
+  its cuff. Over the layers, gear you can read from the game camera: leather bracers laced up
+  the forearms, linen wraps bound in a spiral round the shins (into the boots), a knife in its
+  sheath on the left hip and a second pouch at the back. The hood's cowl is a short cape that sits on the shoulders, not a ring round the
   neck. No surface is left open at the edge of its box (a hem, a cuff or a sole showed the
   dark inside).
 - **Detail a 2 cm vertex grid cannot hold is painted per pixel** from the rest position, by
@@ -206,8 +208,9 @@ grounded again, carved instead of sculpted.
 
 **Cost of the realistic figures** (2026-11-30): one shader, one material per look, one surface
 per LOD.
-- **Near (LOD 0, inside 12 m on Medium):** about 20,000 to 26,000 triangles (`RealBody.MAX_TRIS`
-  26,000, now checked for the busiest looks too: a broad build under a hood with a full beard, and a broad build
+- **Near (LOD 0, inside 12 m on Medium):** about 20,000 to 29,500 triangles (`RealBody.MAX_TRIS`
+  30,000, raised from 26,000 on 2026-12-03 when the owner asked for more detail: the bracers,
+  wraps and belt gear cost about 3,500; checked for the busiest looks too: a broad build under a hood with a full beard, and a broad build
   with long hair and a full beard). It casts no shadow: the far body casts it, so the sun's
   cascades never draw the full sculpt. The triangles go where they show: under the jerkin
   only the shirt's skirt, shoulders, armholes, neck and lacing gap are kept, the trousers stop

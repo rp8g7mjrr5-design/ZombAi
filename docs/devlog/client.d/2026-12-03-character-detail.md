@@ -58,3 +58,19 @@ Notes to next self:
 - The shader now evaluates `marks()` four times per pixel for the relief (finite
   differences). Only near pixels pay it (`near > 0`), but if the near body shows up in a GPU
   profile, drop the relief and keep the colour.
+
+## Second pass (same day): "it still needs more"
+The first pass was mostly fine detail (1 mm stitching), which reads up close but not from the
+shoulder camera. Second pass is about shapes and tone you see at 3 m:
+- `bracers` (leather, laced up the inside, stitched edges) and `wraps` (linen strips round the
+  shins, the turns drawn by the shader, a cord tied at the top, mud toward the boot), living
+  only. The living's trousers now stop at 0.36 m inside the wraps.
+- Belt: the knife moved from the back to the left hip, with a cord-bound grip and an iron
+  pommel and guard; a second pouch at the back right. The belt is solid now: as a 1 cm ring it
+  vanished at the far cell once its box moved.
+- Shader: uneven dye in hand-sized blotches (±14%), grime toward hems, cuffs, the collar and
+  the boots, knees rubbed pale, a stronger weave on cloth.
+- Budget: `MAX_TRIS` 26k to 30k (the busiest look, broad with long hair and a full beard, is
+  29.4k; a hooded average build about 26k; Zombai unchanged at 20 to 24k). Far stays under 5k.
+- Tried: a sawtooth shingle on the wraps in the SDF. At a 2.3 cm cell it broke into a ragged
+  edge, so the turns are drawn by the shader only.
