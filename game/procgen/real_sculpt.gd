@@ -170,6 +170,10 @@ static func eval(ops: Array, p: Vector3) -> float:
 ## Returns {verts: PackedVector3Array, normals: PackedVector3Array, tris: PackedInt32Array}.
 static func mesh(fn: Callable, lo: Vector3, hi: Vector3, cell: float) -> Dictionary:
 	const C := 4 # fine cells per coarse cell
+	# one cell of margin all round: the outermost cells are never meshed, so a surface that
+	# reached the box's edge (a hem, a sole, a cuff) was left open there
+	lo -= Vector3.ONE * cell
+	hi += Vector3.ONE * cell
 	var n := Vector3i(((hi - lo) / cell).ceil()) + Vector3i.ONE
 	n = Vector3i(int(ceil(n.x / float(C))) * C + 1, int(ceil(n.y / float(C))) * C + 1, int(ceil(n.z / float(C))) * C + 1)
 	var nc := (n - Vector3i.ONE) / C

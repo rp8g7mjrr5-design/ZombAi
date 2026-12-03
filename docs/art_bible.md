@@ -135,6 +135,29 @@ stays as its far LOD and as the stand-in while a body builds.
   with its lacing gap, a belt with an iron buckle, a pouch and a knife, wool trousers, boots
   with turned cuffs, a pack and bedroll; hair, beards, the hood and the cap are layers too.
   Skinned to `AvatarSkeleton` (never move its joints), so every clip poses it.
+- **Layers that read as layers** (owner, 2026-12-03: "everything looks too smooth and our arms
+  look connected weird to our belt"). The sleeves are a part of their own, meshed apart from
+  the shirt's body, so an arm never webs to the side, the hip or the belt; and nothing below
+  the chest rides an arm bone (a belt or a hip that followed the nearest arm swung out with
+  it). Shirt under jerkin under belt, each proud of the one beneath, with the skirt flaring
+  below the jerkin's hem over the trousers. Each layer's ambient occlusion also sees the
+  layers over it, so a shirt darkens under the jerkin's hem and the belt and a wrist under
+  its cuff. Over the layers, gear you can read from the game camera: leather bracers laced up
+  the forearms, linen wraps bound in a spiral round the shins (into the boots), a knife in its
+  sheath on the left hip and a second pouch at the back. The hood's cowl is a short cape that sits on the shoulders, not a ring round the
+  neck. No surface is left open at the edge of its box (a hem, a cuff or a sole showed the
+  dark inside).
+- **Detail a 2 cm vertex grid cannot hold is painted per pixel** from the rest position, by
+  garment (the shader's region, `RealBody.R_*`): side and shoulder seams, a turned hem and a
+  bound neck on the shirt; laces across the jerkin's gap, its eyelets, front panels, back seam
+  and yoke in a second hide, and rows of waxed-thread stitching; a seam down the back of the
+  sleeve, a cuff and a darned left elbow; an outer seam and a patched right knee on the
+  trousers; stitched edges on the belt; a welt, a front seam and a cuff on the boots; the
+  pack's straps down the front and over its face; a crown seam and stitched edges on the
+  hood. Cloth has a slubbed weave and wool a coarser one, leather a grain. All of it fades
+  out from 5 to 11 m, before a 1 mm line could shimmer. Geometry carries the bigger folds:
+  rings at the elbow and over the cuff, twists down the arm, pull folds on the thighs, wool
+  bunched over the boots, creases across the jerkin's belly and the boots' instep.
 - **Every Appearance option still shows**: build, face (four shapes), hair (six styles),
   beard (stubble is painted), headwear, and the skin, hair, tunic and trouser dyes, which reach
   the body as uniforms on a copy of the one shared shader's material, one per set of dyes and
@@ -185,14 +208,18 @@ grounded again, carved instead of sculpted.
 
 **Cost of the realistic figures** (2026-11-30): one shader, one material per look, one surface
 per LOD.
-- **Near (LOD 0, inside 12 m on Medium):** about 17,000 to 25,000 triangles (`RealBody.MAX_TRIS`
-  26,000). It casts no shadow: the far body casts it, so the sun's cascades never draw the full
-  sculpt.
-- **Far (LOD 1, 12 to 32 m):** about 3,300 to 5,300 triangles (`MAX_TRIS_FAR` 5,000 bar the
-  hood), no eyes. Also the near body's shadow caster.
+- **Near (LOD 0, inside 12 m on Medium):** about 20,000 to 29,500 triangles (`RealBody.MAX_TRIS`
+  30,000, raised from 26,000 on 2026-12-03 when the owner asked for more detail: the bracers,
+  wraps and belt gear cost about 3,500; checked for the busiest looks too: a broad build under a hood with a full beard, and a broad build
+  with long hair and a full beard). It casts no shadow: the far body casts it, so the sun's
+  cascades never draw the full sculpt. The triangles go where they show: under the jerkin
+  only the shirt's skirt, shoulders, armholes, neck and lacing gap are kept, the trousers stop
+  under the skirt, and the hood is solid behind the face.
+- **Far (LOD 1, 12 to 32 m):** about 3,500 to 4,500 triangles (`MAX_TRIS_FAR` 5,000), no eyes.
+  Also the near body's shadow caster, so it sits 6 mm inside the near body (`FAR_INSET`).
 - **Past 32 m:** the carved figure, about 1,100 triangles. Quality sets the two distances
   (Low 6 and 18 m, Medium 12 and 32 m, High 16 and 45 m).
-- **Building:** about 4 to 5 s of GDScript per look on one low-priority thread of its own
+- **Building:** about 6 to 8 s of GDScript per look on one low-priority thread of its own
   (never the main thread; one core, so the game never stalls), cached by part for the session, so a server
   full of travellers builds a few dozen parts, not a body each. The carved figure stands in
   until it is ready. The headless server, bots and tests never build one.
