@@ -26,7 +26,7 @@ func _sources() -> Array:
 		i += 1
 	var fm := Flora._meshes()
 	for spot in Flora.spots():
-		if spot.kind == "flowers":
+		if not Flora.is_solid(spot.kind):
 			continue
 		out.append([all[i], Flora.parts(spot), fm])
 		i += 1

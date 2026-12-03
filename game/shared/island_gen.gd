@@ -277,6 +277,19 @@ static func marsh_weight(L: Dictionary, x: float, z: float, inl: float, hill: fl
 	return w * (1.0 - hill) * (1.0 - mount)
 
 
+## How much of a marsh (x, z) is on version 3, 0..1 (0 on version 2, which has none). The same
+## weight `_land3` and `_biome3` use, for the marsh's own dressing (Flora's reeds and lily pads),
+## so it is right under the water too, where the biome only says "water".
+static func marsh_at(L: Dictionary, x: float, z: float) -> float:
+	if int(L.get("v", 2)) < 3:
+		return 0.0
+	if (L.fen as FastNoiseLite).get_noise_2d(x, z) <= 0.08:
+		return 0.0 # the cheap look first: most of an island is no fen at all
+	var i := inland(L, x, z)
+	var m := _mount(L, x, z)
+	return marsh_weight(L, x, z, i, hill_weight(L, x, z, i, m), m)
+
+
 static func _land3(L: Dictionary, x: float, z: float) -> float:
 	var s := shape(L, x, z)
 	var inl := clampf(1.0 - s, 0.0, 1.0)
