@@ -41,6 +41,10 @@ const SIZES := {"small": 1500.0, "medium": 3000.0, "large": 4000.0}
 
 const ISLAND_RADIUS := 0.84 ## the island's mean radius, as a fraction of the half size
 const SEA_DEPTH := -10.0
+## Past this shape() the coast's sea fade (`land`'s smoothstep up to 1.08 - 0.05 x cliff) is
+## whole: the ground is SEA_DEPTH before the lakes and rivers, which only lower it toward beds
+## that are under the water too (WorldGen.open_sea). Keep it at or above that fade's top.
+const OPEN_SEA_SHAPE := 1.08
 const BEACH_H := 0.9 ## the flat beach band's height above the sea
 const HEART_REACH := 0.62 ## mountains rise within this fraction of the radius from the heart
 const LANDING_R := 10.0

@@ -1,0 +1,1 @@
+- Your first wash-up on a new island gets there a little sooner: the forest and wildflowers are worked out about a fifth faster, without moving a single tree.

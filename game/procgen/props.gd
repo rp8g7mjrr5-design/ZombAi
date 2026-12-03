@@ -94,6 +94,8 @@ static func _scatter_kingdom(count: int) -> Array:
 		var rot := rng.randf() * TAU
 		if Vector2(x - sp.x, z - sp.z).length() < KINGDOM_SPAWN_CLEAR:
 			continue
+		if WorldGen.open_sea(x, z):
+			continue # open sea, known without reading the ground (two in five tries on an island)
 		var y := Terrain.height(x, z)
 		var biome := WorldGen.biome_for(x, z, y)
 		if keep >= float(KINGDOM_KEEP.get(biome, 0.0)):
@@ -104,9 +106,12 @@ static func _scatter_kingdom(count: int) -> Array:
 			continue
 		if on_pad(x, z, pads):
 			continue
-		if WorldGen.near_sand(x, z):
+		# The slope's two reads also serve the beach ring's own slope test (near_sand_at).
+		var hx := Terrain.height(x + 1.0, z)
+		var hz := Terrain.height(x, z + 1.0)
+		if WorldGen.near_sand_at(x, z, y, hx, hz):
 			continue # no forest tree or rock at the beach's edge (owner, 2026-11-27); palms grow there (Flora)
-		var slope := absf(Terrain.height(x + 1.0, z) - y) + absf(Terrain.height(x, z + 1.0) - y)
+		var slope := absf(hx - y) + absf(hz - y)
 		var kind := "rock"
 		if slope < (1.4 if biome == "pine_hills" else 0.8): # pines hold the steep sides of the pine hills
 			match biome:

@@ -292,9 +292,22 @@ static func near_sand(x: float, z: float, r: float = SAND_CLEAR) -> bool:
 	var h := height(x, z)
 	if h > SAND_HIGH:
 		return false
+	return near_sand_at(x, z, h, height(x + 1.0, z), height(x, z + 1.0), r)
+
+
+## near_sand() for a spot whose ground you already read: h = height(x, z), hx = height(x + 1, z)
+## and hz = height(x, z + 1), as a scatter reads them for its slope. The same answer as
+## near_sand(x, z, r), without reading those three heights again (scatters ask it thousands
+## of times while a world is built).
+static func near_sand_at(x: float, z: float, h: float, hx: float, hz: float, r: float = SAND_CLEAR) -> bool:
+	if _gen == ASHGROVE:
+		return false
+	_ensure()
+	if h > SAND_HIGH:
+		return false
 	# Sand and water are all below SAND_TOP: skip the ring when the ground can't fall that far
 	# within r at its local slope (with room for the slope to steepen).
-	var g := Vector2(height(x + 1.0, z) - h, height(x, z + 1.0) - h).length()
+	var g := Vector2(hx - h, hz - h).length()
 	if h - (g * 1.5 + 0.3) * r > SAND_TOP:
 		return false
 	if _sandy(x, z, h):
@@ -303,12 +316,29 @@ static func near_sand(x: float, z: float, r: float = SAND_CLEAR) -> bool:
 		var n: int = 6 if ring < 1.0 else 10
 		for i in n:
 			var q: Vector2 = Vector2(x, z) + Vector2.from_angle(TAU * (float(i) + 0.5 * ring) / n) * r * ring
-			if _sandy(q.x, q.y, height(q.x, q.y)):
+			if open_sea(q.x, q.y) or _sandy(q.x, q.y, height(q.x, q.y)):
 				return true
 	return false
 
 
+## True only where an island's ground is certainly open sea, found without reading the
+## ground: past the coast's sea fade (IslandGen.OPEN_SEA_SHAPE) the land is the sea floor, which
+## lakes and rivers only ever lower, so unless a flat pad reaches the spot its height is under
+## the water and its biome is "water". False everywhere else, and on every other world, so a
+## false says nothing; a true is always right. Scatters ask it first: on a 3 km island two in
+## five of their tries land in the sea.
+static func open_sea(x: float, z: float) -> bool:
+	if _gen < ISLAND:
+		return false
+	_ensure()
+	if not _L.has("pad_grid") or IslandGen.shape(_L, x, z) < IslandGen.OPEN_SEA_SHAPE:
+		return false
+	return not _L.pad_grid.has(Vector2i(int(floor(x / PAD_CELL)), int(floor(z / PAD_CELL))))
+
+
 static func _sandy(x: float, z: float, h: float) -> bool:
+	if h >= SAND_TOP:
+		return false # every generator's sand and water lie below SAND_TOP, so no biome to ask
 	var b := biome_for(x, z, h)
 	return b == "shore" or b == "water"
 
