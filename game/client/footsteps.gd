@@ -4,6 +4,7 @@ extends RefCounted
 ## (AvatarAnimator, the same interface WalkAnim had) says on which frame a foot comes down; this plays a soft turf step right then. Your own steps are heard
 ## flat (they are always under you); other players' steps come from where they walk and fade
 ## out with distance, so a player passing close by is heard before they reach the screen edge.
+## Wading through marsh water (Wade) the step is a slosh instead (Sfx.wade_step).
 ##
 ## Usage: `build(parent)` once, then `step(id, node, anim, my_id, my_pos)` for each avatar
 ## after its `anim.step()`, and `forget(id)` when an avatar leaves.
@@ -15,6 +16,7 @@ const HEAR_RANGE := 18.0    ## metres; further steps are not played at all
 const PITCH_SPREAD := 0.06  ## each step's pitch varies by up to this much either way
 
 var streams: Array[AudioStreamWAV] = []
+var wet_streams: Array[AudioStreamWAV] = [] ## the same variants, sloshing through a marsh
 var own: AudioStreamPlayer
 var voices := {} ## peer id -> AudioStreamPlayer3D on that avatar
 var played := 0  ## steps actually played, for tests and the bot behaviour
@@ -25,6 +27,7 @@ func _init() -> void:
 	_rng.seed = 31337
 	for v in Sfx.FOOTSTEP_VARIANTS:
 		streams.append(Sfx.footstep(v))
+		wet_streams.append(Sfx.wade_step(v))
 
 
 ## Makes the player for your own steps under `parent`.
@@ -55,7 +58,8 @@ static func hears(id: int, my_id: int, distance: float) -> bool:
 
 
 ## What a footfall would play right now: {} when nothing (no foot down, or too far), else
-## {own: bool, variant: int, pitch: float, db: float}. Pure apart from the pitch dice.
+## {own: bool, variant: int, pitch: float, db: float, wet: bool}. Pure apart from the pitch
+## dice. `wet` is a step through marsh water (Wade.wading where the avatar stands).
 func pick(id: int, node: Node3D, anim, my_id: int, my_pos: Vector3) -> Dictionary:
 	if not anim.stepped or node == null:
 		return {}
@@ -67,6 +71,7 @@ func pick(id: int, node: Node3D, anim, my_id: int, my_pos: Vector3) -> Dictionar
 		"variant": variant_for(id, anim.footsteps),
 		"pitch": 1.0 + _rng.randf_range(-PITCH_SPREAD, PITCH_SPREAD),
 		"db": (OWN_DB if own_step else OTHER_DB) + gait_db(anim.amount()),
+		"wet": Wade.wading(node.position),
 	}
 
 
@@ -78,7 +83,7 @@ func step(id: int, node: Node3D, anim, my_id: int, my_pos: Vector3) -> bool:
 	var p: Node = own if k.own else voice(id, node)
 	if p == null or not p.is_inside_tree():
 		return false
-	p.set("stream", streams[k.variant])
+	p.set("stream", (wet_streams if k.wet else streams)[k.variant])
 	p.set("pitch_scale", k.pitch)
 	p.set("volume_db", k.db)
 	p.call("play")
