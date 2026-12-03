@@ -192,6 +192,45 @@ static func footstep(variant: int) -> AudioStreamWAV:
 	return wav
 
 
+## A step through marsh water (Wade): a soft low plop as the foot goes in, then a wet slosh of
+## low-passed noise with a little burble as it drags out. Longer and duller than the turf
+## step, so a wade is heard as well as felt. Same variants, peak about the turf step's.
+const WADE_STEP_LENGTH := 0.26
+
+
+static func wade_step(variant: int) -> AudioStreamWAV:
+	var v_i := posmod(variant, FOOTSTEP_VARIANTS)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7900 + v_i
+	var plop := 120.0 + 14.0 * v_i # Hz, falling as the foot sinks
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	var phase := 0.0
+	var n := int(RATE * WADE_STEP_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * 0.12
+		lp2 += (lp - lp2) * 0.22
+		phase += TAU * plop * (1.0 - 0.45 * minf(t / 0.06, 1.0)) / RATE
+		var v := sin(phase) * minf(1.0, t * 300.0) * exp(-t * 40.0) * 0.7
+		var burble := 0.6 + 0.4 * sin(TAU * (17.0 + 3.0 * v_i) * t)
+		var d := t - 0.03
+		if d >= 0.0:
+			v += lp2 * sin(PI * clampf(d / 0.2, 0.0, 1.0)) * 3.0 * burble
+		var fade := clampf((WADE_STEP_LENGTH - t) / 0.03, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf(v * fade * 0.3, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
 ## A left-click that hit nothing (the sky, a spent node, a tree out of reach): a dry, quiet
 ## tick, a 40 ms brush of bright noise over a fast-dying 640 Hz blip. It is much shorter and
 ## softer than nope() (a refusal from the server), so a missed swing reads as "nothing
