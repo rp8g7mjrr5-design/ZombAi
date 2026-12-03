@@ -55,6 +55,9 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 - **The camera stays out of the ruins and the wrecks.** Search the farmhouse, the barn, the shipwreck or the fisher's shack and the camera slides in front of the wall or hull instead of looking out from inside it.
 - Every update is now played on the islands before it reaches you: bots wash up on the live island and on a new-style one, pick through the beach, make a wooden axe in their hands and log back in with it. If that loop ever breaks, the update doesn't ship.
 - **Back on your own beach.** Logging out at the water's edge (a tideline, a river bank, a ford) now brings you back right where you stood, not to the far side of the island. Logged out wading? You come to on the nearest dry ground.
+- **Every island has a name.** The top-left of your screen, the M map and the time dial now say where you really are. Ashgrove is still Ashgrove; each generated island gets an old sea-side name of its own from its seed (and a new one with every wipe), and new arrivals are welcomed by it.
+- **No more dropped world data on a hitch.** If your game stutters for a moment while the island streams in, it now keeps everything the server sent instead of throwing some of it away, so the world around you stays in step.
+- Your first wash-up on a new island gets there a little sooner: the forest and wildflowers are worked out about a fifth faster, without moving a single tree.
 
 ### The look
 - **Realistic travellers and Zombai.** Everyone up close is now a fully sculpted person: a real face with lids, brows and lips, hands with fingers, a linen shirt with folds, a leather jerkin, boots and a pack. Every look you pick in the mirror still shows. The Zombai got the same treatment, with ash-grey mottled skin, clouded eyes, a bite wound and torn clothes. Far away, figures switch to a lighter body so a horde night still runs smoothly, and Low graphics brings that switch closer.
