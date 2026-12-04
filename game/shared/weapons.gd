@@ -2,8 +2,9 @@ class_name Weapons
 ## The crafted weapons (roadmap Milestone 2, "First blood"): the rules only, as data and pure
 ## functions, so they are unit tested without a server. Since protocol v7 the server swings
 ## with it (Server.attack_request: c2s_attack, stamina, the windup, targets_hit against the
-## grazers and the Gloam walkers). You swing the best weapon in your pack (Server.weapon_of,
-## ORDER: stone before wood), or bare hands.
+## grazers and the Gloam walkers). You swing what you hold on the hand bar (HandBar, Combat 3:
+## Server.weapon_of), or bare hands; an axe or pickaxe in hand hits too, weaker than a weapon of
+## its tier (TOOLS).
 ##
 ## Grounded zombie survival (owner direction, 2026-11-26): wood first, then stone, as with
 ## tools. Two shapes of weapon, each in wood and then in stone (design bible, "Weapons you
@@ -26,12 +27,20 @@ class_name Weapons
 ## (see Wildlife). Distances are flat (x, z), like VIEW_RANGE and gathering.
 
 const FISTS := "fists"
-## Every weapon id (also its item id in Inventory), worst to best: Server.weapon_of swings the
-## last one you carry. Wood before stone; within a tier the shapes are equal, by design.
+## Every weapon id (also its item id in Inventory), worst to best: a bar made for an old save
+## (HandBar.default_for) holds the last one you carry, as the game did before the hand bar.
+## Wood before stone; within a tier the shapes are equal, by design.
 const ORDER := ["wooden_spear", "wooden_club", "stone_spear", "stone_maul"]
 ## The pairs of equal shapes at each tier (the balance test checks each pair).
 const TIERS := [["wooden_spear", "wooden_club"], ["stone_spear", "stone_maul"]]
 const ATTACKS := ["light", "heavy"]
+## The tools you can swing too (Combat 3: "tools hit weaker than a weapon of their tier"), worst
+## to best. A tool in hand is a stopgap: it beats bare hands, but every number (damage, damage per
+## stamina, damage per second) is below both weapons of its tier, checked in tests. Short reach,
+## one target, no stagger: you made it to chop or mine.
+const TOOLS := ["wooden_pickaxe", "wooden_axe", "stone_pickaxe", "stone_axe"]
+## The tier of each tool, to compare it with that tier's weapons (TIERS).
+const TOOL_TIER := {"wooden_pickaxe": 0, "wooden_axe": 0, "stone_pickaxe": 1, "stone_axe": 1}
 
 ## Per weapon: label, reach (m, from the attacker's centre to the target's edge), arc (degrees,
 ## the full width of the swing), max_targets per swing, and per attack (no levels or mastery:
@@ -59,6 +68,26 @@ const WEAPONS := {
 		"light": {"damage": 9.0, "windup": 0.18, "active": 0.10, "recovery": 0.30, "stamina": 0.75, "lunge": 0.0, "stagger": false},
 		"heavy": {"damage": 21.0, "windup": 0.50, "active": 0.14, "recovery": 0.50, "stamina": 0.9, "lunge": 1.5, "stagger": false},
 	},
+	"wooden_axe": {
+		"label": "Wooden axe", "reach": 1.7, "arc": 70.0, "max_targets": 1,
+		"light": {"damage": 6.0, "windup": 0.20, "active": 0.10, "recovery": 0.30, "stamina": 0.85, "lunge": 0.0, "stagger": false},
+		"heavy": {"damage": 13.0, "windup": 0.45, "active": 0.12, "recovery": 0.45, "stamina": 1.0, "lunge": 0.0, "stagger": false},
+	},
+	"wooden_pickaxe": {
+		"label": "Wooden pickaxe", "reach": 1.7, "arc": 50.0, "max_targets": 1,
+		"light": {"damage": 6.0, "windup": 0.22, "active": 0.10, "recovery": 0.30, "stamina": 0.85, "lunge": 0.0, "stagger": false},
+		"heavy": {"damage": 14.0, "windup": 0.55, "active": 0.12, "recovery": 0.45, "stamina": 1.0, "lunge": 0.0, "stagger": false},
+	},
+	"stone_axe": {
+		"label": "Stone axe", "reach": 1.8, "arc": 70.0, "max_targets": 1,
+		"light": {"damage": 7.5, "windup": 0.20, "active": 0.10, "recovery": 0.30, "stamina": 0.85, "lunge": 0.0, "stagger": false},
+		"heavy": {"damage": 16.0, "windup": 0.45, "active": 0.12, "recovery": 0.45, "stamina": 1.0, "lunge": 0.0, "stagger": false},
+	},
+	"stone_pickaxe": {
+		"label": "Stone pickaxe", "reach": 1.8, "arc": 50.0, "max_targets": 1,
+		"light": {"damage": 7.0, "windup": 0.22, "active": 0.10, "recovery": 0.30, "stamina": 0.85, "lunge": 0.0, "stagger": false},
+		"heavy": {"damage": 17.0, "windup": 0.55, "active": 0.12, "recovery": 0.45, "stamina": 1.0, "lunge": 0.0, "stagger": false},
+	},
 	"stone_maul": {
 		"label": "Stone maul", "reach": 2.1, "arc": 110.0, "max_targets": 3,
 		"light": {"damage": 13.0, "windup": 0.32, "active": 0.14, "recovery": 0.46, "stamina": 1.25, "lunge": 0.0, "stagger": false},
@@ -75,6 +104,11 @@ const BALANCE_BAND := 1.35
 
 static func exists(id: String) -> bool:
 	return WEAPONS.has(id)
+
+
+## True for an axe or pickaxe (swung as a weak weapon), false for a weapon or bare hands.
+static func is_hand_tool(id: String) -> bool:
+	return id in TOOLS
 
 
 ## The weapon's data; an unknown id fights bare-handed.

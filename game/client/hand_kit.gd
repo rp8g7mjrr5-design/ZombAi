@@ -11,9 +11,9 @@ extends RefCounted
 ##    best tool (GatherChannel.seconds_at), so it is exact without a protocol change;
 ## 2. while swinging and for a short while after: the weapon the server swung (s2c_swing),
 ##    fists holding nothing;
-## 3. at rest: for you, what you would swing (PackPreview.held_for: your best weapon, else
-##    your best tool, else a torch), the same as your figure in the pack; for anyone else, the
-##    last thing seen in their hand, since nobody is told another traveller's pack.
+## 3. at rest: for you, what you hold on your hand bar (HandBar.held_item, keys 1 to 4; before
+##    s2c_hands arrives, PackPreview.held_for: your best weapon, else your best tool); for anyone
+##    else, the last thing seen in their hand, since nobody is told another traveller's pack.
 ##
 ## Pure (no nodes): the client feeds it events and asks `want(...)` each frame; tests check it
 ## headless.
@@ -87,13 +87,16 @@ func forget(id: int) -> void:
 	_peers.erase(id)
 
 
-## What `id` holds at `now`. `own_pack` is your pack when `id` is you, null for anyone else.
-func want(id: int, now: float, own_pack = null) -> String:
+## What `id` holds at `now`. `own_pack` is your pack when `id` is you, null for anyone else;
+## `own_hands` your hand bar (HandBar) once the server sent it.
+func want(id: int, now: float, own_pack = null, own_hands = null) -> String:
 	var p: Dictionary = _peers.get(id, {})
 	if bool(p.get("gathering", false)):
 		return str(p.gather)
 	if now < float(p.get("swing_until", -INF)):
 		return str(p.weapon)
+	if own_pack is Dictionary and own_hands is Dictionary:
+		return drawable(HandBar.held_item(own_hands, own_pack))
 	if own_pack is Dictionary:
 		return PackPreview.held_for(own_pack)
 	return str(p.get("last", ""))
