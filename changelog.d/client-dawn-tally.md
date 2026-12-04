@@ -1,1 +1,0 @@
-- **Made it to morning?** When dawn breaks on a night you lived through, a quiet line tells you how many days you have survived, and whether you just beat your best. It waits politely until any fight is over.

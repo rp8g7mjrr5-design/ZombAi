@@ -2452,3 +2452,60 @@ island after a wipe feels like a new place with its own name.
 
 Not done: saying the name when you wash ashore (follow-up in the backlog note).
 - Sample names: the live island (1126) is **Wrenby**; other seeds give Orrby, Ellwick, Skerstack, Yarness, Kelholm, Saltmouth, Rookwick. First pass had Grey/Cold/Hol heads, which made "Greyey", "Coldness" and "Holey"; swapped for Gull, Cran and Holt in place (same list positions, so no live world is renamed).
+
+## 2026-12-04 — dawn-tally
+
+**What:** the client half of "Basics 2: days survived" (gameplay's request, #318). `DawnTally`
+(`game/client/dawn_tally.gd`) reads `days` and `best_days` from every `s2c_needs`. When `days`
+goes up within a login, a two-line card fades in for about 6 s, 250 px above the screen centre
+(over the notice line, under the compass): "3 days survived", then "Your best yet" in brass
+when the run just beat the best, or "Best 7" in soft text when there is a best to beat. A soft
+rising pair plays with it (`Sfx.dawn`, G4 to D5, quieter and slower than the arrival chime).
+It steps aside with the rest of the HUD for the appearance window.
+
+**Calls I made:** the first `s2c_needs` after a login only takes note (logging in is not a
+dawn, and the server also counts a missed night at login: that's not a sunrise you saw, so no
+card). "Never during a fight" uses the client's existing `in_fight()` (hurt in the last
+`Vitals.COMBAT_SECONDS`): a count waits for the fight to end, up to 2 minutes, and a card
+already showing fades out in 0.25 s if you get hit. A knock-down (days to 0) drops a card still
+waiting. The very first night isn't called "your best yet" (there was nothing to beat); level
+with the best shows nothing under the headline. Headline is a count of days ("1 day survived"),
+not "Day N", because `days` counts nights lived through, not the calendar day.
+
+**Tests:** `test_client_dawn_tally.gd` (8: words, fades, login, the card and its sound, fights,
+a long fight, knock-down and logout, the sound's length). Bot behaviour `client_dawn_tally.gd`
+feeds the real server's `s2c_needs` into the card: no card on login, one card per rise with
+the right headline, never "Your best yet" below the best. In a 45 s 8-bot websocket run, bot_4
+(gameplay_days' counted night) got exactly one card.
+
+**Not done:** no before/after shots this run (headless only; the card is two `HudStyle.quiet_label`
+lines on no panel, the same look as the notice line). A short scripted render at noon and night
+is a follow-up.
+
+## 2026-12-04 — dodge-scuff
+
+# A scuff of feet as a dodge lands (ws/builder/dodge-scuff, 2026-12-04)
+
+Item: client backlog "Basics 2: a scuff of feet as a dodge lands" (follow-up from #291).
+Picked as the top basics-tagged item that needs no island bot test and touches nothing the
+owner's open PR (#314, `real_body.gd`/`real_sculpt.gd`) changes. Fun: the dodge was a whoosh
+and then silence; now the push and the landing are two sounds, so the dash has weight and
+you hear it end the instant you can act again.
+
+- `Sfx.dodge_scuff(wet)`: two heel thuds 45 ms apart (lead foot, trailing foot, 78/68 Hz)
+  plus a gritty skid of low-passed noise with random grit flecks, 0.24 s. Wet: deeper
+  plops that sink in pitch and a burbling slosh, 0.32 s. Peak about the steps' (0.3 full
+  scale), about 1.3x+ a step's energy (unit-tested), seeded so it never changes.
+- `Footsteps.pick_land` / `land`: heard like a step (yours flat, others' on their 3D voice
+  within `HEAR_RANGE`), `SCUFF_DB` (+4 dB) over a step, wet where `Wade.wading`. Reuses the
+  avatar's footstep voice (polyphony 2), so no new player node.
+- `client.gd _show_dodge` starts a `Dodge.DASH_SECONDS` timer with a per-avatar
+  `dodge_token`; a refused press (your predicted dash taken back) bumps the token, so a
+  dash that never happened doesn't land. A refusal arriving after 0.25 s would still have
+  played the scuff: acceptable, the dash did show.
+- Tests: `test_client_dodge_scuff.gd` (length, peak, clean end, heavier than a step, wet is
+  its own sound, hearing range, a marsh pool on seed 1126 splashes). Bot: `client_dodge`
+  fails if a settled dodge would land silently; stats `landings_heard`, `wet_landings`.
+
+Not done: no ears-on listen (headless box). If it reads too loud next to the whoosh,
+lower `Footsteps.SCUFF_DB`; the sound itself is fine to keep.

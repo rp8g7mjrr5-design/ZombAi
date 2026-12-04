@@ -10,10 +10,11 @@ kingdom on generated maps with risk-graded ruins, the Zombai (our undead), build
 surviving on servers of up to about 100 players, each with its own rules. One-time buy.
 **Not an MMO.** Today's live Railway world is one such server, capped at 8: never break it.
 Since 2026-11-26 it runs a 3 km generated island (`AIMMO_WORLD=1126:2:3000`) that wipes on the
-first Thursday of each month (`AIMMO_WIPE=monthly`); players wash up on a random beach. From the
-3 December wipe new islands use generator v3 (biomes and real hills, #262); the live v2 island
-never changes under anyone. CI's
-bot test still plays Ashgrove, so test island paths yourself.
+first Thursday of each month (`AIMMO_WIPE=monthly`); players wash up on a random beach. Since the
+3 December wipe the live island runs generator v3 (biomes and real hills, #262), so v3 is frozen
+now: anything that changes its land, props, nodes or ruins goes behind v4 (live from the 7 January
+wipe). CI's bot test plays Ashgrove plus a short island phase on v2 and v3 (#306), so test
+deeper island paths yourself.
 
 ## The current goal: the basics first (design bible, owner direction 9)
 Until these four play end to end in a real session, they come before any polish:
