@@ -10,7 +10,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## - a stack that rose is what the window lights ("+N" equal to the rise).
 ## Every bot, once per login, MOVE_AFTER seconds in, drags its first stack to the last free
 ## spot in the grid (c2s_pack_move) and must see it there in the next s2c_pack, and after a
-## reconnect the stack is still there (the layout was saved).
+## reconnect the stack is still there (the layout was saved). A stack that was used up in
+## the meantime (crafted or eaten down to fewer stacks) loses its place for real: the layout
+## only keeps places of stacks that exist, so a pine wood stack crafted away and gathered
+## again starts top-left. Such a move is let go, not checked (#319's flake, 2026-12-04).
 
 const PackScript := preload("res://client/pack_window.gd")
 const MOVE_AFTER := 20.0
@@ -31,6 +34,7 @@ var moves_ok := 0
 var moves_kept := 0
 var layouts := 0
 var skipped := 0
+var kept_gone := 0
 
 
 func setup(net: Node) -> void:
@@ -51,7 +55,7 @@ func on_login(reconnect: bool, character: Dictionary) -> void:
 		var at := PackGrid.stack_at(laid, int(_kept[2]), int(_kept[3]))
 		if at.get("item", "") == str(_kept[0]):
 			moves_kept += 1
-		elif Inventory.count(_pack, str(_kept[0])) > 0:
+		elif has_stack(_pack, str(_kept[0]), int(_kept[1])):
 			fail("moved %s to (%d, %d) but after the reconnect it isn't there" % [_kept[0], _kept[2], _kept[3]])
 	_check()
 
@@ -78,6 +82,9 @@ func _on_inventory(items: Dictionary) -> void:
 	_pack_since_inv = 0
 	var fresh := Inventory.to_wire(Inventory.normalize(items))
 	updates += 1
+	if not _kept.is_empty() and not has_stack(fresh, str(_kept[0]), int(_kept[1])):
+		_kept = [] # used up: its place went with it, nothing to find after the reconnect
+		kept_gone += 1
 	if _known:
 		var up: Dictionary = PackScript.gained(_pack, fresh)
 		for item in up:
@@ -109,6 +116,12 @@ func _check() -> void:
 			fail("%s: the stacks hold %d, the server says %d" % [item, int(sums.get(item, 0)), Inventory.count(_pack, item)])
 	if _places.size() < (laid.placed as Array).size():
 		fail("the server's layout names %d stacks, %d are laid out" % [_places.size(), (laid.placed as Array).size()])
+
+
+## Whether `inv` still makes stack (item, index): PackGrid.stacks fills each item's stacks
+## in order, so stack i exists while the count is over i whole stacks.
+static func has_stack(inv: Dictionary, item: String, index: int) -> bool:
+	return Inventory.count(inv, item) > index * PackGrid.stack_size(item)
 
 
 func on_play(_delta: float) -> void:
@@ -150,5 +163,6 @@ func on_finish() -> void:
 	stat("moves_ok", moves_ok)
 	stat("moves_kept", moves_kept)
 	stat("skipped", skipped)
+	stat("kept_gone", kept_gone)
 	if layouts == 0:
 		fail("never got an s2c_pack")
