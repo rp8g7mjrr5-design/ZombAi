@@ -1,1 +1,0 @@
-- **Days survived.** Your character now keeps count of the nights you live through on this island. Be out for part of a night and don't go down, and dawn adds one; go down and the run starts again from zero. Your best run is kept for good, even across a wipe.
