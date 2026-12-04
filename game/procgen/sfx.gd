@@ -14,6 +14,12 @@ static func arrive() -> AudioStreamWAV:
 	return _tones([[523.25, 0.12], [659.25, 0.12], [783.99, 0.3]], 0.3)
 
 
+## Dawn counts a night you lived through (DawnTally): a soft, low rising pair, quieter and
+## slower than the arrival, so morning is felt more than heard (art bible section 10).
+static func dawn() -> AudioStreamWAV:
+	return _tones([[392.0, 0.22], [587.33, 0.6]], 0.2)
+
+
 ## A refusal ("that line wasn't sent", "this ash is spent"): a soft, low falling pair, quiet
 ## and short (about 0.3 s), so a "no" is heard without sounding like an error box.
 const NOPE_NOTES := [[0.0, 293.66], [0.11, 233.08]] ## D4 then B-flat 3
