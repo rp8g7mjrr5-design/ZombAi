@@ -649,6 +649,41 @@ static func rummage() -> AudioStreamWAV:
 	return _wav(data)
 
 
+## A hand bar key (1 to 4) took something in hand or put it away (HandBarView.draw_pitch sets
+## the pitch): a short slide of leather, a haft drawn from a strap, ending in a soft wooden
+## tock as it settles in the palm. About 0.18 s, quiet (peak about 0.3 full scale), faded at
+## the end so nothing clicks. Never a metallic "shing": nobody carries a sword.
+const DRAW_LENGTH := 0.18
+const DRAW_TOCK := 0.12 ## s: the haft meets the hand
+
+
+static func draw() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5203
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in int(RATE * DRAW_LENGTH):
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.22 # leather: soft, low-passed scrape
+		lp2 += (lp - lp2) * 0.5
+		var slide := 0.0
+		if t < DRAW_TOCK:
+			var u := t / DRAW_TOCK
+			slide = lp2 * 2.2 * minf(1.0, t * 80.0) * (0.5 + 0.5 * u) * (1.0 - u * 0.4)
+		var v := slide
+		var dt := t - DRAW_TOCK
+		if dt >= 0.0:
+			v += sin(TAU * 210.0 * dt) * exp(-dt * 55.0) * 0.7 # wood into the palm
+			v += lp * exp(-dt * 90.0) * 0.8
+		var fade := clampf((DRAW_LENGTH - t) / 0.012, 0.0, 1.0)
+		var s16 := int(clampf(v * fade * 0.3, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 static func _tones(notes: Array, volume: float) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	for n in notes:
