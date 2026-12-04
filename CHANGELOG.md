@@ -38,6 +38,7 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 - **You get thirsty now.** Thirst comes on faster than hunger, about every twenty minutes on your feet, and a small waterskin mark appears beside the food mark when it does. Thirsty, your stamina comes back slower; parched, you weaken too (never past one bad fight from going down, the same as hunger, and the two never stack).
 - **Drink at the lakes and rivers.** Walk to fresh water and press **E** to drink your fill. The sea is salt: it won't help.
 - **Waterskins.** Craft one from 2 hide and 2 plant fibre, anywhere. Fill it at a lake or river, and press **F** away from water to take a long drink. **F** now eats or drinks, whichever you need more.
+- **Days survived.** Your character now keeps count of the nights you live through on this island. Be out for part of a night and don't go down, and dawn adds one; go down and the run starts again from zero. Your best run is kept for good, even across a wipe.
 
 ### Your camp and your pack
 - **Build your own workbench.** Washed up far from Spawn Meadow? Knock a workbench together in your hands (4 ash wood, 4 pine wood, 2 stone), press **B** and set it down where your camp is. Stone tools and campfires are made right there, by you and anyone passing by. It is saved through restarts and updates; set a new one down and the old one is taken apart. A wipe clears it along with your pack.
@@ -58,6 +59,8 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 - **Every island has a name.** The top-left of your screen, the M map and the time dial now say where you really are. Ashgrove is still Ashgrove; each generated island gets an old sea-side name of its own from its seed (and a new one with every wipe), and new arrivals are welcomed by it.
 - **No more dropped world data on a hitch.** If your game stutters for a moment while the island streams in, it now keeps everything the server sent instead of throwing some of it away, so the world around you stays in step.
 - Your first wash-up on a new island gets there a little sooner: the forest and wildflowers are worked out about a fifth faster, without moving a single tree.
+- **The marshes look wet now.** On the new islands, reed beds stand thick along the marsh's wet ground and shallows, some going to straw with dark seed heads, and lily pads float on the still pools. You can see a marsh coming before your boots get wet. Walk straight through them: reeds and pads never block you or the camera.
+- **The marsh slows you down.** On the new islands, wading through marsh water is a slog: your walk drops to about two thirds and every step sloshes. Think twice before cutting across a fen at night with walkers on your heels.
 
 ### The look
 - **Realistic travellers and Zombai.** Everyone up close is now a fully sculpted person: a real face with lids, brows and lips, hands with fingers, a linen shirt with folds, a leather jerkin, boots and a pack. Every look you pick in the mirror still shows. The Zombai got the same treatment, with ash-grey mottled skin, clouded eyes, a bite wound and torn clothes. Far away, figures switch to a lighter body so a horde night still runs smoothly, and Low graphics brings that switch closer.

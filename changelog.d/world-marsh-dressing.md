@@ -1,1 +1,0 @@
-- **The marshes look wet now.** On the new islands, reed beds stand thick along the marsh's wet ground and shallows, some going to straw with dark seed heads, and lily pads float on the still pools. You can see a marsh coming before your boots get wet. Walk straight through them: reeds and pads never block you or the camera.

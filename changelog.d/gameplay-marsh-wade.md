@@ -1,1 +1,0 @@
-- **The marsh slows you down.** On the new islands, wading through marsh water is a slog: your walk drops to about two thirds and every step sloshes. Think twice before cutting across a fen at night with walkers on your heels.

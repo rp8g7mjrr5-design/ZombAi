@@ -2242,3 +2242,78 @@ login). The older under-water and past-the-border test still holds. Unit tests 1
 
 **Next self:** if players log out on rafts or deep in a lake later, a "nearest shore" past
 60 m might be friendlier than the spawn; not worth it now.
+
+## 2026-12-03 — marsh-wade
+
+**Picked:** world's request "a slower wade through marsh water". No playtest reports, `main`
+green, and v3 islands go live at today's wipe, so the marsh is what players walk into next. It
+is small, finishes the gameplay half of Basics 3's marsh dressing, and gives the fen a reason to
+exist. *Fun: crossing a marsh at night is a real choice, and you hear it in every step.*
+
+**Built:**
+- `game/shared/wade.gd`: `Wade.factor(pos)` is 1 unless the ground at `pos` is under
+  `Terrain.water_level()` and `WorldGen.marsh_at >= 0.35` (Flora's MARSH_MIN). Eased by depth
+  (full at 0.25 m) and by marsh weight (0.35..0.45), so the slowdown never snaps. Slowest share
+  0.6 (3.6 m/s), between the sideways jog and the backpedal walk.
+- `Movement.step` multiplies the walk by it, read at the position before the step. The server's
+  tick and `Prediction.advance`/replay both call `Movement.step`, so they agree by construction:
+  no protocol change, no rubber-banding (unit test reconciles 30 ticks through a pool at < 1 cm).
+- Footsteps slosh when wading (`Sfx.wade_step`, four variants, 0.26 s: falling plop and burbling
+  low noise). Others' steps use their rendered position, so a friend wading is heard too.
+- Zero input returns early from `Movement.step` (same result as before: clamp in place), so
+  standing still never reads the marsh noise.
+
+**Calls made:**
+- Walkers and grazers are not slowed. The request is "think twice crossing with walkers behind
+  you"; slowing them too would cancel it. Noted as a follow-up if it turns out unfair.
+- A dodge keeps its distance in a marsh (it's a burst, `Dodge.advance`, not `Movement.step`).
+  That makes the dodge the way out of a bad wade, which feels right.
+- v2 islands, kingdoms and Ashgrove: `marsh_at` is 0 there, so nothing changes on the live v2
+  island; the depth check comes first so dry ground never reads the noise.
+
+**Tests:** `tests/unit/test_gameplay_wade.gd` (6 tests): a lily pool is waded at about 0.6 on
+the server step; dry v3 ground and open water keep the walk; v2 water and Ashgrove never wade;
+prediction agrees with the server; wading steps pick the slosh; the slosh is audible, soft and
+click-free. Full unit suite 1270 passed; 45 s websocket bot test with 8 bots passed. Its CPU
+per tick read 3.33 ms against a 1.25 ms baseline, which I put down to the shared box: on
+Ashgrove nobody stands under the water (level -2.5), so `marsh_at` is never called there.
+
+**Not done / next:** the bot test still plays Ashgrove, which has no marsh, so no bot wades yet
+(follow-up in the backlog note). No camera or screen change, so no shots.
+
+## 2026-12-03 — days-survived
+
+**What:** "Basics 2: days survived" (roadmap Phase 2), the server half. `Nights` (`game/shared/nights.gd`)
+counts the nights a character lives through, per character, per world, with the best run kept
+across wipes. Add-only migration 0011 (`days_survived`, `best_days_survived`, `night_seen`,
+integers defaulting to 0), the same three keys in `CharacterData` (`days_survived`, `best_days`,
+`night_seen`) and so in `JsonStore`. Sent in `s2c_needs` as `days` and `best_days`: at login,
+the moment a dawn counts, and after a knock-down. No protocol bump: `net_play.gd` already tells
+clients to ignore keys they don't know, and the needs icons read their own key only.
+
+**The rule, and why:** the item says a night counts "if you were online for part of it and never
+went down". A night's id is the day number of the morning that ends it, so every server agrees
+with nothing stored. `night_seen` holds the night you were seen in (> 0), or minus it once you
+went down in it (< 0, so living on through the rest of that night can't win it back). It is
+settled at dawn while online (`_tick_vitals`, saved at once so a crash can't take a night back),
+or at the next login if you logged out before dawn. A knock-down at any time ends the run
+(days to 0); I read "best run" as meaning runs end, and a fall is the run ending. A wipe
+(`WorldWipe.on_login` washed you up) starts a new run and keeps the best. A night id from the
+future (a clock moved back) is cleared without counting.
+
+**Dev hook:** `/vitals days` reads "Days survived N (best M)."; `/vitals days night` counts you as
+out in the last night that ended, so a bot can test it without waiting 40 minutes.
+
+**Tests:** `test_gameplay_nights.gd` (ids, dawn, logging out before dawn, the knock-down, the
+wipe, old saves, the migration, the JSON store round trip, the server at dawn and after a fall,
+the dev hook). `test_gameplay_hunger.gd`'s two exact `s2c_needs` checks now include the two new
+keys. Bot behaviour `gameplay_days.gd`: every bot checks every `s2c_needs` carries days with
+0 <= days <= best and the best never drops; bot `_4` counts a night with the hook and finds its
+best again after the reconnect. 45 s 8-bot websocket bot test passed, and some bots really
+lived through a night in it (best_seen 1).
+
+**Not done:** the client doesn't show it yet (request to client). Other players can't see your
+count; a server list or a roster column could later.
+
+**Next self:** if players farm nights by logging in for a minute each night, require a few
+minutes online in the night (store the seconds seen, not just the id).
