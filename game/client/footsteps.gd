@@ -6,20 +6,28 @@ extends RefCounted
 ## out with distance, so a player passing close by is heard before they reach the screen edge.
 ## Wading through marsh water (Wade) the step is a slosh instead (Sfx.wade_step).
 ##
+## A dodge lands with a scuff (Sfx.dodge_scuff): `land(id, node, my_id, my_pos)` as the dash
+## ends, a skid of both feet on the turf, or a splash in marsh water.
+##
 ## Usage: `build(parent)` once, then `step(id, node, anim, my_id, my_pos)` for each avatar
-## after its `anim.step()`, and `forget(id)` when an avatar leaves.
+## after its `anim.step()`, `land(...)` when a dodge's dash ends, and `forget(id)` when an
+## avatar leaves.
 
 const OWN_DB := -15.0       ## your own steps: quiet, under the world
 const OTHER_DB := -9.0      ## another player's steps at a metre (3D falloff from there)
 const SLOW_DROP_DB := -6.0  ## extra quiet at the slowest gait that still steps
 const HEAR_RANGE := 18.0    ## metres; further steps are not played at all
 const PITCH_SPREAD := 0.06  ## each step's pitch varies by up to this much either way
+const SCUFF_DB := 4.0       ## a dodge's landing over a step: both feet, a skid
 
 var streams: Array[AudioStreamWAV] = []
 var wet_streams: Array[AudioStreamWAV] = [] ## the same variants, sloshing through a marsh
 var own: AudioStreamPlayer
 var voices := {} ## peer id -> AudioStreamPlayer3D on that avatar
 var played := 0  ## steps actually played, for tests and the bot behaviour
+var scuff: AudioStreamWAV     ## a dodge landing on turf
+var wet_scuff: AudioStreamWAV ## a dodge landing in marsh water
+var landed := 0  ## dodge landings actually played, for tests
 var _rng := RandomNumberGenerator.new()
 
 
@@ -28,6 +36,8 @@ func _init() -> void:
 	for v in Sfx.FOOTSTEP_VARIANTS:
 		streams.append(Sfx.footstep(v))
 		wet_streams.append(Sfx.wade_step(v))
+	scuff = Sfx.dodge_scuff(false)
+	wet_scuff = Sfx.dodge_scuff(true)
 
 
 ## Makes the player for your own steps under `parent`.
@@ -88,6 +98,40 @@ func step(id: int, node: Node3D, anim, my_id: int, my_pos: Vector3) -> bool:
 	p.set("volume_db", k.db)
 	p.call("play")
 	played += 1
+	return true
+
+
+## What a dodge landing would play right now for avatar `id` standing at `pos`: {} when too
+## far to hear, else {own: bool, pitch: float, db: float, wet: bool}. A step's loudness plus
+## SCUFF_DB; `wet` in marsh water (Wade.wading). Pure apart from the pitch dice.
+func pick_land(id: int, pos: Vector3, my_id: int, my_pos: Vector3) -> Dictionary:
+	if not hears(id, my_id, pos.distance_to(my_pos)):
+		return {}
+	var own_land := id == my_id
+	return {
+		"own": own_land,
+		"pitch": 1.0 + _rng.randf_range(-PITCH_SPREAD, PITCH_SPREAD),
+		"db": (OWN_DB if own_land else OTHER_DB) + SCUFF_DB,
+		"wet": Wade.wading(pos),
+	}
+
+
+## Plays a dodge's landing on avatar `id` (its node `node`), heard like its steps. Returns
+## true if it did.
+func land(id: int, node: Node3D, my_id: int, my_pos: Vector3) -> bool:
+	if node == null or not is_instance_valid(node) or not node.is_inside_tree():
+		return false
+	var k := pick_land(id, node.position, my_id, my_pos)
+	if k.is_empty():
+		return false
+	var p: Node = own if k.own else voice(id, node)
+	if p == null or not p.is_inside_tree():
+		return false
+	p.set("stream", wet_scuff if k.wet else scuff)
+	p.set("pitch_scale", k.pitch)
+	p.set("volume_db", k.db)
+	p.call("play")
+	landed += 1
 	return true
 
 
