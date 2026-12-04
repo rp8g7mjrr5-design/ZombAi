@@ -237,6 +237,60 @@ static func wade_step(variant: int) -> AudioStreamWAV:
 	return wav
 
 
+## A dodge landing (Dodge, the end of the dash): both feet catch the turf wide apart, the lead
+## heel a beat before the trailing one, and the soles skid a short way through the grass, a
+## gritty brush of low-passed noise that rises fast and drags out. Heavier and longer than a
+## footstep, so the landing is heard as well as the whoosh of the dash (client backlog,
+## follow-up from #291). `wet` is the same landing in marsh water (Wade): a deep plop and a
+## spray of slosh instead of the skid. Peak about 0.3 full scale, like the steps.
+const SCUFF_LENGTH := 0.24
+const WET_SCUFF_LENGTH := 0.32
+const SCUFF_FEET := [0.0, 0.045] ## s: lead foot, then the trailing one
+
+
+static func dodge_scuff(wet: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8100 + (1 if wet else 0)
+	var length := WET_SCUFF_LENGTH if wet else SCUFF_LENGTH
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	var grit := 0.0
+	var n := int(RATE * length)
+	for i in n:
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * (0.12 if wet else 0.3)
+		lp2 += (lp - lp2) * (0.2 if wet else 0.45)
+		var v := 0.0
+		for k in SCUFF_FEET.size():
+			var d: float = t - float(SCUFF_FEET[k])
+			if d >= 0.0:
+				var pitch := (105.0 if wet else 78.0) - 10.0 * k
+				var fall := 1.0 - (0.4 if wet else 0.2) * minf(d / 0.05, 1.0) # the foot sinks in
+				v += sin(TAU * pitch * fall * d) * minf(1.0, d * 400.0) * exp(-d * (38.0 if wet else 48.0)) * (0.75 - 0.2 * k)
+		var s := t - 0.012
+		if s >= 0.0:
+			var span := length - 0.03
+			var env := minf(1.0, s / 0.025) * exp(-s * (9.0 if wet else 13.0)) * clampf((span - s) / 0.06, 0.0, 1.0)
+			if wet:
+				env *= 0.65 + 0.35 * sin(TAU * 19.0 * t) # a burble in the spray
+			elif rng.randf() < 0.012:
+				grit = rng.randf_range(0.5, 1.0) * signf(noise) # a fleck of grit under the sole
+			v += (lp2 * (3.2 if wet else 2.6) + grit * 0.35) * env
+		grit *= 0.82
+		var fade := clampf((length - t) / 0.02, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf(v * fade * 0.3, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
 ## A left-click that hit nothing (the sky, a spent node, a tree out of reach): a dry, quiet
 ## tick, a 40 ms brush of bright noise over a fast-dying 640 Hz blip. It is much shorter and
 ## softer than nope() (a refusal from the server), so a missed swing reads as "nothing

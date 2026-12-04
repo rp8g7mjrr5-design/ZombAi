@@ -2213,7 +2213,8 @@ static func dodge_predictable(known: bool, hp: int, stamina: int, now: float, wi
 
 
 ## Someone's dodge heading `yaw`, shown: their swing is cut short (no blow, no whoosh for it),
-## their body dodges (AvatarClips.dodge) and the dash is a light rush of air.
+## their body dodges (AvatarClips.dodge), the dash is a light rush of air, and as it ends the
+## feet land with a scuff on the turf (or a splash in a marsh).
 func _show_dodge(peer_id: int, yaw: float) -> void:
 	var a: Dictionary = avatars[peer_id]
 	a.swing_token = int(a.get("swing_token", 0)) + 1
@@ -2223,6 +2224,18 @@ func _show_dodge(peer_id: int, yaw: float) -> void:
 	if peer_id == my_id:
 		_swing_until = 0.0
 	_whoosh(peer_id, false)
+	var token := int(a.get("dodge_token", 0)) + 1
+	a.dodge_token = token
+	get_tree().create_timer(Dodge.DASH_SECONDS).timeout.connect(_dodge_land.bind(peer_id, token))
+
+
+## A dodge's dash ended: the feet catch with a scuff (Footsteps.land), unless that dodge was
+## taken back (a refused press) or another started since (its token moved on).
+func _dodge_land(peer_id: int, token: int) -> void:
+	if not avatars.has(peer_id) or int(avatars[peer_id].get("dodge_token", 0)) != token:
+		return
+	var ear: Vector3 = prediction.position if logged_in and prediction.has_position else camera.position
+	footsteps.land(peer_id, avatars[peer_id].node, my_id, ear)
 
 
 ## s2c_dodge (v16): someone in view, maybe you, dodged; the move comes in the snapshots. Your
@@ -2233,6 +2246,8 @@ func _show_dodge(peer_id: int, yaw: float) -> void:
 func _on_dodged(peer_id: int, yaw: float, seconds: float, reason: String) -> void:
 	if peer_id == my_id and (reason != "" or seconds <= 0.0):
 		prediction.cancel_dash()
+		if avatars.has(my_id): # the dash is taken back, so it never lands
+			avatars[my_id].dodge_token = int(avatars[my_id].get("dodge_token", 0)) + 1
 		if reason == "winded" or reason == "tired":
 			vitals_bar.flash_stamina()
 			sfx_nope.play()
