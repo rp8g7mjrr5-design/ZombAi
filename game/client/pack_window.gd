@@ -122,8 +122,8 @@ static func tooltip_text(item: String, n: int) -> String:
 	var uses := used_in(item)
 	if not uses.is_empty():
 		lines.append("Used in: " + ", ".join(uses))
-	elif Weapons.exists(item):
-		lines.append("A weapon: you swing the best one you carry")
+	elif Weapons.exists(item) and not Weapons.is_hand_tool(item):
+		lines.append("A weapon: take it in hand with 1 to 4 (the hand bar)")
 	elif Crafting.makes_tool(item):
 		lines.append("A tool: you gather faster with it in your pack")
 	if item == Vitals.BANDAGE_ITEM:

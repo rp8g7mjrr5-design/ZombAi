@@ -69,6 +69,9 @@ const CAME_TO_FADE := 1.1
 const CAME_TO_LIE := 0.7 ## s you lie there before getting up
 var gather_watch := GatherWatch.new() ## everyone's gathers -> node hits and empty looks
 var hand_kit := HandKit.new() ## what each traveller in view holds: the tool at work, the weapon swung
+## Your hand bar (HandBar: keys 1 to 4, what you fight with), null until s2c_hands. A press of 1
+## to 4 changes this copy at once, so the hand answers the key; s2c_hands then settles it.
+var hands = null
 var sfx_haul := {} ## node kind -> AudioStreamPlayer for Sfx.haul(kind)
 var craft_window: CraftWindow
 var sfx_craft: AudioStreamPlayer
@@ -185,6 +188,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.campfires_changed.connect(_on_campfires)
 	net.benches_changed.connect(_on_benches)
 	net.sack_changed.connect(_on_sack)
+	net.hands_changed.connect(_on_hands)
 	net.roster_changed.connect(_on_roster)
 	net.unstuck_result.connect(_on_unstuck)
 	net.wildlife_changed.connect(_on_wildlife)
@@ -516,6 +520,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			# answers on the press: the dash, the body's dodge and the rush of air start here
 			# (Prediction), and s2c_dodge confirms it or takes it back.
 			_dodge(Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
+			get_viewport().set_input_as_handled()
+		elif HandInput.slot_for(event) >= 0:
+			_take_in_hand(HandInput.slot_for(event))
 			get_viewport().set_input_as_handled()
 		elif event.is_action("use_bandage"):
 			# Put a bandage on (Server.use_bandage, carried by c2s_place). The health bar
@@ -1417,6 +1424,20 @@ func _on_benches(entries: PackedFloat32Array) -> void:
 
 ## s2c_sack (v17): the sack you dropped when knocked down, drawn where you fell (DroppedSack),
 ## or gone once you took it all back.
+## s2c_hands (protocol v19): your hand bar as the server keeps it.
+func _on_hands(slots: PackedStringArray, held: int) -> void:
+	hands = HandBar.normalize({"slots": Array(slots), "held": held})
+
+
+## Keys 1 to 4: the item comes into your hand on the press (HandBar.select on our copy; the body
+## shows it next frame), and c2s_hand asks the server, whose s2c_hands settles it. No text: the
+## hand is the answer, and a press mid-fight never puts words on screen.
+func _take_in_hand(slot: int) -> void:
+	if hands is Dictionary:
+		HandBar.select(hands, slot)
+	net.play.c2s_hand.rpc_id(1, slot)
+
+
 func _on_sack(entries: PackedFloat32Array) -> void:
 	dropped_sack.sync(entries)
 
@@ -1565,7 +1586,7 @@ func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, ya
 ## Puts what avatar `id` holds now (HandKit) in its right hand. HeldItems.attach keeps the
 ## node when nothing changed, and a rebuilt body (_restyle) gets its item back next frame.
 func _update_hand(id: int, a: Dictionary) -> void:
-	var want := hand_kit.want(id, _now(), gather_prompt.pack if id == my_id else null)
+	var want := hand_kit.want(id, _now(), gather_prompt.pack if id == my_id else null, hands if id == my_id else null)
 	var skel: Skeleton3D = a.skel
 	if HeldItems.held(skel) != want:
 		HeldItems.attach(skel, want)
@@ -2157,7 +2178,7 @@ func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
 ## of stamina, knocked down), the swing plays now, wind-up, weapon and whoosh, instead of a
 ## round trip later (SwingPrediction). s2c_swing then only confirms it.
 func _predict_swing(kind: String) -> void:
-	var weapon := SwingPrediction.weapon_for(gather_prompt.pack)
+	var weapon := SwingPrediction.weapon_for(gather_prompt.pack, hands)
 	if not SwingPrediction.predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until, weapon, kind):
 		return
 	var secs := swing_prediction.start(weapon, kind, _now())
@@ -2370,7 +2391,7 @@ var _hit_streams := {}
 
 
 func _play_hit(target: String) -> void:
-	var key := HitSound.key(SwingPrediction.weapon_for(gather_prompt.pack), target)
+	var key := HitSound.key(SwingPrediction.weapon_for(gather_prompt.pack, hands), target)
 	if not _hit_streams.has(key):
 		_hit_streams[key] = HitSound.stream(key)
 	sfx_thwack.stream = _hit_streams[key]

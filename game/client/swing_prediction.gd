@@ -31,8 +31,11 @@ var confirmed := 0 ## ... that s2c_swing then confirmed
 var taken_back := 0 ## ... that the server refused, cut short on screen
 
 
-## The weapon the server will swing with: the best one in your pack (Server.weapon_of).
-static func weapon_for(inv: Dictionary) -> String:
+## The weapon the server will swing with (Server.weapon_of): what you hold on your hand bar
+## (`hands`, HandBar, once s2c_hands told you), else, before that, the best weapon in your pack.
+static func weapon_for(inv: Dictionary, hands = null) -> String:
+	if hands is Dictionary:
+		return HandBar.weapon_for(hands, inv)
 	for i in range(Weapons.ORDER.size() - 1, -1, -1):
 		if Inventory.count(inv, Weapons.ORDER[i]) > 0:
 			return str(Weapons.ORDER[i])

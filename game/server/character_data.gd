@@ -43,6 +43,10 @@ const DEFAULTS := {
 	"days_survived": 0,
 	"best_days": 0,
 	"night_seen": 0,
+	## The hand bar (HandBar.to_save: four item ids and the held slot). Stored in
+	## characters.hand_bar (migration 0012); older saves have "" and get HandBar.default_for
+	## their pack at login, their best weapon in hand as before.
+	"hands": "",
 }
 
 
@@ -100,6 +104,7 @@ static func from_pg_row(row: Dictionary) -> Dictionary:
 		"days_survived": row.get("days_survived"),
 		"best_days": row.get("best_days_survived"),
 		"night_seen": row.get("night_seen"),
+		"hands": row.get("hand_bar"),
 	})
 
 

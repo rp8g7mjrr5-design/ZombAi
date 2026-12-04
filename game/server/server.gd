@@ -142,6 +142,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.pack_drop_requested.connect(_on_pack_drop)
 	net.dodge_requested.connect(_on_dodge)
 	net.block_requested.connect(_on_block)
+	net.hand_requested.connect(_on_hand)
+	net.hand_set_requested.connect(_on_hand_set)
 	get_tree().set_auto_accept_quit(false)
 	print("[server] listening on port %d via %s, protocol v%d" % [port, transport, GameConfig.PROTOCOL_VERSION])
 	print("[server] world clock: ", WorldClock.describe(world_seconds()))
@@ -840,6 +842,7 @@ func _on_login(id: int, protocol: int, username: String, password: String) -> vo
 	s.character = ch
 	_restore_bench(ch) # before the world state goes out, so the newcomer gets their own bench too
 	_relayout(ch) # an older save gets its grid places here (PackGrid)
+	ch.hands = HandBar.to_save(HandBar.from_save(str(ch.get("hands", "")), ch.inventory)) # an older save gets its bar here
 	s.yaw = ch.yaw
 	s.vitals = Vitals.full() # not saved: every login starts at full health
 	s.vitals_shown = Vitals.shown(s.vitals)
@@ -1410,6 +1413,7 @@ func _send_world_state(id: int) -> void:
 		_send(id, "s2c_benches", [Benches.to_wire(benches)])
 	if not sack_of(id).is_empty():
 		_send_sack(id) # v17: the sack you dropped and haven't fetched yet
+	_send_hands(id) # v19: your hand bar
 	sessions[id].inv_dirty = false
 
 
@@ -1953,16 +1957,87 @@ func _empty_sack_into_pack(id: int) -> Dictionary:
 
 ## --- The first swing (protocol v7, roadmap Milestone 2 "First blood") ---
 
-## What player `id` swings: the best weapon in their pack (Weapons.ORDER, last is best), or
-## bare hands. Weapons are crafted (Crafting: club and spear in wood, then stone).
+## What player `id` swings: what they hold on their hand bar (HandBar, Combat 3), a weapon or a
+## tool as a weak one, or bare hands. Weapons are crafted (Crafting: club and spear in wood, then
+## stone).
 func weapon_of(id: int) -> String:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return Weapons.FISTS
-	var inv: Dictionary = sessions[id].character.get("inventory", {})
-	for i in range(Weapons.ORDER.size() - 1, -1, -1):
-		if int(inv.get(Weapons.ORDER[i], 0)) > 0:
-			return Weapons.ORDER[i]
-	return Weapons.FISTS
+	return HandBar.weapon_for(hands_of(id), sessions[id].character.get("inventory", {}))
+
+
+## --- The hand bar (protocol v19, Combat 3) ---
+
+## Player `id`'s hand bar (HandBar), read from their character (saved with it).
+func hands_of(id: int) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return HandBar.empty()
+	var ch: Dictionary = sessions[id].character
+	return HandBar.from_save(str(ch.get("hands", "")), ch.get("inventory", {}))
+
+
+func _set_hands(id: int, bar: Dictionary) -> void:
+	sessions[id].character.hands = HandBar.to_save(bar)
+
+
+func _send_hands(id: int) -> void:
+	var wire := HandBar.to_wire(hands_of(id))
+	_send(id, "s2c_hands", [wire[0], wire[1]])
+
+
+## Keys 1 to 4 (c2s_hand): take slot `slot` in hand, or put it away (HandBar.select). A swing
+## already going keeps the weapon it started with; the next one uses the new hand. Always
+## answered with s2c_hands, so a stray press still hears back. Returns whether it changed.
+func hand_request(id: int, slot: int) -> bool:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return false
+	var bar := hands_of(id)
+	var changed := HandBar.select(bar, slot)
+	if changed:
+		_set_hands(id, bar)
+		_count_hand_swap(id)
+	_send_hands(id)
+	return changed
+
+
+## c2s_hand_set: put `item` on slot `slot` ("" clears it; HandBar.assign). Answered with
+## s2c_hands either way. Returns "" when done, else HandBar.assign's reason.
+func hand_set_request(id: int, slot: int, item: String) -> String:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return "offline"
+	var bar := hands_of(id)
+	var why := HandBar.assign(bar, slot, item.left(32), sessions[id].character.get("inventory", {}))
+	if why == "":
+		_set_hands(id, bar)
+	_send_hands(id)
+	return why
+
+
+## Counts hand swaps per session (bot test and logs).
+func _count_hand_swap(id: int) -> void:
+	sessions[id].hand_swaps = int(sessions[id].get("hand_swaps", 0)) + 1
+
+
+## A weapon or tool came into `id`'s pack: on the bar it goes, if there is room (HandBar.gained).
+func _hand_gained(id: int, item: String) -> void:
+	if not HandBar.holdable(item):
+		return
+	var bar := hands_of(id)
+	if HandBar.gained(bar, item, sessions[id].character.inventory):
+		_set_hands(id, bar)
+		_send_hands(id)
+
+
+func _on_hand(id: int, slot: int) -> void:
+	if not _play_allowed(id, "_last_hand"):
+		return
+	hand_request(id, slot)
+
+
+func _on_hand_set(id: int, slot: int, item: String) -> void:
+	if not _play_allowed(id, "_last_hand_set"):
+		return
+	hand_set_request(id, slot, item)
 
 
 ## A swing (c2s_attack): `kind` "light" or "heavy", facing `yaw`. Refused ("unknown", "busy"
@@ -2298,6 +2373,7 @@ func give_item(id: int, item: String, qty: int, force := false) -> int:
 		_relayout(ch)
 		sessions[id].inv_dirty = true
 		print("[inventory] %s +%d %s" % [sessions[id].character.name, added, item])
+		_hand_gained(id, item) # a new weapon or tool goes on the hand bar (HandBar.gained)
 	return added
 
 

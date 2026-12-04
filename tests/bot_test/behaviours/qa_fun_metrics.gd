@@ -57,6 +57,8 @@ func setup(net: Node) -> void:
 	net.block_changed.connect(func(peer: int, _raised: bool, _blocked: float, _reason: String):
 		if peer == bot.my_id:
 			m.feedback(bot.elapsed))
+	# The hand bar (protocol v19): every c2s_hand and c2s_hand_set is answered by s2c_hands.
+	net.hands_changed.connect(func(_slots: PackedStringArray, _held: int): m.feedback(bot.elapsed))
 	# Combat (protocol v7): a swing beginning, refused, or its blow landing (the swinger
 	# always hears back, hit or miss) answers the press; a kill is counted from its drops.
 	net.swing_begun.connect(func(peer: int, _weapon: String, _kind: String, _secs: float):

@@ -99,7 +99,7 @@ func test_server_bandage_through_place() -> void:
 	srv.free()
 
 
-func test_you_swing_the_best_weapon_you_carry() -> void:
+func test_with_no_hand_bar_saved_you_swing_the_best_weapon_you_carry() -> void:
 	var srv := _server({})
 	check_eq(srv.weapon_of(2), Weapons.FISTS)
 	srv.sessions[2].character.inventory = {"wooden_club": 1}

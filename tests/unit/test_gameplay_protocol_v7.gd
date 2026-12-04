@@ -214,7 +214,7 @@ func test_weapon_of_is_bare_hands_until_a_weapon_is_carried() -> void:
 	srv.sessions[1].character.inventory["stone_spear"] = 1
 	check_eq(srv.weapon_of(1), "stone_spear")
 	srv.sessions[1].character.inventory["stone_maul"] = 1
-	check_eq(srv.weapon_of(1), "stone_maul", "the best one carried")
+	check_eq(srv.weapon_of(1), "stone_maul", "the best one carried (no hand bar saved yet: HandBar.default_for)")
 	check_eq(srv.weapon_of(99), Weapons.FISTS)
 	srv.free()
 
