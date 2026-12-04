@@ -168,17 +168,17 @@ Boats (rowboat, then a small sail boat for the coast), great hordes, wounds and 
 farming, fishing, more kinds of Zombai and ruins, weather,
 proximity voice, a spectator camera.
 
-## The next six weeks (forecast, redrawn by the weekly review 2026-12-02)
+## The next six weeks (forecast, redrawn by the weekly review 2026-12-04)
 A forecast, not a promise: it is redrawn every morning from what actually landed.
 
 | Week | Dates | Focus |
 |------|-------|-------|
-| 01 | 27 Nov to 3 Dec | Done as "The Dead Bite Back": guarded ruins, a real grab, the dodge, the knock-down sack, cloth, night rounds, a workbench you build, beach and shrine loot, realistic characters, 2 s returning joins. The first wipe, onto island generator v3, is Thu 3 Dec. |
-| 02 | 4 to 10 Dec | The fight answers at once: the dodge and your swing on the press, then the block and the parry (combat milestone 1 begins). No magic on the nodes, the woodcutter's hut, the abandoned village. The island (v2 and v3) and a wipe in the bot test. Days survived. |
-| 03 | 11 to 17 Dec | Combat milestone 1 finished: the hand bar, wear and repair, the sprinter in late night rounds, the night skirmish in CI. Base building milestone 1 begins: movement solids, the world structures table. |
-| 04 | 18 to 24 Dec | Phase 3: the hammer and build mode, doors and chests, walkers that bash what is in the way, the hut in the bot test; combat milestone 2's short bow. |
+| 02 | 4 to 10 Dec | Combat milestone 1 finished: the hand bar, wear and repair, the sprinter in late night rounds (its figure first), the night skirmish in CI. Every update washes ashore fast (the island cache survives updates). Armed nights, a restart and a wipe in the bot test. |
+| 03 | 11 to 17 Dec | Base building milestone 1 begins: movement solids, the world structures table, the hammer and build mode. Dropping a stack on the ground. The island's draw in about a second. |
+| 04 | 18 to 24 Dec | Phase 3: doors and chests, walkers that bash what is in the way, the hut in the bot test; combat milestone 2's short bow. |
 | 05 | 25 to 31 Dec | Phase 3: threat, night rounds at your walls, the first Tolling, barricades, braziers and the bell. |
-| 06 | 1 to 7 Jan | Phase 4 begins: grade 3 ruins (the mine, the drowned village), signet keys, smithing and iron. The second wipe is Thu 7 Jan. |
+| 06 | 1 to 7 Jan | Phase 4 begins: grade 3 ruins (the mine, the drowned village), signet keys, smithing and iron. The second wipe is Thu 7 Jan, onto generator v4 (deer on the hills, dune relief). |
+| 07 | 8 to 14 Jan | Phase 4: iron tools and the first metal weapon, deeper ruins worth a night trip. |
 
 Phase 5 (servers for up to 100) stays after Phase 4 in the forecast: friends already play on the always-on world, so the heart of the game (building, invasions, ruins) pays more first. Its interest-management and load-test items are pulled forward as soon as the live cap needs to pass 24.
 
@@ -186,7 +186,7 @@ Phase 5 (servers for up to 100) stays after Phase 4 in the forecast: friends alr
 | Week | Release | Notes |
 |------|---------|-------|
 | 00 | **Washed Ashore** | Foundation (Milestone 0), then ZombAi: the 3 km island with monthly wipes and the map on M, beaches that pay out in the first minute, wood and stone tools, the Zombai walker and a clean fight, hunger, cooking and campfires, the burned farmstead with loot to search, the grid pack, carved survivors and character creation, the Satchel windows. About 250 PRs merged. |
-| 01 | **The Dead Bite Back** | The Zombai became a real threat: ruins guarded by grade, a grab fists can't break, the dodge, a knock-down sack you walk back for, cloth and the cloth bandage, night rounds. Thirst and the waterskin, a workbench you build, crafting from the pack, beach and roadside shrine loot, realistic characters with their kit in hand, island generator v3 for the first wipe, 2 s returning joins. 29 PRs merged. |
+| 01 | **The Dead Bite Back** | The Zombai became a real threat and the fight got its answers: ruins guarded by grade, a grab fists can't break, the dodge and the swing on the press, the block, the parry and a hit sound per weapon, a knock-down sack you walk back for, cloth and the cloth bandage, night rounds, days survived. Thirst and the waterskin, a workbench you build, crafting from the pack, loot on beaches, roadside shrines, woodcutter's huts and abandoned villages with a bell tower, realistic characters with their kit in hand, island generator v3 live from the 3 December wipe, named islands, 2 s returning joins, the islands in the bot test. 68 PRs merged (33 builder, 19 integrator, 16 owner and review). |
 
 ## Director notes
 **Director note (2026-11-22):** with four streams shipping in parallel, Week 01 work (clock, sky, settings) started in Week 00. That's fine: streams may build ahead on next week's headline, but the headline for a week is what gets polished and released that week. Gathering's data and art groundwork (node positions, node props, inventory migration) may start late in Week 01 so Week 02 doesn't stall on dependencies.
@@ -256,6 +256,18 @@ gameplay's backlog. Of the basics: customization is done on the realistic body (
 left); zombie survival plays end to end and only lacks the fight answering on the press; the
 generated map is live, with v3 from the 3 December wipe; landmarks with loot are on beaches, the
 farmstead and the shrines, with the woodcutter's hut and the village next.
+
+**Weekly review (2026-12-04, Week 01 closed as "The Dead Bite Back", Week 02 opened as "Made It
+to Morning", provisional):** Phase 1 stays current. Its done-when list moved: CI now plays two
+islands (the v3 generator and the old v2) end to end, gathering and crafting by hand, and returning joins
+are about 2 s; still not true are "five seeds" (two in CI) and "builds in under 3 s" for a first
+join, which after every update is every join (client's top item). Phase 2 is most of the way: the
+walker, night rounds, the knock-down sack, thirst, days survived, the dodge, block and parry all
+play; combat milestone 1 needs the hand bar, wear and the sprinter (Week 02). Of the basics:
+customization is done but the far hood; zombie survival plays end to end; the generated map is
+live on v3; landmarks with loot stand on beaches, farmsteads, shrines, huts and villages. The
+live island has been v3 since the wipe, so v3 is now frozen like v2 was: generator changes wait
+for v4 at the 7 January wipe.
 
 ## Backlog (unscheduled)
 - Zone or proximity chat, private messages
