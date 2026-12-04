@@ -111,6 +111,8 @@ var zombai := ZombaiView.new() ## the Zombai walkers in view (protocol v10), smo
 var zombai_figures: ZombaiFigures ## draws them and gives them voices, in the world
 var night_rounds_cue := NightRoundsCue.new() ## hears a night's wave start (Gloam.night_round)
 var sfx_rising: AudioStreamPlayer ## the far chorus when a wave starts (Sfx.rising)
+var sfx_dawn: AudioStreamPlayer ## a night counted at dawn (Sfx.dawn, with the DawnTally card)
+var dawn_tally: DawnTally ## "3 days survived", quietly at dawn (s2c_needs days and best_days)
 var _args := {} ## command-line test hooks
 var place_ghost: PlaceGhost ## the campfire you are about to set down (B), in the world
 var placing := false ## a campfire or workbench is held up (pack right-click, or B): the ghost follows your aim
@@ -191,7 +193,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.vitals_changed.connect(_on_vitals)
 	net.needs_changed.connect(func(needs: Dictionary):
 		needs_icon.on_needs(needs)
-		thirst_icon.on_needs(needs))
+		thirst_icon.on_needs(needs)
+		dawn_tally.on_needs(needs))
 	net.attack_refused.connect(_on_attack_refused)
 	net.swing_begun.connect(_on_swing_begun)
 	net.dodged.connect(_on_dodged)
@@ -598,6 +601,8 @@ func _process(delta: float) -> void:
 	needs_icon.step(delta)
 	thirst_icon.step(delta)
 	notice_line.step(delta)
+	if dawn_tally.step(delta, in_fight()):
+		sfx_dawn.play()
 	_step_came_to(delta)
 	_step_hurt_edge()
 	if not _held_toasts.is_empty() and not in_fight():
@@ -1008,6 +1013,7 @@ func _on_server_disconnected() -> void:
 	_search = {}
 	_searched = {}
 	notice_line.hide_all()
+	dawn_tally.hide_all()
 	gather_watch.reset()
 	herd.clear()
 	grazers.clear()
@@ -1631,7 +1637,7 @@ func _hide_hud_for_look(hide: bool) -> void:
 
 ## What steps aside for the appearance window: every HUD piece the login shows.
 func look_hud_nodes() -> Array:
-	return [chat_panel, time_dial, compass, gather_prompt, vitals_bar, needs_icon, thirst_icon,
+	return [chat_panel, time_dial, compass, gather_prompt, vitals_bar, needs_icon, thirst_icon, dawn_tally,
 		hud_label, help_label, controls_button, pack_button, players_button]
 
 
@@ -1840,6 +1846,18 @@ func _build_ui() -> void:
 	notice_line.offset_bottom = -150 + NoticeLine.HEIGHT
 	ui.add_child(notice_line)
 	notice_line.setup(hud_theme)
+	dawn_tally = DawnTally.new()
+	dawn_tally.name = "DawnTally"
+	dawn_tally.anchor_left = 0.5
+	dawn_tally.anchor_right = 0.5
+	dawn_tally.anchor_top = 0.5
+	dawn_tally.anchor_bottom = 0.5
+	dawn_tally.offset_left = -DawnTally.WIDTH * 0.5
+	dawn_tally.offset_right = DawnTally.WIDTH * 0.5
+	dawn_tally.offset_top = -250 # above the notice line, under the compass
+	dawn_tally.offset_bottom = -250 + DawnTally.HEIGHT
+	ui.add_child(dawn_tally)
+	dawn_tally.setup(hud_theme)
 	came_to_shade = ColorRect.new()
 	came_to_shade.name = "CameToShade"
 	came_to_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2043,6 +2061,10 @@ func _build_audio() -> void:
 	sfx_rising.stream = Sfx.rising()
 	sfx_rising.volume_db = -7.0
 	add_child(sfx_rising)
+	sfx_dawn = AudioStreamPlayer.new()
+	sfx_dawn.stream = Sfx.dawn()
+	sfx_dawn.volume_db = -8.0
+	add_child(sfx_dawn)
 	sfx_kindle = AudioStreamPlayer.new()
 	sfx_kindle.stream = Sfx.kindle()
 	sfx_kindle.volume_db = -5.0
