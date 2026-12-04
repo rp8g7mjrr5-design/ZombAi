@@ -29,6 +29,9 @@ signal drop_requested(item: String, index: int)
 signal craft_requested(recipe_id: String)
 ## A campfire or workbench was right-clicked (or double-clicked): hold it up to set it down.
 signal place_requested(item: String)
+## A weapon or tool put on hand bar slot `slot` (0..3): a key 1 to 4 over it, or dragged onto the
+## bar (HandBarView). The client sends c2s_hand_set; s2c_hands answers.
+signal hand_set_requested(slot: int, item: String)
 
 const CELL := 50.0 ## one grid cell in px
 const ICON := IconShelf.SLOT_SIZE
@@ -42,7 +45,7 @@ const ACCENT := HudStyle.EMBER
 const GOLD := HudStyle.GLOW ## the "you just got this" glow
 const DIM := HudStyle.TEXT_DIM
 const FLASH_SECONDS := 1.4 ## how long a stack that grew glows
-const HINT := "Drag to arrange  ·  R turns  ·  drag out to drop"
+const HINT := "Drag to arrange  ·  R turns  ·  1 to 4 sets the hand bar  ·  drag out to drop"
 
 var pack := {} ## item id -> count, as the server last sent it
 var places: Array = [] ## PackGrid places, as the server last sent them (or our move, until it answers)
@@ -57,6 +60,9 @@ var _over_label: Label
 var _grid: Control
 var preview: PackPreview ## your traveller, facing you, holding your best kit
 var crafting: CraftPanel ## basic crafting, right here in the pack
+## The hand bar slot (0..3) under a grid point, or -1: the client points it at HandBarView, so
+## a stack let go over the bar goes on that slot (tests give their own). Unset: never.
+var hand_slot_at := Callable()
 var _drag := {} ## the stack in hand: {item, index, n, turned, grab: Vector2 (cells)}
 var _mouse := Vector2.ZERO ## in grid coordinates
 
@@ -420,6 +426,14 @@ func put_down_at(pos: Vector2) -> String:
 	_grid.queue_redraw()
 	if d.is_empty():
 		return "back"
+	var slot := _hand_slot_under(pos)
+	if slot >= 0:
+		# Let go over the hand bar: it goes on that slot (a weapon or tool) and the stack stays
+		# where it was in the pack; anything else snaps back rather than landing on the ground.
+		if not HandBar.holdable(str(d.item)):
+			return "back"
+		hand_set_requested.emit(slot, str(d.item))
+		return "hand"
 	if is_outside(pos):
 		drop_requested.emit(str(d.item), int(d.index))
 		return "dropped"
@@ -437,8 +451,35 @@ func holding() -> bool:
 	return not _drag.is_empty()
 
 
+## The hand bar slot under grid point `pos`, or -1.
+func _hand_slot_under(pos: Vector2) -> int:
+	return int(hand_slot_at.call(pos)) if hand_slot_at.is_valid() else -1
+
+
+## A grid point on screen (the window must be in the tree).
+func grid_to_global(pos: Vector2) -> Vector2:
+	return _grid.get_global_transform() * pos
+
+
+## Key 1 to 4 (slot 0..3) with the pack open: the stack in hand, else the one under the mouse
+## (`pos`, grid px), goes on that hand bar slot if it is a weapon or tool. Returns the item, or "".
+func hand_key(slot: int, pos: Vector2) -> String:
+	var item := str(_drag.item) if not _drag.is_empty() else str(_stack_under(pos).get("item", ""))
+	if slot < 0 or slot >= HandBar.SLOTS or not HandBar.holdable(item):
+		return ""
+	hand_set_requested.emit(slot, item)
+	return item
+
+
 func _input(ev: InputEvent) -> void:
-	if not visible or _drag.is_empty():
+	if not visible:
+		return
+	var slot := HandInput.slot_for(ev)
+	if slot >= 0:
+		hand_key(slot, _grid.get_local_mouse_position())
+		get_viewport().set_input_as_handled() # with the pack open, 1 to 4 never reach the hands
+		return
+	if _drag.is_empty():
 		return
 	if ev is InputEventKey and (ev as InputEventKey).pressed and not (ev as InputEventKey).echo and (ev as InputEventKey).physical_keycode == KEY_R:
 		turn_held()

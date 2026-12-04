@@ -46,6 +46,8 @@ var time_dial: TimeDial
 var compass: CompassStrip
 var gather_prompt: GatherPrompt
 var vitals_bar: VitalsBar ## health and stamina, bottom centre (protocol v7 s2c_vitals)
+var hand_bar_view: HandBarView ## the hand bar's four slots, just right of the health bar (keys 1 to 4)
+var sfx_draw: AudioStreamPlayer ## a hand bar key took something in hand or put it away (Sfx.draw)
 var needs_icon: NeedsIcon ## hunger, left of the health bar, only when you're hungry (protocol v12 s2c_needs)
 var thirst_icon: NeedsIcon ## thirst, left of the hunger mark, only when you're thirsty (survival plan step 3)
 var sfx_drink: AudioStreamPlayer ## a drink from a lake, a river or a waterskin
@@ -605,6 +607,7 @@ func _move_vector() -> Vector2:
 func _process(delta: float) -> void:
 	perf_overlay.step(delta)
 	vitals_bar.step(delta)
+	hand_bar_view.step(delta, pack_window.visible)
 	needs_icon.step(delta)
 	thirst_icon.step(delta)
 	notice_line.step(delta)
@@ -992,6 +995,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	craft_window.seed_pack(character.get("inventory"))
 	pack_window.seed_places(character.get("pack", []))
 	pack_window.seed_pack(character.get("inventory"))
+	hand_bar_view.set_pack(character.get("inventory") if character.get("inventory") is Dictionary else {})
 	notice_line.show_notice(message, false) # "Welcome back, Ash." centre screen, not in chat
 	sfx_arrive.play()
 
@@ -1013,6 +1017,7 @@ func _on_server_disconnected() -> void:
 	gather_prompt.hide_all()
 	vitals_bar.visible = false
 	vitals_bar.hide_all()
+	hand_bar_view.hide_all()
 	needs_icon.visible = false
 	needs_icon.hide_all()
 	thirst_icon.visible = false
@@ -1427,6 +1432,7 @@ func _on_benches(entries: PackedFloat32Array) -> void:
 ## s2c_hands (protocol v19): your hand bar as the server keeps it.
 func _on_hands(slots: PackedStringArray, held: int) -> void:
 	hands = HandBar.normalize({"slots": Array(slots), "held": held})
+	hand_bar_view.show_bar(hands)
 
 
 ## Keys 1 to 4: the item comes into your hand on the press (HandBar.select on our copy; the body
@@ -1434,8 +1440,22 @@ func _on_hands(slots: PackedStringArray, held: int) -> void:
 ## hand is the answer, and a press mid-fight never puts words on screen.
 func _take_in_hand(slot: int) -> void:
 	if hands is Dictionary:
+		var was := HandBar.held_item(hands, gather_prompt.pack)
 		HandBar.select(hands, slot)
+		hand_bar_view.show_bar(hands) # the slot lights on the press, before the server answers
+		var now := HandBar.held_item(hands, gather_prompt.pack)
+		if now != was:
+			sfx_draw.pitch_scale = HandBarView.draw_pitch(now != "")
+			sfx_draw.play()
 	net.play.c2s_hand.rpc_id(1, slot)
+
+
+## The pack asked for a weapon or tool on hand bar slot `slot` (a key 1 to 4 over it, or dragged
+## onto the bar). The bar is the server's: our copy waits for s2c_hands, which lights the slot.
+func _set_hand_slot(slot: int, item: String) -> void:
+	if multiplayer.multiplayer_peer != null and logged_in:
+		sfx_tick.play()
+		net.play.c2s_hand_set.rpc_id(1, slot, item)
 
 
 func _on_sack(entries: PackedFloat32Array) -> void:
@@ -1522,6 +1542,7 @@ func _on_inventory(items: Dictionary) -> void:
 	gather_prompt.pack = items
 	craft_window.seed_pack(items)
 	pack_window.seed_pack(items)
+	hand_bar_view.set_pack(items)
 
 
 ## At login: every node that is empty right now (the rest show live, in case they were
@@ -1658,7 +1679,7 @@ func _hide_hud_for_look(hide: bool) -> void:
 
 ## What steps aside for the appearance window: every HUD piece the login shows.
 func look_hud_nodes() -> Array:
-	return [chat_panel, time_dial, compass, gather_prompt, vitals_bar, needs_icon, thirst_icon, dawn_tally,
+	return [chat_panel, time_dial, compass, gather_prompt, vitals_bar, hand_bar_view, needs_icon, thirst_icon, dawn_tally,
 		hud_label, help_label, controls_button, pack_button, players_button]
 
 
@@ -1829,6 +1850,19 @@ func _build_ui() -> void:
 	vitals_bar.visible = false
 	ui.add_child(vitals_bar)
 	vitals_bar.setup(hud_theme)
+	# The hand bar's four slots, just right of the bars: what is on keys 1 to 4 and what you hold.
+	hand_bar_view = HandBarView.new()
+	hand_bar_view.anchor_left = 0.5
+	hand_bar_view.anchor_right = 0.5
+	hand_bar_view.anchor_top = 1.0
+	hand_bar_view.anchor_bottom = 1.0
+	hand_bar_view.offset_left = vitals_bar.offset_right + 14.0
+	hand_bar_view.offset_right = hand_bar_view.offset_left + HandBarView.WIDTH
+	hand_bar_view.offset_top = -12.0 - HandBarView.HEIGHT
+	hand_bar_view.offset_bottom = -12.0
+	hand_bar_view.icons = icon_shelf
+	ui.add_child(hand_bar_view)
+	hand_bar_view.setup(hud_theme)
 	needs_icon = NeedsIcon.new()
 	needs_icon.anchor_left = 0.5
 	needs_icon.anchor_right = 0.5
@@ -1984,6 +2018,9 @@ func _build_ui() -> void:
 	pack_window = PackWindow.new()
 	pack_window.icons = icon_shelf
 	pack_window.setup(theme)
+	pack_window.hand_slot_at = func(grid_pos: Vector2) -> int:
+		return hand_bar_view.slot_at_global(pack_window.grid_to_global(grid_pos))
+	pack_window.hand_set_requested.connect(_set_hand_slot)
 	pack_window.closed.connect(func(): sfx_chime.play())
 	pack_window.move_requested.connect(func(item: String, index: int, x: int, y: int, turned: bool):
 		if multiplayer.multiplayer_peer != null and logged_in:
@@ -2064,6 +2101,10 @@ func _build_audio() -> void:
 	sfx_chime.stream = Sfx.chime()
 	sfx_chime.volume_db = -8.0
 	add_child(sfx_chime)
+	sfx_draw = AudioStreamPlayer.new()
+	sfx_draw.stream = Sfx.draw()
+	sfx_draw.volume_db = -9.0
+	add_child(sfx_draw)
 	sfx_tick = AudioStreamPlayer.new()
 	sfx_tick.stream = Sfx.tick()
 	sfx_tick.volume_db = -10.0
