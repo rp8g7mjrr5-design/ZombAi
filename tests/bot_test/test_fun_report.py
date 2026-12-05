@@ -91,16 +91,20 @@ class FunReport(unittest.TestCase):
         self.assertEqual(probs, ["longest dead time 80 s, limit 75 s"])
 
     def test_combat_totals_and_old_rows(self):
-        a = dict(row(), swings=5, swings_refused=2, swings_hit=3, kills=1)
-        b = dict(row(), swings=1)
+        a = dict(row(), swings=5, swings_refused=2, swings_hit=3, kills=1, swing_probes=1,
+                 swings_refused_why={"tired": 1, "busy": 1})
+        b = dict(row(), swings=1, swings_refused=1, swing_probes=2, swings_refused_why={"tired": 1})
         s = fun_report.summarise({"a": a, "b": b, "c": row()})
-        self.assertEqual((s["swings"], s["swings_refused"], s["swings_hit"], s["kills"]), (6, 2, 3, 1))
+        self.assertEqual((s["swings"], s["swings_refused"], s["swings_hit"], s["kills"]), (6, 3, 3, 1))
+        self.assertEqual(s["swing_probes"], 3, "probes are counted apart from refusals")
+        self.assertEqual(s["swings_refused_why"], {"tired": 2, "busy": 1})
         self.assertEqual(s["bots_swung"], 2)
         self.assertEqual(fun_report.check(s, BASE), [], "combat is reported, not gated")
-        self.assertIn("combat: 6 swings by 2 bot(s), 3 struck, 2 more presses refused, 1 kill(s)",
-                      fun_report.table({"a": a, "b": b}, s))
+        self.assertIn("combat: 6 swings by 2 bot(s), 3 struck, 3 more presses refused (tired 2, busy 1), "
+                      "1 kill(s); 3 busy probe(s) refused on purpose", fun_report.table({"a": a, "b": b}, s))
         old = fun_report.summarise({"a": row()})
-        self.assertEqual((old["swings"], old["kills"], old["bots_swung"]), (0, 0, 0))
+        self.assertEqual((old["swings"], old["kills"], old["bots_swung"], old["swing_probes"]), (0, 0, 0, 0))
+        self.assertEqual(old["swings_refused_why"], {})
 
     def test_table_prints_every_bot(self):
         rows = {"bot_1": row(), "bot_2": row(first=-1)}

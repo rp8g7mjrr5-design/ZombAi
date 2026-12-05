@@ -33,6 +33,7 @@ class FakeNet:
 	signal gloam_changed(entries: PackedFloat32Array)
 	signal gloam_struck(peer_id: int, kind: String, walker_ids: Array, downed: Array)
 	signal vitals_changed(hp: int, max_hp: int, stamina: int, max_stamina: int)
+	signal swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
 	signal swing_landed(peer_id: int, kind: String, creature_ids: Array)
 	signal attack_refused(kind: String, reason: String)
 	signal system_message(text: String)

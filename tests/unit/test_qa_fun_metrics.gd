@@ -252,6 +252,28 @@ func test_swings_are_feedback_and_counted() -> void:
 	check_eq(m.result().swings, 2, "nothing counts between stretches")
 
 
+func test_a_busy_probe_is_not_a_refused_swing() -> void:
+	# qa armed nights (2026-12-05): main's "16 of 22 swings refused" was almost all
+	# gameplay_first_swing's light pressed mid-haymaker on purpose. Those are probes now, kept
+	# apart, and every real refusal says why.
+	var m := FunMetrics.new()
+	m.start_play(0.0)
+	m.act(10.0)
+	m.swing_refused(10.1, "busy", true)
+	m.act(20.0)
+	m.swing_refused(20.1, "tired")
+	m.act(30.0)
+	m.swing_refused(30.1, "tired")
+	m.act(40.0)
+	m.swing_refused(40.1)
+	m.stop_play(50.0)
+	var r := m.result()
+	check_eq([r.swings_refused, r.swing_probes], [3, 1])
+	check_eq(r.swings_refused_why, {"tired": 2, "unknown": 1})
+	check_eq(r.feedback_events, 4, "a probe's answer is still an answer")
+	check_near(r.longest_wait_s, 0.1, 0.001)
+
+
 func test_kill_counts_once_and_its_drops_are_rewards() -> void:
 	var m := FunMetrics.new()
 	m.start_play(0.0)
