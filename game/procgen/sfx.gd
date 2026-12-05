@@ -498,6 +498,81 @@ static func parry_crack() -> AudioStreamWAV:
 	return wav
 
 
+## A tool or weapon has cracked (Combat 4, Wear.CRACKED_AT left): a dry, quiet splintering
+## creak, a few tiny ticks of breaking fibre over a low groan of strained wood, about 0.3 s.
+## Quiet (peak about 0.22 full scale) and lower than parry_crack(): a warning you notice after
+## the blow, never one that sounds like a hit. Played once, when it gets there.
+const CRACK_LENGTH := 0.3
+const CRACK_TICKS := [0.0, 0.035, 0.08, 0.14, 0.2]
+
+
+static func crack() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5120
+	var data := PackedByteArray()
+	var hp_prev := 0.0
+	var hp := 0.0
+	var groan := 0.0
+	var n := int(RATE * CRACK_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		hp = 0.6 * (hp + white - hp_prev)
+		hp_prev = white
+		var ticks := 0.0
+		for k in CRACK_TICKS.size():
+			var dt := t - float(CRACK_TICKS[k])
+			if dt >= 0.0:
+				ticks += exp(-dt * 260.0) * (1.0 - 0.13 * k)
+		groan += TAU * (180.0 + 40.0 * sin(t * 23.0)) / RATE
+		var body := (sin(groan) + 0.3 * sin(groan * 2.4)) * minf(1.0, t * 30.0) * exp(-t * 9.0)
+		var fade := clampf((CRACK_LENGTH - t) / 0.03, 0.0, 1.0)
+		var v := (hp * ticks * 0.8 + body * 0.25) * fade * 0.3
+		var s16 := int(clampf(v, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
+## A tool or weapon broke (Combat 4: its last landed use): a hard snap of splitting wood or a
+## chipped stone head, then the pieces knocking to the ground, about 0.55 s. Louder than
+## crack() and duller than parry_crack(): something of yours is gone. Peak about 0.4 full scale.
+const SNAP_LENGTH := 0.55
+const SNAP_BOUNCES := [0.24, 0.34, 0.41]
+
+
+static func snap() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6071
+	var data := PackedByteArray()
+	var hp_prev := 0.0
+	var hp := 0.0
+	var lp := 0.0
+	var ring := 0.0
+	var n := int(RATE * SNAP_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		hp = 0.75 * (hp + white - hp_prev)
+		hp_prev = white
+		lp += 0.25 * (white - lp)
+		var split := hp * exp(-t * 55.0)
+		ring += TAU * (640.0 - 220.0 * minf(1.0, t * 12.0)) / RATE
+		var wood := sin(ring) * exp(-t * 28.0)
+		var knocks := 0.0
+		for k in SNAP_BOUNCES.size():
+			var dt := t - float(SNAP_BOUNCES[k])
+			if dt >= 0.0:
+				knocks += exp(-dt * 140.0) * (0.7 - 0.18 * k)
+		var attack := minf(1.0, t * 3000.0)
+		var fade := clampf((SNAP_LENGTH - t) / 0.03, 0.0, 1.0)
+		var v := (split * 0.85 + wood * 0.4 + lp * knocks * 1.6) * attack * fade * 0.34
+		var s16 := int(clampf(v, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## A campfire catching (the place key, CampfireProps): a soft low "whumph" as the kindling
 ## takes, a breath of rushing air and a few dry crackles, about 0.6 s. Warmer and longer than
 ## craft(), quieter than a blow: a small, good moment. Peak about 0.3 full scale.

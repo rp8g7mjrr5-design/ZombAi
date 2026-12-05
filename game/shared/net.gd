@@ -132,6 +132,10 @@ signal hand_set_requested(peer_id: int, slot: int, item: String)
 ## Your hand bar: four item ids ("" for empty) and the slot in hand (-1 for bare hands).
 signal hands_changed(slots: PackedStringArray, held: int)
 
+# --- protocol v20, carried by Net/Play: wear and repair (Wear) ---
+## How worn your tools and weapons are ({item: fraction left}) and the item that just broke ("").
+signal wear_changed(left: Dictionary, broke: String)
+
 var last_ack_seq := -1
 var play: Node
 

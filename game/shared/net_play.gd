@@ -375,3 +375,14 @@ func c2s_hand_set(slot: int, item: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_hands(slots: PackedStringArray, held: int) -> void:
 	_net().hands_changed.emit(slots, held)
+
+
+# --- protocol v20: wear and repair (Wear, Combat 4) ---
+
+## How worn your tools and weapons are (Wear.to_wire): {item: fraction of life left} for every
+## worn one you carry (a missing item is new), and `broke`, the item that just broke ("" for
+## none). Sent at login, when one wears a tenth more, cracks, breaks or is repaired. A repair is
+## asked for with c2s_craft("repair_<item>") and answered with s2c_craft_result as ever.
+@rpc("authority", "call_remote", "reliable")
+func s2c_wear(left: Dictionary, broke: String) -> void:
+	_net().wear_changed.emit(left, broke)

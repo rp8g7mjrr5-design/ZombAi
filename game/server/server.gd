@@ -1287,6 +1287,8 @@ func _finish_channel(id: int, now: float) -> void:
 	if not in_ashore_grace(id, now):
 		Gloam.noise(gloam, pos, now, GATHER_NOISE) # chopping and mining carry (not in your first minute ashore)
 	_gather_event(id, "done", node_id, {"item": got.item, "count": added, "tool": tool, "depleted": got.depleted, "audience": audience})
+	if tool != "":
+		wear_use(id, tool) # every stroke wears the axe or pickaxe that did it (Combat 4)
 	for extra in extras:
 		if int(extras[extra]) > 0:
 			_send(id, "s2c_gather_result", [extra, int(extras[extra])]) # a second haul toast
@@ -1414,6 +1416,7 @@ func _send_world_state(id: int) -> void:
 	if not sack_of(id).is_empty():
 		_send_sack(id) # v17: the sack you dropped and haven't fetched yet
 	_send_hands(id) # v19: your hand bar
+	_send_wear(id) # v20: how worn your tools and weapons are
 	sessions[id].inv_dirty = false
 
 
@@ -1453,7 +1456,9 @@ func craft_request(id: int, recipe_id: String) -> Dictionary:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return {"ok": false, "reason": "offline", "text": ""}
 	var r: Dictionary
-	if not Crafting.is_recipe(recipe_id):
+	if Wear.repaired_item(recipe_id) != "":
+		r = repair_request(id, Wear.repaired_item(recipe_id))
+	elif not Crafting.is_recipe(recipe_id):
 		r = {"ok": false, "reason": "unknown", "text": "You don't know how to make that."}
 	else:
 		r = _craft(id, recipe_id)
@@ -1487,6 +1492,80 @@ func _craft(id: int, recipe: String) -> Dictionary:
 		return {"ok": false, "reason": "full", "text": Crafting.refusal("full", inv, recipe, pos)}
 	print("[craft] %s made %d %s" % [s.character.name, made, recipe])
 	return {"ok": true, "reason": "", "text": Crafting.success(recipe, made, inv)}
+
+
+## --- Wear and repair (protocol v20, Combat 4; Wear) ---
+
+## Player `id`'s wear (Wear), read from their character (saved with it).
+func wear_of(id: int) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return {}
+	return Wear.from_save(str(sessions[id].character.get("wear", "")))
+
+
+func _set_wear(id: int, w: Dictionary) -> void:
+	sessions[id].character.wear = Wear.to_save(w)
+
+
+func _forget_wear(id: int, item: String) -> void:
+	var w := wear_of(id)
+	if Wear.forget(w, item):
+		_set_wear(id, w)
+
+
+## s2c_wear(left, broke): {item: fraction left} for every worn thing you carry, and the item
+## that just broke ("" for none). At login, and when Wear.use says something changed.
+func _send_wear(id: int, broke: String = "") -> void:
+	_send(id, "s2c_wear", [Wear.to_wire(wear_of(id), sessions[id].character.get("inventory", {})), broke])
+
+
+## One use of `item` by player `id` (a landed blow, a finished gather). Breaks it on its last use:
+## it leaves the pack (its hand bar slot keeps the name, faint, like a dropped one), and the
+## player hears it go. Returns Wear.use's answer.
+func wear_use(id: int, item: String) -> String:
+	if not sessions.has(id) or not sessions[id].logged_in or not Wear.wears(item):
+		return ""
+	var s: Dictionary = sessions[id]
+	if Inventory.count(s.character.inventory, item) <= 0:
+		return "" # it left the pack while the blow was in the air
+	var w := wear_of(id)
+	var what := Wear.use(w, item)
+	_set_wear(id, w)
+	match what:
+		"broke":
+			take_item(id, item, 1)
+			s.broken = int(s.get("broken", 0)) + 1
+			print("[wear] %s's %s broke" % [s.character.name, Weapons.label(item).to_lower()])
+			_send_wear(id, item)
+			_send_hands(id)
+		"cracked", "notch":
+			_send_wear(id)
+	return what
+
+
+## c2s_craft("repair_<item>"): mends `item` at a workbench for half its materials (Wear.repair_cost).
+## Returns {ok, reason, text} like _craft; craft_request sends the s2c_craft_result.
+func repair_request(id: int, item: String) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var inv: Dictionary = s.character.inventory
+	var w := wear_of(id)
+	var why := Wear.repair_check(w, inv, item, CharacterData.position(s.character))
+	if why != "":
+		return {"ok": false, "reason": why, "text": Wear.repair_text(why, inv, item)}
+	var cost := Wear.repair_cost(item)
+	var taken := {}
+	for part in cost:
+		if not take_item(id, str(part), int(cost[part])):
+			for back in taken:
+				give_item(id, back, int(taken[back]), true)
+			return {"ok": false, "reason": "missing", "text": Wear.repair_text("missing", inv, item)}
+		taken[str(part)] = int(cost[part])
+	Wear.mend(w, item)
+	_set_wear(id, w)
+	s.repairs = int(s.get("repairs", 0)) + 1
+	print("[wear] %s repaired their %s" % [s.character.name, Weapons.label(item).to_lower()])
+	_send_wear(id)
+	return {"ok": true, "reason": "", "text": Wear.repair_text("", inv, item)}
 
 
 ## Everyone online for the players panel (s2c_roster): [{id, name}, ...] sorted by name,
@@ -2220,6 +2299,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	if not all_hits.is_empty():
 		Vitals.dealt(vitals_of(id), now)
 		s.swing_hits = int(s.get("swing_hits", 0)) + all_hits.size()
+		wear_use(id, str(sw.weapon)) # a landed blow wears what struck it (Combat 4); a miss is free
 	if not hits.is_empty():
 		print("[combat] %s's %s %s struck grazer %s" % [s.character.name, Weapons.label(str(sw.weapon)).to_lower(), sw.kind, hits])
 	if not walkers.is_empty():
@@ -2330,6 +2410,19 @@ func vitals_command(id: int, line: String) -> String:
 				if Nights.tick(sessions[id].character, world_seconds()):
 					_lived_through_the_night(id, world_seconds())
 			return Nights.describe(sessions[id].character)
+		if arg.size() >= 1 and arg[0] == "wear":
+			# "/vitals wear" reads your wear; "/vitals wear wooden_club 3" (bots, dev servers) leaves
+			# the club 3 uses from breaking, so a bot can hear the crack and the break, and repair.
+			if arg.size() == 3 and Wear.wears(arg[1]) and arg[2].is_valid_int():
+				var w := wear_of(id)
+				var uses := clampi(Wear.life(arg[1]) - arg[2].to_int(), 0, Wear.life(arg[1]) - 1)
+				if uses > 0:
+					w[arg[1]] = uses
+				else:
+					w.erase(arg[1])
+				_set_wear(id, w)
+				_send_wear(id)
+			return "Wear: %s" % JSON.stringify(Wear.to_wire(wear_of(id), sessions[id].character.inventory))
 		if arg.size() >= 1 and arg[0] == "thirst":
 			# "/vitals thirst" reads thirst, "/vitals thirst 30" sets it (bots, dev servers).
 			if arg.size() == 2 and arg[1].is_valid_float():
@@ -2368,7 +2461,10 @@ func give_item(id: int, item: String, qty: int, force := false) -> int:
 	var ch: Dictionary = sessions[id].character
 	if not force:
 		qty = mini(qty, PackGrid.room_for(ch.inventory, ch.get("pack", []), item))
+	var fresh := Wear.wears(item) and Inventory.count(ch.inventory, item) <= 0
 	var added := Inventory.add(ch.inventory, item, qty)
+	if added > 0 and fresh:
+		_forget_wear(id, item) # a new one is new, whatever happened to the last
 	if added > 0:
 		_relayout(ch)
 		sessions[id].inv_dirty = true
@@ -2443,6 +2539,8 @@ func take_item(id: int, item: String, qty: int) -> bool:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return false
 	var ok := Inventory.remove(sessions[id].character.inventory, item, qty)
+	if ok and Inventory.count(sessions[id].character.inventory, item) <= 0:
+		_forget_wear(id, item) # gone from the pack: its wear goes with it (Wear.forget)
 	if ok:
 		_relayout(sessions[id].character)
 		sessions[id].inv_dirty = true

@@ -18,6 +18,10 @@ extends Control
 ## - **Nothing on the bar, no bar:** a fresh traveller with bare hands and no tools sees none,
 ##   and the first club made appears in its slot with the glow.
 ##
+## - **A cracked item shows it** (Combat 4, Wear): at Wear.CRACKED_AT of its life left, its slot
+##   gets a dark split across the icon (crack_lines), and the client plays one dry crack
+##   (Sfx.crack) the moment it gets there, so a break is never a surprise. No numbers, no words.
+##
 ## Filling it: with the pack (I) open, hover a weapon or tool and press 1 to 4, or drag it onto a
 ## slot (PackWindow.hand_set_requested -> c2s_hand_set). The server's s2c_hands has the last word.
 ##
@@ -36,6 +40,9 @@ const PULSE_SECONDS := 0.3 ## the glow on a slot that just changed
 const PULSE_ALPHA := 0.32
 const MISSING_ALPHA := 0.3 ## an item on a slot you no longer carry
 const RIM := 2.0 ## px, the held slot's ember rim
+const CRACK := Color(0.09, 0.07, 0.06, 0.9) ## the split across a cracked item: soot, not a warning red
+const CRACK_EDGE := Color(0.78, 0.72, 0.62, 0.55) ## its pale lip, so it reads on a dark icon too
+const CRACK_WIDTH := 2.0
 
 const POCKET := HudStyle.PANEL
 const POCKET_HELD := HudStyle.CONTROL_HOVER
@@ -47,6 +54,7 @@ var icons: IconShelf ## null in the bot test: slots draw empty pockets, the stat
 var bar := {} ## the HandBar on screen ({} until the server tells it)
 var pack := {} ## your pack, to tell carried items from faint ones
 var pack_open := false ## the pack window is up: full strength, ready to be filled
+var wear := {} ## {item: fraction of life left} (Wear.from_wire); a missing item is new
 var pulse_slot := -1
 var _since_change := INF
 var _since_pulse := INF
@@ -65,14 +73,37 @@ static func slot_at(local: Vector2) -> int:
 	return clampi(int(floor((local.x + GAP * 0.5) / (SLOT + GAP))), 0, HandBar.SLOTS - 1)
 
 
-## What each slot shows: [{item, held, carried}] for the four slots (item "" for an empty one).
-static func looks(b: Dictionary, inv: Dictionary) -> Array:
+## What each slot shows: [{item, held, carried, cracked}] for the four slots (item "" for an
+## empty one). `cracked`: you carry it and it is near breaking (Wear.cracked).
+static func looks(b: Dictionary, inv: Dictionary, w: Dictionary = {}) -> Array:
 	var out: Array = []
 	var n := HandBar.normalize(b) if not b.is_empty() else HandBar.empty()
 	for i in HandBar.SLOTS:
 		var item := str(n.slots[i])
-		out.append({"item": item, "held": int(n.held) == i, "carried": item != "" and Inventory.count(inv, item) > 0})
+		var carried := item != "" and Inventory.count(inv, item) > 0
+		out.append({"item": item, "held": int(n.held) == i, "carried": carried,
+			"cracked": carried and Wear.cracked(float(w.get(item, 1.0)))})
 	return out
+
+
+## Items that went cracked between wear `old` and `new` (each gets one crack sound). A first
+## wear message (`old` unknown, at login) cracks nothing: logging in is not news.
+static func newly_cracked(old: Dictionary, new: Dictionary) -> Array:
+	var out: Array = []
+	for item in new:
+		if Wear.cracked(float(new[item])) and not Wear.cracked(float(old.get(item, 1.0))):
+			out.append(str(item))
+	out.sort()
+	return out
+
+
+## The split drawn over a cracked item in slot rectangle `r`: a jagged line from the top edge
+## down across the icon, the same for every slot (a mark, not decoration).
+static func crack_lines(r: Rect2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for f in [Vector2(0.62, 0.14), Vector2(0.50, 0.36), Vector2(0.58, 0.50), Vector2(0.43, 0.70), Vector2(0.48, 0.86)]:
+		pts.append(r.position + r.size * f)
+	return pts
 
 
 ## Whether the bar has anything on it to show.
@@ -146,6 +177,12 @@ func set_pack(inv: Dictionary) -> void:
 	_refresh()
 
 
+## How worn your things are (s2c_wear, Wear.from_wire).
+func set_wear(w: Dictionary) -> void:
+	wear = w
+	_refresh()
+
+
 func set_pack_open(open: bool) -> void:
 	pack_open = open
 	_refresh()
@@ -162,6 +199,7 @@ func slot_at_global(p: Vector2) -> int:
 func hide_all() -> void:
 	bar = {}
 	pack = {}
+	wear = {}
 	pulse_slot = -1
 	_since_change = INF
 	_since_pulse = INF
@@ -191,7 +229,7 @@ func _refresh() -> void:
 
 
 func _draw() -> void:
-	var shown := looks(bar, pack)
+	var shown := looks(bar, pack, wear)
 	for i in shown.size():
 		var s: Dictionary = shown[i]
 		var r := slot_rect(i)
@@ -208,3 +246,7 @@ func _draw() -> void:
 			var tex := icons.texture(str(s.item), ICON)
 			var at := r.position + (r.size - Vector2(ICON, ICON)) * 0.5
 			draw_texture_rect(tex, Rect2(at, Vector2(ICON, ICON)), false, Color(1, 1, 1, 1.0 if s.carried else MISSING_ALPHA))
+		if bool(s.cracked):
+			var crack := crack_lines(r)
+			draw_polyline(crack, CRACK_EDGE, CRACK_WIDTH + 1.5)
+			draw_polyline(crack, CRACK, CRACK_WIDTH)

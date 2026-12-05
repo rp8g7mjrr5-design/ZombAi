@@ -48,6 +48,9 @@ var gather_prompt: GatherPrompt
 var vitals_bar: VitalsBar ## health and stamina, bottom centre (protocol v7 s2c_vitals)
 var hand_bar_view: HandBarView ## the hand bar's four slots, just right of the health bar (keys 1 to 4)
 var sfx_draw: AudioStreamPlayer ## a hand bar key took something in hand or put it away (Sfx.draw)
+var sfx_crack: AudioStreamPlayer ## a tool or weapon just cracked (Sfx.crack, Combat 4)
+var sfx_snap: AudioStreamPlayer ## a tool or weapon broke (Sfx.snap, Combat 4)
+var wear: Variant = null ## {item: fraction left} (s2c_wear, Wear.from_wire); null until the first one
 var needs_icon: NeedsIcon ## hunger, left of the health bar, only when you're hungry (protocol v12 s2c_needs)
 var thirst_icon: NeedsIcon ## thirst, left of the hunger mark, only when you're thirsty (survival plan step 3)
 var sfx_drink: AudioStreamPlayer ## a drink from a lake, a river or a waterskin
@@ -191,6 +194,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.benches_changed.connect(_on_benches)
 	net.sack_changed.connect(_on_sack)
 	net.hands_changed.connect(_on_hands)
+	net.wear_changed.connect(_on_wear)
 	net.roster_changed.connect(_on_roster)
 	net.unstuck_result.connect(_on_unstuck)
 	net.wildlife_changed.connect(_on_wildlife)
@@ -1018,6 +1022,7 @@ func _on_server_disconnected() -> void:
 	vitals_bar.visible = false
 	vitals_bar.hide_all()
 	hand_bar_view.hide_all()
+	wear = null
 	needs_icon.visible = false
 	needs_icon.hide_all()
 	thirst_icon.visible = false
@@ -1323,6 +1328,8 @@ func _on_craft_result(recipe_id: String, ok: bool, text: String) -> void:
 	if str(r.crafted) != "":
 		gather_prompt.show_toast(CraftWindow.toast_text(str(r.crafted)), str(r.crafted))
 		sfx_craft.play()
+	elif str(r.get("repaired", "")) != "":
+		sfx_craft.play() # the bench window's status line says it; the knock of the bench is the answer
 
 
 ## The answer to c2s_place (a bandage put on, from H). Success is told by the sound and the
@@ -1433,6 +1440,22 @@ func _on_benches(entries: PackedFloat32Array) -> void:
 func _on_hands(slots: PackedStringArray, held: int) -> void:
 	hands = HandBar.normalize({"slots": Array(slots), "held": held})
 	hand_bar_view.show_bar(hands)
+
+
+## s2c_wear (v20, Combat 4): how worn your tools and weapons are. A thing that just got to its
+## crack (Wear.CRACKED_AT) plays one dry crack and gets its mark on the hand bar; one that broke
+## plays the snap. No words: the sound and the faint empty slot say it (a clean fight). The first
+## message after login is not news and plays nothing.
+func _on_wear(left: Dictionary, broke: String) -> void:
+	var now := Wear.from_wire(left)
+	var cracks := HandBarView.newly_cracked(wear, now) if wear is Dictionary else []
+	wear = now
+	hand_bar_view.set_wear(now)
+	craft_window.set_wear(now)
+	if broke != "" and Wear.wears(broke):
+		sfx_snap.play()
+	elif not cracks.is_empty():
+		sfx_crack.play()
 
 
 ## Keys 1 to 4: the item comes into your hand on the press (HandBar.select on our copy; the body
@@ -2105,6 +2128,14 @@ func _build_audio() -> void:
 	sfx_draw.stream = Sfx.draw()
 	sfx_draw.volume_db = -9.0
 	add_child(sfx_draw)
+	sfx_crack = AudioStreamPlayer.new()
+	sfx_crack.stream = Sfx.crack()
+	sfx_crack.volume_db = -5.0
+	add_child(sfx_crack)
+	sfx_snap = AudioStreamPlayer.new()
+	sfx_snap.stream = Sfx.snap()
+	sfx_snap.volume_db = -3.0
+	add_child(sfx_snap)
 	sfx_tick = AudioStreamPlayer.new()
 	sfx_tick.stream = Sfx.tick()
 	sfx_tick.volume_db = -10.0
