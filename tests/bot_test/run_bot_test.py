@@ -601,7 +601,7 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
         n = r["stats"].get("behaviours", {}).get("qa_night_walkers", {})
         night_rows[name] = n
         print(f"[bot-test] night {name}: seen={n.get('seen')} hunted={n.get('hunted')} heavies={n.get('heavies')} "
-              f"hits={n.get('hits')} downs={n.get('downs')} grabs={n.get('grabs')} "
+              f"hits={n.get('hits')} downs={n.get('downs')} grabs={n.get('grabs')} sprinters={n.get('sprinters')} "
               f"knockdowns={n.get('knockdowns')} refusals={n.get('refusals')} weapons={n.get('weapons')}")
     if len(night_rows) == len(procs):
         tally = blows_per_down(night_rows)

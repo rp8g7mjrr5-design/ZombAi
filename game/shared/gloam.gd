@@ -47,6 +47,18 @@ class_name Gloam
 ##   (night_round), so the client hears a wave come without a protocol change. Only for
 ##   players who are online, like every rise; ruin guards keep their own refill.
 ##
+## - **The sprinter** (Combat 5, `docs/research/combat_plan.md`). Late in the night (from
+##   SPRINTER_ROUND of the night's rounds, in a wave) some of what rises is a sprinter: fast
+##   (SPRINTER_SPEED, quicker than a walker and than your guarded walk, slower than your run),
+##   fragile (KINDS.sprinter.hp: one weapon haymaker, two bare-handed), alone or in pairs
+##   (SPRINTER_PAIR), never more than SPRINTER_NEAR about one player. It notices you from
+##   further off (SPRINTER_SIGHT) and its blow is a quick swipe: a short windup
+##   (KINDS.sprinter.windup, still longer than Guard.PARRY_WINDOW), 8 damage, a short
+##   recovery. The swipe uses the grab's state and path ("grab" on the wire, Server.hurt
+##   with the guard), so one guard and parry rule covers every blow; any heavy blow breaks
+##   its swipe (poise 0). It is the night's: at dawn every sprinter not bound to a test
+##   crumbles where it stands.
+##
 ## Players call them the Zombai (owner's name, `docs/vision.md`); the code kept "Gloam".
 ## On by default since the client draws them (2026-11-25); `--gloam=0` / AIMMO_GLOAM=0 turns
 ## rising off, and the hidden /gloam dev command raises one walker bound to its caller for the
@@ -55,7 +67,17 @@ class_name Gloam
 ## Facing like Wildlife: yaw's forward is Vector3(sin(yaw), 0, cos(yaw)). Distances are flat.
 
 ## Per kind: label, hp, body radius (Weapons.targets_hit), grab damage.
-const KINDS := {"walker": {"label": "Zombai", "hp": 30.0, "radius": 0.45, "grab_damage": 15.0}}
+## windup / start / reach / recover: its blow's telegraph, how close it starts it, how close a
+## player must still be when it closes, and the pause after. poise: the least heavy blow that
+## breaks that windup (BREAK_POISE for a walker; 0 for a sprinter, any haymaker).
+const KINDS := {
+	"walker": {"label": "Zombai", "hp": 30.0, "radius": 0.45, "grab_damage": 15.0,
+		"windup": 0.9, "start": 1.5, "reach": 2.0, "recover": 1.2, "poise": 12.0},
+	"sprinter": {"label": "Sprinter", "hp": 14.0, "radius": 0.4, "grab_damage": 8.0,
+		"windup": 0.45, "start": 1.6, "reach": 2.1, "recover": 0.7, "poise": 0.0},
+}
+## Kinds on the wire (protocol v21), by index.
+const KIND_ORDER := ["walker", "sprinter"]
 
 ## Movement, m/s. GameConfig.WALK_SPEED is 6.
 const DAY_SPEED := 1.8
@@ -126,6 +148,16 @@ const ROUND_CAP_MAX := 3 ## ... up to this many on top of PER_PLAYER_NIGHT
 ## of the clothes it died in. The first one a player puts down in a login always leaves cloth,
 ## so the first won fight teaches that fighting pays; after that CLOTH_CHANCE, and never more
 ## than CLOTH_PITY put-downs in a row without any (bad luck stays short).
+## The sprinter (Combat 5).
+const SPRINTER_SPEED := 5.0 ## m/s: past a walker (3.4) and a guarded walk (2.3), under a run (6.0)
+const SPRINTER_SIGHT := 20.0 ## it notices you from further off than a walker at night (14)
+const SPRINTER_LOSE := 30.0
+const SPRINTER_ROUND := 3 ## from this round of the night, in a wave
+const SPRINTER_CHANCE := 0.35 ## of a wave's rises near a player, when the round allows
+const SPRINTER_PAIR := 0.5 ## chance a second rises beside the first
+const SPRINTER_NEAR := 2 ## never more sprinters than this about one player
+const SPRINTER_PAIR_GAP := 2.5 ## metres between a pair as they rise
+
 const CLOTH_ITEM := "cloth"
 const CLOTH_CHANCE := 0.4
 const CLOTH_PITY := 3
@@ -234,6 +266,59 @@ static func sight(night: bool) -> float:
 	return SIGHT_NIGHT if night else SIGHT_DAY
 
 
+static func _kind(kind: String) -> Dictionary:
+	return KINDS.get(kind, KINDS.walker)
+
+
+## Seconds kind's blow winds up before it closes (the walker's grab 0.9, the sprinter's swipe 0.45).
+static func windup_seconds(kind: String) -> float:
+	return float(_kind(kind).windup)
+
+
+static func blow_start(kind: String) -> float:
+	return float(_kind(kind).start)
+
+
+static func blow_reach(kind: String) -> float:
+	return float(_kind(kind).reach)
+
+
+static func blow_recover(kind: String) -> float:
+	return float(_kind(kind).recover)
+
+
+## The least heavy blow that breaks kind's windup.
+static func poise(kind: String) -> float:
+	return float(_kind(kind).poise)
+
+
+## How fast walker `w` closes on a player or a noise.
+static func speed_of(w: Dictionary, night: bool) -> float:
+	return SPRINTER_SPEED if str(w.kind) == "sprinter" else speed(night)
+
+
+## How far off walker `w` notices someone.
+static func sight_of(w: Dictionary, night: bool) -> float:
+	return SPRINTER_SIGHT if str(w.kind) == "sprinter" else sight(night)
+
+
+static func lose_of(w: Dictionary) -> float:
+	return SPRINTER_LOSE if str(w.kind) == "sprinter" else LOSE_RADIUS
+
+
+static func kind_index(kind: String) -> int:
+	return maxi(KIND_ORDER.find(kind), 0)
+
+
+## Sprinters within CRUMBLE_RADIUS of `pos`.
+static func sprinters_near(state: Dictionary, pos: Vector3) -> int:
+	var n := 0
+	for w in state.walkers:
+		if str(w.kind) == "sprinter" and _flat(w.pos).distance_to(_flat(pos)) <= CRUMBLE_RADIUS:
+			n += 1
+	return n
+
+
 static func count(state: Dictionary) -> int:
 	return state.walkers.size()
 
@@ -282,8 +367,8 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 	var out := {"grabs": [], "missed": [], "crumbled": []}
 	var keep: Array = []
 	for w in state.walkers:
-		if _crumbles(w, players, now):
-			out.crumbled.append(int(w.id))
+		if _crumbles(w, players, now) or (not night and str(w.kind) == "sprinter" and int(w.bound) < 0):
+			out.crumbled.append(int(w.id)) # (a sprinter is the night's: gone at dawn)
 			continue
 		keep.append(w)
 		_think(w, players, now, night, out)
@@ -339,8 +424,8 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 					w.yaw = _yaw_to(w.pos, prey.pos)
 				return
 			w.state = "recover"
-			w.until = now + GRAB_RECOVER
-			if not prey.is_empty() and _flat(w.pos).distance_to(_flat(prey.pos)) <= GRAB_REACH:
+			w.until = now + blow_recover(str(w.kind))
+			if not prey.is_empty() and _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_reach(str(w.kind)):
 				w.grabs = int(w.grabs) + 1
 				out.grabs.append({"walker": int(w.id), "player": int(prey.id), "damage": grab_damage(str(w.kind))})
 			else:
@@ -351,21 +436,21 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 		var prey := _player(cands, int(w.prey))
 		if not prey.is_empty() and int(w.bound) < 0 and ashore(prey):
 			prey = {} # they came to somewhere quiet (a knock-down): it lost them
-		if prey.is_empty() or _flat(w.pos).distance_to(_flat(prey.pos)) > LOSE_RADIUS:
+		if prey.is_empty() or _flat(w.pos).distance_to(_flat(prey.pos)) > lose_of(w):
 			w.state = "drawn" if not prey.is_empty() else "wander"
 			w.target = prey.pos if not prey.is_empty() else w.home
 			w.prey = -1
 		else:
 			w.target = prey.pos
-			if _flat(w.pos).distance_to(_flat(prey.pos)) <= GRAB_START:
+			if _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_start(str(w.kind)):
 				w.state = "grab"
-				w.grab_at = now + GRAB_WINDUP
+				w.grab_at = now + windup_seconds(str(w.kind))
 				w.yaw = _yaw_to(w.pos, prey.pos)
 			return
 	# Not hunting: anyone close enough to see? (Not someone in their first minute ashore,
 	# unless this is a bound test walker.)
 	var noticed := cands if int(w.bound) >= 0 else cands.filter(func(p): return not ashore(p))
-	var seen := _nearest(w.pos, noticed, INF if int(w.bound) >= 0 else sight(night))
+	var seen := _nearest(w.pos, noticed, INF if int(w.bound) >= 0 else sight_of(w, night))
 	if not seen.is_empty():
 		w.state = "hunt"
 		w.prey = int(seen.id)
@@ -403,11 +488,11 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool) -> void:
 	var v := 0.0
 	match st:
 		"hunt", "drawn":
-			v = speed(night)
+			v = speed_of(w, night)
 		"wander", "wary":
 			v = WANDER_SPEED
 	var to := _flat(w.target) - _flat(w.pos)
-	var stop := GRAB_START * 0.8 if st == "hunt" else 0.3
+	var stop := blow_start(str(w.kind)) * 0.8 if st == "hunt" else 0.3
 	if to.length() <= stop:
 		v = 0.0
 	var dir := to.normalized() if to.length() > 0.01 else Vector2.ZERO
@@ -483,7 +568,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
 	var winding := str(w.state) == "grab" and now < float(w.grab_at)
-	if stagger and winding and damage < BREAK_POISE:
+	if stagger and winding and damage < poise(str(w.kind)):
 		pass # bare hands: it shrugs the haymaker off and the grab still closes
 	elif stagger:
 		broke = winding
@@ -574,7 +659,17 @@ static func rise_near_players(state: Dictionary, players: Array, now: float, nig
 		var spot := rise_spot(p.pos, players, rng)
 		if spot == Vector3.INF:
 			continue
-		risen.append(int(rise(state, spot, now).id))
+		var kind := "walker"
+		if wave and n >= SPRINTER_ROUND and sprinters_near(state, p.pos) < SPRINTER_NEAR and rng.randf() < SPRINTER_CHANCE:
+			kind = "sprinter"
+		risen.append(int(rise(state, spot, now, -1, kind).id))
+		if kind == "sprinter" and rng.randf() < SPRINTER_PAIR and sprinters_near(state, p.pos) < SPRINTER_NEAR \
+				and count(state) < MAX_WALKERS and count_near(state, p.pos) < cap_near(p, players, night) + bonus:
+			var a := rng.randf() * TAU
+			var x := spot.x + cos(a) * SPRINTER_PAIR_GAP
+			var z := spot.z + sin(a) * SPRINTER_PAIR_GAP
+			if may_rise_at(x, z, players, WorldGen.spawn_point()):
+				risen.append(int(rise(state, Vector3(x, 0.0, z), now, -1, "sprinter").id)) # a pair
 	# Forget players who left.
 	for key in state.rise_at.keys():
 		var here := false
@@ -678,19 +773,22 @@ static func rise_spot(pos: Vector3, players: Array, rng: RandomNumberGenerator) 
 		var r := rng.randf_range(RISE_MIN, RISE_MAX)
 		var x := pos.x + cos(a) * r
 		var z := pos.z + sin(a) * r
-		if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or near_landing(x, z, players):
-			continue
-		if not good_ground(x, z):
-			continue
-		var too_close := false
-		for p in players:
-			if Vector2(x - p.pos.x, z - p.pos.z).length() < RISE_MIN:
-				too_close = true
-				break
-		if too_close:
-			continue
-		return Vector3(x, Terrain.height(x, z), z)
+		if may_rise_at(x, z, players, sp):
+			return Vector3(x, Terrain.height(x, z), z)
 	return Vector3.INF
+
+
+## Whether something may rise at (x, z): outside the spawn's SAFE_RADIUS (`sp` is
+## WorldGen.spawn_point()), off anyone's landing, on good ground and RISE_MIN from every player.
+static func may_rise_at(x: float, z: float, players: Array, sp: Vector3) -> bool:
+	if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or near_landing(x, z, players):
+		return false
+	if not good_ground(x, z):
+		return false
+	for p in players:
+		if Vector2(x - p.pos.x, z - p.pos.z).length() < RISE_MIN:
+			return false
+	return true
 
 
 ## Dry land inside the world: where a walker can stand (steep ground is fine, they climb).
@@ -701,31 +799,32 @@ static func good_ground(x: float, z: float) -> bool:
 	return Terrain.height(x, z) >= Terrain.water_level() + 0.3
 
 
-## The hidden /gloam dev command: a walker bound to player `id` rises SUMMON_DISTANCE in
-## front of `pos` along `yaw`. Returns it.
-static func summon(state: Dictionary, id: int, pos: Vector3, yaw: float, now: float) -> Dictionary:
+## The hidden /gloam dev command: a walker (or `kind`, "/gloam sprinter") bound to player `id`
+## rises SUMMON_DISTANCE in front of `pos` along `yaw`. Returns it.
+static func summon(state: Dictionary, id: int, pos: Vector3, yaw: float, now: float, kind: String = "walker") -> Dictionary:
 	var at := Vector3(pos.x + sin(yaw) * SUMMON_DISTANCE, 0.0, pos.z + cos(yaw) * SUMMON_DISTANCE)
-	var w := rise(state, at, now, id)
+	var w := rise(state, at, now, id, kind if KINDS.has(kind) else "walker")
 	w.yaw = _yaw_to(w.pos, pos)
 	return w
 
 
-## --- On the wire (protocol v10) ---
+## --- On the wire (protocol v10; the kind since v21) ---
 
-## Values per walker in to_wire / s2c_gloam: [id, x, z, yaw, state_index, windup_left].
-const WIRE_STRIDE := 6
+## Values per walker in to_wire / s2c_gloam: [id, x, z, yaw, state_index, windup_left, kind_index].
+const WIRE_STRIDE := 7
 
 
 ## Every walker within `radius` of `pos` (flat distance), in id order, as s2c_gloam carries
-## them: [id, x, z, yaw, STATES index, windup_left]. windup_left is the seconds until a raised
-## grab closes (state "grab"), else 0, so the client can draw the telegraph in time.
+## them: [id, x, z, yaw, STATES index, windup_left, KIND_ORDER index]. windup_left is the
+## seconds until a raised grab or swipe closes (state "grab"), else 0, so the client can draw
+## the telegraph in time.
 static func to_wire_near(state: Dictionary, pos: Vector3, radius: float, now: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var here := _flat(pos)
 	for w in state.walkers:
 		if float(w.hp) > 0.0 and _flat(w.pos).distance_to(here) <= radius:
 			out.append_array(PackedFloat32Array([float(w.id), w.pos.x, w.pos.z, float(w.yaw),
-				float(STATES.find(str(w.state))), windup_left(w, now)]))
+				float(STATES.find(str(w.state))), windup_left(w, now), float(kind_index(str(w.kind)))]))
 	return out
 
 
@@ -736,14 +835,16 @@ static func windup_left(w: Dictionary, now: float) -> float:
 	return maxf(0.0, float(w.get("grab_at", now)) - now)
 
 
-## to_wire's flat array back into [{id, x, z, yaw, state, windup_left}] (client and bots).
+## to_wire's flat array back into [{id, x, z, yaw, state, windup_left, kind}] (client and bots).
 static func from_wire(entries: PackedFloat32Array) -> Array:
 	var out: Array = []
 	var i := 0
 	while i + WIRE_STRIDE <= entries.size():
 		var si := int(entries[i + 4])
+		var ki := int(entries[i + 6])
 		out.append({"id": int(entries[i]), "x": entries[i + 1], "z": entries[i + 2], "yaw": entries[i + 3],
-			"state": STATES[si] if si >= 0 and si < STATES.size() else "wander", "windup_left": entries[i + 5]})
+			"state": STATES[si] if si >= 0 and si < STATES.size() else "wander", "windup_left": entries[i + 5],
+			"kind": KIND_ORDER[ki] if ki >= 0 and ki < KIND_ORDER.size() else "walker"})
 		i += WIRE_STRIDE
 	return out
 

@@ -241,9 +241,10 @@ func s2c_campfires(entries: PackedFloat32Array) -> void:
 
 # --- protocol v10: the Gloam walkers (Basics 2, zombie survival) ---
 
-## The walkers within GameConfig.VIEW_RANGE of you, about 5 times a second, as 6 values per
-## walker (Gloam.to_wire_near): [id, x, z, yaw, state_index, windup_left] (int() the id and
-## the state; names in Gloam.STATES; y from Terrain.height). State "grab" is the arms-up
+## The walkers within GameConfig.VIEW_RANGE of you, about 5 times a second, as 7 values per
+## walker (Gloam.to_wire_near): [id, x, z, yaw, state_index, windup_left, kind_index] (int()
+## the id, the state and the kind; names in Gloam.STATES and Gloam.KIND_ORDER, the kind since
+## v21: "walker" or "sprinter"; y from Terrain.height). State "grab" is the arms-up
 ## telegraph and windup_left the seconds until it closes on whoever is still in reach: show
 ## it, it is the player's cue to step back or land a heavy blow. Unreliable like
 ## s2c_wildlife; an empty list means the last walker just left your view (sent a few times).

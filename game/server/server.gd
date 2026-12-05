@@ -668,6 +668,9 @@ func _tick_gloam(now: float) -> Dictionary:
 	if gloam_on:
 		_say_round(rounds)
 	var risen: Array = Gloam.rise_near_players(gloam, players, now, night, rounds) if gloam_on else []
+	for wid in risen:
+		if _walker_kind(int(wid)) == "sprinter":
+			print("[gloam] a sprinter rose (walker %d)" % int(wid))
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
 	for g in r.grabs:
@@ -691,7 +694,8 @@ func _tick_gloam(now: float) -> Dictionary:
 			s.blocked_grabs = int(s.get("blocked_grabs", 0)) + 1
 			if not bool(hit.get("knocked_down", false)):
 				_send_block(pid, float(hit.blocked)) # the thud on the guard, for everyone in view
-		print("[gloam] walker %d grabbed %s for %d%s%s" % [int(g.walker), s.character.name, roundi(float(hit.get("taken", 0.0))),
+		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), "swiped" if _walker_kind(int(g.walker)) == "sprinter" else "grabbed",
+			s.character.name, roundi(float(hit.get("taken", 0.0))),
 			" through a block" if float(hit.get("blocked", 0.0)) > 0.0 else "",
 			" and knocked them down" if bool(hit.get("knocked_down", false)) else ""])
 	return r
@@ -2244,6 +2248,12 @@ func _send_block(id: int, blocked: float, reason: String = "") -> void:
 
 ## Where walker `walker_id` stands (for which way its grab comes from), or far off if it is
 ## gone (a grab from a walker that crumbled this tick then counts as not in front).
+## Walker `walker_id`'s kind (Gloam.KINDS), or "" when it is gone.
+func _walker_kind(walker_id: int) -> String:
+	var w := Gloam.get_by_id(gloam, walker_id)
+	return "" if w.is_empty() else str(w.kind)
+
+
 func gloam_walker_pos(walker_id: int) -> Vector3:
 	for w in gloam.get("walkers", []):
 		if int(w.id) == walker_id:
@@ -2385,9 +2395,11 @@ func gloam_command(id: int, arg: String) -> String:
 		if left > 0.0:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
-	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds())
+	var kind := "sprinter" if arg.strip_edges().to_lower() == "sprinter" else "walker"
+	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind)
 	s.gloam_summoned = int(w.id)
-	return "A Zombai rises %d m in front of you (walker %d)." % [roundi(Gloam.SUMMON_DISTANCE), int(w.id)]
+	return "A %s rises %d m in front of you (walker %d)." % ["sprinter" if kind == "sprinter" else "Zombai",
+		roundi(Gloam.SUMMON_DISTANCE), int(w.id)]
 
 
 ## The hidden dev commands /hurt N (1 to 1000 damage, default 10) and /vitals. Returns the
