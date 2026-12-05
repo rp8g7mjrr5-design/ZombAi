@@ -1,0 +1,1 @@
+- The dead have a new shape waiting in the dark: a lean, long-armed Zombai that stands hunched and ready, a head taller than a walker. You'll know it at the treeline before it moves. (It joins the night once its fight is ready.)
