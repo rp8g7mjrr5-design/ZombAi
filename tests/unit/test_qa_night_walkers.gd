@@ -63,7 +63,7 @@ func _free_fakes() -> void:
 func _wire(walkers: Array) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	for w in walkers:
-		out.append_array(PackedFloat32Array([w[0], w[1], w[2], 0.0, 2.0, 0.0])) # state "hunt"
+		out.append_array(PackedFloat32Array([w[0], w[1], w[2], 0.0, 2.0, 0.0, 0.0])) # state "hunt", a walker
 	return out
 
 

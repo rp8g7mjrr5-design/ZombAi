@@ -55,6 +55,7 @@ var _let_since := -1.0
 var _downed_at := {} ## walker id -> bot.elapsed when our blow put it down
 
 var seen := {} ## walker ids seen on the wire
+var sprinters := {} ## of those, the sprinters (Combat 5: late waves, protocol v21's kind)
 var hunted := 0 ## walkers we went for
 var heavies := 0
 var calls := 0
@@ -223,6 +224,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 	for w in _walkers:
 		var id := int(w.id)
 		seen[id] = true
+		if str(w.kind) == "sprinter":
+			sprinters[id] = true
 		if not (is_finite(float(w.x)) and is_finite(float(w.z))):
 			fail("walker %d has a non-finite position on the wire" % id)
 		if int(Gloam.STATES.find(str(w.state))) < 0:
@@ -280,6 +283,7 @@ func on_finish() -> void:
 	if not active:
 		return
 	stat("seen", seen.size())
+	stat("sprinters", sprinters.size())
 	stat("hunted", hunted)
 	stat("heavies", heavies)
 	stat("calls", calls)

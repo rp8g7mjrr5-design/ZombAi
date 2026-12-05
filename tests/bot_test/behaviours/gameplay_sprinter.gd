@@ -1,0 +1,254 @@
+extends "res://tests/bot_test/bot_behaviour.gd"
+## Bot behaviour (gameplay, Combat 5): the sprinter. One bot per run (the one named *_8, in
+## long runs only), once, after the reconnect, when the other checks on this bot are finished
+## with this login and between two of gameplay_gather_v3's gathers, borrows itself (bot meta
+## "wildlife_stalking"), stands still and:
+##   1. "/gloam sprinter": a sprinter bound to us rises 7 m in front ("A sprinter rises ...");
+##   2. sees it on the wire as a sprinter (s2c_gloam's kind, protocol v21) and watches it
+##      close: from its first sighting to its swipe going up it covers the ground faster than
+##      a walker ever walks (Gloam.NIGHT_SPEED);
+##   3. its swipe's windup shows (state "grab" with no more than its own short windup left),
+##      then s2c_vitals drops by one swipe (Gloam.grab_damage("sprinter"), 8) within
+##      SWIPE_WITHIN seconds of it rising;
+##   4. puts it down with bare-handed haymakers, asking "/gloam status" after each, until the
+##      answer is "Your walker N is down." within MAX_SWINGS (it is fragile: two should do).
+## A login too short to finish is counted, not failed.
+
+const MY_SUFFIX := "_8"
+const LONG_RUN := 120.0
+const LOGIN_SETTLE := 10.0
+const QUIET_BEFORE := 30.0 ## no fight this close to the end of the run
+const ANSWER_TIMEOUT := 4.0
+const SWIPE_WITHIN := 6.0 ## 7 m at 5 m/s, plus its short windup, plus slack
+const MAX_SWINGS := 6
+const SWING_TIMEOUT := 3.0
+
+enum Step { WAIT, SUMMON, SWIPE, FIGHT, STATUS, DONE }
+
+var _me := false
+var _step := Step.WAIT
+var _next_at := 0.0
+var _sent_at := -1.0
+var _walker := -1
+var _face := 0.0
+var _hp := -1
+var _summoned_at := 0.0
+var _first_seen_at := -1.0
+var _first_dist := -1.0
+var _windup_at := -1.0
+var _swinging := false
+var _swing_sent_at := 0.0
+var summoned := 0
+var swipes := 0
+var swings := 0
+var downs := 0
+var skipped := 0
+var kind_seen := "" ## the kind s2c_gloam gave our walker
+var windup_seen := false
+var closing_speed := 0.0 ## m/s from first sighting to the swipe going up
+
+
+func setup(net: Node) -> void:
+	net.system_message.connect(_on_system)
+	net.vitals_changed.connect(_on_vitals)
+	net.swing_landed.connect(_on_landed)
+	net.attack_refused.connect(_on_refused)
+	net.gloam_changed.connect(_on_gloam)
+
+
+func on_login(reconnect: bool, _character: Dictionary) -> void:
+	_me = str(bot.bot_name).ends_with(MY_SUFFIX) and float(bot.duration) >= LONG_RUN
+	_hp = -1
+	if _step != Step.WAIT and _step != Step.DONE:
+		skipped += 1 # logged out mid-fight: the sprinter crumbled with us
+		_release(Step.DONE)
+	if not reconnect:
+		_step = Step.WAIT if _me else Step.DONE
+	elif _me and _step == Step.WAIT:
+		_step = Step.SUMMON
+		_sent_at = -1.0
+		_next_at = bot.elapsed + LOGIN_SETTLE
+
+
+func _behaviour(behaviour_name: String) -> Object:
+	for b in bot.behaviours:
+		if b.name == behaviour_name:
+			return b
+	return null
+
+
+## The other checks on this bot are done with this login, so a swipe can't upset them.
+func _others_done() -> bool:
+	var v = _behaviour("gameplay_vitals")
+	if v != null and int(v._step) != int(v.Step.DONE):
+		return false
+	var f = _behaviour("gameplay_first_swing")
+	if f != null and int(f._step) != int(f.Step.LANDED) and int(f._step) != int(f.Step.WAIT):
+		return false
+	var g = _behaviour("gameplay_gather_v3")
+	return g == null or g.ready_to_lend()
+
+
+func _release(next: Step) -> void:
+	_step = next
+	_sent_at = -1.0
+	_swinging = false
+	bot.set_meta("wildlife_stalking", false)
+
+
+func on_play(_delta: float) -> void:
+	if _step == Step.WAIT or _step == Step.DONE:
+		return
+	if _step != Step.SUMMON or _sent_at >= 0.0:
+		bot.move = Vector2.ZERO
+		bot.yaw = _face
+	match _step:
+		Step.SUMMON:
+			if bot.elapsed < _next_at:
+				return
+			if _sent_at < 0.0:
+				if float(bot.duration) - bot.elapsed < QUIET_BEFORE:
+					skipped += 1
+					_release(Step.DONE)
+					return
+				if bot.get_meta("wildlife_stalking", false) or not _others_done() or _hp < 0:
+					_next_at = bot.elapsed + 0.5
+					return
+				bot.set_meta("wildlife_stalking", true)
+				bot.move = Vector2.ZERO
+				_face = bot.yaw
+				_send("/gloam sprinter")
+			elif _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
+				fail("no answer to /gloam sprinter")
+				_release(Step.DONE)
+		Step.SWIPE:
+			if bot.elapsed - _summoned_at > SWIPE_WITHIN:
+				fail("sprinter %d never swiped us in %.0f s" % [_walker, SWIPE_WITHIN])
+				_step = Step.FIGHT
+				_next_at = bot.elapsed
+		Step.FIGHT:
+			if _swinging:
+				if bot.elapsed - _swing_sent_at > SWING_TIMEOUT:
+					fail("a haymaker at sprinter %d never landed" % _walker)
+					_release(Step.DONE)
+				return
+			if bot.elapsed < _next_at:
+				return
+			_swinging = true
+			_swing_sent_at = bot.elapsed
+			bot.send_play("c2s_attack", ["heavy", _face])
+		Step.STATUS:
+			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
+				fail("no answer to /gloam status")
+				_release(Step.DONE)
+
+
+func _send(line: String) -> void:
+	_sent_at = bot.elapsed + 30.0 # until it actually goes out of the queue
+	bot.send_command(line, func(): _sent_at = bot.elapsed)
+
+
+func _on_system(text: String) -> void:
+	if _sent_at < 0.0 or _sent_at > bot.elapsed:
+		return
+	if _step == Step.SUMMON:
+		if not text.begins_with("A sprinter rises"):
+			return
+		var at := text.rfind("walker ")
+		_walker = int(text.substr(at + 7).trim_suffix(")."))
+		summoned += 1
+		_summoned_at = bot.elapsed
+		_sent_at = -1.0
+		_step = Step.SWIPE
+	elif _step == Step.STATUS:
+		if text == "Your walker %d is down." % _walker:
+			downs += 1
+			_release(Step.DONE)
+		elif text.begins_with("Sprinter %d:" % _walker):
+			_sent_at = -1.0
+			if swings >= MAX_SWINGS:
+				fail("sprinter %d still standing after %d haymakers: %s" % [_walker, swings, text])
+				_release(Step.DONE)
+				return
+			_step = Step.FIGHT
+			_next_at = maxf(_next_at, bot.elapsed + 0.1)
+		elif text.begins_with("No walker") or text.begins_with("Zombai"):
+			fail("sprinter %d: unexpected status %s" % [_walker, text])
+			_release(Step.DONE)
+
+
+func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
+	if _step == Step.SWIPE and _hp >= 0 and hp < _hp:
+		var drop := _hp - hp
+		if absf(float(drop) - Gloam.grab_damage("sprinter")) > 1.0:
+			fail("a swipe took %d health, not %d" % [drop, roundi(Gloam.grab_damage("sprinter"))])
+		swipes += 1
+		_step = Step.FIGHT
+		_next_at = bot.elapsed + 0.1
+	elif (_step == Step.FIGHT or _step == Step.STATUS) and _hp >= 0 and hp < _hp:
+		swipes += 1
+	_hp = hp
+
+
+func _on_landed(peer: int, kind: String, _ids: Array) -> void:
+	if peer != bot.my_id or not _swinging or kind != "heavy":
+		return
+	_swinging = false
+	swings += 1
+	_step = Step.STATUS
+	# Ask once the swing has recovered, so the next press isn't refused "busy".
+	_next_at = _swing_sent_at + Weapons.swing_seconds(Weapons.FISTS, "heavy") + 0.1
+	_send("/gloam status")
+
+
+func _on_refused(kind: String, reason: String) -> void:
+	if not _swinging:
+		return
+	_swinging = false
+	if reason in ["busy", "tired", "winded", "gathering"]:
+		_next_at = bot.elapsed + 0.5
+	else:
+		fail("%s swing at sprinter %d refused %s" % [kind, _walker, reason])
+		_release(Step.DONE)
+
+
+func _on_gloam(entries: PackedFloat32Array) -> void:
+	if _walker < 0 or (_step == Step.DONE and downs > 0):
+		return
+	for w in Gloam.from_wire(entries):
+		if int(w.id) != _walker:
+			continue
+		kind_seen = str(w.kind)
+		var d := Vector2(float(w.x) - bot.my_pos.x, float(w.z) - bot.my_pos.z).length()
+		if _first_seen_at < 0.0:
+			_first_seen_at = bot.elapsed
+			_first_dist = d
+		if str(w.state) == "grab" and float(w.windup_left) > 0.0 and _windup_at < 0.0:
+			windup_seen = true
+			_windup_at = bot.elapsed
+			if float(w.windup_left) > Gloam.windup_seconds("sprinter") + 0.05:
+				fail("sprinter %d's swipe showed %.2f s to go, longer than its windup" % [_walker, float(w.windup_left)])
+			var took := _windup_at - _first_seen_at
+			if took > 0.2:
+				closing_speed = (_first_dist - Gloam.blow_start("sprinter")) / took
+
+
+func on_finish() -> void:
+	stat("summoned", summoned)
+	stat("kind_seen", kind_seen)
+	stat("windup_seen", windup_seen)
+	stat("closing_speed", snappedf(closing_speed, 0.01))
+	stat("swipes", swipes)
+	stat("swings", swings)
+	stat("downs", downs)
+	stat("skipped", skipped)
+	if summoned == 0 or skipped > 0:
+		return
+	if kind_seen != "sprinter":
+		fail("our sprinter came over the wire as %s" % (kind_seen if kind_seen != "" else "nothing"))
+	if swipes > 0 and not windup_seen:
+		fail("sprinter %d swiped without its windup ever showing" % _walker)
+	if windup_seen and closing_speed > 0.0 and closing_speed <= Gloam.NIGHT_SPEED:
+		fail("sprinter %d closed at %.1f m/s, no faster than a walker" % [_walker, closing_speed])
+	if downs == 0:
+		fail("summoned a sprinter and never put it down")
