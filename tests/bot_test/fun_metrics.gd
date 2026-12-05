@@ -22,6 +22,8 @@ extends RefCounted
 ##                    down (the hunt's first drop arriving as s2c_gather_result). Each of the
 ##                    first three is the game answering a press, so it is feedback too; a
 ##                    kill's drops are rewards like a gather's haul.
+##   swings_refused_why, swing_probes  why each refused press was refused ({reason: n}), and
+##                    the refusals a behaviour asked for on purpose (not in swings_refused)
 ##
 ## Where the numbers come from (protocol v3): a press of E, a cancel and a Craft press
 ## (bot.play_sent) are actions like a slash command; s2c_gather_begin/end for us and a failed
@@ -53,6 +55,8 @@ var loops := 0
 var feedback_events := 0
 var swings := 0
 var swings_refused := 0
+var swings_refused_why := {} ## reason -> count, for swings_refused
+var swing_probes := 0
 var swings_hit := 0
 var kills := 0
 ## Text lines still expected after an RPC already counted them: [kind, at, count] (see echo()).
@@ -140,10 +144,18 @@ func swing(t: float) -> void:
 	feedback(t)
 
 
-## Our swing was refused (s2c_attack_refused): a refusal is still an answer.
-func swing_refused(t: float) -> void:
+## Our swing was refused (s2c_attack_refused): a refusal is still an answer. `reason` is the
+## server's ("busy", "tired", "gathering"...), counted in swings_refused_why. A `probe` is a
+## press a behaviour sent to be refused (gameplay_first_swing's light mid-haymaker): counted in
+## swing_probes, not swings_refused, so the refused count is presses a player would feel.
+func swing_refused(t: float, reason: String = "", probe: bool = false) -> void:
 	if _playing:
-		swings_refused += 1
+		if probe:
+			swing_probes += 1
+		else:
+			swings_refused += 1
+			var why := reason if reason != "" else "unknown"
+			swings_refused_why[why] = int(swings_refused_why.get(why, 0)) + 1
 	feedback(t)
 
 
@@ -219,6 +231,8 @@ func result() -> Dictionary:
 		"gather_s": snappedf(_gather_time, 0.01),
 		"swings": swings,
 		"swings_refused": swings_refused,
+		"swings_refused_why": swings_refused_why.duplicate(),
+		"swing_probes": swing_probes,
 		"swings_hit": swings_hit,
 		"kills": kills,
 	}

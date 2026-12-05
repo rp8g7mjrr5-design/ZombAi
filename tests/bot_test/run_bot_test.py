@@ -58,10 +58,13 @@ play on undisturbed (nobody inside is kicked, nobody sees a ninth player). Skip 
 Long runs also run the night phase (basics 2, zombie survival): a fourth server boots with
 `--gloam=1` and a `--clock-offset` that puts it just inside round 3's wave (night rounds; a
 little before midnight), the way the live world runs after dark, and four bots (behaviour qa_night_walkers) walk out of Spawn Meadow to their own posts,
-call walkers in with loud swings and fight the ones that rise on their own bare-handed. Every
-bot must see walkers rise near it; together they must be grabbed and put walkers down (the
-server log says both), with no error line, a knock-down just sends a bot back out. Skip it
-with --no-night.
+call walkers in with loud swings and fight the ones that rise on their own. The first bot is
+armed (seed_armed.gd saves it with a wooden club in hand, NIGHT_ARMED) and the rest fight
+bare-handed. Every bot must see walkers rise near it; together they must be grabbed and put
+walkers down (the server log says both), with no error line, a knock-down just sends a bot back
+out. The armed bot must swing its club, and when the club and bare hands both put a walker down,
+the club must have needed fewer blows a walker (qa "armed nights": the weapon you made really
+matters). Skip it with --no-night.
 
 Long runs also run the island phase (basics 3, a generated map): the official world is a 3 km
 island (AIMMO_WORLD=1126:2:3000) and from the 3 December wipe new islands are generator v3, so
@@ -133,6 +136,7 @@ ISLAND_LOGIN_MAX = 8.0
 # rounds; a unit test checks): just after round 3's wave starts, so the whole phase is a wave.
 NIGHT_BOTS = 4
 NIGHT_PLAY = 60.0
+NIGHT_ARMED = "wooden_club"  # the first night bot's weapon (seed_armed.gd); the rest are bare-handed
 WORLD_EPOCH_UNIX = 1795154400.0
 DAY_SECONDS = 2400.0
 START_FRACTION = 0.25
@@ -249,6 +253,55 @@ def seed_veteran(env: dict, work: Path, name: str):
         return -1, [f"tool gate: could not seed the veteran:\n{text}"]
     print("[bot-test] " + next(l for l in text.splitlines() if l.startswith("seed: ")))
     return int(m.group(1)), scan_log(log, "seed_veteran")
+
+
+def seed_armed(env: dict, work: Path, name: str, weapon: str) -> list:
+    """Saves the night phase's armed bot (one `weapon`, held) before the night server starts."""
+    log = work / f"seed_armed_{name}.log"
+    r = subprocess.run([GODOT, "--headless", "--path", str(GAME), "-s", "tests/bot_test/seed_armed.gd", "--",
+                        f"--name={name}", f"--password=pw-{name}", f"--weapon={weapon}"],
+                       stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env, timeout=120)
+    text = log.read_text(errors="replace")
+    seeded = [l for l in text.splitlines() if l.startswith("seed: armed")]
+    if r.returncode != 0 or not seeded:
+        return [f"could not seed the armed bot:\n{text}"]
+    print("[bot-test] " + seeded[0])
+    return scan_log(log, "seed_armed")
+
+
+def blows_per_down(night_rows: dict) -> dict:
+    """{weapon: {swings, blows, downs, solo_blows, solo_downs, per_down}} over every night bot's
+    `weapons` stat.
+
+    per_down is blows that struck a walker per walker put down (None with no downs). The bots
+    crowd the same walkers, so a down often shares blows with a friend; the harder weapon still
+    finishes far more of the walkers it strikes (a club's haymaker is 25 of a walker's 30, bare
+    hands' 9), so over a night the gap is wide: about 1 blow a down for the club against 8 to 10
+    bare-handed in local runs. solo_* (walkers nobody else struck) are reported, not checked:
+    few downs are solo, and a bot that logged in mid-fight missed the earlier blows."""
+    keys = ("swings", "blows", "downs", "solo_blows", "solo_downs")
+    out = {}
+    for n in night_rows.values():
+        for weapon, w in (n.get("weapons") or {}).items():
+            t = out.setdefault(weapon, dict.fromkeys(keys, 0))
+            for k in keys:
+                t[k] += int(w.get(k, 0))
+    for t in out.values():
+        t["per_down"] = round(t["blows"] / t["downs"], 2) if t["downs"] else None
+    return out
+
+
+def armed_night_problems(night_rows: dict, armed: str) -> list:
+    """The club must have been swung, and must need fewer blows a walker than bare hands when
+    both put one down (a run where either didn't is reported, not failed: who meets a walker
+    in 60 s is luck)."""
+    tally = blows_per_down(night_rows)
+    if tally.get(armed, {}).get("swings", 0) == 0:
+        return [f"nobody swung the {armed} the armed bot carried"]
+    club, bare = tally[armed].get("per_down"), tally.get("fists", {}).get("per_down")
+    if club is not None and bare is not None and club >= bare:
+        return [f"the {armed} needed {club} blows a walker, bare hands {bare}: the weapon didn't matter"]
+    return []
 
 
 def gate_log_problems(text: str) -> list:
@@ -510,6 +563,10 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
     env = dict(base_env)
     env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(night / "data")})
     log = night / "server.log"
+    armed_name = f"bot{run_tag}_night1"
+    seeded = seed_armed(env, night, armed_name, NIGHT_ARMED)
+    if seeded:
+        return [f"night: {p}" for p in seeded]
     offset = night_clock_offset(time.time())
     server = start_server(env, log, "--dev-commands=0", "--gloam=1", f"--clock-offset={offset:.0f}")
     if server is None:
@@ -518,7 +575,9 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
     for i in range(NIGHT_BOTS):
         name = f"bot{run_tag}_night{i + 1}"
         result, blog = night / f"{name}.json", night / f"{name}.log"
-        cmd = bot_cmd(name, port, transport, NIGHT_PLAY, result, "--only-behaviour=qa_night_walkers", "--night-walkers")
+        armed = [f"--armed={NIGHT_ARMED}"] if name == armed_name else []
+        cmd = bot_cmd(name, port, transport, NIGHT_PLAY, result, "--only-behaviour=qa_night_walkers", "--night-walkers",
+                      *armed)
         procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
         time.sleep(0.3)
     problems = []
@@ -530,6 +589,7 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
             problems.append(f"{name}: hung and was killed")
     problems += stop_server(server, log, stop_file, "night server")
     problems += night_log_problems(log.read_text(errors="replace"))
+    night_rows = {}
     for name, _, result, blog in procs:
         problems += scan_log(blog, name)
         try:
@@ -539,9 +599,17 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
             continue
         problems += [f"{name}: {f}" for f in r["failures"]]
         n = r["stats"].get("behaviours", {}).get("qa_night_walkers", {})
+        night_rows[name] = n
         print(f"[bot-test] night {name}: seen={n.get('seen')} hunted={n.get('hunted')} heavies={n.get('heavies')} "
               f"hits={n.get('hits')} downs={n.get('downs')} grabs={n.get('grabs')} "
-              f"knockdowns={n.get('knockdowns')} refusals={n.get('refusals')}")
+              f"knockdowns={n.get('knockdowns')} refusals={n.get('refusals')} weapons={n.get('weapons')}")
+    if len(night_rows) == len(procs):
+        tally = blows_per_down(night_rows)
+        print("[bot-test] night blows a walker: " + ", ".join(
+            f"{w} {t['per_down'] if t['per_down'] is not None else '-'} ({t['blows']} blows, {t['downs']} down; "
+            f"alone {t['solo_blows']} blows, {t['solo_downs']} down)"
+            for w, t in sorted(tally.items())))
+        problems += armed_night_problems(night_rows, NIGHT_ARMED)
     return [f"night: {p}" for p in problems]
 
 

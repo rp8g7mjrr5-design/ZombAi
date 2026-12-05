@@ -1,0 +1,6 @@
+Done: "Basics 2: armed nights", the first part: "find out why main's bots have 16 of 22 swings refused and 2 hits" and "give one night bot a crafted wooden club ... check it puts walkers down in fewer blows than bare hands" (ws/builder/armed-nights)
+No bug: every refusal was gameplay_first_swing's deliberate busy probe, now counted apart with reasons; the night phase's first bot fights with a club and must need fewer blows a walker than bare hands.
+
+Follow-ups:
+- [ ] **Basics 2: the rest of armed nights.** Add death, the dropped sack and the walk back (#271) to the night phase: a knocked-down night bot walks back to its sack, opens it and gets its club back (`gameplay_sack` does it on Ashgrove by day today). Also let the night phase cross a round boundary (#277), wave into lull, now that it plays 60 s just inside round 3's wave. *Fun: the walk back for your club is tested where it really happens, at night.*
+- [ ] Main's combat line still shows 0 hits on short runs: `gameplay_first_swing` swings at air and only bot `_2` hunts on long runs. The night phase is where bots really fight, but it never feeds the fun metrics (`--only-behaviour=qa_night_walkers`); add the night bots' combat to the fun report so the fight's numbers are in one place. *Fun: the fight's health shows up in the same report as the rest of the game.*

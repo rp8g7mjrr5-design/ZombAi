@@ -3,7 +3,7 @@
 Each bot's qa_fun_metrics behaviour (tests/bot_test/fun_metrics.gd) reports:
 first_reward_s, longest_dead_s, longest_wait_s (dead time while acting), rewards_per_min,
 loops_completed, gather_s (seconds spent in timed gathers), and for combat (protocol v7)
-swings, swings_refused, swings_hit, kills. (The level-up metrics went with the leveling
+swings, swings_refused (with swings_refused_why), swings_hit, kills, swing_probes. (The level-up metrics went with the leveling
 system on 2026-11-26: there are no levels, owner direction.) This module rolls them up
 across bots, prints a table, and checks them against tests/bot_test/fun_baseline.json:
 
@@ -31,7 +31,17 @@ COMPARED = {
 }
 
 # Combat counts every bot reports (fun_metrics.gd); summarise() totals them.
-COMBAT = ("swings", "swings_refused", "swings_hit", "kills")
+COMBAT = ("swings", "swings_refused", "swings_hit", "kills", "swing_probes")
+
+
+def refused_why(rows: dict) -> dict:
+    """Every bot's swings_refused_why ({reason: n}) added up, most common first."""
+    out = {}
+    for r in rows.values():
+        for why, n in (r.get("swings_refused_why") or {}).items():
+            out[why] = out.get(why, 0) + int(n)
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
+
 
 def summarise(rows: dict) -> dict:
     """Roll up per-bot metric dicts ({bot: {...}}) into medians and worst cases."""
@@ -57,6 +67,7 @@ def summarise(rows: dict) -> dict:
         # Combat (protocol v7), totals over every bot; reported, not gated (one hunter a run).
         **{k: sum(int(r.get(k, 0)) for r in rows.values()) for k in COMBAT},
         "bots_swung": sum(1 for r in rows.values() if int(r.get("swings", 0)) > 0),
+        "swings_refused_why": refused_why(rows),
     }
 
 
@@ -120,7 +131,9 @@ def table(rows: dict, summary: dict) -> str:
         "worst", "never" if summary["bots_without_reward"] else f(summary["first_reward_s_worst"]),
         f(summary["longest_dead_s_worst"]), f(summary["longest_wait_s_worst"]), "", f(summary["loops_completed"])))
     lines.append(f"[bot-test]   gathering: median {f(summary.get('gather_s_median'))} s in timed gathers per bot")
+    why = summary.get("swings_refused_why") or {}
+    why_txt = f" ({', '.join(f'{k} {v}' for k, v in why.items())})" if why else ""
     lines.append(f"[bot-test]   combat: {summary.get('swings', 0)} swings by {summary.get('bots_swung', 0)} bot(s), "
-                 f"{summary.get('swings_hit', 0)} struck, {summary.get('swings_refused', 0)} more presses refused, "
-                 f"{summary.get('kills', 0)} kill(s)")
+                 f"{summary.get('swings_hit', 0)} struck, {summary.get('swings_refused', 0)} more presses refused{why_txt}, "
+                 f"{summary.get('kills', 0)} kill(s); {summary.get('swing_probes', 0)} busy probe(s) refused on purpose")
     return "\n".join(lines)

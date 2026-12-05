@@ -81,6 +81,9 @@ func on_play(_delta: float) -> void:
 		Step.SWUNG:
 			if bot.elapsed - _swing_at >= BUSY_PROBE_AFTER:
 				_step = Step.PROBED
+				# Tell the fun metrics this press is meant to be refused, so the busy answer
+				# is counted as a probe, not as a player's swing turned away (qa, armed nights).
+				bot.set_meta("busy_probe_at", bot.elapsed)
 				bot.send_play("c2s_attack", ["light", bot.yaw])
 		Step.PROBED:
 			if bot.elapsed - _swing_at > Weapons.swing_seconds(Weapons.FISTS, "heavy") + ANSWER_TIMEOUT:
