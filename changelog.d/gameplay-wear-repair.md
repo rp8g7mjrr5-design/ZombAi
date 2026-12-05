@@ -1,0 +1,3 @@
+- **Your tools and weapons wear now.** Every blow that lands and every log or stone you take wears the club, spear, axe or pickaxe that did it: about 150 uses for wood, 300 for stone. Near the end you hear a dry crack and see a split across its slot on the hand bar, so a break never comes out of nowhere.
+- **Repair at any workbench** for half the parts it took to make. A worn tool shows a Repair button on its own row in the bench window, with how much life it has left.
+- Old characters keep everything at full condition. This update needs the new client (protocol 20); the game updates itself on launch.

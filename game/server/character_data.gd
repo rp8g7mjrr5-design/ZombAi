@@ -47,6 +47,10 @@ const DEFAULTS := {
 	## characters.hand_bar (migration 0012); older saves have "" and get HandBar.default_for
 	## their pack at login, their best weapon in hand as before.
 	"hands": "",
+	## How worn each tool and weapon is (Wear.to_save: JSON {item: uses so far}, only worn
+	## ones). Stored in characters.wear (migration 0013); older saves have "" and every item
+	## loads at full condition.
+	"wear": "",
 }
 
 
@@ -105,6 +109,7 @@ static func from_pg_row(row: Dictionary) -> Dictionary:
 		"best_days": row.get("best_days_survived"),
 		"night_seen": row.get("night_seen"),
 		"hands": row.get("hand_bar"),
+		"wear": row.get("wear"),
 	})
 
 
