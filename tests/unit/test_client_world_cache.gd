@@ -116,6 +116,84 @@ func test_flora_draws_the_same_instances_without_the_flowers_plain_layout() -> v
 	_end()
 
 
+func test_an_update_that_leaves_the_rolls_alone_keeps_the_island() -> void:
+	# Weekly review 2026-12-04: the key used to hold the build number, so every update threw
+	# the island away. Now it holds only the world and the code that rolls it.
+	_begin()
+	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
+	var id := WorldCache.rolls_id()
+	check(not id.is_empty() and not id.begins_with("build-"), "running from source, the rolls id is a hash of the code")
+	check_eq(id, WorldCache.sources_hash(), "and it is the sources' hash")
+	check_eq(WorldCache.key(), ("%s|%s|%d" % [JSON.stringify(WorldGen.config(), "", true), id, WorldCache.FORMAT]).md5_text(),
+		"the key is the world, the rolling code and the format: no build number in it")
+	check(not FileAccess.file_exists(WorldCache.ROLLS_FILE), "nothing baked into a source checkout")
+	_end()
+
+
+func test_every_script_the_rolls_reach_is_hashed() -> void:
+	var src := WorldCache.sources()
+	check(not src.is_empty(), "the sources can be read from a checkout")
+	var named := {}
+	for c in ProjectSettings.get_global_class_list():
+		named[String(c["class"])] = String(c["path"])
+	for r in WorldCache.ROOTS:
+		check(src.has(named[r]), "%s rolls what goes in the file, so it is hashed" % r)
+	# What the roots lean on, by name or by preload, a few steps down.
+	for c in ["Terrain", "IslandGen", "Palette", "GameConfig"]:
+		check(src.has(named[c]), "%s (reached from the roots) is hashed" % c)
+	# And the closure is closed: every script any hashed one names or preloads is hashed too.
+	var loads := RegEx.create_from_string("load\\(\\s*\"(res://[^\"]+\\.gd)\"")
+	var words := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
+	var missing := []
+	for p in src:
+		var code := WorldCache._no_comments(FileAccess.get_file_as_string(p))
+		for m in loads.search_all(code):
+			if not src.has(m.get_string(1)):
+				missing.append("%s preloads %s" % [p, m.get_string(1)])
+		for m in words.search_all(code):
+			var w := m.get_string()
+			if named.has(w) and not src.has(named[w]):
+				missing.append("%s uses %s" % [p, w])
+	check(missing.is_empty(), "nothing a hashed script uses is left out: %s" % [missing])
+	# It stays narrow enough to be worth it: the server, the UI and the fight don't roll islands.
+	for p in src:
+		check(not p.begins_with("res://server/") and not p.begins_with("res://client/"), "%s is not island-rolling code" % p)
+
+
+func test_any_change_to_a_rolling_script_is_a_new_key() -> void:
+	var src := WorldCache.sources()
+	var base := WorldCache.sources_hash()
+	check_eq(base, WorldCache.sources_hash(), "the hash is steady")
+	var target := "res://shared/terrain.gd"
+	check(src.has(target), "Terrain is one of them")
+	var edited := func(p: String) -> String:
+		var t := FileAccess.get_file_as_string(p)
+		return t + "\n# a comment\n" if p == target else t
+	check(WorldCache.sources_hash(edited) != base, "even a comment in a rolling script makes a new key (errs safe)")
+	var unrelated := func(p: String) -> String:
+		var t := FileAccess.get_file_as_string(p)
+		return t + "\n" if p == "res://client/hand_bar_view.gd" else t
+	check_eq(WorldCache.sources_hash(unrelated), base, "a change outside the rolling code keeps the key")
+	var pulls_in := func(p: String) -> String:
+		var t := FileAccess.get_file_as_string(p)
+		return t + "\nstatic func _x() -> void:\n\tHandBarView\n" if p == target else t
+	check(WorldCache.sources(pulls_in).has("res://client/hand_bar_view.gd"), "a new dependency is followed without listing it")
+	var unreadable := func(p: String) -> String:
+		return "" if p == target else FileAccess.get_file_as_string(p)
+	check_eq(WorldCache.sources_hash(unreadable), "", "a source that can't be read gives no hash")
+
+
+func test_an_exported_build_reads_the_baked_id() -> void:
+	check(WorldCache.bake(), "bake writes the hash")
+	check_eq(FileAccess.get_file_as_string(WorldCache.ROLLS_FILE).strip_edges(), WorldCache.sources_hash(), "the baked id is the sources' hash")
+	var f := FileAccess.open(WorldCache.ROLLS_FILE, FileAccess.WRITE)
+	f.store_line("baked-in-ci")
+	f.close()
+	check_eq(WorldCache.rolls_id(), "baked-in-ci", "an exported build reads the baked id (it can't read its sources)")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(WorldCache.ROLLS_FILE))
+	check(not FileAccess.file_exists(WorldCache.ROLLS_FILE), "the scratch bake is cleaned up")
+
+
 ## Drops every cache WorldCache fills, so the next warm() has to roll or read.
 func _forget() -> void:
 	BeachGen.reset()
