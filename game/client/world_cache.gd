@@ -4,11 +4,17 @@ class_name WorldCache
 ## machine rolled the last time it joined that island. The official island stays the same for
 ## a whole month, so the client keeps those results on disk and reads them back next time.
 ##
-## Safe by construction: the file is keyed by the world's config AND the running client build
-## (`Updater.running_build`, CI's run number, which every update changes). The same build rolls
+## Safe by construction: the file is keyed by the world's config AND the code that rolls it
+## (`rolls_id`): a hash of every script the rolls can reach (`sources`, followed from `ROOTS`
+## through every class name and preload they use) and the engine version. The same code rolls
 ## the same data from the same config, so a file can only ever hold what this build would have
-## rolled itself; a new build or a new world simply starts a new file. Builds without a number
-## (the editor, local runs, CI's tests) never read or write one unless a test asks.
+## rolled itself; an update that changes any of those scripts, or a new world, simply starts a
+## new file. An update that doesn't (most of them) keeps the island: you wash ashore in about a
+## second instead of six (weekly review 2026-12-04; before, the key was the build number, so
+## every update threw the file away). Exported builds can't read their own sources (scripts
+## ship as tokens), so CI bakes the hash into `ROLLS_FILE` before export, like the build
+## number. Builds without a number (the editor, local runs, CI's tests) never read or write a
+## file unless a test asks.
 ##
 ## Only rolled data goes in, never anything the server decides: the spots resource nodes may
 ## stand on (WorldGen.node_spots), the beaches (BeachGen), the forest (Props), the flora spots
@@ -19,6 +25,10 @@ const DIR := "user://world_cache"
 const FORMAT := 1 ## bump when what goes in the file changes shape
 const KEEP := 3 ## newest files kept; older worlds and builds are deleted
 const MIN_SIZE_M := 1000.0 ## only worlds this big are worth a file (Ashgrove builds in a blink)
+const ROLLS_FILE := "res://client/world_rolls_id.txt" ## baked by CI before export (`bake`)
+## Every class whose roll goes in the file (see `roll`). `sources` follows them to everything
+## they use, so a new dependency is hashed without anyone remembering to list it.
+const ROOTS := ["WorldGen", "BeachGen", "ResourceNodes", "Props", "Flora", "CoastDress"]
 
 static var force_enabled := false ## tests: use the cache in a build without a number
 static var dir := DIR ## tests point it at a scratch folder
@@ -28,9 +38,119 @@ static func enabled() -> bool:
 	return force_enabled or Updater.running_build() > 0
 
 
-## This world's file name for this build.
+## This world's file name for this build's rolling code.
 static func key() -> String:
-	return ("%s|%d|%d" % [JSON.stringify(WorldGen.config(), "", true), Updater.running_build(), FORMAT]).md5_text()
+	return ("%s|%s|%d" % [JSON.stringify(WorldGen.config(), "", true), rolls_id(), FORMAT]).md5_text()
+
+
+## What rolls the data: the hash CI baked into this build, or (running from source: the
+## editor, tests, CI before export) the hash worked out now. If neither is there, the build
+## number, which is never wrong, only slower (a new file every update, as before).
+static func rolls_id() -> String:
+	if FileAccess.file_exists(ROLLS_FILE):
+		var baked := FileAccess.get_file_as_string(ROLLS_FILE).strip_edges()
+		if not baked.is_empty():
+			return baked
+	var live := sources_hash()
+	return live if not live.is_empty() else "build-%d" % Updater.running_build()
+
+
+## The hash of every script in `sources()` (path and text) and the engine version, or "" if a
+## source can't be read (an exported build). `read` swaps the file reader (tests).
+static func sources_hash(read: Callable = Callable()) -> String:
+	var paths := sources(read)
+	if paths.is_empty():
+		return ""
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(("engine %s|format %d\n" % [Engine.get_version_info().string, FORMAT]).to_utf8_buffer())
+	for p in paths:
+		var text: String = _read(p, read)
+		if text.is_empty():
+			return ""
+		ctx.update(("%s\n%d\n" % [p, text.length()]).to_utf8_buffer())
+		ctx.update(text.to_utf8_buffer())
+	return ctx.finish().hex_encode().substr(0, 32)
+
+
+## Every script the rolls can reach, sorted: the `ROOTS`, then every global class, autoload
+## and preloaded or loaded script named in their code (comments left out), and so on. Errs
+## wide on purpose: a script that is reached but rolls nothing only costs an extra new file
+## when it changes; one that is missed could serve a stale island. Empty if a source can't
+## be read.
+static func sources(read: Callable = Callable()) -> PackedStringArray:
+	var named := {}
+	for c in ProjectSettings.get_global_class_list():
+		named[String(c["class"])] = String(c["path"])
+	for prop in ProjectSettings.get_property_list():
+		var n: String = prop.name
+		if n.begins_with("autoload/"):
+			var at := String(ProjectSettings.get_setting(n)).trim_prefix("*")
+			if at.ends_with(".gd"):
+				named[n.trim_prefix("autoload/")] = at
+	var todo: Array = []
+	for r in ROOTS:
+		todo.append(named[r])
+	var seen := {}
+	var words := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
+	var loads := RegEx.create_from_string("load\\(\\s*\"(res://[^\"]+\\.gd)\"")
+	while not todo.is_empty():
+		var p: String = todo.pop_back()
+		if seen.has(p):
+			continue
+		seen[p] = true
+		var text := _read(p, read)
+		if text.is_empty():
+			return PackedStringArray()
+		var code := _no_comments(text)
+		for m in loads.search_all(code):
+			todo.append(m.get_string(1))
+		for m in words.search_all(code):
+			var w := m.get_string()
+			if named.has(w):
+				todo.append(named[w])
+	var out := PackedStringArray(seen.keys())
+	out.sort()
+	return out
+
+
+## Writes `sources_hash()` into `ROLLS_FILE` (CI, before export). False if it can't.
+static func bake() -> bool:
+	var h := sources_hash()
+	if h.is_empty():
+		return false
+	var f := FileAccess.open(ROLLS_FILE, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_line(h)
+	f.close()
+	return true
+
+
+static func _read(p: String, read: Callable) -> String:
+	if read.is_valid():
+		return read.call(p)
+	return FileAccess.get_file_as_string(p) if FileAccess.file_exists(p) else ""
+
+
+## The code without its comments. A `#` inside a string is left alone.
+static func _no_comments(text: String) -> String:
+	var out := PackedStringArray()
+	for line in text.split("\n"):
+		var quote := ""
+		var cut := line.length()
+		for i in line.length():
+			var ch := line[i]
+			if quote.is_empty():
+				if ch == "#":
+					cut = i
+					break
+				if ch == "\"" or ch == "'":
+					quote = ch
+			elif ch == quote and (i == 0 or line[i - 1] != "\\"):
+				quote = ""
+		out.append(line.substr(0, cut))
+	return "\n".join(out)
 
 
 static func path() -> String:
