@@ -2,11 +2,21 @@
 
 ## Week 02 — Made It to Morning
 
-Live through a night and the morning says so now, and every dodge lands with a sound. More notes fill in here as the week's updates land.
+Live through a night and the morning says so now, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. More notes fill in here as the week's updates land.
 
 ### The night and the fight
 - **Made it to morning?** When dawn breaks on a night you lived through, a quiet line tells you how many days you have survived, and whether you just beat your best. It waits politely until any fight is over.
 - **Dodges land with a scuff.** As your dash ends, both feet catch the turf with a short skid you can hear, and a dodge into marsh water lands with a splash. You hear your friends' landings too, from where they are.
+
+### Your hands
+- **You fight with what's in your hand.** Keys 1 to 4 take a weapon or tool from your hand bar into your hand, and that's what you swing: the spear to keep a walker at arm's length, the club when they crowd you. Press the same key again to put it away.
+- Anything you make or find that you can swing goes on the bar by itself, and in your hand if it was empty: the club you just made is the club you're holding. A stone axe takes its wooden one's place.
+- An axe or pickaxe in hand hits too, harder than your fists but softer than a real weapon. Returning players start holding the weapon they always swung. (Protocol update: the game asks to update once.)
+- **Your hand bar is on screen.** Four quiet slots sit just right of your health bar, showing what's on keys 1 to 4, with a thin ember rim on the one in your hand. Press a key and the slot lights at once, with the soft slide of a haft drawn into your palm.
+- **Fill it from your pack.** With the pack open (I), hover a weapon or tool and press 1 to 4, or drag it down onto a slot. It stays in your pack; the bar just remembers where you want it.
+
+### Getting back in
+- **Updates no longer make you wait on the shore.** Your game remembers the island between updates now, so after most patches you wash up on your beach in about a second instead of watching the island roll in again. Only an update that really changes how the island is made rolls it fresh.
 
 ## Week 01 — The Dead Bite Back
 

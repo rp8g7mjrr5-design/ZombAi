@@ -1,2 +1,0 @@
-- **Your hand bar is on screen.** Four quiet slots sit just right of your health bar, showing what's on keys 1 to 4, with a thin ember rim on the one in your hand. Press a key and the slot lights at once, with the soft slide of a haft drawn into your palm.
-- **Fill it from your pack.** With the pack open (I), hover a weapon or tool and press 1 to 4, or drag it down onto a slot. It stays in your pack; the bar just remembers where you want it.

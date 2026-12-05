@@ -2317,3 +2317,55 @@ count; a server list or a roster column could later.
 
 **Next self:** if players farm nights by logging in for a minute each night, require a few
 minutes online in the night (store the seconds seen, not just the id).
+
+## 2026-12-04 — hand-bar
+
+**What shipped:** `HandBar` (`game/shared/hand_bar.gd`, pure): four slots and a held slot,
+`select` (keys 1 to 4; the held key again puts it away), `assign` (swap if already on the bar),
+`gained` (new weapons and tools go on the bar), `default_for` (old saves), save string
+`"a,b,c,d|held"`. `Server.weapon_of` is now `HandBar.weapon_for(bar, pack)`. `Weapons.TOOLS`:
+the four axes and pickaxes as weak weapons. Protocol v19: `c2s_hand`, `c2s_hand_set`,
+`s2c_hands` on Net/Play, frozen `net_v18.gd` / `net_play_v18.gd`. Migration 0012 adds
+`characters.hand_bar` (text, default ''). Client: keys 1 to 4 bound and listed in the controls
+overlay, the local bar changes on the press, the rest hand and swing prediction read it, and a
+tool's blow uses its tier's club or maul smack (`HitSound.TOOL_SOUNDS`). No on-screen bar yet:
+that is client's "the hand bar on screen" (request filed).
+
+**Calls I made, and why:**
+- *A slot names an item; it doesn't hold it.* The items stay in the pack, so no count, grid
+  place, sack or wipe path changed, and nothing can be duplicated or lost through the bar. A
+  slot whose item is gone holds nothing (you swing fists) until it comes back, and is the first
+  slot a new item takes. That is how a stone axe crafted from the wooden one lands in the same
+  slot, still in hand.
+- *Old saves keep their swing.* An empty `hand_bar` becomes `default_for(pack)`: weapons best
+  first (the old `weapon_of` pick, in hand), then tools. Login writes the string at once, so
+  from then on it is the player's.
+- *What you make goes in your hand when your hand is empty.* The first club is in your hand the
+  moment it is made, no key needed: the best first-weapon moment. With something already in
+  hand, the new item goes on the bar but your hand stays as it is.
+- *Tool numbers:* every tool beats bare hands per second and is below both weapons of its tier
+  in damage, damage per second and damage per stamina (`test_tools_are_weak_weapons`), one
+  target, no stagger, reach 1.7 to 1.8 m. Starting values; tune from play.
+- *Swapping mid-swing* is allowed: the swing keeps the weapon it started with
+  (`s.swing.weapon`), the next swing uses the new hand. No swap delay yet; the client's draw
+  motion can add one if quick-swapping feels cheap.
+- *Pressing 1 to 4 in quick succession* shares `PLAY_REQUEST_GAP` (0.1 s) per kind, as every
+  play request does; a press faster than that is dropped, and the server's `s2c_hands` puts the
+  client's guess right.
+
+**Tests:** `test_gameplay_hand_bar.gd` (rules, save round trip and junk, select, assign, gained
+and the upgrade taking its slot, tools weaker than their tier, the server swinging the held item,
+swapping mid-swing, gained items saved and sent, `CharacterData` and the pg row, the migration
+is add-only, client prediction and the rest hand, the key binds). Bot behaviour
+`gameplay_hand_bar.gd`: every bot checks every `s2c_hands` and that its swings match its hand;
+bot `_5` presses 1 to 4 and 4 again, tries food on a slot (refused), takes slot 1, and finds the
+same bar after the reconnect. 45 s 8-bot websocket bot test with Postgres passed (bot `_5`:
+7 of 7 steps, reloaded 1). Full unit suite: 1307 passed.
+
+**Not done / known:** other players see what you hold only when you swing or gather (follow-up
+in the backlog note); gathering still uses the best tool in the pack, not the held one
+(follow-up); no bar on screen until client's item lands, so for now a player learns the keys
+from the controls overlay (F1) and the hand on their body.
+
+**Next self:** Combat 4 (wear and repair) can hang the condition off the item, not the slot;
+the bar never needs to know about it beyond showing a cracked icon.
