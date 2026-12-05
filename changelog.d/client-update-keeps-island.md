@@ -1,1 +1,0 @@
-- **Updates no longer make you wait on the shore.** Your game remembers the island between updates now, so after most patches you wash up on your beach in about a second instead of watching the island roll in again. Only an update that really changes how the island is made rolls it fresh.

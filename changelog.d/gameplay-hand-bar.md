@@ -1,3 +1,0 @@
-- **You fight with what's in your hand.** Keys 1 to 4 take a weapon or tool from your hand bar into your hand, and that's what you swing: the spear to keep a walker at arm's length, the club when they crowd you. Press the same key again to put it away.
-- Anything you make or find that you can swing goes on the bar by itself, and in your hand if it was empty: the club you just made is the club you're holding. A stone axe takes its wooden one's place.
-- An axe or pickaxe in hand hits too, harder than your fists but softer than a real weapon. Returning players start holding the weapon they always swung. (Protocol update: the game asks to update once.)
