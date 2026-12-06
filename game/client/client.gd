@@ -33,6 +33,10 @@ var chat_panel: PanelContainer
 var chat_log: RichTextLabel
 var chat_edit: LineEdit
 var chat_feed := ChatFeed.new()
+## The chat's backing: shown only once there is something to read or you are typing, so an
+## empty chat is just its input line, not a big grey box over the meadow (owner, 2026-12-06).
+var _chat_bg: StyleBoxFlat
+const CHAT_BG_ALPHA := 0.5
 var hud_label: Label
 var help_label: Label
 var sfx_chime: AudioStreamPlayer
@@ -723,7 +727,8 @@ func _process(delta: float) -> void:
 		_update_drink(me.position)
 		_update_place(delta, me.position)
 		_follow_fires(delta, me.position)
-		hud_label.text = "%s  ·  %d online  ·  %.0f, %.0f" % [WorldGen.world_name(), avatars.size(), me.position.x, me.position.z]
+		hud_label.text = hud_text(WorldGen.world_name(), avatars.size())
+		perf_overlay.where = "%.0f, %.0f" % [me.position.x, me.position.z]
 
 
 ## The "[E] Chop Ember Ash" prompt: press or hold E near a node to start a timed gather on
@@ -915,6 +920,12 @@ func _update_mouse_capture() -> void:
 	reticle.visible = logged_in and not window_open()
 
 
+## The top-left line: where you are and who is here. No coordinates (owner, 2026-12-06:
+## dev info made the HUD feel unfinished; F3 still shows the numbers).
+static func hud_text(world_name: String, online: int) -> String:
+	return "%s  ·  %d online" % [world_name, online]
+
+
 ## Rendered positions of every other player in the world (for the compass strip).
 func other_positions() -> Array:
 	var out: Array = []
@@ -932,6 +943,7 @@ func _update_chat_fade(delta: float) -> void:
 	var a := chat_feed.step(delta, chat_awake())
 	chat_panel.modulate.a = a
 	time_dial.label.modulate.a = a / ChatFeed.FULL_ALPHA
+	_chat_bg.bg_color.a = CHAT_BG_ALPHA if chat_feed.line_count > 0 or chat_edit.has_focus() else 0.0
 
 
 ## Chat stays fully visible while you type in it, have a menu open, or point at it.
@@ -999,10 +1011,13 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	needs_icon.visible = true
 	thirst_icon.visible = true
 	hud_label.visible = true
-	help_label.visible = true
-	controls_button.visible = true
-	pack_button.visible = true
-	players_button.visible = true
+	# The corner key hints and the Players / Pack / ? buttons stay hidden (owner, 2026-12-06:
+	# mouse buttons and key hints on the HUD read as a dev build). I, O, M, F1 and Esc open
+	# them all, and the chat line and the Esc menu say so.
+	help_label.visible = false
+	controls_button.visible = false
+	pack_button.visible = false
+	players_button.visible = false
 	players_panel.set_me(id)
 	settings_menu.set_in_game(true)
 	pause_menu.set_title(WorldGen.world_name())
@@ -1852,9 +1867,9 @@ func _build_ui() -> void:
 	chat_panel.visible = false
 	chat_panel.modulate = Color(1, 1, 1, ChatFeed.FULL_ALPHA)
 	# Chat sits over the world all the time, so it is the quietest panel: lighter, no edge.
-	var chat_bg := HudStyle.flat_panel(0.5)
-	chat_bg.border_color = Color(0, 0, 0, 0)
-	chat_panel.add_theme_stylebox_override("panel", chat_bg)
+	_chat_bg = HudStyle.flat_panel(CHAT_BG_ALPHA)
+	_chat_bg.border_color = Color(0, 0, 0, 0)
+	chat_panel.add_theme_stylebox_override("panel", _chat_bg)
 	ui.add_child(chat_panel)
 	var chat_box := VBoxContainer.new()
 	chat_panel.add_child(chat_box)
