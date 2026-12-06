@@ -1,2 +1,0 @@
-- **Sprinters join the deep of the night.** From the third wave on, some of what rises is fast and fragile: it runs at you quicker than you can back away, alone or in pairs, and lashes out with a quick swipe. Its tell is short, so raise your guard early or parry it at the last instant; one haymaker from a club (two bare-handed) puts it down, and at dawn any still standing crumble. For now it still wears a walker's shape on screen; its own lean figure is next.
-- This update needs the new client (protocol 21); the game updates itself on launch.
