@@ -2,18 +2,27 @@
 
 ## Week 02 — Made It to Morning
 
-Live through a night and the morning says so now, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. More notes fill in here as the week's updates land.
+Live through a night and the morning says so now, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. Late in the night the sprinters come, your tools wear and crack until you mend them at the bench, and your traveller has real detail up close. More notes fill in here as the week's updates land.
 
 ### The night and the fight
 - **Made it to morning?** When dawn breaks on a night you lived through, a quiet line tells you how many days you have survived, and whether you just beat your best. It waits politely until any fight is over.
 - **Dodges land with a scuff.** As your dash ends, both feet catch the turf with a short skid you can hear, and a dodge into marsh water lands with a splash. You hear your friends' landings too, from where they are.
+- **Sprinters join the deep of the night.** From the third wave on, some of what rises is fast and fragile: a lean, long-armed Zombai, a head taller than a walker and hunched low, that runs at you quicker than you can back away, alone or in pairs. You'll know its shape at the treeline before it moves.
+- **You'll hear a sprinter before you see it.** A thin, ragged cry carries out of the dark much further than a walker's groan.
+- **Watch its arm.** A sprinter's swipe is quick, but it always shows: one long arm cocks up and back with a sharp hiss, then rakes across. Raise your guard early or parry it at the last instant. One haymaker from a club (two bare-handed) puts it down, and at dawn any still standing crumble.
 
 ### Your hands
 - **You fight with what's in your hand.** Keys 1 to 4 take a weapon or tool from your hand bar into your hand, and that's what you swing: the spear to keep a walker at arm's length, the club when they crowd you. Press the same key again to put it away.
 - Anything you make or find that you can swing goes on the bar by itself, and in your hand if it was empty: the club you just made is the club you're holding. A stone axe takes its wooden one's place.
-- An axe or pickaxe in hand hits too, harder than your fists but softer than a real weapon. Returning players start holding the weapon they always swung. (Protocol update: the game asks to update once.)
+- An axe or pickaxe in hand hits too, harder than your fists but softer than a real weapon. Returning players start holding the weapon they always swung. (This week's updates need the new client; the game updates itself on launch.)
 - **Your hand bar is on screen.** Four quiet slots sit just right of your health bar, showing what's on keys 1 to 4, with a thin ember rim on the one in your hand. Press a key and the slot lights at once, with the soft slide of a haft drawn into your palm.
 - **Fill it from your pack.** With the pack open (I), hover a weapon or tool and press 1 to 4, or drag it down onto a slot. It stays in your pack; the bar just remembers where you want it.
+- **Your tools and weapons wear now.** Every blow that lands and every log or stone you take wears the club, spear, axe or pickaxe that did it: about 150 uses for wood, 300 for stone. Near the end you hear a dry crack and see a split across its slot on the hand bar, so a break never comes out of nowhere.
+- **Repair at any workbench** for half the parts it took to make. A worn tool shows a Repair button on its own row in the bench window, with how much life it has left. Old characters keep everything at full condition.
+
+### Your traveller
+- **Your traveller up close.** Shirts have seams and a stitched hem, the leather jerkin has panels, eyelets and laces across the front, your belt is stitched, one knee is patched and one elbow darned, and the pack's straps run down your chest. Leather bracers lace up your forearms, linen wraps bind your shins, and a knife rides on your hip. Arms swing free of the belt instead of looking glued to your hips, and the hood's cowl now sits on your shoulders like a short cape.
+- **Your traveller moves like they're really there.** Your pack sways back as you sprint off and swings on when you stop, the knife's sheath knocks against your leg with every stride, and the hood shifts as you turn. On a hillside each foot stands on the ground under it instead of floating or sinking. Turn on the spot and your feet step round instead of sliding. And your head turns to look where you're looking, while other travellers glance at Zombai that come near.
 
 ### Getting back in
 - **Updates no longer make you wait on the shore.** Your game remembers the island between updates now, so after most patches you wash up on your beach in about a second instead of watching the island roll in again. Only an update that really changes how the island is made rolls it fresh.
