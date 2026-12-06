@@ -2265,8 +2265,10 @@ func _on_vitals(hp: int, max_hp: int, stamina: int, max_stamina: int) -> void:
 func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float) -> void:
 	if not avatars.has(peer_id):
 		return
-	if peer_id == my_id and swing_prediction.on_swing(weapon, kind, _now()) == "confirm":
-		return # already on screen since the press
+	if peer_id == my_id:
+		vitals_bar.release() # the server's s2c_vitals (sent first) already carries the real cost
+		if swing_prediction.on_swing(weapon, kind, _now()) == "confirm":
+			return # already on screen since the press
 	_show_swing(peer_id, weapon, kind, seconds)
 
 
@@ -2281,6 +2283,7 @@ func _predict_swing(kind: String) -> void:
 	if secs > 0.0:
 		_show_swing(my_id, weapon, kind, secs)
 		_swing_until = swing_prediction.ends_at()
+		vitals_bar.spend(int(ceilf(Weapons.stamina_cost(weapon, kind)))) # the cost leaves the bar with the click
 
 
 ## Someone's swing, shown: the body plays it, the weapon is in hand, and the whoosh is timed
@@ -2516,6 +2519,7 @@ func _step_hurt_edge() -> void:
 ## reddens the stamina bar with the nope, so the "no" points at the bar (no words mid-fight,
 ## owner, 2026-11-25).
 func _on_attack_refused(_kind: String, reason: String) -> void:
+	vitals_bar.release() # a refused swing costs nothing: the points held on the press come back
 	if swing_prediction.on_refused(_now()) and avatars.has(my_id):
 		# The swing shown on the press is taken back: the arms ease out of it, no blow sounds.
 		avatars[my_id].swing_token = int(avatars[my_id].get("swing_token", 0)) + 1

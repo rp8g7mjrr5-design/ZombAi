@@ -144,6 +144,49 @@ func test_stamina_warns_on_a_refusal_and_running_dry() -> void:
 	b.free()
 
 
+func test_a_swing_spends_on_the_press() -> void:
+	check(VitalsBar.drawn_points(80, 12) == 68 and VitalsBar.drawn_points(5, 12) == 0, "held points come off, never under 0")
+	check(VitalsBar.answers_spend(12, 80, 68) and not VitalsBar.answers_spend(12, 80, 81), "a drop answers a spend, a regen tick doesn't")
+	check(not VitalsBar.answers_spend(0, 80, 60), "nothing held, nothing to answer")
+	var b := _bar()
+	b.spend(12)
+	check(b.held == 0, "nothing is held before the server said anything")
+	b.on_vitals(100, 100, 80, 100)
+	_run(b, 0.5)
+	b.spend(12)
+	check(b.held == 12 and b.showing(), "the press holds the cost and shows the bars")
+	_run(b, 0.3)
+	check(absf(b.shown_stamina - 0.68) < 0.01, "the bar drops with the click (%.3f), not a round trip later" % b.shown_stamina)
+	b.on_vitals(100, 100, 81, 100)
+	_run(b, 0.3)
+	check(b.held == 12 and absf(b.shown_stamina - 0.69) < 0.01, "a regen tick that slipped in first keeps it off (%.3f)" % b.shown_stamina)
+	b.on_vitals(100, 100, 69, 100)
+	check(b.held == 0, "the server's own drop answers it")
+	_run(b, 0.3)
+	check(absf(b.shown_stamina - 0.69) < 0.01, "and the bar doesn't jump or dip twice (%.3f)" % b.shown_stamina)
+	b.spend(12)
+	_run(b, 0.3)
+	b.release()
+	_run(b, 0.4)
+	check(b.held == 0 and absf(b.shown_stamina - 0.69) < 0.01, "a refusal gives the points back (%.3f)" % b.shown_stamina)
+	b.spend(12)
+	_run(b, VitalsBar.HELD_SECONDS + 0.1)
+	check(b.held == 0, "a spend nobody answered is given back")
+	b.spend(12)
+	b.hide_all()
+	check(b.held == 0, "a disconnect forgets it")
+	b.free()
+
+
+func test_client_spends_on_the_press() -> void:
+	var src := FileAccess.get_file_as_string("res://client/client.gd")
+	check(src.contains("vitals_bar.spend(int(ceilf(Weapons.stamina_cost(weapon, kind))))"), "a predicted swing spends its cost")
+	var refused := src.substr(src.find("func _on_attack_refused"), 200)
+	check(refused.contains("vitals_bar.release()"), "a refusal gives it back")
+	var begun := src.substr(src.find("func _on_swing_begun"), 300)
+	check(begun.contains("vitals_bar.release()"), "the server's swing settles it")
+
+
 func test_hide_all_forgets() -> void:
 	var b := _bar()
 	b.on_vitals(100, 100, 100, 100)

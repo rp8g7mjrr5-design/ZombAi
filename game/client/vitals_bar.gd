@@ -10,6 +10,9 @@ extends Control
 ## - **Stamina** is its own thinner bar in sage green (the glow owns gold); `flash_stamina()` reddens
 ##   its track when a swing is refused for being winded or tired, so the "why" is on the bar
 ##   your eyes go to.
+## - **A swing's cost leaves with the click.** `spend()` takes the swing's points off the drawn
+##   bar on the press (client.gd, when SwingPrediction shows the swing); the server's own
+##   s2c_vitals then carries the real number, and a refusal gives the points back (`release()`).
 ## - **Out of the way when it doesn't matter.** Both bars full: they fade out HOLD_SECONDS
 ##   after the last change, so gathering in peace has a clean screen. Anything not full, they
 ##   stay. The first s2c_vitals at login (full) doesn't pop the bars up at all.
@@ -38,6 +41,7 @@ const HOLD_SECONDS := 2.5 ## both full: the bars stay this long after the last c
 const FADE_SECONDS := 0.6 ## ...then fade out over this
 const SMOOTH := 18.0 ## fills ease toward the server's value (1-point regen steps glide)
 const HURT_GAP := 0.15 ## at most one thump per this many seconds
+const HELD_SECONDS := 2.0 ## a spend nobody answered is given back after this (SwingPrediction.ANSWER_SECONDS)
 
 var health_track: Panel
 var chip_fill: Panel
@@ -51,6 +55,7 @@ var max_hp := 0
 var stamina := 0
 var max_stamina := 0
 var known := false ## has the server told us anything since login?
+var held := 0 ## stamina points spent on the press and not yet answered (drawn off, not in `stamina`)
 var shown_hp := 1.0 ## the drawn health fraction (eases toward the server's)
 var shown_stamina := 1.0
 var chip_from := 1.0 ## where the chip started draining from
@@ -59,6 +64,7 @@ var _since_change := INF
 var _since_hit := INF
 var _since_warn := INF
 var _since_thump := INF
+var _held_age := INF
 var _t := 0.0
 
 
@@ -87,6 +93,18 @@ static func bars_alpha(both_full: bool, since_change: float) -> float:
 	if since_change <= HOLD_SECONDS:
 		return 1.0
 	return clampf(1.0 - (since_change - HOLD_SECONDS) / FADE_SECONDS, 0.0, 1.0)
+
+
+## Stamina points to draw: the server's `stamina` less what a press has `held` off it, never under 0.
+static func drawn_points(p_stamina: int, p_held: int) -> int:
+	return maxi(0, p_stamina - maxi(0, p_held))
+
+
+## Whether an s2c_vitals answers a spend held on the press: the server's stamina fell (it
+## spends before it says s2c_swing, on the same ordered channel). A regen tick that slipped in
+## first only raises it, so the held points stay off until the real drop arrives.
+static func answers_spend(held_points: int, old_st: int, new_st: int) -> bool:
+	return held_points > 0 and new_st < old_st
 
 
 ## Brightness of the health fill: 1 above LOW_SHARE; at or under it, a pulse between about
@@ -162,6 +180,8 @@ func on_vitals(p_hp: int, p_max_hp: int, p_stamina: int, p_max_stamina: int) -> 
 		_since_hit = 0.0
 	if c.emptied:
 		_since_warn = 0.0
+	if answers_spend(held, stamina, p_stamina):
+		held = 0
 	var changed := not was_known or p_hp != hp or p_max_hp != max_hp or p_stamina != stamina or p_max_stamina != max_stamina
 	hp = p_hp
 	max_hp = p_max_hp
@@ -186,6 +206,27 @@ func on_vitals(p_hp: int, p_max_hp: int, p_stamina: int, p_max_stamina: int) -> 
 	return c
 
 
+## Your own swing shown on the press: its `points` leave the stamina bar now instead of a round
+## trip later. Only one spend is held at a time (a swing can't start while one is unanswered).
+func spend(points: int) -> void:
+	if not known or points <= 0:
+		return
+	held = points
+	_held_age = 0.0
+	_since_change = 0.0
+	_draw_bars()
+
+
+## The press was answered (confirmed or refused) or forgotten: draw the server's own number again.
+## After a refusal this gives the points back; after a confirm the drop already came with s2c_vitals.
+func release() -> void:
+	if held == 0:
+		return
+	held = 0
+	_since_change = 0.0
+	_draw_bars()
+
+
 ## A swing refused for "winded" or "tired": redden the stamina track for WARN_SECONDS.
 func flash_stamina() -> void:
 	_since_warn = 0.0
@@ -201,18 +242,21 @@ func step(delta: float) -> void:
 	_since_hit += delta
 	_since_warn += delta
 	_since_thump += delta
+	_held_age += delta
+	if held > 0 and _held_age > HELD_SECONDS:
+		release()
 	if known:
 		var k := 1.0 - exp(-SMOOTH * delta)
 		var want_hp := fraction(hp, max_hp)
 		# Health gains (regen in 1-point steps) glide; a loss already showed in on_vitals.
 		shown_hp = lerpf(shown_hp, want_hp, k) if want_hp > shown_hp else want_hp
-		shown_stamina = lerpf(shown_stamina, fraction(stamina, max_stamina), k)
+		shown_stamina = lerpf(shown_stamina, fraction(drawn_points(stamina, held), max_stamina), k)
 	_draw_bars()
 
 
 ## Both bars full (or nothing known yet).
 func full() -> bool:
-	return not known or (hp >= max_hp and stamina >= max_stamina)
+	return not known or (hp >= max_hp and drawn_points(stamina, held) >= max_stamina)
 
 
 ## Is anything on screen right now?
@@ -235,6 +279,8 @@ func hide_all() -> void:
 	max_hp = 0
 	stamina = 0
 	max_stamina = 0
+	held = 0
+	_held_age = INF
 	shown_hp = 1.0
 	shown_stamina = 1.0
 	chip_from = 1.0
