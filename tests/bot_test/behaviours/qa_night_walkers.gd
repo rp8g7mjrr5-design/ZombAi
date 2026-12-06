@@ -25,6 +25,18 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## phase can check a crafted weapon puts walkers down in fewer blows than bare hands (qa "armed
 ## nights"; solo downs are reported only, since bots crowd the same walkers; a knock-down drops
 ## the pack, so later swings may be bare).
+## Holds its ground (Combat 6, the night skirmish): once the let-in grab is over, every
+## SWINGS_PER_DEFENCE haymakers the bot holds its fist and waits (up to DEFEND_WAIT) for the
+## walker in front to raise its arms, then meets the grab with the next defence in its own
+## rotation (DEFENCES, starting at a place set by its name, so four bots cover all three):
+##   - parry: raise the guard PARRY_LEAD before the grab closes (inside Guard.PARRY_WINDOW);
+##   - block: raise the guard at once and take the grab on it;
+##   - dodge: c2s_dodge straight back, out of the grab's reach.
+## Every try ends in what the server said (Gloam's windup_left says when): "parried"
+## (s2c_block "parry"), "blocked" (s2c_block with a share off), "dodged" (an answered dodge and
+## no health lost), "through" (health lost with nothing on the guard), or "elsewhere" (the grab
+## went to someone else, or missed). Counted per defence and against sprinters on their own.
+## A parry nobody tried, or a guard or dodge refused for a reason a player could never see, fails.
 ## Checked here: every walker on the wire has a finite position and a known state, a walker
 ## we put down leaves s2c_gloam, and walkers rose near this bot at all. run_bot_test.py checks
 ## the group as a whole (some grabs, some walkers put down) and the server log.
@@ -39,6 +51,15 @@ const SWING_TIMEOUT := 3.0
 const LET_GRAB_MAX := 6.0
 const STALE_GLOAM := 1.0 ## s2c_gloam comes at 5 Hz; older than this, the view is empty
 const GONE_AFTER := 1.0 ## a downed walker may linger in one in-flight s2c_gloam, not longer
+## Combat 6: how the bot holds its ground between haymakers.
+const DEFENCES := ["parry", "block", "dodge"]
+const OUTCOMES := ["parried", "blocked", "dodged", "through", "elsewhere"]
+const SWINGS_PER_DEFENCE := 2 ## haymakers between two defences
+const DEFEND_WAIT := 3.0 ## seconds to hold for a windup before swinging anyway
+const THREAT_RANGE := 2.6 ## a winding-up walker this close may be grabbing us (Gloam reach 2.0-2.1, plus slack)
+const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_WINDOW is 0.25)
+const DODGE_MIN_WINDUP := 0.12 ## too little windup left for a dodge to clear it: don't try
+const DEFENCE_SETTLE := 0.5 ## past the windup's end before a try with no answer is settled
 
 var active := false
 var _post := Vector2.ZERO
@@ -70,6 +91,14 @@ var _swing_weapon := Weapons.FISTS ## the weapon of our last s2c_swing
 var _swing_secs := 0.0 ## and its length
 var _first_swing_checked := false
 var _blows_on := {} ## walker id -> {mine, others}: blows heard on it so far
+var _since_defence := 0 ## haymakers since our last defence
+var _defend_from := -1.0 ## when we began holding for a windup; -1 = not holding
+var _defence_turn := 0 ## next index into DEFENCES
+var _try := {} ## the defence in progress: {kind, walker, walker_kind, raise_at, raised, settle_at, ...}
+var defence := {} ## defence kind -> {tries, parried, blocked, dodged, through, elsewhere}
+var vs_sprinter := {} ## outcome -> n, against sprinters only
+var block_refusals := {}
+var dodge_refusals := {}
 
 
 func setup(net: Node) -> void:
@@ -84,6 +113,9 @@ func setup(net: Node) -> void:
 	net.swing_landed.connect(_on_landed)
 	net.attack_refused.connect(_on_refused)
 	net.system_message.connect(_on_system)
+	net.block_changed.connect(_on_block)
+	net.dodged.connect(_on_dodged)
+	_defence_turn = first_defence(str(bot.bot_name))
 
 
 ## Where bot `bot_name` stands its watch: its own bearing, POST_RADIUS from spawn.
@@ -104,6 +136,52 @@ static func nearest(walkers: Array, pos: Vector2, radius: float) -> Dictionary:
 	return best
 
 
+## Where in DEFENCES bot `bot_name` starts its rotation: by its night number (run_bot_test
+## names them *_night1 to *_night4), so the first three bots each open with a different one;
+## any other name by its hash. Stable, so a run is repeatable.
+static func first_defence(bot_name: String) -> int:
+	var n := bot_name.get_slice("_night", 1)
+	if bot_name.contains("_night") and n.is_valid_int():
+		return (int(n) - 1) % DEFENCES.size()
+	return hash(bot_name) % DEFENCES.size()
+
+
+## The walker in `walkers` (from_wire entries) winding up a grab within THREAT_RANGE of `pos`
+## with time left on its windup (the nearest, if several), or {}.
+static func threat(walkers: Array, pos: Vector2) -> Dictionary:
+	var best := {}
+	var best_d := THREAT_RANGE
+	for w in walkers:
+		if str(w.state) != "grab" or float(w.windup_left) <= 0.0:
+			continue
+		var d := pos.distance_to(Vector2(float(w.x), float(w.z)))
+		if d <= best_d:
+			best = w
+			best_d = d
+	return best
+
+
+## When to raise the guard for defence `kind` against a grab closing in `windup_left` seconds,
+## counted from now: a parry waits until PARRY_LEAD before it closes, a block goes up at once.
+static func raise_delay(kind: String, windup_left: float) -> float:
+	if kind == "parry":
+		return maxf(0.0, windup_left - PARRY_LEAD)
+	return 0.0
+
+
+## What a settled try came to, from what the server said during it (see the header).
+static func outcome(parried: bool, blocked: bool, hp_lost: bool, dodge_ok: bool) -> String:
+	if parried:
+		return "parried"
+	if blocked:
+		return "blocked"
+	if hp_lost:
+		return "through"
+	if dodge_ok:
+		return "dodged"
+	return "elsewhere"
+
+
 ## The yaw that faces `to` from `from` (Weapons: forward is (sin yaw, cos yaw)).
 static func yaw_to(from: Vector2, to: Vector2) -> float:
 	var d := to - from
@@ -121,12 +199,18 @@ func on_login(_reconnect: bool, _character: Dictionary) -> void:
 	_let_grab = true
 	_let_since = -1.0
 	_next_swing = bot.elapsed + 1.0
+	_since_defence = 0
+	_defend_from = -1.0
+	_try = {}
 
 
 func on_play(_delta: float) -> void:
 	if not active:
 		return
 	var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+	if not _try.is_empty():
+		_play_defence()
+		return
 	if _swinging:
 		bot.move = Vector2.ZERO
 		if bot.elapsed - _swing_sent_at > SWING_TIMEOUT:
@@ -163,9 +247,112 @@ func on_play(_delta: float) -> void:
 		if bot.elapsed - _let_since < LET_GRAB_MAX:
 			return
 		_let_grab = false
+	if _since_defence >= SWINGS_PER_DEFENCE:
+		# Hold the fist and wait for its arms to come up, then meet the grab (Combat 6).
+		if _defend_from < 0.0:
+			_defend_from = bot.elapsed
+		var t := threat(view, me)
+		if not t.is_empty() and bot.elapsed >= _next_swing and _begin_defence(t, face):
+			return
+		if bot.elapsed - _defend_from < DEFEND_WAIT:
+			return
+		_since_defence = 0 # it never wound up: back to swinging
+		_defend_from = -1.0
 	if bot.elapsed >= _next_swing:
 		heavies += 1
+		_since_defence += 1
 		_swing("heavy", face)
+
+
+## Starts the next defence in our rotation against walker `w` (winding up a grab), facing
+## `face`. False if this one can't be tried (too little windup left to dodge).
+func _begin_defence(w: Dictionary, face: float) -> bool:
+	var kind: String = DEFENCES[_defence_turn % DEFENCES.size()]
+	var left := float(w.windup_left)
+	if kind == "dodge" and left < DODGE_MIN_WINDUP:
+		return false
+	_defence_turn += 1
+	_since_defence = 0
+	_defend_from = -1.0
+	_try = {"kind": kind, "walker": int(w.id), "walker_kind": str(w.kind), "face": face,
+		"raise_at": bot.elapsed + raise_delay(kind, left), "raised": false,
+		"settle_at": bot.elapsed + left + DEFENCE_SETTLE, "parried": false, "blocked": false,
+		"hp_lost": false, "dodge_ok": false}
+	_count(kind, "tries")
+	if kind == "dodge":
+		bot.send_play("c2s_dodge", [Dodge.heading(Vector2.ZERO, face)])
+	_play_defence() # a block goes up this frame, not the next
+	return true
+
+
+## A defence in progress: stand facing the walker, raise the guard on time, settle the try.
+func _play_defence() -> void:
+	bot.move = Vector2.ZERO
+	bot.yaw = float(_try.face)
+	if str(_try.kind) != "dodge" and not bool(_try.raised) and bot.elapsed >= float(_try.raise_at):
+		_try.raised = true
+		bot.send_play("c2s_block", [true])
+	if bot.elapsed >= float(_try.settle_at):
+		_settle()
+
+
+## Ends the try in progress: counts what it came to, lowers the guard, back to the fight.
+func _settle() -> void:
+	if _try.is_empty():
+		return
+	var o := outcome(bool(_try.parried), bool(_try.blocked), bool(_try.hp_lost), bool(_try.dodge_ok))
+	_count(str(_try.kind), o)
+	if str(_try.walker_kind) == "sprinter":
+		vs_sprinter[o] = int(vs_sprinter.get(o, 0)) + 1
+	if bool(_try.raised):
+		bot.send_play("c2s_block", [false])
+	_try = {}
+	_next_swing = bot.elapsed + 0.1 # a parried walker reels: hit it now
+
+
+## Add one to defence[kind][what].
+func _count(kind: String, what: String) -> void:
+	if not defence.has(kind):
+		defence[kind] = {"tries": 0}
+		for o in OUTCOMES:
+			defence[kind][o] = 0
+	defence[kind][what] = int(defence[kind][what]) + 1
+
+
+## s2c_block (v18): our guard up, a blow on it, a parry, or a refused raise.
+func _on_block(peer: int, raised: bool, blocked: float, reason: String) -> void:
+	if peer != bot.my_id:
+		return
+	if reason == "parry":
+		if _try.is_empty() or not bool(_try.raised):
+			fail("s2c_block said we parried with no guard raised for it")
+			return
+		_try.parried = true
+		_settle()
+		return
+	if reason != "":
+		block_refusals[reason] = int(block_refusals.get(reason, 0)) + 1
+		if not reason in ["busy", "dead"]:
+			fail("our guard was refused: %s" % reason)
+		return
+	if raised and blocked > 0.0 and not _try.is_empty():
+		_try.blocked = true
+		_settle()
+
+
+## s2c_dodge (v16): our dodge answered, or refused.
+func _on_dodged(peer: int, _yaw: float, seconds: float, reason: String) -> void:
+	if peer != bot.my_id or _try.is_empty() or str(_try.kind) != "dodge":
+		return
+	if reason != "":
+		dodge_refusals[reason] = int(dodge_refusals.get(reason, 0)) + 1
+		if not reason in ["busy", "tired", "winded", "dead"]:
+			fail("our dodge was refused: %s" % reason)
+		return
+	if seconds <= 0.0:
+		fail("s2c_dodge said we dodged for %.2f s" % seconds)
+		return
+	_try.dodge_ok = true
 
 
 func _swing(kind: String, face: float) -> void:
@@ -269,6 +456,8 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 	if _hp >= 0 and hp < _hp:
 		grabs += 1
 		_let_grab = false
+		if not _try.is_empty():
+			_try.hp_lost = true # a block's share comes as s2c_block right after, which wins
 	_hp = hp
 
 
@@ -276,6 +465,10 @@ func _on_system(text: String) -> void:
 	if text == Vitals.KNOCKED_DOWN_TEXT:
 		knockdowns += 1
 		_target = -1
+		if not _try.is_empty():
+			_try.hp_lost = true
+			_try.raised = false # the server dropped everything when we went down
+			_settle()
 		_hp = -1 # the full bar that follows is not a heal to judge
 
 
@@ -293,6 +486,10 @@ func on_finish() -> void:
 	stat("knockdowns", knockdowns)
 	stat("refusals", refusals)
 	stat("weapons", weapons)
+	stat("defence", defence)
+	stat("vs_sprinter", vs_sprinter)
+	stat("block_refusals", block_refusals)
+	stat("dodge_refusals", dodge_refusals)
 	if armed != "" and not _first_swing_checked:
 		fail("armed with a %s but never swung it" % armed)
 	if seen.is_empty():

@@ -37,6 +37,8 @@ class FakeNet:
 	signal swing_landed(peer_id: int, kind: String, creature_ids: Array)
 	signal attack_refused(kind: String, reason: String)
 	signal system_message(text: String)
+	signal block_changed(peer_id: int, raised: bool, blocked: float, reason: String)
+	signal dodged(peer_id: int, yaw: float, seconds: float, reason: String)
 
 
 var _made: Array = []
@@ -147,6 +149,122 @@ func test_hunt_swing_and_down() -> void:
 	bot.elapsed = 5.0
 	net.gloam_changed.emit(_wire([[5, 56.2, 0.0]]))
 	check_eq(bot.failures.size(), 1, "a downed walker still on the wire is a failure")
+	_free_fakes()
+
+
+## One walker at (x, z) winding up a grab with `left` seconds to go (state "grab").
+func _windup(id: int, x: float, z: float, left: float, sprinter := false) -> PackedFloat32Array:
+	return PackedFloat32Array([id, x, z, 0.0, float(Gloam.STATES.find("grab")), left, 1.0 if sprinter else 0.0])
+
+
+func test_defence_rotation_and_helpers() -> void:
+	var starts := {}
+	for i in 3:
+		starts[NightBehaviour.first_defence("bot99_night%d" % (i + 1))] = true
+	check_eq(starts.size(), 3, "the first three night bots open with parry, block and dodge between them")
+	check_eq(NightBehaviour.DEFENCES[NightBehaviour.first_defence("bot99_night1")], "parry")
+	var w := Gloam.from_wire(_windup(4, 1.2, 0.0, 0.6) + _wire([[5, 0.5, 0.0]]) + _windup(6, 9.0, 0.0, 0.6))
+	check_eq(int(NightBehaviour.threat(w, Vector2.ZERO).id), 4, "the threat is the near walker with its arms up")
+	check(NightBehaviour.threat(Gloam.from_wire(_windup(6, 9.0, 0.0, 0.6)), Vector2.ZERO).is_empty(),
+		"a windup out of grab reach is someone else's")
+	check(NightBehaviour.THREAT_RANGE >= Gloam.KINDS.sprinter.reach, "every kind's grab reach is a threat")
+	check(is_equal_approx(NightBehaviour.raise_delay("parry", 0.6), 0.6 - NightBehaviour.PARRY_LEAD), "a parry waits")
+	check_eq(NightBehaviour.raise_delay("block", 0.6), 0.0, "a block goes up at once")
+	check(NightBehaviour.PARRY_LEAD < Guard.PARRY_WINDOW, "the parry's lead is inside the window")
+	check_eq(NightBehaviour.outcome(true, true, true, true), "parried")
+	check_eq(NightBehaviour.outcome(false, true, true, false), "blocked", "a block's share lost is still a block")
+	check_eq(NightBehaviour.outcome(false, false, true, true), "through")
+	check_eq(NightBehaviour.outcome(false, false, false, true), "dodged")
+	check_eq(NightBehaviour.outcome(false, false, false, false), "elsewhere")
+
+
+## A bot at (55, 0) past its let-in grab and due a defence.
+func _defender(bot_name: String) -> Array:
+	var made := _behaviour({"night-walkers": true})
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	bot.bot_name = bot_name
+	b._defence_turn = NightBehaviour.first_defence(bot_name)
+	bot.my_pos = Vector3(55, 0, 0)
+	b.on_login(false, {})
+	b._let_grab = false
+	b._since_defence = NightBehaviour.SWINGS_PER_DEFENCE
+	bot.elapsed = 2.0
+	return made
+
+
+func _sent(bot: FakeBot, method: String) -> Array:
+	return bot.sent.filter(func(c): return str(c[0]) == method)
+
+
+func test_a_parry_on_time() -> void:
+	var made := _defender("botx_night1")
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	var net: FakeNet = made[2]
+	net.gloam_changed.emit(_wire([[5, 56.2, 0.0]]))
+	b.on_play(0.1)
+	check(bot.sent.is_empty(), "due a defence: holds the fist until the arms come up")
+	net.gloam_changed.emit(_windup(5, 56.2, 0.0, 0.6))
+	b.on_play(0.1)
+	check(_sent(bot, "c2s_block").is_empty(), "a parry doesn't raise early")
+	bot.elapsed += 0.5
+	b.on_play(0.1)
+	check_eq(_sent(bot, "c2s_block").size(), 1, "raised just before the grab closes")
+	check(_sent(bot, "c2s_attack").is_empty(), "no swing while defending")
+	net.block_changed.emit(bot.my_id, true, 0.0, "")
+	net.block_changed.emit(bot.my_id, true, Gloam.grab_damage("walker"), "parry")
+	var blocks := _sent(bot, "c2s_block")
+	check(blocks.size() == 2 and blocks[1][1] == [false], "the guard comes down after the parry")
+	bot.elapsed += 0.2
+	b.on_play(0.1)
+	check_eq(_sent(bot, "c2s_attack").size(), 1, "and the bot hits the reeling walker")
+	b.on_finish()
+	check_eq(int(b.stats.defence.parry.tries), 1)
+	check_eq(int(b.stats.defence.parry.parried), 1)
+	check(bot.failures.is_empty(), "a clean parry: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_a_block_and_a_dodge() -> void:
+	var made := _defender("botx_night2")
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	var net: FakeNet = made[2]
+	net.vitals_changed.emit(100, 100, 10, 10)
+	net.gloam_changed.emit(_windup(5, 56.2, 0.0, 0.6, true))
+	b.on_play(0.1)
+	check_eq(_sent(bot, "c2s_block").size(), 1, "a block goes up at once")
+	net.vitals_changed.emit(98, 100, 6, 10) # a sprinter's swipe, mostly on the guard
+	net.block_changed.emit(bot.my_id, true, 6.0, "")
+	b.on_finish()
+	check_eq(int(b.stats.defence.block.blocked), 1, "the share lost on the guard is a block, not a grab through")
+	check_eq(int(b.stats.vs_sprinter.blocked), 1, "counted against the sprinter too")
+	# Next turn is the dodge.
+	b._since_defence = NightBehaviour.SWINGS_PER_DEFENCE
+	bot.elapsed += 2.0
+	net.gloam_changed.emit(_windup(5, 56.2, 0.0, 0.6))
+	b.on_play(0.1)
+	var dodges := _sent(bot, "c2s_dodge")
+	check_eq(dodges.size(), 1, "dodges the next grab")
+	net.dodged.emit(bot.my_id, 0.0, Dodge.DASH_SECONDS, "")
+	bot.elapsed += 0.6 + NightBehaviour.DEFENCE_SETTLE + 0.01
+	b.on_play(0.1)
+	b.on_finish()
+	check_eq(int(b.stats.defence.dodge.dodged), 1, "no health lost: the grab closed on air")
+	check(bot.failures.is_empty(), "clean: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_a_parry_nobody_tried_fails() -> void:
+	var made := _defender("botx_night3")
+	var net: FakeNet = made[2]
+	net.block_changed.emit(made[1].my_id, true, 15.0, "parry")
+	check_eq(made[1].failures.size(), 1, "the server said parry with no guard of ours up")
+	net.block_changed.emit(made[1].my_id, false, 0.0, "busy")
+	check_eq(made[1].failures.size(), 1, "a busy raise is fine")
+	net.block_changed.emit(made[1].my_id, false, 0.0, "unknown")
+	check_eq(made[1].failures.size(), 2, "an unknown refusal is not")
 	_free_fakes()
 
 
