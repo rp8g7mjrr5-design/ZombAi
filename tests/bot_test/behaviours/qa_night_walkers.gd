@@ -25,6 +25,12 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## phase can check a crafted weapon puts walkers down in fewer blows than bare hands (qa "armed
 ## nights"; solo downs are reported only, since bots crowd the same walkers; a knock-down drops
 ## the pack, so later swings may be bare).
+## Worn (`--worn=<uses left>` with `--armed`, Combat 6 "wear in the night skirmish": run_bot_test.py
+## saves that bot's weapon cracked, that many landed blows from breaking): the login's s2c_wear
+## must already show it cracked (the warning comes before the night, never as the break), the
+## break must come as one s2c_wear naming it once its last blow lands, and every swing after the
+## break must be bare-handed (the bot fights on; a club swing after its break fails). Counted in
+## the "wear" stat for run_bot_test.py's group check.
 ## Holds its ground (Combat 6, the night skirmish): once the let-in grab is over, every
 ## SWINGS_PER_DEFENCE haymakers the bot holds its fist and waits (up to DEFEND_WAIT) for the
 ## walker in front to raise its arms, then meets the grab with the next defence in its own
@@ -87,6 +93,9 @@ var knockdowns := 0
 var refusals := {}
 var weapons := {} ## weapon -> {swings, blows, downs}
 var armed := "" ## --armed: the weapon this bot was seeded with, "" for bare hands
+var worn := 0 ## --worn: landed blows the armed weapon had left when seeded, 0 = not worn
+var wear := {"told_cracked": false, "left_at_login": -1.0, "broke": 0, "blows_before_break": 0,
+	"swings_after_break": {}} ## the worn bot's story, for run_bot_test.py
 var _swing_weapon := Weapons.FISTS ## the weapon of our last s2c_swing
 var _swing_secs := 0.0 ## and its length
 var _first_swing_checked := false
@@ -106,6 +115,9 @@ func setup(net: Node) -> void:
 	if not active:
 		return
 	armed = str(bot.args.get("armed", ""))
+	worn = int(str(bot.args.get("worn", "0"))) if armed != "" else 0
+	if worn > 0:
+		net.wear_changed.connect(_on_wear)
 	net.swing_begun.connect(_on_swing)
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_struck)
@@ -371,10 +383,33 @@ func _on_swing(peer: int, weapon: String, _kind: String, seconds: float) -> void
 	_swing_weapon = weapon
 	_swing_secs = seconds
 	_tally(weapon, "swings", 1)
+	if worn > 0 and int(wear.broke) > 0:
+		wear.swings_after_break[weapon] = int(wear.swings_after_break.get(weapon, 0)) + 1
+		if weapon == armed:
+			fail("swung the %s after it broke" % armed)
 	if armed != "" and not _first_swing_checked:
 		_first_swing_checked = true
 		if weapon != armed:
 			fail("armed with a %s, but the first swing was with %s" % [armed, weapon])
+
+
+## s2c_wear for the worn bot: the first one (the login's) must show the weapon cracked; a
+## break names it once, after its last blow.
+func _on_wear(left: Dictionary, broke: String) -> void:
+	if float(wear.left_at_login) < 0.0 and int(wear.broke) == 0:
+		wear.left_at_login = float(left.get(armed, 1.0))
+		wear.told_cracked = Wear.cracked(float(wear.left_at_login))
+		if not wear.told_cracked:
+			fail("seeded %d blows from breaking, but the login told the %s at %.3f left, not cracked" % [worn, armed, float(wear.left_at_login)])
+	if broke == "":
+		return
+	if broke != armed:
+		fail("s2c_wear says %s broke; this bot only carried a %s" % [broke, armed])
+		return
+	wear.broke = int(wear.broke) + 1
+	if int(wear.broke) > 1:
+		fail("the %s broke %d times" % [armed, int(wear.broke)])
+	wear.blows_before_break = int(weapons.get(armed, {}).get("blows", 0))
 
 
 ## Add `n` to weapons[weapon][what].
@@ -486,6 +521,10 @@ func on_finish() -> void:
 	stat("knockdowns", knockdowns)
 	stat("refusals", refusals)
 	stat("weapons", weapons)
+	if worn > 0:
+		stat("wear", wear)
+		if float(wear.left_at_login) < 0.0:
+			fail("seeded with a worn %s but never told its wear" % armed)
 	stat("defence", defence)
 	stat("vs_sprinter", vs_sprinter)
 	stat("block_refusals", block_refusals)
