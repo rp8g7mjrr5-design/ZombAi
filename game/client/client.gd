@@ -39,6 +39,13 @@ var sfx_chime: AudioStreamPlayer
 var sfx_arrive: AudioStreamPlayer
 var settings: ClientSettings
 var settings_menu: SettingsMenu
+var pause_menu: PauseMenu ## Esc while you play: Resume, Settings, Controls, appearance, home, Quit
+## Settings or Controls was opened from the Esc menu: closing it goes back there.
+var _back_to_menu := false
+var sfx_open: AudioStreamPlayer ## a window opens (Sfx.flap)
+var sfx_close: AudioStreamPlayer ## a window closes (Sfx.flap)
+var sfx_hover: AudioStreamPlayer ## the pointer or keyboard focus reaches a button (Sfx.tick, soft)
+var sfx_press: AudioStreamPlayer ## a button is pressed (Sfx.press)
 var look_window: LookWindow ## character creation (first login) and "Change appearance"
 var _look_hid: Array = [] ## the HUD pieces the appearance window hid, shown again on close
 var sfx_tick: AudioStreamPlayer ## a row stepped in the appearance window (Sfx.tick)
@@ -228,6 +235,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 		password_edit.text = str(args.password)
 	if args.has("open-settings"):
 		settings_menu.open()
+	if args.has("open-menu"):
+		_open_menu_after_login.call_deferred()
 	if args.has("open-workbench"):
 		_open_workbench_after_login.call_deferred()
 	if args.has("show-perf"):
@@ -255,6 +264,14 @@ func _open_workbench_after_login() -> void:
 		await get_tree().process_frame
 	await get_tree().create_timer(1.0).timeout
 	craft_window.open(avatars[my_id].node.position)
+
+
+## Test hook (--open-menu): opens the Esc menu once logged in, as Esc would.
+func _open_menu_after_login() -> void:
+	while not logged_in:
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	pause_menu.open()
 
 
 ## Test hook (--open-controls): opens the F1 controls overlay once logged in, as F1 would.
@@ -429,15 +446,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			craft_window.close()
 		elif chat_edit.has_focus():
 			chat_edit.release_focus()
+		elif settings_menu.visible:
+			settings_menu.close()
+		elif not logged_in:
+			settings_menu.open() # the login screen has no game menu
 		else:
-			settings_menu.toggle()
+			pause_menu.toggle()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.is_action("toggle_perf"):
 		perf_overlay.toggle() # works anywhere, even on the login screen, and never takes the cursor
 		get_viewport().set_input_as_handled()
 		return
-	if not logged_in or settings_menu.visible:
+	if not logged_in or settings_menu.visible or pause_menu.visible:
 		return
 	if look_window.visible:
 		# Up/Down pick a row, Left/Right step it, R rolls, Enter saves (keys held repeat).
@@ -455,7 +476,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			controls_overlay.toggle()
 			if controls_overlay.visible:
 				chat_edit.release_focus()
-				sfx_chime.play()
+				sfx_open.play()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.is_action("toggle_pack"):
@@ -564,39 +585,39 @@ func _apply_settings(s: ClientSettings) -> void:
 
 ## True while a window that frees the cursor is open (Settings, the workbench, the F1 controls).
 func window_open() -> bool:
-	return settings_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible
+	return settings_menu.visible or pause_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible
 
 
 ## I or the Pack button: open or shut the pack window (not over another window).
 func _toggle_pack() -> void:
-	if craft_window.visible or controls_overlay.visible or settings_menu.visible or players_panel.visible or map_window.visible:
+	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pause_menu.visible or players_panel.visible or map_window.visible:
 		return
 	pack_window.toggle()
 	if pack_window.visible:
 		chat_edit.release_focus()
-		sfx_chime.play()
+		sfx_open.play()
 
 
 ## O or the Players button: open or shut the players panel (not over another window).
 func _toggle_players() -> void:
-	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pack_window.visible or map_window.visible:
+	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pause_menu.visible or pack_window.visible or map_window.visible:
 		return
 	players_panel.toggle()
 	if players_panel.visible:
 		chat_edit.release_focus()
-		sfx_chime.play()
+		sfx_open.play()
 
 
 ## M: open or shut the world map (not over another window), on you and facing the camera's way.
 func _toggle_map() -> void:
-	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pack_window.visible or players_panel.visible:
+	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pause_menu.visible or pack_window.visible or players_panel.visible:
 		return
 	if avatars.has(my_id):
 		map_window.feed(avatars[my_id].node.position, CompassStrip.heading(cam.yaw))
 	map_window.toggle()
 	if map_window.visible:
 		chat_edit.release_focus()
-		sfx_chime.play()
+		sfx_open.play()
 
 
 func _move_vector() -> Vector2:
@@ -625,8 +646,8 @@ func _process(delta: float) -> void:
 		for h in _held_toasts:
 			gather_prompt.on_result(str(h[0]), int(h[1]))
 		_held_toasts.clear()
-	if settings_menu.visible and settings_menu.in_game:
-		settings_menu.refresh_home(Time.get_ticks_msec())
+	if pause_menu.visible:
+		pause_menu.refresh_home(Time.get_ticks_msec())
 	pack_window.step(delta, avatars[my_id].node.position if logged_in and avatars.has(my_id) else Vector3.INF)
 	players_panel.step(delta)
 	map_window.step(delta)
@@ -773,7 +794,7 @@ func _update_bench(delta: float, my_pos: Vector3) -> void:
 	placed_benches.set_highlight(my_pos, lit and not at_spawn)
 	if at_bench and free and Input.is_action_just_pressed("interact"):
 		craft_window.open(my_pos)
-		sfx_chime.play()
+		sfx_open.play()
 	craft_window.tick(delta, my_pos)
 
 
@@ -984,6 +1005,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	players_button.visible = true
 	players_panel.set_me(id)
 	settings_menu.set_in_game(true)
+	pause_menu.set_title(WorldGen.world_name())
 	_spawn(id, character.name, character.appearance_seed, Vector3(character.x, character.y, character.z), character.yaw, Appearance.normalize(character.get("look", {})))
 	# First time here (or never chose): make your traveller. Not for the automated test
 	# clients (--autoconnect), which must start playing at once; --open-look shows it to them.
@@ -1051,6 +1073,8 @@ func _on_server_disconnected() -> void:
 	players_panel.reset()
 	map_window.reset()
 	settings_menu.set_in_game(false)
+	pause_menu.reset()
+	_back_to_menu = false
 	look_window.reset()
 	_look_hid.clear() # the logout already hid the HUD; the next login shows it
 	players_button.visible = false
@@ -1316,11 +1340,11 @@ func _on_roster(entries: Array) -> void:
 ## you home (prediction snaps, the camera jumps with it in _on_snapshot); the menu closes so
 ## you see the meadow, and the words show centre screen, never in chat.
 func _on_unstuck(ok: bool, text: String, wait_seconds: float) -> void:
-	settings_menu.home.answered(ok, wait_seconds, Time.get_ticks_msec())
-	settings_menu.refresh_home(Time.get_ticks_msec())
+	pause_menu.home.answered(ok, wait_seconds, Time.get_ticks_msec())
+	pause_menu.refresh_home(Time.get_ticks_msec())
 	notice_line.show_notice(text, not ok)
 	if ok:
-		settings_menu.close(true)
+		pause_menu.visible = false # the arrival sound marks it, not the close flap
 		sfx_arrive.play()
 	else:
 		sfx_nope.play()
@@ -2015,9 +2039,10 @@ func _build_ui() -> void:
 	controls_button.offset_bottom = 38
 	controls_button.visible = false
 	controls_button.pressed.connect(func():
-		if not craft_window.visible and not settings_menu.visible and not pack_window.visible and not players_panel.visible and not map_window.visible:
+		if not craft_window.visible and not settings_menu.visible and not pause_menu.visible and not pack_window.visible and not players_panel.visible and not map_window.visible:
 			controls_overlay.toggle()
-			sfx_chime.play())
+			if controls_overlay.visible:
+				sfx_open.play())
 	ui.add_child(controls_button)
 
 	# "Pack" button left of the "?": the same window as I, for mouse players.
@@ -2058,7 +2083,9 @@ func _build_ui() -> void:
 	ui.add_child(perf_overlay)
 	controls_overlay = ControlsOverlay.new()
 	controls_overlay.setup(theme)
-	controls_overlay.closed.connect(func(): sfx_chime.play())
+	controls_overlay.closed.connect(func():
+		sfx_close.play()
+		_back_from_window())
 	ui.add_child(controls_overlay)
 
 	# The I pack window, centre screen.
@@ -2068,7 +2095,7 @@ func _build_ui() -> void:
 	pack_window.hand_slot_at = func(grid_pos: Vector2) -> int:
 		return hand_bar_view.slot_at_global(pack_window.grid_to_global(grid_pos))
 	pack_window.hand_set_requested.connect(_set_hand_slot)
-	pack_window.closed.connect(func(): sfx_chime.play())
+	pack_window.closed.connect(func(): sfx_close.play())
 	pack_window.move_requested.connect(func(item: String, index: int, x: int, y: int, turned: bool):
 		if multiplayer.multiplayer_peer != null and logged_in:
 			net.play.c2s_pack_move.rpc_id(1, item, index, x, y, turned))
@@ -2088,20 +2115,20 @@ func _build_ui() -> void:
 	# The O players panel, centre screen.
 	players_panel = PlayersPanel.new()
 	players_panel.setup(theme)
-	players_panel.closed.connect(func(): sfx_chime.play())
+	players_panel.closed.connect(func(): sfx_close.play())
 	ui.add_child(players_panel)
 
 	# The M world map, over the whole screen (it dims the world behind its sheet).
 	map_window = MapWindow.new()
 	map_window.setup(theme)
-	map_window.closed.connect(func(): sfx_chime.play())
+	map_window.closed.connect(func(): sfx_close.play())
 	ui.add_child(map_window)
 
 	# The workbench window, centre screen (E at the Spawn Meadow workbench).
 	craft_window = CraftWindow.new()
 	craft_window.icons = icon_shelf
 	craft_window.setup(theme)
-	craft_window.closed.connect(func(): sfx_chime.play())
+	craft_window.closed.connect(func(): sfx_close.play())
 	craft_window.craft_requested.connect(func(id: String):
 		if multiplayer.multiplayer_peer != null and logged_in:
 			net.play.c2s_craft.rpc_id(1, id))
@@ -2112,10 +2139,23 @@ func _build_ui() -> void:
 	settings_menu.changed.connect(_apply_settings)
 	settings_menu.closed.connect(func():
 		if not settings_menu.quiet_close:
-			sfx_chime.play())
-	settings_menu.home_requested.connect(func(): net.play.c2s_unstuck.rpc_id(1))
-	settings_menu.look_requested.connect(func(): _open_look(false))
+			sfx_close.play()
+		_back_from_window())
 	ui.add_child(settings_menu)
+
+	pause_menu = PauseMenu.new()
+	pause_menu.setup(theme)
+	pause_menu.resumed.connect(func(): sfx_close.play())
+	pause_menu.settings_requested.connect(func():
+		_back_to_menu = true
+		settings_menu.open())
+	pause_menu.controls_requested.connect(func():
+		_back_to_menu = true
+		controls_overlay.open())
+	pause_menu.look_requested.connect(func(): _open_look(false))
+	pause_menu.home_requested.connect(func(): net.play.c2s_unstuck.rpc_id(1))
+	pause_menu.quit_requested.connect(func(): get_tree().quit())
+	ui.add_child(pause_menu)
 
 	look_window = LookWindow.new()
 	look_window.setup(theme)
@@ -2126,11 +2166,25 @@ func _build_ui() -> void:
 			avatars[my_id].look = lk)
 	look_window.closed.connect(func():
 		_hide_hud_for_look(false)
-		sfx_chime.play())
+		sfx_close.play())
 	look_window.ticked.connect(func(delta: int):
 		sfx_tick.pitch_scale = Sfx.tick_pitch(delta)
 		sfx_tick.play())
 	ui.add_child(look_window)
+
+	# Every window eases in when it opens (UiMotion); the map covers the screen, so it fades
+	# without the settle. Every button ticks under the pointer and knocks when pressed.
+	for w in [settings_menu, controls_overlay, pack_window, players_panel, craft_window, look_window]:
+		UiMotion.watch(w)
+	UiMotion.watch(map_window, false)
+	(func(): UiMotion.wire_buttons(ui, func(): sfx_hover.play(), func(): sfx_press.play())).call_deferred()
+
+
+## Settings or Controls closed: if the Esc menu opened it, go back to the menu.
+func _back_from_window() -> void:
+	if _back_to_menu and logged_in:
+		pause_menu.open()
+	_back_to_menu = false
 
 
 func _field(parent: Control, label_text: String, placeholder: String) -> LineEdit:
@@ -2160,6 +2214,23 @@ func _build_audio() -> void:
 	sfx_snap.stream = Sfx.snap()
 	sfx_snap.volume_db = -3.0
 	add_child(sfx_snap)
+	sfx_open = AudioStreamPlayer.new()
+	sfx_open.stream = Sfx.flap(true)
+	sfx_open.volume_db = -6.0
+	add_child(sfx_open)
+	sfx_close = AudioStreamPlayer.new()
+	sfx_close.stream = Sfx.flap(false)
+	sfx_close.volume_db = -6.0
+	add_child(sfx_close)
+	sfx_hover = AudioStreamPlayer.new()
+	sfx_hover.stream = Sfx.tick()
+	sfx_hover.volume_db = -24.0
+	sfx_hover.pitch_scale = 1.3
+	add_child(sfx_hover)
+	sfx_press = AudioStreamPlayer.new()
+	sfx_press.stream = Sfx.press()
+	sfx_press.volume_db = -8.0
+	add_child(sfx_press)
 	sfx_tick = AudioStreamPlayer.new()
 	sfx_tick.stream = Sfx.tick()
 	sfx_tick.volume_db = -10.0

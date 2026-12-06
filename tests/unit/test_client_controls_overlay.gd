@@ -54,7 +54,7 @@ func test_rebind_shows_the_new_key() -> void:
 
 func test_hint_and_no_slash_help() -> void:
 	ControlsOverlay.install_input()
-	check_eq(ControlsOverlay.corner_hint(), "F1 controls  ·  Esc settings")
+	check_eq(ControlsOverlay.corner_hint(), "F1 controls  ·  Esc menu")
 	check(not ControlsOverlay.corner_hint().contains("/help"), "no chat command in the hint")
 
 

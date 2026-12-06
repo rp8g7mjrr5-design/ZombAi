@@ -73,7 +73,7 @@ const SECTIONS := [
 		["Your pack", ["toggle_pack"]],
 		["Who is online", ["toggle_players"]],
 		["The map", ["toggle_map"]],
-		["Settings, or close a window", ["=Esc"]],
+		["The menu, or close a window", ["=Esc"]],
 		["This list", ["toggle_controls"]],
 		["Frame rate and draw stats", ["toggle_perf"]],
 	]],
@@ -157,7 +157,7 @@ static func listed_actions() -> Array:
 
 ## The one-line hint in the top-right corner while you play.
 static func corner_hint() -> String:
-	return "%s controls  ·  Esc settings" % key_text("toggle_controls")
+	return "%s controls  ·  Esc menu" % key_text("toggle_controls")
 
 
 func setup(theme_res: Theme) -> void:

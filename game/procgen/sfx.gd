@@ -963,6 +963,59 @@ static func tick() -> AudioStreamWAV:
 	return _wav(data)
 
 
+## A window opening or closing (UiMotion): a soft leather flap, not a chime (the chime is
+## for chat). About 110 ms of low-passed noise: opening brightens as the flap lifts, closing
+## darkens and lands on a small dull thump, so open and shut are told apart by ear. Quiet
+## (peak about 0.22 full scale) because it plays on every I, M, O and Esc.
+const FLAP_LENGTH := 0.11
+
+
+static func flap(opening: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8811 if opening else 8812
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in int(RATE * FLAP_LENGTH):
+		var t := float(i) / RATE
+		var u := t / FLAP_LENGTH
+		var bright := lerpf(0.10, 0.32, u) if opening else lerpf(0.30, 0.08, u)
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * bright
+		lp2 += (lp - lp2) * 0.6
+		var env := minf(1.0, t * 120.0) * (sin(PI * u) if opening else (1.0 - u) * (1.0 - u))
+		var v := lp2 * 2.4 * env
+		if not opening and t > FLAP_LENGTH * 0.55:
+			var dt := t - FLAP_LENGTH * 0.55
+			v += sin(TAU * 150.0 * dt) * exp(-dt * 70.0) * 0.55 # the flap lands
+		var fade := clampf((FLAP_LENGTH - t) / 0.01, 0.0, 1.0)
+		var s16 := int(clampf(v * fade * 0.22, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
+## A menu button pressed (UiMotion): a short, dry knock of wood on leather (about 60 ms),
+## lower and rounder than the appearance window's tick, so a press is felt, not beeped.
+const PRESS_LENGTH := 0.06
+
+
+static func press() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7200
+	var data := PackedByteArray()
+	var lp := 0.0
+	for i in int(RATE * PRESS_LENGTH):
+		var t := float(i) / RATE
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.25
+		var v := lp * minf(1.0, t * 2500.0) * exp(-t * 110.0) * 1.2
+		v += sin(TAU * 420.0 * t) * minf(1.0, t * 1800.0) * exp(-t * 75.0) * 0.7
+		var fade := clampf((PRESS_LENGTH - t) / 0.01, 0.0, 1.0)
+		var s16 := int(clampf(v * fade * 0.24, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## The tick's pitch for a step: forward (▶) a touch higher, back (◀) a touch lower, a roll
 ## in the middle, so you hear which way you went without looking.
 static func tick_pitch(delta: int) -> float:
