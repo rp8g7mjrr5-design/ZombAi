@@ -106,5 +106,38 @@ class ArmedNight(unittest.TestCase):
         self.assertEqual(probs, ["nobody swung the wooden_club the armed bot carried"])
 
 
+
+class NightDefenceTest(unittest.TestCase):
+    """Combat 6: the night bots' block, parry and dodge, added up and checked."""
+
+    @staticmethod
+    def row(kind, tries, **outcomes):
+        return {"defence": {kind: dict(tries=tries, **outcomes)}}
+
+    def test_tally_adds_every_bot(self):
+        rows = {"a": self.row("parry", 2, parried=1, through=1), "b": self.row("parry", 1, blocked=1),
+                "c": {"defence": {"dodge": {"tries": 3, "dodged": 2, "elsewhere": 1}}, "vs_sprinter": {"dodged": 1}},
+                "d": {}}
+        d = r.night_defence(rows)
+        self.assertEqual(d["parry"], {"tries": 3, "parried": 1, "blocked": 1, "dodged": 0, "through": 1, "elsewhere": 0})
+        self.assertEqual(d["dodge"]["dodged"], 2)
+        self.assertEqual(d["vs_sprinter"]["dodged"], 1)
+        self.assertEqual(r.night_defence({}), {"vs_sprinter": dict.fromkeys(r.DEFENCE_OUTCOMES, 0)})
+
+    def test_a_guard_that_held_passes(self):
+        rows = {"a": self.row("parry", 3, through=3), "b": self.row("block", 2, blocked=1, elsewhere=1)}
+        self.assertEqual(r.defence_problems(rows), [])
+
+    def test_no_grab_on_any_guard_fails(self):
+        rows = {"a": self.row("parry", 3, through=3), "b": self.row("block", 2, elsewhere=2)}
+        probs = r.defence_problems(rows)
+        self.assertEqual(len(probs), 1)
+        self.assertIn("none landed on it", probs[0])
+
+    def test_few_tries_and_dodges_are_reported_only(self):
+        self.assertEqual(r.defence_problems({"a": self.row("block", 3, elsewhere=3)}), [])
+        self.assertEqual(r.defence_problems({"a": self.row("dodge", 9, through=9)}), [])
+
+
 if __name__ == "__main__":
     unittest.main()

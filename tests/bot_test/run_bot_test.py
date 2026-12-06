@@ -64,7 +64,9 @@ bare-handed. Every bot must see walkers rise near it; together they must be grab
 walkers down (the server log says both), with no error line, a knock-down just sends a bot back
 out. The armed bot must swing its club, and when the club and bare hands both put a walker down,
 the club must have needed fewer blows a walker (qa "armed nights": the weapon you made really
-matters). Skip it with --no-night.
+matters). Between haymakers the night bots hold their ground (Combat 6): each meets a grab with
+a parry, a block or a dodge in turn, and once they have raised a guard for a few grabs, at least
+one must have landed on it. Skip it with --no-night.
 
 Long runs also run the island phase (basics 3, a generated map): the official world is a 3 km
 island (AIMMO_WORLD=1126:2:3000) and from the 3 December wipe new islands are generator v3, so
@@ -301,6 +303,41 @@ def armed_night_problems(night_rows: dict, armed: str) -> list:
     club, bare = tally[armed].get("per_down"), tally.get("fists", {}).get("per_down")
     if club is not None and bare is not None and club >= bare:
         return [f"the {armed} needed {club} blows a walker, bare hands {bare}: the weapon didn't matter"]
+    return []
+
+
+DEFENCE_OUTCOMES = ("parried", "blocked", "dodged", "through", "elsewhere")
+GUARD_TRIES_TO_CHECK = 4  # raised guards (parry and block tries) before one must have held a grab
+
+
+def night_defence(night_rows: dict) -> dict:
+    """{defence: {tries, parried, blocked, dodged, through, elsewhere}} over every night bot's
+    `defence` stat, plus "vs_sprinter": {outcome: n} (Combat 6, the night skirmish)."""
+    out = {}
+    sprinter = dict.fromkeys(DEFENCE_OUTCOMES, 0)
+    for n in night_rows.values():
+        for kind, d in (n.get("defence") or {}).items():
+            t = out.setdefault(kind, dict.fromkeys(("tries",) + DEFENCE_OUTCOMES, 0))
+            for k in t:
+                t[k] += int(d.get(k, 0))
+        for k, v in (n.get("vs_sprinter") or {}).items():
+            if k in sprinter:
+                sprinter[k] += int(v)
+    out["vs_sprinter"] = sprinter
+    return out
+
+
+def defence_problems(night_rows: dict) -> list:
+    """The night bots hold their ground (Combat 6): once they have raised a guard for
+    GUARD_TRIES_TO_CHECK grabs, at least one grab must have landed on it as a block or a parry.
+    Parries and dodges alone are reported, not failed: a parry is a 0.25 s window read over a
+    5 Hz wire, and who meets a walker's windup in 60 s is luck."""
+    d = night_defence(night_rows)
+    guard = [d.get(k, {}) for k in ("parry", "block")]
+    tries = sum(g.get("tries", 0) for g in guard)
+    held = sum(g.get("parried", 0) + g.get("blocked", 0) for g in guard)
+    if tries >= GUARD_TRIES_TO_CHECK and held == 0:
+        return [f"the bots raised a guard for {tries} grabs and none landed on it"]
     return []
 
 
@@ -602,7 +639,8 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
         night_rows[name] = n
         print(f"[bot-test] night {name}: seen={n.get('seen')} hunted={n.get('hunted')} heavies={n.get('heavies')} "
               f"hits={n.get('hits')} downs={n.get('downs')} grabs={n.get('grabs')} sprinters={n.get('sprinters')} "
-              f"knockdowns={n.get('knockdowns')} refusals={n.get('refusals')} weapons={n.get('weapons')}")
+              f"knockdowns={n.get('knockdowns')} refusals={n.get('refusals')} weapons={n.get('weapons')} "
+              f"defence={n.get('defence')} guard_refused={n.get('block_refusals')} dodge_refused={n.get('dodge_refusals')}")
     if len(night_rows) == len(procs):
         tally = blows_per_down(night_rows)
         print("[bot-test] night blows a walker: " + ", ".join(
@@ -610,6 +648,12 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
             f"alone {t['solo_blows']} blows, {t['solo_downs']} down)"
             for w, t in sorted(tally.items())))
         problems += armed_night_problems(night_rows, NIGHT_ARMED)
+        d = night_defence(night_rows)
+        print("[bot-test] night defence: " + ", ".join(
+            f"{k} {t['tries']} tried (" + ", ".join(f"{o} {t[o]}" for o in DEFENCE_OUTCOMES) + ")"
+            for k, t in sorted(d.items()) if k != "vs_sprinter")
+            + "; against sprinters: " + ", ".join(f"{o} {d['vs_sprinter'][o]}" for o in DEFENCE_OUTCOMES))
+        problems += defence_problems(night_rows)
     return [f"night: {p}" for p in problems]
 
 
