@@ -855,6 +855,21 @@ static func _paint_skin(p: Vector3, z: bool, stubble: bool, face: bool) -> Color
 	return Color(m.r * 0.5, m.g * 0.5, m.b * 0.5)
 
 
+## Rags bleached pale (the sprinter's, a style's `rag_bleach`): the shader greys a Zombai's CLOTH
+## colour by RAG_GREY and lifts it RAG_LIFT times in linear light. `bleach` is the same sum on
+## the CPU, so a carved far figure can wear exactly the colour the near body shows.
+const RAG_LIFT := 2.3
+const RAG_GREY := 0.4
+
+
+static func bleach(c: Color, amount: float) -> Color:
+	var lin := Vector3(pow(c.r, 2.2), pow(c.g, 2.2), pow(c.b, 2.2))
+	var l := lin.dot(Vector3(0.2126, 0.7152, 0.0722))
+	var b := Vector3(l, l, l).lerp(lin, 1.0 - RAG_GREY) * RAG_LIFT
+	lin = lin.lerp(b, clampf(amount, 0.0, 1.0))
+	return Color(pow(lin.x, 1.0 / 2.2), pow(lin.y, 1.0 / 2.2), pow(lin.z, 1.0 / 2.2), c.a)
+
+
 ## Cloth: a multiplier pattern on the dye (0.5 = the dye), or for a Zombai its final colour.
 static func _paint_cloth(p: Vector3, z: bool, shirt: bool) -> Color:
 	var w := _fbm(p, 12.0, 2, 31.0)
@@ -1356,11 +1371,13 @@ static func _set_dyes(sk: Skeleton3D, st: Dictionary) -> void:
 ## The material for `st`'s dyes (skin, hair, tunic, trousers): the shared shader with the dyes
 ## set, one per set of dyes and shared by everyone wearing them. Not instance uniforms, which
 ## the Compatibility renderer (older GPUs, and the smoke test) does not have.
+## A style's `rag_bleach` (0 to 1, default 0) bleaches a Zombai's rags (the CLOTH kind) pale.
 static func look_material(st: Dictionary) -> ShaderMaterial:
 	var d := {"skin_dye": st.get("skin", Palette.skin_tone(3)), "hair_dye": st.get("hair_col", Palette.HAIR[1]),
-		"tunic_dye": st.get("tunic", Palette.CLOTH[0]), "trousers_dye": st.get("trousers", Palette.TROUSERS)}
-	var key := "%s %s %s %s" % [(d.skin_dye as Color).to_html(), (d.hair_dye as Color).to_html(),
-		(d.tunic_dye as Color).to_html(), (d.trousers_dye as Color).to_html()]
+		"tunic_dye": st.get("tunic", Palette.CLOTH[0]), "trousers_dye": st.get("trousers", Palette.TROUSERS),
+		"rag_bleach": clampf(float(st.get("rag_bleach", 0.0)), 0.0, 1.0)}
+	var key := "%s %s %s %s %.3f" % [(d.skin_dye as Color).to_html(), (d.hair_dye as Color).to_html(),
+		(d.tunic_dye as Color).to_html(), (d.trousers_dye as Color).to_html(), d.rag_bleach]
 	if not _look_materials.has(key):
 		var m := material().duplicate() as ShaderMaterial
 		for k in d:
@@ -1383,6 +1400,9 @@ uniform vec4 iris : source_color;
 uniform vec4 dead_eye : source_color;
 uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
+uniform float rag_bleach = 0.0;
+const float RAG_LIFT = %RAG_LIFT%;
+const float RAG_GREY = %RAG_GREY%;
 varying vec3 lp;
 varying vec3 ln;
 varying flat int kind;
@@ -1594,7 +1614,13 @@ void fragment() {
 		CLEARCOAT = 1.0 - lid; CLEARCOAT_ROUGHNESS = 0.02;
 	}
 	else if (k == 8) { c = pow(pat, vec3(2.2)); rough = 0.62; spec = 0.4; amp = 0.00022; }
-	else { c = pow(pat, vec3(2.2)); rough = 0.95; amp = 0.00022; }
+	else {
+		c = pow(pat, vec3(2.2)); rough = 0.95; amp = 0.00022;
+		if (k == 7 && rag_bleach > 0.0) { // a Zombai's rags bleached pale (RealBody.bleach mirrors this)
+			float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+			c = mix(c, mix(vec3(l), c, 1.0 - RAG_GREY) * RAG_LIFT, rag_bleach);
+		}
+	}
 	c *= 0.96 + 0.08 * vn(lp * 60.0);
 	int r = k == 6 ? 0 : region;
 	float near = 1.0 - smoothstep(5.0, 11.0, -VERTEX.z);
@@ -1672,7 +1698,7 @@ static func forget() -> void:
 static func material() -> ShaderMaterial:
 	if _material == null:
 		var sh := Shader.new()
-		sh.code = SHADER
+		sh.code = SHADER.replace("%RAG_LIFT%", "%.4f" % RAG_LIFT).replace("%RAG_GREY%", "%.4f" % RAG_GREY)
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)
