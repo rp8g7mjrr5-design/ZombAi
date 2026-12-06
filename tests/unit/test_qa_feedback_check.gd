@@ -41,6 +41,21 @@ func test_catches_slow_and_missing_feedback() -> void:
 	check(missing.size() == 1 and missing[0].contains("never measured"), "a feedback kind that was never tried fails")
 
 
+func test_a_slow_frame_on_the_runner_is_not_the_clients_fault() -> void:
+	# main on 2026-12-06: the pine press answered on the very next frame, but that frame took
+	# about 633 ms on a runner whose median frame was 260 ms (limit 621): a hitch, not a wait.
+	var hitch := {"what": NEEDED[0], "ms": 633.0, "frames": 1, "frame": 640.0}
+	check_eq(Feedback.verdict([hitch, _s(NEEDED[1], 279.0)], 100.0, 260.4, NEEDED).size(), 0,
+		"one slow frame within the frame cap passes")
+	check_near(Feedback.frame_for(260.4, 640.0), 260.4 * Feedback.SLOW_FRAME_SLACK, 0.01, "held to at most 1.5 medians")
+	check_near(Feedback.frame_for(260.4, 100.0), 260.4, 0.01, "a fast frame never tightens the median")
+	check_near(Feedback.frame_for(16.7, 0.0), 16.7, 0.01, "an answer on the press frame: the median")
+	# A press that stalls a 60 fps client for 300 ms in one frame still fails: the slack is capped.
+	var stall := {"what": NEEDED[0], "ms": 300.0, "frames": 1, "frame": 300.0}
+	var out := Feedback.verdict([stall, _s(NEEDED[1], 20.0)], 100.0, 16.7, NEEDED)
+	check(out.size() == 1 and out[0].contains("300 ms"), "a long stall on a fast machine still fails: %s" % [out])
+
+
 func test_report() -> void:
 	var r: Dictionary = Feedback.report([_s(NEEDED[0], 50.0), _s(NEEDED[0], 70.0)], 100.0, 20.0, [])
 	check_eq(r.ok, true, "no problems is ok")

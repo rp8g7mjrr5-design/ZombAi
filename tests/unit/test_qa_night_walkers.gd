@@ -39,6 +39,7 @@ class FakeNet:
 	signal system_message(text: String)
 	signal block_changed(peer_id: int, raised: bool, blocked: float, reason: String)
 	signal dodged(peer_id: int, yaw: float, seconds: float, reason: String)
+	signal wear_changed(left: Dictionary, broke: String)
 
 
 var _made: Array = []
@@ -149,6 +150,41 @@ func test_hunt_swing_and_down() -> void:
 	bot.elapsed = 5.0
 	net.gloam_changed.emit(_wire([[5, 56.2, 0.0]]))
 	check_eq(bot.failures.size(), 1, "a downed walker still on the wire is a failure")
+	_free_fakes()
+
+
+func test_a_worn_club_cracks_first_breaks_and_the_bot_fights_on() -> void:
+	# Combat 6, "wear in the night skirmish": seeded 2 blows from breaking.
+	var made := _behaviour({"night-walkers": true, "armed": "wooden_club", "worn": "2"})
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	var net: FakeNet = made[2]
+	b.on_login(false, {})
+	net.gloam_changed.emit(_wire([[5, 56.2, 0.0]]))
+	net.wear_changed.emit({"wooden_club": 0.013}, "") # the login's: already cracked
+	net.swing_begun.emit(bot.my_id, "wooden_club", "heavy", 0.9)
+	net.gloam_struck.emit(bot.my_id, "heavy", [5], [])
+	net.swing_begun.emit(bot.my_id, "wooden_club", "heavy", 0.9)
+	net.gloam_struck.emit(bot.my_id, "heavy", [5], [5])
+	net.wear_changed.emit({}, "wooden_club") # the last blow broke it
+	net.swing_begun.emit(bot.my_id, Weapons.FISTS, "heavy", 0.6)
+	b.on_finish()
+	var w: Dictionary = b.stats.wear
+	check(bool(w.told_cracked), "the login told it cracked")
+	check_eq(int(w.broke), 1, "broke once")
+	check_eq(int(w.swings_after_break.get(Weapons.FISTS, 0)), 1, "fought on bare-handed")
+	check(bot.failures.is_empty(), "a clean break: %s" % [bot.failures])
+	# Swinging the broken club, or a login that didn't warn, fails.
+	net.swing_begun.emit(bot.my_id, "wooden_club", "heavy", 0.9)
+	check(bot.failures.size() == 1 and str(bot.failures[0]).contains("after it broke"), "a broken club can't swing: %s" % [bot.failures])
+	var made2 := _behaviour({"night-walkers": true, "armed": "wooden_club", "worn": "2"})
+	made2[0].on_login(false, {})
+	made2[2].wear_changed.emit({"wooden_club": 0.5}, "")
+	check(made2[1].failures.size() == 1 and str(made2[1].failures[0]).contains("not cracked"), "no warning at login fails")
+	# An unworn armed bot never listens for wear.
+	var made3 := _behaviour({"night-walkers": true, "armed": "wooden_club"})
+	made3[0].on_finish()
+	check(not made3[0].stats.has("wear"), "no wear stat without --worn")
 	_free_fakes()
 
 

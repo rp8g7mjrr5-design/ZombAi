@@ -107,6 +107,24 @@ class ArmedNight(unittest.TestCase):
 
 
 
+class WornNight(unittest.TestCase):
+    def row(self, told=True, broke=1, blows=2, knockdowns=0):
+        return {"wear": {"told_cracked": told, "left_at_login": 0.013 if told else 0.5, "broke": broke},
+                "weapons": {"wooden_club": {"blows": blows}}, "knockdowns": knockdowns}
+
+    def test_cracked_then_broke_passes(self):
+        self.assertEqual(r.worn_night_problems(self.row(), "wooden_club", 2), [])
+
+    def test_too_few_blows_or_a_knockdown_is_reported_not_failed(self):
+        self.assertEqual(r.worn_night_problems(self.row(broke=0, blows=1), "wooden_club", 2), [])
+        self.assertEqual(r.worn_night_problems(self.row(broke=0, blows=3, knockdowns=1), "wooden_club", 2), [])
+
+    def test_failures(self):
+        self.assertIn("never broke", r.worn_night_problems(self.row(broke=0, blows=2), "wooden_club", 2)[0])
+        self.assertIn("not cracked", r.worn_night_problems(self.row(told=False), "wooden_club", 2)[0])
+        self.assertIn("no wear", r.worn_night_problems({}, "wooden_club", 2)[0])
+
+
 class NightDefenceTest(unittest.TestCase):
     """Combat 6: the night bots' block, parry and dodge, added up and checked."""
 
@@ -129,7 +147,7 @@ class NightDefenceTest(unittest.TestCase):
         self.assertEqual(r.defence_problems(rows), [])
 
     def test_no_grab_on_any_guard_fails(self):
-        rows = {"a": self.row("parry", 3, through=3), "b": self.row("block", 2, elsewhere=2)}
+        rows = {"a": self.row("parry", 3, through=3), "b": self.row("block", 2, through=1, elsewhere=1)}
         probs = r.defence_problems(rows)
         self.assertEqual(len(probs), 1)
         self.assertIn("none landed on it", probs[0])
@@ -137,6 +155,11 @@ class NightDefenceTest(unittest.TestCase):
     def test_few_tries_and_dodges_are_reported_only(self):
         self.assertEqual(r.defence_problems({"a": self.row("block", 3, elsewhere=3)}), [])
         self.assertEqual(r.defence_problems({"a": self.row("dodge", 9, through=9)}), [])
+
+    def test_grabs_that_went_elsewhere_never_tested_the_guard(self):
+        # A local run on 2026-12-06: 9 guards raised, 8 grabs went to a friend or broke off.
+        rows = {"a": self.row("block", 4, elsewhere=4), "b": self.row("parry", 5, elsewhere=4)}
+        self.assertEqual(r.defence_problems(rows), [])
 
 
 if __name__ == "__main__":

@@ -139,6 +139,10 @@ ISLAND_LOGIN_MAX = 8.0
 NIGHT_BOTS = 4
 NIGHT_PLAY = 60.0
 NIGHT_ARMED = "wooden_club"  # the first night bot's weapon (seed_armed.gd); the rest are bare-handed
+# The second night bot carries the same weapon, cracked, this many landed blows from breaking
+# (Combat 6, "wear in the night skirmish"): a club lands about 6 blows a night, so it breaks
+# early and the bot fights on bare-handed.
+NIGHT_WORN_LEFT = 2
 WORLD_EPOCH_UNIX = 1795154400.0
 DAY_SECONDS = 2400.0
 START_FRACTION = 0.25
@@ -257,11 +261,12 @@ def seed_veteran(env: dict, work: Path, name: str):
     return int(m.group(1)), scan_log(log, "seed_veteran")
 
 
-def seed_armed(env: dict, work: Path, name: str, weapon: str) -> list:
-    """Saves the night phase's armed bot (one `weapon`, held) before the night server starts."""
+def seed_armed(env: dict, work: Path, name: str, weapon: str, worn_left: int = 0) -> list:
+    """Saves the night phase's armed bot (one `weapon`, held) before the night server starts,
+    `worn_left` landed blows from breaking when above 0."""
     log = work / f"seed_armed_{name}.log"
     r = subprocess.run([GODOT, "--headless", "--path", str(GAME), "-s", "tests/bot_test/seed_armed.gd", "--",
-                        f"--name={name}", f"--password=pw-{name}", f"--weapon={weapon}"],
+                        f"--name={name}", f"--password=pw-{name}", f"--weapon={weapon}", f"--worn-left={worn_left}"],
                        stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env, timeout=120)
     text = log.read_text(errors="replace")
     seeded = [l for l in text.splitlines() if l.startswith("seed: armed")]
@@ -306,8 +311,24 @@ def armed_night_problems(night_rows: dict, armed: str) -> list:
     return []
 
 
+def worn_night_problems(row: dict, weapon: str, worn_left: int) -> list:
+    """The worn bot (qa_night_walkers --worn): told its weapon was cracked at login, and once it
+    landed its last blows the weapon broke and it fought on bare-handed. A night where it landed
+    fewer blows, or was knocked down first (the sack takes the club), is reported, not failed.
+    Swinging the weapon after its break fails in the behaviour itself."""
+    w = row.get("wear")
+    if not w:
+        return [f"the worn bot reported no wear (seeded {worn_left} blows from breaking)"]
+    if not w.get("told_cracked"):
+        return [f"the worn {weapon} was not cracked at login (left {w.get('left_at_login')})"]
+    blows = int((row.get("weapons") or {}).get(weapon, {}).get("blows", 0))
+    if int(w.get("broke", 0)) == 0 and blows >= worn_left and int(row.get("knockdowns", 0)) == 0:
+        return [f"the worn {weapon} struck {blows} blows with {worn_left} left and never broke"]
+    return []
+
+
 DEFENCE_OUTCOMES = ("parried", "blocked", "dodged", "through", "elsewhere")
-GUARD_TRIES_TO_CHECK = 4  # raised guards (parry and block tries) before one must have held a grab
+GUARD_TRIES_TO_CHECK = 4  # grabs that came to a raised guard (parry and block tries) before one must have held
 
 
 def night_defence(night_rows: dict) -> dict:
@@ -328,16 +349,20 @@ def night_defence(night_rows: dict) -> dict:
 
 
 def defence_problems(night_rows: dict) -> list:
-    """The night bots hold their ground (Combat 6): once they have raised a guard for
-    GUARD_TRIES_TO_CHECK grabs, at least one grab must have landed on it as a block or a parry.
-    Parries and dodges alone are reported, not failed: a parry is a 0.25 s window read over a
-    5 Hz wire, and who meets a walker's windup in 60 s is luck."""
+    """The night bots hold their ground (Combat 6): once GUARD_TRIES_TO_CHECK grabs have come
+    to a raised guard (parried, blocked or through it), at least one must have landed on it as a
+    block or a parry. A try whose grab went "elsewhere" (a friend's blow broke the windup, or it
+    took the bot next to us) never tested the guard, so it doesn't count: main's first local runs
+    saw 9 raised guards with 8 grabs elsewhere (2026-12-06). Parries and dodges alone are
+    reported, not failed: a parry is a 0.25 s window read over a 5 Hz wire, and who meets a
+    walker's windup in 60 s is luck."""
     d = night_defence(night_rows)
     guard = [d.get(k, {}) for k in ("parry", "block")]
-    tries = sum(g.get("tries", 0) for g in guard)
     held = sum(g.get("parried", 0) + g.get("blocked", 0) for g in guard)
-    if tries >= GUARD_TRIES_TO_CHECK and held == 0:
-        return [f"the bots raised a guard for {tries} grabs and none landed on it"]
+    came = held + sum(g.get("through", 0) for g in guard)
+    if came >= GUARD_TRIES_TO_CHECK and held == 0:
+        tries = sum(g.get("tries", 0) for g in guard)
+        return [f"{came} grabs came to a raised guard ({tries} raised) and none landed on it"]
     return []
 
 
@@ -601,7 +626,8 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
     env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(night / "data")})
     log = night / "server.log"
     armed_name = f"bot{run_tag}_night1"
-    seeded = seed_armed(env, night, armed_name, NIGHT_ARMED)
+    worn_name = f"bot{run_tag}_night2"
+    seeded = seed_armed(env, night, armed_name, NIGHT_ARMED) + seed_armed(env, night, worn_name, NIGHT_ARMED, NIGHT_WORN_LEFT)
     if seeded:
         return [f"night: {p}" for p in seeded]
     offset = night_clock_offset(time.time())
@@ -613,6 +639,8 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
         name = f"bot{run_tag}_night{i + 1}"
         result, blog = night / f"{name}.json", night / f"{name}.log"
         armed = [f"--armed={NIGHT_ARMED}"] if name == armed_name else []
+        if name == worn_name:
+            armed = [f"--armed={NIGHT_ARMED}", f"--worn={NIGHT_WORN_LEFT}"]
         cmd = bot_cmd(name, port, transport, NIGHT_PLAY, result, "--only-behaviour=qa_night_walkers", "--night-walkers",
                       *armed)
         procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
@@ -648,6 +676,13 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
             f"alone {t['solo_blows']} blows, {t['solo_downs']} down)"
             for w, t in sorted(tally.items())))
         problems += armed_night_problems(night_rows, NIGHT_ARMED)
+        w = night_rows.get(worn_name, {})
+        ww = w.get("wear") or {}
+        print(f"[bot-test] night wear: {worn_name} carried a {NIGHT_ARMED} {NIGHT_WORN_LEFT} blows from breaking; "
+              f"cracked at login {ww.get('told_cracked')}, broke {ww.get('broke')} after "
+              f"{ww.get('blows_before_break')} blows, swings after {ww.get('swings_after_break')}, "
+              f"knockdowns {w.get('knockdowns')}")
+        problems += worn_night_problems(w, NIGHT_ARMED, NIGHT_WORN_LEFT)
         d = night_defence(night_rows)
         print("[bot-test] night defence: " + ", ".join(
             f"{k} {t['tries']} tried (" + ", ".join(f"{o} {t[o]}" for o in DEFENCE_OUTCOMES) + ")"
