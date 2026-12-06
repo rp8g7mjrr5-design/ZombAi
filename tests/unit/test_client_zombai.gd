@@ -171,3 +171,92 @@ func _peak(w: AudioStreamWAV) -> float:
 			s -= 65536
 		top = maxi(top, absi(s))
 	return float(top) / 32767.0
+
+
+## --- the sprinter on screen (Combat 5, protocol v21) ---
+
+func test_the_view_knows_a_sprinter_and_times_its_short_swipe() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire([[9, 0.0, 0.0, 0.0, "hunt", 0.0, "sprinter"], [10, 5.0, 0.0, 0.0, "hunt"]]), 0.0)
+	check_eq(v.kind(9), "sprinter")
+	check_eq(v.kind(10), "walker")
+	var left := Gloam.windup_seconds("sprinter")
+	v.feed(_wire([[9, 0.0, 0.0, 0.0, "grab", left, "sprinter"]]), 0.1)
+	check_near(v.windup(9, 0.1 + left * 0.5), 0.5, 0.001, "half through its own 0.45 s windup")
+	check_near(v.windup(9, 0.1 + left), 1.0, 0.001, "the arm lands when the server's swipe does")
+
+
+func test_the_sprinter_lopes_hunched_with_long_loose_arms() -> void:
+	var lope := ZombaiFigures.pose_for("hunt", 0.25, 4.5, 1.0, 0.0, INF, INF, 0.0, 1.0, "sprinter")
+	var shamble := ZombaiFigures.pose_for("hunt", 0.25, 4.5, 1.0, 0.0, INF, INF, 0.0, 1.0)
+	var bow := (lope.Spine as Vector3).x + (lope.Chest as Vector3).x
+	check_near(bow, SprinterBody.HUNCH, 0.05, "its back bowed about SprinterBody.HUNCH")
+	check(bow > (shamble.Spine as Vector3).x + (shamble.Chest as Vector3).x + 0.2, "lower than a walker's hunch")
+	check((lope.Head as Vector3).x < -0.25, "head up, eyes on you")
+	check(absf((lope.LeftUpperArm as Vector3).x - (lope.RightUpperArm as Vector3).x) > 0.4, "its arms swing with the lope")
+	check((lope.LeftLowerArm as Vector3).x > -1.0, "loose elbows, never pumping fists")
+	var other := ZombaiFigures.pose_for("hunt", 0.75, 4.5, 1.0, 0.0, INF, INF, 0.0, 1.0, "sprinter")
+	check((lope.LeftUpperLeg as Vector3).x * (other.LeftUpperLeg as Vector3).x < 0.0, "the legs stride, half a cycle apart")
+	var still := ZombaiFigures.pose_for("wander", 0.0, 0.0, 2.0, 0.0, INF, INF, 0.0, 1.0, "sprinter")
+	check_eq(still, SprinterBody.stance(2.0, 1.0), "standing, it is its hunched stance")
+
+
+func test_the_sprinters_feet_hold_the_ground() -> void:
+	# A longer leg covers more ground a stride: fewer strides a metre than the traveller's run.
+	for s in [2.0, 3.5, 5.0]:
+		var spm := SprinterBody.strides_per_metre(s)
+		check_near(spm * SprinterBody.LEG_STRETCH, AvatarClips.cadence(s) / s, 0.0001, "at %.1f m/s" % s)
+		check(spm < ZombaiBody.strides_per_metre(s), "longer strides than a walker's drag at %.1f m/s" % s)
+
+
+func test_the_swipe_tell_reads_then_rakes_through() -> void:
+	var sd := 1.0 # the left arm swipes
+	var start := ZombaiFigures.pose_for("grab", 0.0, 0.0, 1.0, 0.0, INF, INF, 0.0, sd, "sprinter")
+	var cocked := ZombaiFigures.pose_for("grab", 0.0, 0.0, 1.0, SprinterBody.SWIPE_COCK, INF, INF, 0.0, sd, "sprinter")
+	var landed := ZombaiFigures.pose_for("grab", 0.0, 0.0, 1.0, 1.0, INF, INF, 0.0, sd, "sprinter")
+	check((cocked.LeftUpperArm as Vector3).x < -2.0, "cocked: the arm high, the tell")
+	check((cocked.LeftUpperArm as Vector3).x < (start.LeftUpperArm as Vector3).x - 1.5, "a big, readable change")
+	check((cocked.RightUpperArm as Vector3).x > -1.0, "one arm only: not the walker's two-handed grab")
+	check((landed.LeftUpperArm as Vector3).x > -1.0, "landed: raked down and through")
+	check((landed.LeftUpperArm as Vector3).z < 0.0, "across the body")
+	check((landed.root_pos as Vector3).z > 0.25, "it lunges in with the blow")
+	var recover := ZombaiFigures.pose_for("recover", 0.0, 0.0, 1.0, 0.0, INF, INF, 0.0, sd, "sprinter")
+	check_eq(recover, landed, "it holds the follow-through while it recovers")
+	var walker := ZombaiFigures.pose_for("grab", 0.0, 0.0, 1.0, 1.0, INF, INF, 0.0, sd)
+	check((walker.RightUpperArm as Vector3).x < -1.3, "a walker still reaches with both arms")
+	var right := ZombaiFigures.pose_for("grab", 0.0, 0.0, 1.0, SprinterBody.SWIPE_COCK, INF, INF, 0.0, -1.0, "sprinter")
+	check((right.RightUpperArm as Vector3).x < -2.0, "the other side swipes with the other arm")
+
+
+func test_a_sprinter_is_drawn_on_its_own_body_and_heard_further() -> void:
+	expect_error("Parameter \"m\" is null") # meshes on the headless dummy renderer
+	var figs := ZombaiFigures.new()
+	figs.setup()
+	var v := ZombaiView.new()
+	v.feed(_wire([[9, 0.0, 0.0, 0.0, "hunt", 0.0, "sprinter"], [10, 5.0, 0.0, 0.0, "hunt"]]), 0.0)
+	figs.sync(v, 0.0, 0.016)
+	check_eq(figs.live_nodes(), 2)
+	var spr: Node3D = figs.get_node("Walker9")
+	var wal: Node3D = figs.get_node("Walker10")
+	var sk_s: Skeleton3D = spr.get_node("Skeleton")
+	var sk_w: Skeleton3D = wal.get_node("Skeleton")
+	var arm_s := sk_s.get_bone_rest(sk_s.find_bone("LeftLowerArm")).origin.length()
+	var arm_w := sk_w.get_bone_rest(sk_w.find_bone("LeftLowerArm")).origin.length()
+	check_near(arm_s / arm_w, SprinterBody.ARM_STRETCH, 0.001, "the sprinter wears its stretched skeleton")
+	check(spr.scale.is_equal_approx(Vector3.ONE * spr.scale.x), "and is never scaled unevenly")
+	var voice_s: AudioStreamPlayer3D = spr.get_node("Voice")
+	var voice_w: AudioStreamPlayer3D = wal.get_node("Voice")
+	check(voice_s.max_distance > voice_w.max_distance + 15.0, "you hear a sprinter from further off")
+	check(ZombaiFigures._next_groan(9, "hunt", 0.0, "sprinter") < ZombaiFigures._next_groan(9, "hunt", 0.0), "and more often")
+	figs.clear()
+	figs.free()
+
+
+func test_the_sprinters_keen_is_generated_and_higher_than_a_groan() -> void:
+	for i in Sfx.KEEN_VARIANTS:
+		var k := Sfx.keen(i)
+		check_near(float(k.data.size()) / 2.0 / Sfx.RATE, Sfx.KEEN_LENGTH, 0.01)
+		check(_peak(k) > 0.1, "the keen can be heard")
+		check(_peak(k) < 0.9, "and isn't a roar")
+	check(Sfx.RASP_LENGTH / ZombaiFigures.SPRINTER_RASP_PITCH < Gloam.windup_seconds("sprinter"),
+		"its quicker rasp is over before the swipe lands")
