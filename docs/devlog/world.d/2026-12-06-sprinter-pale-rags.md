@@ -23,6 +23,6 @@ At night the sprinter now reads clearly lighter than the walker under moonlight.
 
 **Tests:** `test_world_sprinter_body`: the sprinter's material carries the bleach, a walker's and
 a traveller's don't, bleaching is paler and greyer but never white, and the far rag equals the
-near sum; the shader carries `RAG_LIFT`. Full unit suite green locally (1381 before my 2 new).
+near sum; the shader carries `RAG_LIFT`. Full unit suite green locally (1381 tests, with the 2 new ones, at lift 2.7; the sprinter and real-body tests rerun green at 2.3).
 
 **Next for world:** camera solids for placed workbenches, or the prop scatter speed follow-up.
