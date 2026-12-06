@@ -28,6 +28,20 @@ extends RefCounted
 ## and on events: anim.jump(), anim.dodge(rel), anim.swing(kind, windup, active, recovery), anim.craft(),
 ## anim.knock_down(), anim.get_up(), anim.sit(), anim.stand().
 ##
+## On top of the clips, three things make the body sit in the world (all in `_settle`):
+## - Hanging gear swings: the pack, the back of the hood, the knife's sheath and the pouch each
+##   ride a bone of their own (AvatarSkeleton "Pack", "Hood", "Sheath", "Pouch") on a damped
+##   spring, kicked by the body speeding up, slowing, turning and bobbing, and the sheath and
+##   pouch by the thigh that swings past them. Each only swings away from the body.
+## - Feet meet the ground: given ctx.ground (a Callable(x, z) -> height), each foot is lifted or
+##   dropped to the turf under it and tilted to its slope, and the hips sink so the lower foot
+##   still reaches. On flat ground nothing changes.
+## - Standing still and turning (to a node, or a body that turned on the spot), the feet stay
+##   planted while the hips twist, then step round to catch up, one foot and then the other.
+## - The head looks: ctx.look is where to look, in radians off the facing (the camera's
+##   heading for your own traveller, a Zombai nearby for the others), ctx.look_pitch up/down.
+##   Neck and head turn together, never past LOOK_MAX, and let go of anything behind.
+##
 ## Footsteps keep WalkAnim's interface (stepped, foot, footsteps), so Footsteps plays in time
 ## with the new legs too.
 
@@ -52,6 +66,41 @@ const BACK_FROM := 1.9 ## rad off your facing past which a move is a backpedal (
 const GETUP_BREAK := 1.2 ## m/s: walking off while getting up cuts it short (after GETUP_MIN)
 const GETUP_MIN := 0.45
 const JOLT_EASE := 5.0 ## 1/s: a blow on the guard settles in a fifth of a second
+## Hanging gear: per bone, the spring (stiffness k 1/s^2, damping c 1/s), how far a push of
+## 1 m/s^2 leans it (lean rad, sideways and fore-aft; bob for the steps' rise and fall), how far
+## it may swing [min, max] on each axis (pitch: + bottom swings back; roll: + bottom swings to
+## +X, the left), and the thigh that knocks it (and by how much of the thigh's swing).
+const DANGLES := {
+	"Pack": {"k": 110.0, "c": 9.0, "lean": 0.007, "bob": 0.009, "turn": 0.03,
+		"pitch": [-0.015, 0.13], "roll": [-0.07, 0.07], "thigh": "", "knock": 0.0},
+	"Hood": {"k": 140.0, "c": 11.0, "lean": 0.002, "bob": 0.002, "turn": 0.045,
+		"pitch": [-0.04, 0.05], "roll": [-0.05, 0.05], "thigh": "", "knock": 0.0},
+	"Sheath": {"k": 60.0, "c": 5.0, "lean": 0.012, "bob": 0.0, "turn": 0.05,
+		"pitch": [-0.22, 0.22], "roll": [-0.24, 0.02], "thigh": "RightUpperLeg", "knock": 0.35},
+	"Pouch": {"k": 70.0, "c": 5.5, "lean": 0.01, "bob": 0.004, "turn": 0.05,
+		"pitch": [-0.02, 0.22], "roll": [-0.02, 0.22], "thigh": "LeftUpperLeg", "knock": 0.3},
+}
+const DANGLE_DT := 1.0 / 120.0 ## the springs' own step, so a slow frame never blows them up
+const GROUND_MAX := 0.3 ## m a foot is lifted or dropped to meet the ground, at most
+const SINK_MAX := 0.22 ## m the hips sink so the lower foot reaches
+const FOOT_TILT_MAX := 0.35 ## rad a foot tilts to the slope
+const ON_TURF := 0.12 ## m: further than this above or below the turf, the body stands on something else
+const PLANT_RATE := 8.0 ## 1/s the feet ease onto the ground (and off it, airborne or down)
+## Turning on the spot: the hips twist this far before the feet step round (TURN_STEP s, one
+## foot lifted TURN_LIFT m and then the other); never further than TWIST_MAX.
+const TWIST_STEP_AT := 0.55
+const TWIST_MAX := 1.3
+const TURN_STEP := 0.42
+const TURN_LIFT := 0.07
+## Looking: the most the neck and head turn off the chest (rad), share the neck takes, how
+## fast it follows (1/s), and past what angle a look is behind you and let go.
+const LOOK_MAX := 0.85
+const LOOK_PITCH_MAX := 0.4
+const LOOK_SPINE := 0.12
+const LOOK_CHEST := 0.18
+const LOOK_NECK := 0.4
+const LOOK_RATE := 6.0
+const LOOK_BEHIND := 1.9
 
 # Footsteps (WalkAnim's interface)
 var footsteps := 0
@@ -87,10 +136,33 @@ var _from := {} ## the pose showing when the body state last changed
 var _xfade := 0.0 ## seconds of cross-fade left
 var _xfade_len := 0.0
 var _pose := {}
+var _raw := {} ## the clips' pose before _settle (what a cross-fade starts from)
 var _sit_hold := false
 var hold := 0.0 ## seconds a connecting blow still holds the swing (hit_stop)
 var jolt := 0.0 ## 1 when a blow lands on a raised guard, easing to 0 (block_hit)
 var dodge_rel := 0.0 ## the dash's heading against the body's facing, rad (0 ahead, +-PI back)
+static var _hips_y := AvatarSkeleton.world_rest("Hips").y ## the hips bone's joint at rest
+var dangle := {} ## bone -> Vector2(pitch, roll), the hanging gear's swing now
+var _dangle_v := {} ## bone -> Vector2, how fast it swings
+var _accel := Vector2.ZERO ## the body's ground acceleration (x, z), m/s^2, smoothed
+var _yaw_rate := 0.0 ## rad/s the body turns, smoothed
+var _bob_v := 0.0 ## m/s the hips rise and fall in the clip
+var _bob_a := 0.0 ## m/s^2
+var _last_bob := 0.0
+var _last_total_yaw := 0.0
+var _total_yaw := 0.0 ## where the body faces in the world: the root's yaw and the turn
+var _ground: Callable ## ctx.ground, kept for this frame
+var _pos := Vector3.ZERO
+var plant := 0.0 ## how much the feet follow the ground (0 in the air, down, sitting)
+var feet_yaw := 0.0 ## the world yaw the planted feet face
+var twist := 0.0 ## the hips' turn against the facing while the feet stay put, rad
+var _turn_t := -1.0 ## seconds into a turning step, or -1
+var _turn_side := 0 ## the foot that leads it, 0 left, 1 right
+var look := 0.0 ## the neck and head's turn now, rad
+var look_pitch := 0.0
+var _look_want := 0.0
+var _look_pitch_want := 0.0
+var ground_offsets := {"Left": 0.0, "Right": 0.0} ## m each foot was moved to meet the ground
 
 
 ## Walking amount 0..1, as WalkAnim had it (for anything that keys off "is it walking").
@@ -214,6 +286,11 @@ func step(delta: float, ctx: Dictionary) -> void:
 	_air(float(ctx.get("height", 0.0)), delta)
 	_body_transitions()
 	_actions(delta, ctx)
+	_ground = ctx.get("ground", Callable())
+	_pos = ctx.get("pos", Vector3.ZERO)
+	_total_yaw = wrapf(float(ctx.get("yaw", 0.0)) + turn, -PI, PI)
+	_turning(delta)
+	_looking(delta, ctx)
 	# Stride phase: advance with cadence, and only count footsteps while really moving.
 	var before := phase
 	var f := AvatarClips.cadence(speed / leg_scale) if speed > 0.05 else 0.0
@@ -231,7 +308,12 @@ func step(delta: float, ctx: Dictionary) -> void:
 			_step_foot(1)
 	if _xfade > 0.0:
 		_xfade = maxf(_xfade - delta, 0.0)
-	_pose = _compose()
+	var on_feet := body in ["move", "land"]
+	plant = lerpf(plant, 1.0 if on_feet else 0.0, 1.0 - exp(-PLANT_RATE * delta))
+	_raw = _compose()
+	_pose = _raw.duplicate()
+	_swing_gear(delta)
+	_settle(_pose)
 
 
 func _step_foot(which: int) -> void:
@@ -248,10 +330,14 @@ func _measure(pos: Vector3, delta: float) -> void:
 	var v := Vector2.ZERO
 	if _has_last and measured > 0.0:
 		v = Vector2(pos.x - _last.x, pos.z - _last.z) / delta
+	if _has_last and Vector2(pos.x - _last.x, pos.z - _last.z).length() > TELEPORT_DIST:
+		_reset_settle()
 	_last = pos
 	_has_last = true
 	speed = lerpf(speed, minf(measured, MAX_SPEED), 1.0 - exp(-SPEED_EASE * delta))
+	var was := _vel
 	_vel = _vel.lerp(v.limit_length(MAX_SPEED), 1.0 - exp(-SPEED_EASE * delta))
+	_accel = _accel.lerp(((_vel - was) / delta).limit_length(40.0), 1.0 - exp(-20.0 * delta))
 	if speed < 0.05:
 		speed = 0.0
 
@@ -357,7 +443,7 @@ func _actions(delta: float, ctx: Dictionary) -> void:
 func _go(state: String) -> void:
 	if state == body:
 		return
-	_from = _pose.duplicate() if not _pose.is_empty() else AvatarClips.rest()
+	_from = _raw.duplicate() if not _raw.is_empty() else AvatarClips.rest()
 	_xfade_len = float(XFADE.get(state, 0.15))
 	_xfade = _xfade_len
 	body = state
@@ -438,6 +524,211 @@ func _compose() -> Dictionary:
 		p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) - Vector3(0.0, yaw * CHEST_KEEP * 0.4, 0.0)
 	p["Root"] = Vector3(0.0, turn, 0.0)
 	return p
+
+
+# ------------------------------------------------------------------ settling into the world
+
+## A snap (teleport, respawn): the gear hangs still and the feet start square.
+func _reset_settle() -> void:
+	dangle.clear()
+	_dangle_v.clear()
+	_accel = Vector2.ZERO
+	_yaw_rate = 0.0
+	twist = 0.0
+	_turn_t = -1.0
+
+
+## Standing still while the facing turns, the feet stay where they were and the hips twist;
+## past TWIST_STEP_AT the feet step round to catch up. Moving, the stride turns the legs
+## (stride_turn) and the feet simply follow the facing.
+func _turning(delta: float) -> void:
+	var rate := wrapf(_total_yaw - _last_total_yaw, -PI, PI) / delta
+	_last_total_yaw = _total_yaw
+	_yaw_rate = lerpf(_yaw_rate, clampf(rate, -12.0, 12.0), 1.0 - exp(-15.0 * delta))
+	var still := body == "move" and speed < 0.3 and not (action == "swing" or action == "block")
+	if not still:
+		feet_yaw = _total_yaw
+		twist = 0.0
+		_turn_t = -1.0
+		return
+	twist = wrapf(_total_yaw - feet_yaw, -PI, PI)
+	if absf(twist) > TWIST_MAX:
+		# turned faster than any step: the feet are dragged round to the limit
+		feet_yaw = wrapf(_total_yaw - signf(twist) * TWIST_MAX, -PI, PI)
+		twist = signf(twist) * TWIST_MAX
+	if _turn_t < 0.0 and absf(twist) > TWIST_STEP_AT:
+		_turn_t = 0.0
+		# turning left (+yaw) the left foot leads, opening the way
+		_turn_side = 0 if twist > 0.0 else 1
+	if _turn_t >= 0.0:
+		_turn_t += delta
+		var k := clampf(_turn_t / TURN_STEP, 0.0, 1.0)
+		# the feet come round with the body, eased; what is left of the twist shrinks to nothing
+		var was := _turn_t - delta
+		var e0 := smoothstep(0.0, 1.0, clampf(was / TURN_STEP, 0.0, 1.0))
+		var e1 := smoothstep(0.0, 1.0, k)
+		feet_yaw = lerp_angle(feet_yaw, _total_yaw, (e1 - e0) / maxf(1.0 - e0, 0.0001))
+		twist = wrapf(_total_yaw - feet_yaw, -PI, PI)
+		for i in 2:
+			var at := 0.25 if i == 0 else 0.75 # each foot comes down here, a footstep
+			if was / TURN_STEP < at and k >= at:
+				_step_foot(_turn_side if i == 0 else 1 - _turn_side)
+		if k >= 1.0:
+			_turn_t = -1.0
+			feet_yaw = _total_yaw
+			twist = 0.0
+
+
+## How high each foot is lifted for the turning step now (m).
+func _turn_lift(s: String) -> float:
+	if _turn_t < 0.0:
+		return 0.0
+	var k := clampf(_turn_t / TURN_STEP, 0.0, 1.0)
+	var lead := (s == "Left") == (_turn_side == 0)
+	var u := (k / 0.55) if lead else ((k - 0.45) / 0.55)
+	return TURN_LIFT * sin(PI * clampf(u, 0.0, 1.0))
+
+
+## Where the neck and head want to look, from ctx.look (rad off the facing) and look_pitch.
+## A swing aims the whole body, so it takes the head back; lying, sitting or dodging too.
+func _looking(delta: float, ctx: Dictionary) -> void:
+	var want := 0.0
+	var want_p := 0.0
+	if ctx.has("look") and body in ["move", "land"] and action != "swing":
+		var l := wrapf(float(ctx.look), -PI, PI)
+		if absf(l) < LOOK_BEHIND:
+			want = clampf(l, -LOOK_MAX, LOOK_MAX)
+			want_p = clampf(float(ctx.get("look_pitch", 0.0)), -LOOK_PITCH_MAX, LOOK_PITCH_MAX)
+	_look_want = want
+	_look_pitch_want = want_p
+	var k := 1.0 - exp(-LOOK_RATE * delta)
+	look = lerpf(look, _look_want, k)
+	look_pitch = lerpf(look_pitch, _look_pitch_want, k)
+
+
+## The hanging gear's springs, one step of the frame. Each swings about where it hangs from:
+## left behind when the body speeds up, thrown on when it stops, swung out on a turn, bounced
+## by the stride and knocked by the thigh beside it. It only swings away from the body.
+func _swing_gear(delta: float) -> void:
+	var fwd := Vector2(sin(_total_yaw), cos(_total_yaw))
+	var left := Vector2(cos(_total_yaw), -sin(_total_yaw))
+	var a_fwd := _accel.dot(fwd)
+	var a_left := _accel.dot(left)
+	var bob: float = (_pose.get("root_pos", Vector3.ZERO) as Vector3).y
+	var bv := (bob - _last_bob) / delta
+	_last_bob = bob
+	_bob_a = lerpf(_bob_a, clampf((bv - _bob_v) / delta, -30.0, 30.0), 1.0 - exp(-25.0 * delta))
+	_bob_v = bv
+	var steps := maxi(1, ceili(minf(delta, 0.1) / DANGLE_DT))
+	var h := minf(delta, 0.1) / float(steps)
+	for bone in DANGLES:
+		var d: Dictionary = DANGLES[bone]
+		var k: float = d.k
+		var c: float = d.c
+		# where the spring would rest under this push: leaning against the acceleration
+		var rest := Vector2(a_fwd * float(d.lean) - _bob_a * float(d.bob), -a_left * float(d.lean) - _yaw_rate * float(d.turn))
+		if d.thigh != "":
+			var th: Vector3 = _pose.get(d.thigh, Vector3.ZERO)
+			rest.x += th.x * float(d.knock)
+		var th_p: Array = d.pitch
+		var th_r: Array = d.roll
+		var ang: Vector2 = dangle.get(bone, Vector2.ZERO)
+		var vel: Vector2 = _dangle_v.get(bone, Vector2.ZERO)
+		for i in steps:
+			var acc := (rest - ang) * k - vel * c
+			vel += acc * h
+			ang += vel * h
+			if ang.x < float(th_p[0]) or ang.x > float(th_p[1]):
+				ang.x = clampf(ang.x, float(th_p[0]), float(th_p[1]))
+				vel.x *= -0.2 # it meets the body (or the end of its strap) and stops
+			if ang.y < float(th_r[0]) or ang.y > float(th_r[1]):
+				ang.y = clampf(ang.y, float(th_r[0]), float(th_r[1]))
+				vel.y *= -0.2
+		dangle[bone] = ang
+		_dangle_v[bone] = vel
+	for bone in dangle:
+		var g: Vector2 = dangle[bone]
+		# pitch about X (+ swings the bottom back), roll about Z (+ swings the bottom to +X)
+		_pose[bone] = Vector3(g.x, 0.0, g.y)
+
+
+## The feet onto the ground, the hips' twist, and the look, written into pose `p` (the last
+## layer, after the clips and cross-fades).
+func _settle(p: Dictionary) -> void:
+	if absf(twist) > 0.0005:
+		# the legs stay facing where the feet are; the spine and chest turn the body back
+		p["Hips"] = (p.get("Hips", Vector3.ZERO) as Vector3) - Vector3(0.0, twist, 0.0)
+		p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) + Vector3(0.0, twist * 0.6, 0.0)
+		p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) + Vector3(0.0, twist * 0.4, 0.0)
+	if absf(look) > 0.0005 or absf(look_pitch) > 0.0005:
+		# the shoulders take a little of a look, so the head never wrings round inside the hood
+		p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) + Vector3(0.0, look * LOOK_SPINE, 0.0)
+		p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) + Vector3(0.0, look * LOOK_CHEST, 0.0)
+		p["Neck"] = (p.get("Neck", Vector3.ZERO) as Vector3) + Vector3(look_pitch * 0.35, look * LOOK_NECK, 0.0)
+		p["Head"] = (p.get("Head", Vector3.ZERO) as Vector3) + Vector3(look_pitch * 0.65, look * (1.0 - LOOK_NECK - LOOK_SPINE - LOOK_CHEST), 0.0)
+	_plant_feet(p)
+
+
+## Each foot to the ground under it (ctx.ground), tilted to its slope; the hips sink so the
+## lower one reaches. Without a ground (tests, previews) only the turning step's lift shows.
+func _plant_feet(p: Dictionary) -> void:
+	var lift := {"Left": _turn_lift("Left"), "Right": _turn_lift("Right")}
+	var g := {"Left": 0.0, "Right": 0.0}
+	var tilt := {"Left": 0.0, "Right": 0.0}
+	var root: Vector3 = p.get("root_pos", Vector3.ZERO)
+	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
+	var hip := Vector2(root.z, AvatarClips.HIP + root.y)
+	var ankles := {}
+	for s in AvatarClips.SIDES:
+		var ul: Vector3 = p.get(s + "UpperLeg", Vector3.ZERO)
+		var ll: Vector3 = p.get(s + "LowerLeg", Vector3.ZERO)
+		ankles[s] = AvatarClips.leg_fk(hip, ul.x + hips.x, ll.x)
+	var here := float(_ground.call(_pos.x, _pos.z)) if _ground.is_valid() and plant > 0.01 else INF
+	# standing on something that isn't the turf (a floor, a raft): the feet stay as they are
+	if absf(_pos.y - here) < ON_TURF:
+		var yaw_b := Basis(Vector3.UP, _total_yaw)
+		var fwd := yaw_b * Vector3(0, 0, 1)
+		for s in AvatarClips.SIDES:
+			var w := _pos + yaw_b * (_ankle_at(p, s) * leg_scale)
+			var gy := float(_ground.call(w.x, w.z)) - here
+			g[s] = clampf(gy, -GROUND_MAX, GROUND_MAX) * plant / leg_scale
+			var ahead := w + fwd * 0.12
+			var rise := float(_ground.call(ahead.x, ahead.z)) - (here + gy)
+			tilt[s] = clampf(-atan2(rise, 0.12), -FOOT_TILT_MAX, FOOT_TILT_MAX) * plant
+	ground_offsets = g
+	var lowest := minf(float(g.Left), float(g.Right))
+	var sink := clampf(-lowest, 0.0, SINK_MAX)
+	if sink == 0.0 and absf(float(g.Left)) < 0.0005 and absf(float(g.Right)) < 0.0005 \
+			and lift.Left == 0.0 and lift.Right == 0.0:
+		return
+	root.y -= sink
+	p["root_pos"] = root
+	var hip2 := Vector2(root.z, AvatarClips.HIP + root.y)
+	for s in AvatarClips.SIDES:
+		var an: Vector2 = ankles[s]
+		var target := an + Vector2(0.0, float(g[s]) + float(lift[s]))
+		var ul: Vector3 = p.get(s + "UpperLeg", Vector3.ZERO)
+		var ll: Vector3 = p.get(s + "LowerLeg", Vector3.ZERO)
+		var ft: Vector3 = p.get(s + "Foot", Vector3.ZERO)
+		var a := AvatarClips.leg_ik(hip2, target)
+		var old_sum := ul.x + hips.x + ll.x
+		p[s + "UpperLeg"] = Vector3(a.x - hips.x, ul.y, ul.z)
+		p[s + "LowerLeg"] = Vector3(a.y, ll.y, ll.z)
+		# the foot keeps its angle to the world, then lies along the slope
+		p[s + "Foot"] = Vector3(ft.x + old_sum - (a.x + a.y) + float(tilt[s]), ft.y, ft.z)
+
+
+## Where foot `s`'s ankle is in pose `p`, in the body's own space (the root's turn left out):
+## the hips, thigh and shin chained as the skeleton does, so the feet's spread, a hip's roll
+## and the stride's turn all count.
+static func _ankle_at(p: Dictionary, s: String) -> Vector3:
+	var hips_b := Basis.from_euler(p.get("Hips", Vector3.ZERO))
+	var hips := (p.get("root_pos", Vector3.ZERO) as Vector3) + Vector3(0.0, _hips_y, 0.0)
+	var up_b := hips_b * Basis.from_euler(p.get(s + "UpperLeg", Vector3.ZERO))
+	var hip := hips + hips_b * Vector3(AvatarClips.side(s) * AvatarSkeleton.HIP_HALF_WIDTH, AvatarSkeleton.HIP_HEIGHT - _hips_y, 0.0)
+	var knee := hip + up_b * Vector3(0.0, -AvatarSkeleton.THIGH, 0.0)
+	var low_b := up_b * Basis.from_euler(p.get(s + "LowerLeg", Vector3.ZERO))
+	return knee + low_b * Vector3(0.0, -AvatarSkeleton.SHIN, 0.0)
 
 
 ## The pose last composed by step().

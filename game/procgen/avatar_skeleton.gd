@@ -44,6 +44,14 @@ const BONES := [
 	["RightUpperLeg", "Hips", Vector3(-0.095, -0.05, 0)],
 	["RightLowerLeg", "RightUpperLeg", Vector3(0, -0.46, 0)],
 	["RightFoot", "RightLowerLeg", Vector3(0, -0.4, 0)],
+	# Gear that hangs and swings on its own (AvatarAnimator's danglers), each at the point it
+	# hangs from: the pack from its shoulder straps, the back of the hood from the crown, the
+	# knife's sheath from the belt on the right hip and the small pouch behind the left. Added
+	# after every body bone, so no older index moves.
+	["Pack", "Chest", Vector3(0, 0.17, -0.1)],
+	["Hood", "Head", Vector3(0, 0.11, -0.03)],
+	["Sheath", "Hips", Vector3(-0.197, 0.02, 0.133)],
+	["Pouch", "Hips", Vector3(0.14, 0.005, -0.115)],
 ]
 
 const HIP_HEIGHT := 0.92 ## the hip joints above the soles at rest
