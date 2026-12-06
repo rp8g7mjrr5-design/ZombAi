@@ -905,7 +905,7 @@ static func _eyes(z: bool) -> Dictionary:
 # ------------------------------------------------------------------ skinning
 
 ## Bone weights for a vertex at rest: up to 4 [bone index] and [weight], by which limb holds it.
-static func _weights(p: Vector3, limb: String) -> Array:
+static func _weights(p: Vector3, limb: String, hang: Array = []) -> Array:
 	var w := {}
 	var y := p.y
 	const B := 0.035
@@ -942,6 +942,13 @@ static func _weights(p: Vector3, limb: String) -> Array:
 			w[s + "LowerLeg"] = low2
 			w[s + "UpperLeg"] = up2 * (1.0 - hip)
 			w["Hips"] = up2 * hip
+	if not hang.is_empty() and float(hang[1]) > 0.0:
+		# gear that hangs (the pack, a sheath, a pouch, the back of the hood) rides its own
+		# bone, which AvatarAnimator swings, blended into the body it hangs from
+		var hw := float(hang[1])
+		for k in w:
+			w[k] = float(w[k]) * (1.0 - hw)
+		w[hang[0]] = float(w.get(hang[0], 0.0)) + hw
 	var pairs := []
 	for k in w:
 		if w[k] > 0.001:
@@ -961,6 +968,28 @@ static func _weights(p: Vector3, limb: String) -> Array:
 static func _limb_ops(b: float) -> Dictionary:
 	return {"torso": _torso(b, 1.0), "Left": _arm(1.0, b, 1.0), "Right": _arm(-1.0, b, 1.0),
 		"LeftLeg": _leg(1.0, b, 1.0), "RightLeg": _leg(-1.0, b, 1.0)}
+
+
+## The bone that swings gear at `p` on part `name` of a body `b` wide, and how much of the
+## vertex rides it: [bone, weight], or [] for none. The pack hangs from its shoulder straps
+## (their tops stay on the chest), the back of a hood from the crown (round the face it stays
+## on the head), and the knife's sheath and the small pouch from the belt (the belt's own band
+## stays on the hips, so only what hangs below or stands above it swings).
+static func _hang(name: String, p: Vector3, b: float) -> Array:
+	match name:
+		"pack":
+			return ["Pack", _ss(1.47, 1.4, p.y)]
+		"hood":
+			return ["Hood", 0.7 * _ss(-0.02, -0.08, p.z) * _ss(1.5, 1.6, p.y)]
+		"belt":
+			var band := 1.0 - _ss(0.948, 0.962, p.y) * _ss(1.042, 1.028, p.y)
+			var ds := Vector2(p.x + 0.197 * b, p.z - 0.133 * b).length()
+			if ds < 0.06:
+				return ["Sheath", _ss(0.055, 0.04, ds) * band]
+			var dp := Vector2(p.x - 0.14 * b, p.z + 0.115 * b).length()
+			if dp < 0.065:
+				return ["Pouch", _ss(0.06, 0.045, dp) * _ss(0.966, 0.952, p.y)]
+	return []
 
 
 static func _limb_of(name: String, p: Vector3, lo: Dictionary) -> String:
@@ -1069,7 +1098,7 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 			c.a = clampf(1.0 - 0.3 * occ, 0.35, 1.0)
 			uvs[i] = Vector2(k, region)
 		colors[i] = c
-		var bw := _weights(p, _limb_of(name, p, lops))
+		var bw := _weights(p, _limb_of(name, p, lops), _hang(name, p, b))
 		for j in 4:
 			bones[i * 4 + j] = bw[0][j]
 			weights[i * 4 + j] = bw[1][j]

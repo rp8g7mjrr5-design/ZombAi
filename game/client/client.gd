@@ -69,6 +69,8 @@ var _loot_cfg := {}
 var came_to_shade: ColorRect
 var hurt_edge: ColorRect ## HitFeel's red edge when a blow lands on you
 var _came_to_t := INF
+const LOOK_ZOMBAI_RANGE := 12.0 ## m: a traveller glances at a Zombai this close
+var _ground_fn := Callable(Terrain, "height") ## the turf under a foot (AvatarAnimator ctx.ground)
 const CAME_TO_DARK := 0.35
 const CAME_TO_FADE := 1.1
 const CAME_TO_LIE := 0.7 ## s you lie there before getting up
@@ -650,7 +652,9 @@ func _process(delta: float) -> void:
 		# gathering it turns to the node and works it (AvatarAnimator).
 		var anim: AvatarAnimator = a.anim
 		var gathering: Dictionary = ResourceNodes.get_by_id(int(gather_watch.running[id])) if gather_watch.running.has(id) else {}
-		anim.step(delta, {"pos": n.position, "yaw": n.rotation.y, "gather": gathering})
+		var ctx := {"pos": n.position, "yaw": n.rotation.y, "gather": gathering, "ground": _ground_fn}
+		_look_for(id, n, anim, ctx)
+		anim.step(delta, ctx)
 		anim.apply(a.skel)
 		_update_hand(id, a)
 		footsteps.step(id, n, anim, my_id, ear)
@@ -1625,6 +1629,26 @@ func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, ya
 	avatars[id] = {"node": node, "body": node.get_node("Body"), "skel": node.get_node("Body/Skeleton"), "anim": anim, "target": pos, "yaw": yaw, "name": player_name, "seed": appearance_seed, "look": look}
 	if id == my_id:
 		pack_window.set_traveller(player_name, appearance_seed, look) # you, facing you, in the pack
+
+
+## Where avatar `id` looks (AvatarAnimator ctx.look, rad off its facing): you look where the
+## camera looks; anyone else glances at the nearest Zombai in front of them, or straight on.
+func _look_for(id: int, n: Node3D, anim: AvatarAnimator, ctx: Dictionary) -> void:
+	var facing := n.rotation.y + anim.turn
+	if id == my_id:
+		ctx["look"] = wrapf(ActionCamera.facing_yaw(cam.yaw) - facing, -PI, PI)
+		ctx["look_pitch"] = -(cam.pitch - ActionCamera.PITCH_DEFAULT) * 0.6
+		return
+	var best := LOOK_ZOMBAI_RANGE * LOOK_ZOMBAI_RANGE
+	var now := _now()
+	for zid in zombai.walkers:
+		var zp := zombai.position(int(zid), now)
+		var d2 := Vector2(zp.x - n.position.x, zp.z - n.position.z).length_squared()
+		if d2 < best and d2 > 0.04:
+			var rel := wrapf(atan2(zp.x - n.position.x, zp.z - n.position.z) - facing, -PI, PI)
+			if absf(rel) < AvatarAnimator.LOOK_BEHIND:
+				best = d2
+				ctx["look"] = rel
 
 
 ## Puts what avatar `id` holds now (HandKit) in its right hand. HeldItems.attach keeps the

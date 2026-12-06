@@ -167,3 +167,33 @@ func test_every_part_is_closed_and_knows_its_garment() -> void:
 	var z := RealBody.part_arrays("shirt:1:z", 1)
 	check_eq(int((z.uvs as PackedVector2Array)[0].y), RealBody.R_ZSHIRT, "a Zombai's shirt has no laces or straps painted on")
 	RealBody.forget()
+
+
+func test_hanging_gear_rides_its_own_bones() -> void:
+	var idx := {}
+	for b in ["Pack", "Sheath", "Pouch", "Hood", "Chest", "Hips"]:
+		idx[b] = AvatarSkeleton.index_of(b)
+	var share := func(a: Dictionary, bone: int, pick: Callable) -> Array:
+		var n := 0
+		var on := 0
+		for i in a.verts.size():
+			if not pick.call(a.verts[i]):
+				continue
+			n += 1
+			for j in 4:
+				if a.bones[i * 4 + j] == bone and a.weights[i * 4 + j] > 0.5:
+					on += 1
+		return [on, n]
+	var pack := RealBody.part_arrays("pack:1", 1)
+	var low: Array = share.call(pack, idx.Pack, func(v: Vector3) -> bool: return v.y < 1.35)
+	check(low[1] > 0 and low[0] == low[1], "the pack's body swings on its bone (%d of %d)" % low)
+	var tops: Array = share.call(pack, idx.Pack, func(v: Vector3) -> bool: return v.y > 1.475)
+	check_eq(tops[0], 0, "the straps' tops stay on the shoulders")
+	var belt := RealBody.part_arrays("belt:1", 0) # the sheath is too thin for the far mesh
+	var tip: Array = share.call(belt, idx.Sheath, func(v: Vector3) -> bool: return v.y < 0.9 and v.x < -0.17 and v.z > 0.09)
+	check(tip[1] > 0 and tip[0] == tip[1], "the sheath's tip swings (%d of %d)" % tip)
+	var buckle: Array = share.call(belt, idx.Sheath, func(v: Vector3) -> bool: return absf(v.x) < 0.05 and v.z > 0.1)
+	check_eq(buckle[0], 0, "the buckle stays on the hips")
+	var hood := RealBody.part_arrays("hood:0", 1)
+	var face: Array = share.call(hood, idx.Hood, func(v: Vector3) -> bool: return v.z > 0.04 and v.y > 1.55)
+	check_eq(face[0], 0, "the hood round the face stays on the head")

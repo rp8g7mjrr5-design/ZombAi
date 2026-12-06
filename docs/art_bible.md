@@ -230,7 +230,21 @@ It builds in about 3 ms of GDScript.
 
 **Animation** is its own piece of work (the owner asked for it on 2026-11-24): the same
 skeleton, weighty and grounded. Weight shifts onto the planted foot, swings wind up before
-they land, nothing snaps.
+they land, nothing snaps. The body sits in the world (owner, 2026-12-05: "do what we need to
+do" to make the characters polished; `AvatarAnimator._settle`, on top of every clip):
+- **Gear hangs and swings.** The pack, the back of the hood, the knife's sheath and the back
+  pouch each ride a bone of their own (`Pack`, `Hood`, `Sheath`, `Pouch`, after every body
+  bone) on a damped spring: left behind as you set off, thrown on as you stop, swung out on a
+  turn, bounced by the stride, the sheath knocked by the thigh. Small and quick to settle
+  (the pack a few degrees, the sheath at most about 13), and only ever away from the body.
+- **Feet meet the ground.** Each foot is lifted or dropped to the turf under it and laid
+  along its slope, and the hips sink so the lower foot reaches; on flat ground nothing
+  changes, and on a floor or a raft the feet are left alone.
+- **Turning on the spot steps.** The feet stay planted while the hips twist; past about 30
+  degrees they step round, one foot and then the other, with a footstep each.
+- **The head looks.** Your traveller looks where your camera looks, others glance at a
+  Zombai near them; the spine and chest take a share so the head never wrings round inside
+  the hood, never past about 50 degrees, and nothing behind is looked at.
 
 **Creatures** are animals first: real gaits, real proportions, muted coats (the grazers'
 build is right; keep tails and markings understated).

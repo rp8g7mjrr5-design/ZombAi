@@ -135,3 +135,13 @@ func test_vertex_bones_blend_at_the_elbow_and_knee() -> void:
 	check_eq(shin, [["RightLowerLeg", 1.0]], "mid-shin is all shin")
 	var belly := AvatarSkeleton.vertex_bones("", Vector3.ZERO, Vector3(0, 1.0, 0))
 	check_eq(belly, [["Hips", 1.0]], "the belt line rides the hips")
+
+
+func test_hanging_gear_has_its_own_bones() -> void:
+	# AvatarAnimator swings these; each hangs from the body part it is tied to
+	for pair in [["Pack", "Chest"], ["Hood", "Head"], ["Sheath", "Hips"], ["Pouch", "Hips"]]:
+		var i := AvatarSkeleton.index_of(pair[0])
+		check(i > AvatarSkeleton.index_of("RightFoot"), "%s comes after every body bone" % pair[0])
+		check_eq(AvatarSkeleton.BONES[i][1], pair[1], "%s hangs from the %s" % pair)
+	check(AvatarSkeleton.world_rest("Pack").z < -0.05, "the pack's straps are behind the shoulders")
+	check(AvatarSkeleton.world_rest("Sheath").y > 0.95 and AvatarSkeleton.world_rest("Sheath").y < 1.03, "the sheath hangs from the belt")

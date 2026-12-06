@@ -74,3 +74,51 @@ shoulder camera. Second pass is about shapes and tone you see at 3 m:
   29.4k; a hooded average build about 26k; Zombai unchanged at 20 to 24k). Far stays under 5k.
 - Tried: a sawtooth shingle on the wraps in the SDF. At a 2.3 cm cell it broke into a ragged
   edge, so the turns are drawn by the shader only.
+
+## Third pass (2026-12-05): the body in the world
+The owner asked what "fully polished" would take, got an ordered list, and said "do what we
+need to do". This pass is the motion items (2 and 3); materials, wear, faces and the Zombai
+are on the backlog in that order.
+- **Skeleton:** four bones after every body bone, so no index moves: `Pack` (Chest, at the
+  straps' tops), `Hood` (Head, at the crown), `Sheath` (Hips, where it hangs from the belt),
+  `Pouch` (Hips, behind the left hip). `RealBody._hang` blends a vertex onto one: the pack
+  below 1.40 m (the straps' tops stay on the chest), the back of the hood up to 70% (round
+  the face it stays on the head), and on the belt the sheath and knife and the back pouch,
+  but never the belt's own band. The carved far figure keeps riding the chest and hips.
+- **AvatarAnimator._settle**, after the clips and cross-fades (a cross-fade starts from the
+  clips' raw pose, `_raw`, so nothing is added twice):
+  - `_swing_gear`: a damped spring per bone (pitch and roll), substepped at 1/120 s so a hitch
+    never throws it. Its rest leans against the ground acceleration (smoothed from the
+    smoothed velocity), the stride's vertical bob, the turn rate, and for the sheath and pouch
+    the thigh beside them. Limits are one-sided, so gear only swings away from the body; at a
+    limit the velocity flips at a fifth.
+  - `_plant_feet`: with `ctx.ground` (the client passes `Terrain.height`), each ankle is found
+    by chaining hips, thigh and shin (`_ankle_at`, so a splayed foot samples the right turf),
+    moved to the ground under it (at most 0.3 m), re-solved with `leg_ik`, the foot keeping its
+    world angle and then laid along the slope (at most 0.35 rad). The hips sink so the lower
+    foot reaches (at most 0.22 m). Not on a floor or raft: if the root is more than 0.12 m off
+    the turf the feet are left alone. On flat ground the pose is unchanged (tested).
+  - `_turning`: standing still, the feet keep `feet_yaw` while the facing (root yaw plus the
+    gather turn) moves; the hips twist back and the spine and chest turn forward. Past 0.55 rad
+    a 0.42 s step brings the feet round, each foot lifted 7 cm in turn, with a footstep each.
+  - `_looking`: `ctx.look` (rad off the facing) and `look_pitch`. Your own traveller looks along
+    the camera; others glance at the nearest Zombai within 12 m in front. Spine 12%, chest 18%,
+    neck 40%, head 30%, at most 0.85 rad, dropped past 1.9 rad, while swinging, and lying down.
+- Tests: `test_client_avatar_settle.gd` (9: gear swings and settles inside its limits, a slow
+  frame, a teleport, the slope, a floor, walking uphill, the turning step, the look), a
+  skeleton test for the new bones, and a RealBody test for which vertices ride them.
+- No bot-test behaviour: this is all client-side drawing, and the bots are headless (no
+  realistic bodies, no animator). The client smoke test runs the animator with the new
+  context on every avatar.
+
+Tried and changed: the look on the neck and head alone (40/60, up to 1.05 rad) turned the
+face inside the hood's opening; the spine and chest now take a share and the limit is 0.85.
+The first ground sampling put each foot at the hip's width (9.5 cm), but the idle stance
+splays the feet to about 17 cm, so the downhill foot stopped short; the ankle is now chained.
+
+Notes to next self:
+- The Zombai and the sprinter don't run AvatarAnimator, so their dangler bones hang at rest
+  and their feet don't meet slopes. ZombaiFigures would need its own `_settle`-like pass.
+- `_ankle_at` ignores the Root's turn on purpose (the facing used is root yaw plus turn).
+- If a pack or sheath looks stiff on a real GPU at 60 fps, the springs (`DANGLES`) are where
+  to tune: `k` for how fast it swings, `lean` for how far.
