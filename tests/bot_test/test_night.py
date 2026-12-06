@@ -68,5 +68,43 @@ class NightLog(unittest.TestCase):
         self.assertIn("nobody put a walker down all night", p)
 
 
+
+class ArmedNight(unittest.TestCase):
+    """qa "armed nights": the club must be swung and need fewer blows a walker than bare hands."""
+
+    KEYS = ("swings", "blows", "downs")
+
+    def rows(self, club, bare):
+        return {"a": {"weapons": {"wooden_club": dict(zip(self.KEYS, club), solo_blows=2, solo_downs=1),
+                                  "fists": {"swings": 3, "blows": 0, "downs": 0}}},
+                "b": {"weapons": {"fists": dict(zip(self.KEYS, bare), solo_blows=4, solo_downs=1)}}}
+
+    def test_tally_adds_every_bot(self):
+        t = r.blows_per_down(self.rows((5, 4, 2), (12, 8, 2)))
+        self.assertEqual(t["wooden_club"], {"swings": 5, "blows": 4, "downs": 2, "solo_blows": 2, "solo_downs": 1,
+                                            "per_down": 2.0})
+        self.assertEqual(t["fists"], {"swings": 15, "blows": 8, "downs": 2, "solo_blows": 4, "solo_downs": 1,
+                                      "per_down": 4.0})
+        self.assertIsNone(r.blows_per_down({"a": {"weapons": {"fists": {"swings": 1, "blows": 3}}}})["fists"]["per_down"])
+        self.assertEqual(r.blows_per_down({"a": {}, "b": {"weapons": None}}), {})
+
+    def test_club_beats_bare_hands(self):
+        self.assertEqual(r.armed_night_problems(self.rows((5, 4, 2), (12, 8, 2)), "wooden_club"), [])
+
+    def test_club_no_better_fails(self):
+        probs = r.armed_night_problems(self.rows((9, 8, 2), (12, 8, 2)), "wooden_club")
+        self.assertEqual(len(probs), 1)
+        self.assertIn("didn't matter", probs[0])
+
+    def test_no_downs_is_reported_not_failed(self):
+        self.assertEqual(r.armed_night_problems(self.rows((5, 3, 0), (12, 8, 2)), "wooden_club"), [])
+        self.assertEqual(r.armed_night_problems(self.rows((5, 4, 2), (12, 8, 0)), "wooden_club"), [])
+
+    def test_club_never_swung_fails(self):
+        probs = r.armed_night_problems({"a": {"weapons": {"fists": {"swings": 4, "blows": 4, "downs": 1}}}},
+                                       "wooden_club")
+        self.assertEqual(probs, ["nobody swung the wooden_club the armed bot carried"])
+
+
 if __name__ == "__main__":
     unittest.main()

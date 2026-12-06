@@ -217,6 +217,12 @@ jobs:
           echo "$GITHUB_RUN_NUMBER" > game/client/build_id.txt
           echo "https://github.com/$GITHUB_REPOSITORY/releases/latest/download" > game/client/update_url.txt
 
+      - name: Bake the island cache key into the client
+        if: needs.test.outputs.code == 'true'
+        # A hash of the scripts that roll an island (WorldCache.sources): an update that leaves
+        # them alone keeps every player's island cache, so they wash ashore in about a second.
+        run: godot --headless --path game -s res://client/bake_world_rolls.gd
+
       - name: Export clients
         if: needs.test.outputs.code == 'true'
         run: |

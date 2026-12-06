@@ -2422,3 +2422,181 @@ Checks: unit tests 1219 green (8 new); 45 s websocket bot test with 8 bots passe
 the effect lasts under half a second and headless can't render; follow-up noted.
 
 Next: the stamina bar spent on the press (client backlog), or holding the struck figure too.
+
+## 2026-12-02 — world-name
+
+# World name in the HUD (ws/builder/world-name, 2026-12-02)
+
+Item: client backlog "The HUD names the world you are on" (follow-up from #246), taken
+now because the 3 December wipe puts everyone on a new island tomorrow and the HUD's first
+word still said "Ashgrove". Fun: the first thing you read on screen is true, and a fresh
+island after a wipe feels like a new place with its own name.
+
+- The config (`seed`, `size_m`, `gen_version`) has no name and the server has no name
+  setting. Decision: no protocol change and no new env var. `WorldGen.name_for(cfg)` makes
+  one from the seed (own RNG, `seed * 4099 + 71`), head + ending from three fixed lists:
+  island endings are sea-side (holm, ey, ness, sey, wick, by, stack, mouth), kingdom
+  endings are inland (ford, stead, ley, dale...). Ashgrove stays "Ashgrove". When the head
+  ends with the ending's first letter it drops one ("Hare"+"ey" = "Harey"), so no
+  triple letters. Changing the lists renames live worlds: add new lists, don't edit these.
+- `WorldGen.world_name()` caches it per `configure()` (the HUD calls it every frame).
+- Used by: the HUD line (`client.gd`), `MapWindow.title_text()` (was "The Island"),
+  `TimeDial` ("A day in <name> lasts 40 minutes"), the new-player welcome (`server.gd`)
+  and the "nothing to gather nearby" hint (`gathering.gd`). The login panel and updater
+  title drop "· Ashgrove" and say "ZombAi": before login the client doesn't know the world.
+  `/help` no longer says "time of day in Ashgrove".
+- Tests: `test_client_world_name.gd` (Ashgrove, the live island's name and map title,
+  stable per config, 40 seeds give 20+ names, no triple letters). Bot: `gameplay_world_v9`
+  checks every s2c_world gives a one-word name (Ashgrove on Ashgrove) and reports it as a
+  stat.
+
+Not done: saying the name when you wash ashore (follow-up in the backlog note).
+- Sample names: the live island (1126) is **Wrenby**; other seeds give Orrby, Ellwick, Skerstack, Yarness, Kelholm, Saltmouth, Rookwick. First pass had Grey/Cold/Hol heads, which made "Greyey", "Coldness" and "Holey"; swapped for Gull, Cran and Holt in place (same list positions, so no live world is renamed).
+
+## 2026-12-04 — dawn-tally
+
+**What:** the client half of "Basics 2: days survived" (gameplay's request, #318). `DawnTally`
+(`game/client/dawn_tally.gd`) reads `days` and `best_days` from every `s2c_needs`. When `days`
+goes up within a login, a two-line card fades in for about 6 s, 250 px above the screen centre
+(over the notice line, under the compass): "3 days survived", then "Your best yet" in brass
+when the run just beat the best, or "Best 7" in soft text when there is a best to beat. A soft
+rising pair plays with it (`Sfx.dawn`, G4 to D5, quieter and slower than the arrival chime).
+It steps aside with the rest of the HUD for the appearance window.
+
+**Calls I made:** the first `s2c_needs` after a login only takes note (logging in is not a
+dawn, and the server also counts a missed night at login: that's not a sunrise you saw, so no
+card). "Never during a fight" uses the client's existing `in_fight()` (hurt in the last
+`Vitals.COMBAT_SECONDS`): a count waits for the fight to end, up to 2 minutes, and a card
+already showing fades out in 0.25 s if you get hit. A knock-down (days to 0) drops a card still
+waiting. The very first night isn't called "your best yet" (there was nothing to beat); level
+with the best shows nothing under the headline. Headline is a count of days ("1 day survived"),
+not "Day N", because `days` counts nights lived through, not the calendar day.
+
+**Tests:** `test_client_dawn_tally.gd` (8: words, fades, login, the card and its sound, fights,
+a long fight, knock-down and logout, the sound's length). Bot behaviour `client_dawn_tally.gd`
+feeds the real server's `s2c_needs` into the card: no card on login, one card per rise with
+the right headline, never "Your best yet" below the best. In a 45 s 8-bot websocket run, bot_4
+(gameplay_days' counted night) got exactly one card.
+
+**Not done:** no before/after shots this run (headless only; the card is two `HudStyle.quiet_label`
+lines on no panel, the same look as the notice line). A short scripted render at noon and night
+is a follow-up.
+
+## 2026-12-04 — dodge-scuff
+
+# A scuff of feet as a dodge lands (ws/builder/dodge-scuff, 2026-12-04)
+
+Item: client backlog "Basics 2: a scuff of feet as a dodge lands" (follow-up from #291).
+Picked as the top basics-tagged item that needs no island bot test and touches nothing the
+owner's open PR (#314, `real_body.gd`/`real_sculpt.gd`) changes. Fun: the dodge was a whoosh
+and then silence; now the push and the landing are two sounds, so the dash has weight and
+you hear it end the instant you can act again.
+
+- `Sfx.dodge_scuff(wet)`: two heel thuds 45 ms apart (lead foot, trailing foot, 78/68 Hz)
+  plus a gritty skid of low-passed noise with random grit flecks, 0.24 s. Wet: deeper
+  plops that sink in pitch and a burbling slosh, 0.32 s. Peak about the steps' (0.3 full
+  scale), about 1.3x+ a step's energy (unit-tested), seeded so it never changes.
+- `Footsteps.pick_land` / `land`: heard like a step (yours flat, others' on their 3D voice
+  within `HEAR_RANGE`), `SCUFF_DB` (+4 dB) over a step, wet where `Wade.wading`. Reuses the
+  avatar's footstep voice (polyphony 2), so no new player node.
+- `client.gd _show_dodge` starts a `Dodge.DASH_SECONDS` timer with a per-avatar
+  `dodge_token`; a refused press (your predicted dash taken back) bumps the token, so a
+  dash that never happened doesn't land. A refusal arriving after 0.25 s would still have
+  played the scuff: acceptable, the dash did show.
+- Tests: `test_client_dodge_scuff.gd` (length, peak, clean end, heavier than a step, wet is
+  its own sound, hearing range, a marsh pool on seed 1126 splashes). Bot: `client_dodge`
+  fails if a settled dodge would land silently; stats `landings_heard`, `wet_landings`.
+
+Not done: no ears-on listen (headless box). If it reads too loud next to the whoosh,
+lower `Footsteps.SCUFF_DB`; the sound itself is fine to keep.
+
+## 2026-12-04 — hand-bar-on-screen
+
+**What shipped:** `HandBarView` (`game/client/hand_bar_view.gd`): four 40 px pockets right of
+the health bar (bottom centre, `vitals_bar.offset_right + 14`), icons only (IconShelf's 32 px
+toast icons), the held slot on a lighter pocket with a 2 px `HudStyle.EMBER` rim, a carried-no-
+more item faint (0.3). A change lights the slot for 0.3 s (`GLOW`, 0.32 alpha, easing off) and
+wakes the bar to full for 3 s, then it settles to 0.5 over 0.8 s; full whenever the pack is
+open. Hidden while nothing is on it. Key presses light the slot on the press (our copy, before
+`s2c_hands`). New `Sfx.draw()` (0.18 s leather slide and a wooden tock, pitched 1.06 taking up,
+0.88 putting away). `PackWindow`: keys 1 to 4 over a hovered stack (or the stack being dragged)
+emit `hand_set_requested(slot, item)` for weapons and tools; a drag let go over the bar
+(`hand_slot_at`, which the client points at the view) does the same and leaves the stack where
+it was; a non-holdable stack let go over the bar snaps back instead of dropping on the ground.
+The client sends `c2s_hand_set` with a tick; `s2c_hands` lights the slot.
+
+**Calls I made, and why:**
+- *No key numbers on the slots.* Direction 10 says no text on screen in a fight; left to right
+  is 1 to 4 and F1 names the keys. If playtests show people don't find the keys, a number could
+  show only while the pack is open.
+- *Right of the health bar, not under it.* The bars sit at -44 px from the bottom; under them
+  there is no room, and left of them are the hunger and thirst marks. This keeps the "you"
+  cluster together at the bottom centre.
+- *Rests at half strength instead of vanishing.* Unlike the health bar, you need to see what
+  you hold before a fight starts, not after.
+- *With the pack open, 1 to 4 never reach the hands* (PackWindow eats them), so setting a slot
+  can't also swap your weapon.
+- *The draw motion on the body is not in this PR.* The item already swaps on the press (HandKit
+  reads the bar) and the sound sells the draw; a real arm clip in `AvatarClips` is its own item
+  (follow-up), sized for a run of its own.
+
+**Tests:** `test_client_hand_bar_view.gd` (layout and gaps, what each slot shows, which slot
+glows, fade and pulse timings, the node, no words in the source, keys and drags from the pack,
+a log over the bar snapping back). Bot behaviour `client_hand_bar.gd`: every bot runs the real
+view on its `s2c_hands`/`s2c_inventory`; slots and the marked slot always match the server, on
+screen exactly when non-empty, and the slot taken lights the moment the answer lands (bot `_5`:
+5 of 5 presses lit in a 45 s 8-bot ENet run). Full unit suite: 1314 passed.
+
+**Shot:** `/mnt/project-files/client/hand-bar/hand-bar-states.png` (noon olive and night
+backdrops; at rest with the club held, just after key 2, bare hands at rest), rendered with
+opengl3 under xvfb at 1.5x.
+
+**Next self:** the draw motion clip; then consider gathering with the held tool (gameplay's
+follow-up from #324) now that the bar is visible.
+
+## 2026-12-05 — update-keeps-island
+
+**What shipped:** `WorldCache.key()` no longer holds `Updater.running_build()`. It holds the
+world's config, `FORMAT` and `WorldCache.rolls_id()`: a SHA-256 (cut to 32 hex) over the engine
+version, `FORMAT`, and the path and text of every script in `WorldCache.sources()`.
+`sources()` starts at `ROOTS` (WorldGen, BeachGen, ResourceNodes, Props, Flora, CoastDress: the
+classes whose rolls go in the file) and follows every global class name, autoload and
+`load`/`preload("res://...gd")` in their code with comments stripped, until closed. Today that
+is 13 scripts: chunks, coast_dress, emberlight, flora, palette, props, surface_tex (procgen) and
+beach_gen, game_config, island_gen, resource_nodes, terrain, worldgen (shared).
+
+Exported clients ship scripts as binary tokens (`script_export_mode=2`), so they can't hash
+their own sources. CI's release job runs `game/client/bake_world_rolls.gd` right after baking
+the build number; it writes `game/client/world_rolls_id.txt` (gitignored, added to the three
+client presets' `include_filter`, so the update packs carry it too). `rolls_id()` reads the
+baked file, else hashes the sources (editor, tests), else falls back to `build-<n>`, which is
+the old behaviour: never wrong, only slow.
+
+**Measured** (seed 1126, 3000 m, generator v3, this container): `WorldCache.warm()` rolled
+7.25 s, from the file 0.35 s. Before this PR every update was the rolled case on the next join;
+now only updates that touch those 13 scripts are. In the last ~400 commits on main, 75 touched
+one of them (most of those `palette.gd` and `game_config.gd`), so roughly four updates in five
+now keep the island. `sources_hash()` costs about 40 ms from source and is never run in an
+exported build.
+
+**Calls I made, and why:**
+- *Follow the code automatically instead of a hand list.* The backlog item asked for a hand list
+  plus a test that fails when a preloaded script is missing. A closure does both at once and
+  also catches scripts reached by class name (most of ours: Terrain, IslandGen and Palette are
+  never preloaded). The test still checks the closure is closed and that it stays out of
+  `server/` and `client/`.
+- *Err wide.* Identifiers are matched anywhere in code (comments stripped, strings not), so a
+  class named in a string or an unused path counts. That only costs an extra fresh roll when
+  that script changes; missing one could serve a stale island. `Palette` and `GameConfig` are
+  genuinely used (CoastDress stores Palette colours in its parts; seeds come from GameConfig).
+- *Engine version in the hash.* FastNoiseLite and RandomNumberGenerator live in the engine; an
+  engine upgrade must roll fresh.
+- *No bot behaviour.* Bots run headless with no build number, so they never use the cache; what
+  players get here is a client file on disk, covered by the unit tests (key without the build,
+  closure closed and narrow, any edit to a rolling script is a new key, an edit elsewhere is
+  not, the baked id wins). CI's release job runs the bake for real on the next push to main:
+  check its log line "WorldCache rolls id: ..." once.
+
+**Tests:** `test_client_world_cache.gd` (4 new). Full unit suite: 1318 passed.
+
+**Next:** the follow-up in the backlog note narrows Palette/GameConfig churn.

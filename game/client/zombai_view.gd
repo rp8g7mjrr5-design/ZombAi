@@ -16,7 +16,7 @@ extends RefCounted
 ## for SINK_SECONDS and is gone.
 
 const BLEND := 0.24 ## a little longer than the 0.2 s between sends, so motion never stalls
-const SNAP_DIST := 10.0 ## metres between updates that count as a jump (they walk 3.4 m/s at most)
+const SNAP_DIST := 10.0 ## metres between updates that count as a jump (a sprinter runs 5 m/s at most)
 const LIE_SECONDS := 6.0 ## a body stays down this long ...
 const SINK_SECONDS := 2.0 ## ... then sinks into the ground over this long
 const SINK_DEPTH := 0.6 ## metres it sinks
@@ -26,7 +26,7 @@ const FLINCH_SECONDS := 0.25 ## a struck walker jerks for this long
 ## update that still says it is walking doesn't cancel the stagger and restart it.
 const STAGGER_HOLD := 0.35
 
-## id -> {from, to, from_yaw, to_yaw, since, state, windup_left, windup_at, flinch_at, stagger_at}
+## id -> {from, to, from_yaw, to_yaw, since, state, windup_left, windup_at, flinch_at, stagger_at, kind}
 var walkers := {}
 ## id -> {pos, yaw, since}: walkers put down, lying where they fell
 var fallen := {}
@@ -54,7 +54,8 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		seen[id] = true
 		if not walkers.has(id):
 			walkers[id] = {"from": target, "to": target, "from_yaw": yaw, "to_yaw": yaw, "since": now,
-				"state": st, "windup_left": float(w.windup_left), "windup_at": now, "flinch_at": -INF, "stagger_at": -INF}
+				"state": st, "windup_left": float(w.windup_left), "windup_at": now, "flinch_at": -INF, "stagger_at": -INF,
+				"kind": str(w.kind)}
 			events.append({"id": id, "event": "appear"})
 			if st == "grab":
 				windups += 1
@@ -201,7 +202,12 @@ func windup(id: int, now: float) -> float:
 	if c.is_empty() or str(c.state) != "grab":
 		return 0.0
 	var left := float(c.windup_left) - (now - float(c.windup_at))
-	return clampf(1.0 - left / Gloam.GRAB_WINDUP, 0.0, 1.0)
+	return clampf(1.0 - left / Gloam.windup_seconds(kind(id)), 0.0, 1.0)
+
+
+## Walker `id`'s kind ("walker", "sprinter": protocol v21), "walker" if unknown.
+func kind(id: int) -> String:
+	return str(walkers.get(id, {}).get("kind", "walker"))
 
 
 ## Seconds since a walker was last struck (INF if never), and since it last staggered.

@@ -11,6 +11,10 @@ extends PanelContainer
 ## on_craft_result(). The pack comes from the login character and every `s2c_inventory`
 ## (seed_pack), so the window never sends or reads a chat line.
 ## All the rules are static functions so they are unit tested headless.
+##
+## Repairs (Combat 4, Wear): a tool or weapon you carry that has worn shows on its own row as a
+## repair instead of "Have it": half its parts (Wear.repair_cost), how much life is left, and a
+## Repair button that sends c2s_craft("repair_<item>") (Wear.repair_id).
 
 signal closed
 ## Craft was pressed for `recipe_id`: send it to the server (c2s_craft).
@@ -32,6 +36,7 @@ const NO_ANSWER := "The bench didn't answer. Try again."
 
 var pack := {} ## the pack as the server last sent it
 var pack_known := false
+var wear := {} ## {item: fraction of life left} (s2c_wear); a missing item is new
 var pos := Vector3.ZERO ## where you stand, for the bench check
 var status_label: Label
 var list_scroll: ScrollContainer
@@ -57,7 +62,9 @@ static func walked_away(p: Vector3) -> bool:
 ## One recipe as the window shows it, for a pack and a position:
 ## {id, title ("Stone axe" / "Torch ×3"), parts: [{label, have, need, ok}], reason (Crafting.check,
 ## "" = ready), button ("Craft" / "Have it"), hint (why it's greyed out, or where it's made)}.
-static func row(inv: Dictionary, id: String, p: Vector3) -> Dictionary:
+static func row(inv: Dictionary, id: String, p: Vector3, w: Dictionary = {}) -> Dictionary:
+	if Wear.wears(id) and Inventory.count(inv, id) > 0 and float(w.get(id, 1.0)) < 1.0:
+		return repair_row(inv, id, p, float(w.get(id, 1.0)))
 	var r: Dictionary = Crafting.RECIPES[id]
 	var label := str(r.label)
 	var title := label.left(1).to_upper() + label.substr(1)
@@ -76,7 +83,7 @@ static func row(inv: Dictionary, id: String, p: Vector3) -> Dictionary:
 		"":
 			hint = "Ready"
 		"owned":
-			hint = "In your pack; it never wears out"
+			hint = "In your pack, in good shape"
 		"bench":
 			hint = "Needs the workbench"
 		"missing":
@@ -86,7 +93,38 @@ static func row(inv: Dictionary, id: String, p: Vector3) -> Dictionary:
 	if not bool(r.bench) and reason != "owned":
 		hint += " · craft anywhere"
 	return {"id": id, "title": title, "parts": parts, "reason": reason,
-		"button": "Have it" if reason == "owned" else "Craft", "hint": hint}
+		"button": "Have it" if reason == "owned" else "Craft", "hint": hint, "send": id}
+
+
+## A worn tool or weapon's row (`left`: the fraction of its life left): the repair's parts and
+## Wear.repair_check's reason; `send` is the c2s_craft id (Wear.repair_id).
+static func repair_row(inv: Dictionary, id: String, p: Vector3, left: float) -> Dictionary:
+	var label := str(Crafting.RECIPES[id].label)
+	var cost := Wear.repair_cost(id)
+	var parts: Array = []
+	for item in Inventory.ITEM_ORDER:
+		if cost.has(item):
+			var need := int(cost[item])
+			var have := Inventory.count(inv, item)
+			var item_label := Inventory.label(item)
+			parts.append({"item": item, "label": item_label.left(1).to_upper() + item_label.substr(1), "have": have, "need": need, "ok": have >= need})
+	# Wear.repair_check without the wear Dictionary: we know it's worn and carried.
+	var reason := ""
+	if not Crafting.near_bench(p):
+		reason = "bench"
+	elif not Wear.repair_missing(inv, id).is_empty():
+		reason = "missing"
+	var state := "Cracked, about to break" if Wear.cracked(left) else "Worn, %d%% left" % roundi(left * 100.0)
+	var hint := state
+	match reason:
+		"":
+			hint += " · repair for half its parts"
+		"bench":
+			hint += " · repair at a workbench"
+		"missing":
+			hint += " · need " + Crafting.needs_text(Wear.repair_missing(inv, id))
+	return {"id": id, "title": label.left(1).to_upper() + label.substr(1), "parts": parts, "reason": reason,
+		"button": "Repair", "hint": hint, "send": Wear.repair_id(id)}
 
 
 ## "[color=#..]Ash wood 2/3[/color] · ..." for a row's parts.
@@ -179,7 +217,7 @@ func setup(theme_res: Theme) -> void:
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(96, 36)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		button.pressed.connect(func(): craft(id))
+		button.pressed.connect(func(): craft(row(pack, id, pos, wear).send))
 		line.add_child(button)
 		_rows[id] = {"icon": product, "name": name_label, "needs": needs, "hint": hint, "button": button}
 	box.add_child(HSeparator.new())
@@ -220,7 +258,7 @@ func close() -> void:
 ## Craft button: asks the server to make `id` (one request at a time). False when nothing
 ## was sent: the pack isn't known yet, an answer is still due, or `id` is no recipe.
 func craft(id: String) -> bool:
-	if not pack_known or is_waiting() or not Crafting.is_recipe(id):
+	if not pack_known or is_waiting() or not (Crafting.is_recipe(id) or Wear.repaired_item(id) != ""):
 		return false
 	_awaiting = id
 	_awaiting_age = 0.0
@@ -235,7 +273,7 @@ func craft(id: String) -> bool:
 func refresh() -> void:
 	for id in _rows:
 		var w: Dictionary = _rows[id]
-		var r := row(pack, id, pos)
+		var r := row(pack, id, pos, wear)
 		w.name.text = r.title
 		(w.icon as TextureRect).texture = _icon(id, IconShelf.ROW_SIZE)
 		_fill_needs(w.needs, r.parts)
@@ -295,7 +333,14 @@ func on_craft_result(recipe_id: String, ok: bool, text: String) -> Dictionary:
 	status_label.text = text
 	status_label.modulate = ACCENT if ok else SHORT_COLOR
 	refresh()
-	return {"crafted": recipe_id if ok and Crafting.is_recipe(recipe_id) else "", "ok": ok}
+	return {"crafted": recipe_id if ok and Crafting.is_recipe(recipe_id) else "", "ok": ok,
+		"repaired": Wear.repaired_item(recipe_id) if ok else ""}
+
+
+## How worn your things are (s2c_wear): repair rows follow it.
+func set_wear(w: Dictionary) -> void:
+	wear = w
+	refresh()
 
 
 ## True from a Craft press until its answer (or the timeout).
@@ -320,6 +365,7 @@ func reset() -> void:
 	visible = false
 	pack = {}
 	pack_known = false
+	wear = {}
 	_awaiting = ""
 	_awaiting_age = 0.0
 	if status_label:

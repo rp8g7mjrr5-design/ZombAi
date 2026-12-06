@@ -1,0 +1,1 @@
+Request (from gameplay, 2026-12-05): shots of the cracked hand bar slot at noon and night (art bible section 12). The mark is soot-dark with a pale lip (`HandBarView.CRACK`), no red and no words; check it reads on the bright and the dark icons.

@@ -36,6 +36,21 @@ const DEFAULTS := {
 	## JSON {x, y, z, items}, "" for none). Stored in characters.sack (migration 0010); older
 	## saves have none.
 	"sack": "",
+	## Days survived (Nights): the nights lived through in this run, the best run ever (kept
+	## across wipes), and the night being lived through now (its id, minus it after a fall, 0
+	## for none). Stored in characters.days_survived, best_days_survived and night_seen
+	## (migration 0011); older saves have none and start at 0.
+	"days_survived": 0,
+	"best_days": 0,
+	"night_seen": 0,
+	## The hand bar (HandBar.to_save: four item ids and the held slot). Stored in
+	## characters.hand_bar (migration 0012); older saves have "" and get HandBar.default_for
+	## their pack at login, their best weapon in hand as before.
+	"hands": "",
+	## How worn each tool and weapon is (Wear.to_save: JSON {item: uses so far}, only worn
+	## ones). Stored in characters.wear (migration 0013); older saves have "" and every item
+	## loads at full condition.
+	"wear": "",
 }
 
 
@@ -90,6 +105,11 @@ static func from_pg_row(row: Dictionary) -> Dictionary:
 		"pack": str(row.get("pack_layout", "")),
 		"bench": row.get("bench"),
 		"sack": row.get("sack"),
+		"days_survived": row.get("days_survived"),
+		"best_days": row.get("best_days_survived"),
+		"night_seen": row.get("night_seen"),
+		"hands": row.get("hand_bar"),
+		"wear": row.get("wear"),
 	})
 
 

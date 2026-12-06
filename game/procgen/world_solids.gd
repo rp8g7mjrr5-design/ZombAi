@@ -14,8 +14,9 @@ class_name WorldSolids
 ##    columns: Array of [radius, y_from, y_to, offset_x, offset_z]}
 ## Heights are metres above `pos.y`; offsets are world x/z metres from `pos`. A point is inside
 ## when it is inside any one column, so the union of columns holds every vertex of every part
-## (a unit test checks every vertex). Wildflowers have none: 40 cm stems are not worth a camera
-## bump, and the camera already keeps clear of the ground.
+## (a unit test checks every vertex). Wildflowers, reeds and lily pads have none
+## (`Flora.is_solid`): stems and pads you walk through are not worth a camera bump, and the
+## camera already keeps clear of the ground.
 ##
 ## Landmark parts are long walls, beams, roofs and hulls, so a column around a whole part
 ## would be a fat invisible pillar beside every wall. Instead each part is cut into cells about
@@ -180,7 +181,7 @@ static func _build() -> void:
 		_add(solid_of(items[i].kind, items[i].pos, per_item[i], scatter_meshes))
 	var flora_meshes := Flora._meshes()
 	for spot in Flora.spots():
-		if spot.kind == "flowers":
+		if not Flora.is_solid(spot.kind):
 			continue
 		_add(solid_of(spot.kind, spot.pos, Flora.parts(spot), flora_meshes))
 	var lamp_meshes := Lamps._meshes()

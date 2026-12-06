@@ -12,6 +12,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## and from the text answers to dev commands; see fun_metrics.gd for how the two are kept from double counting.
 
 const FunMetrics := preload("res://tests/bot_test/fun_metrics.gd")
+## A probe's "busy" must come back within this long of the press to count as the probe's.
+const PROBE_WINDOW := 3.0
 
 var m := FunMetrics.new()
 var _last_play := -1.0 ## bot.elapsed on the last frame this bot was playing
@@ -57,15 +59,29 @@ func setup(net: Node) -> void:
 	net.block_changed.connect(func(peer: int, _raised: bool, _blocked: float, _reason: String):
 		if peer == bot.my_id:
 			m.feedback(bot.elapsed))
+	# The hand bar (protocol v19): every c2s_hand and c2s_hand_set is answered by s2c_hands.
+	net.hands_changed.connect(func(_slots: PackedStringArray, _held: int): m.feedback(bot.elapsed))
 	# Combat (protocol v7): a swing beginning, refused, or its blow landing (the swinger
 	# always hears back, hit or miss) answers the press; a kill is counted from its drops.
 	net.swing_begun.connect(func(peer: int, _weapon: String, _kind: String, _secs: float):
 		if peer == bot.my_id:
 			m.swing(bot.elapsed))
-	net.attack_refused.connect(func(_kind: String, _reason: String): m.swing_refused(bot.elapsed))
+	net.attack_refused.connect(func(_kind: String, reason: String):
+		m.swing_refused(bot.elapsed, reason, _is_probe(reason)))
 	net.swing_landed.connect(func(peer: int, _kind: String, ids: Array):
 		if peer == bot.my_id:
 			m.swing_landed(bot.elapsed, not ids.is_empty()))
+
+
+## Is this refusal the answer to a press a behaviour sent to be refused? gameplay_first_swing
+## presses a light mid-haymaker to check the server says "busy"; it marks the bot first. One
+## mark covers one refusal, and only within PROBE_WINDOW of the press.
+func _is_probe(reason: String) -> bool:
+	if reason != "busy" or not bot.has_meta("busy_probe_at"):
+		return false
+	var at := float(bot.get_meta("busy_probe_at"))
+	bot.remove_meta("busy_probe_at")
+	return bot.elapsed - at <= PROBE_WINDOW
 
 
 func on_login(_reconnect: bool, _character: Dictionary) -> void:

@@ -18,6 +18,13 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##     after it are on the wire every run (a bot that always hits first is never grabbed);
 ##   - grabbed: s2c_vitals drops (counted); knocked down: the server's line, the bot comes to
 ##     in Spawn Meadow with full health and walks back out (counted, not a failure).
+## Armed (`--armed=<weapon>`, run_bot_test.py seeds that bot's pack with it, held on the hand
+## bar): its first swing must be with that weapon. Every bot counts, per weapon it swung
+## (s2c_swing names it), its swings, the blows that struck a walker, the walkers those blows
+## put down, and the "solo" downs (a walker nobody else struck) with their blows, so the night
+## phase can check a crafted weapon puts walkers down in fewer blows than bare hands (qa "armed
+## nights"; solo downs are reported only, since bots crowd the same walkers; a knock-down drops
+## the pack, so later swings may be bare).
 ## Checked here: every walker on the wire has a finite position and a known state, a walker
 ## we put down leaves s2c_gloam, and walkers rose near this bot at all. run_bot_test.py checks
 ## the group as a whole (some grabs, some walkers put down) and the server log.
@@ -48,6 +55,7 @@ var _let_since := -1.0
 var _downed_at := {} ## walker id -> bot.elapsed when our blow put it down
 
 var seen := {} ## walker ids seen on the wire
+var sprinters := {} ## of those, the sprinters (Combat 5: late waves, protocol v21's kind)
 var hunted := 0 ## walkers we went for
 var heavies := 0
 var calls := 0
@@ -56,12 +64,20 @@ var downs := 0
 var grabs := 0
 var knockdowns := 0
 var refusals := {}
+var weapons := {} ## weapon -> {swings, blows, downs}
+var armed := "" ## --armed: the weapon this bot was seeded with, "" for bare hands
+var _swing_weapon := Weapons.FISTS ## the weapon of our last s2c_swing
+var _swing_secs := 0.0 ## and its length
+var _first_swing_checked := false
+var _blows_on := {} ## walker id -> {mine, others}: blows heard on it so far
 
 
 func setup(net: Node) -> void:
 	active = bot.args.has("night-walkers")
 	if not active:
 		return
+	armed = str(bot.args.get("armed", ""))
+	net.swing_begun.connect(_on_swing)
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_struck)
 	net.vitals_changed.connect(_on_vitals)
@@ -162,11 +178,33 @@ func _swing(kind: String, face: float) -> void:
 		_next_swing = bot.elapsed + 0.5
 
 
+func _on_swing(peer: int, weapon: String, _kind: String, seconds: float) -> void:
+	if peer != bot.my_id:
+		return
+	_swing_weapon = weapon
+	_swing_secs = seconds
+	_tally(weapon, "swings", 1)
+	if armed != "" and not _first_swing_checked:
+		_first_swing_checked = true
+		if weapon != armed:
+			fail("armed with a %s, but the first swing was with %s" % [armed, weapon])
+
+
+## Add `n` to weapons[weapon][what].
+func _tally(weapon: String, what: String, n: int) -> void:
+	if not weapons.has(weapon):
+		weapons[weapon] = {"swings": 0, "blows": 0, "downs": 0, "solo_downs": 0, "solo_blows": 0}
+	weapons[weapon][what] = int(weapons[weapon][what]) + n
+
+
 func _on_landed(peer: int, kind: String, _ids: Array) -> void:
 	if peer != bot.my_id or not _swinging or kind != _swing_kind:
 		return
 	_swinging = false
-	var recover := _swing_sent_at + Weapons.swing_seconds(Weapons.FISTS, kind) + 0.1
+	# The swing's own length (s2c_swing), so a club's slower haymaker isn't pressed again
+	# while it is still recovering (it would be refused "busy").
+	var secs := _swing_secs if _swing_secs > 0.0 else Weapons.swing_seconds(Weapons.FISTS, kind)
+	var recover := _swing_sent_at + secs + 0.1
 	_next_swing = recover if kind == "heavy" else bot.elapsed + CALL_EVERY
 
 
@@ -186,6 +224,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 	for w in _walkers:
 		var id := int(w.id)
 		seen[id] = true
+		if str(w.kind) == "sprinter":
+			sprinters[id] = true
 		if not (is_finite(float(w.x)) and is_finite(float(w.z))):
 			fail("walker %d has a non-finite position on the wire" % id)
 		if int(Gloam.STATES.find(str(w.state))) < 0:
@@ -196,9 +236,28 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 
 
 func _on_struck(peer: int, _kind: String, ids: Array, downed: Array) -> void:
+	# Everyone in view hears every blow (s2c_gloam_hits), so each walker's blows are split
+	# into ours and others'. A walker we put down that nobody else touched is a "solo" down:
+	# its blows say how many this weapon needs, with no help from a friend's fists.
+	for id in ids:
+		var b: Dictionary = _blows_on.get(int(id), {"mine": 0, "others": 0})
+		b["mine" if peer == bot.my_id else "others"] = int(b["mine" if peer == bot.my_id else "others"]) + 1
+		_blows_on[int(id)] = b
 	if peer != bot.my_id:
+		for id in downed:
+			_blows_on.erase(int(id))
 		return
+	for id in downed:
+		var b: Dictionary = _blows_on.get(int(id), {"mine": 0, "others": 0})
+		_blows_on.erase(int(id))
+		if int(b.others) == 0 and int(b.mine) > 0:
+			_tally(_swing_weapon, "solo_downs", 1)
+			_tally(_swing_weapon, "solo_blows", int(b.mine))
 	hits += ids.size()
+	if not ids.is_empty():
+		_tally(_swing_weapon, "blows", 1)
+	if not downed.is_empty():
+		_tally(_swing_weapon, "downs", downed.size())
 	for id in downed:
 		downs += 1
 		_downed_at[int(id)] = bot.elapsed
@@ -224,6 +283,7 @@ func on_finish() -> void:
 	if not active:
 		return
 	stat("seen", seen.size())
+	stat("sprinters", sprinters.size())
 	stat("hunted", hunted)
 	stat("heavies", heavies)
 	stat("calls", calls)
@@ -232,5 +292,8 @@ func on_finish() -> void:
 	stat("grabs", grabs)
 	stat("knockdowns", knockdowns)
 	stat("refusals", refusals)
+	stat("weapons", weapons)
+	if armed != "" and not _first_swing_checked:
+		fail("armed with a %s but never swung it" % armed)
 	if seen.is_empty():
 		fail("no walker rose near us all night (post %s)" % _post)

@@ -8,5 +8,6 @@ build/
 *.tmp
 game/client/build_id.txt
 game/client/update_url.txt
+game/client/world_rolls_id.txt
 __pycache__/
 *.pyc

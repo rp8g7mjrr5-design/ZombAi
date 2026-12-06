@@ -12,7 +12,8 @@ func _wire(list: Array) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	for e in list:
 		out.append_array(PackedFloat32Array([float(e[0]), float(e[1]), float(e[2]), float(e[3]),
-			float(Gloam.STATES.find(str(e[4]))), float(e[5]) if e.size() > 5 else 0.0]))
+			float(Gloam.STATES.find(str(e[4]))), float(e[5]) if e.size() > 5 else 0.0,
+			float(Gloam.KIND_ORDER.find(str(e[6]))) if e.size() > 6 else 0.0]))
 	return out
 
 

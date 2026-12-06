@@ -2242,3 +2242,130 @@ login). The older under-water and past-the-border test still holds. Unit tests 1
 
 **Next self:** if players log out on rafts or deep in a lake later, a "nearest shore" past
 60 m might be friendlier than the spawn; not worth it now.
+
+## 2026-12-03 — marsh-wade
+
+**Picked:** world's request "a slower wade through marsh water". No playtest reports, `main`
+green, and v3 islands go live at today's wipe, so the marsh is what players walk into next. It
+is small, finishes the gameplay half of Basics 3's marsh dressing, and gives the fen a reason to
+exist. *Fun: crossing a marsh at night is a real choice, and you hear it in every step.*
+
+**Built:**
+- `game/shared/wade.gd`: `Wade.factor(pos)` is 1 unless the ground at `pos` is under
+  `Terrain.water_level()` and `WorldGen.marsh_at >= 0.35` (Flora's MARSH_MIN). Eased by depth
+  (full at 0.25 m) and by marsh weight (0.35..0.45), so the slowdown never snaps. Slowest share
+  0.6 (3.6 m/s), between the sideways jog and the backpedal walk.
+- `Movement.step` multiplies the walk by it, read at the position before the step. The server's
+  tick and `Prediction.advance`/replay both call `Movement.step`, so they agree by construction:
+  no protocol change, no rubber-banding (unit test reconciles 30 ticks through a pool at < 1 cm).
+- Footsteps slosh when wading (`Sfx.wade_step`, four variants, 0.26 s: falling plop and burbling
+  low noise). Others' steps use their rendered position, so a friend wading is heard too.
+- Zero input returns early from `Movement.step` (same result as before: clamp in place), so
+  standing still never reads the marsh noise.
+
+**Calls made:**
+- Walkers and grazers are not slowed. The request is "think twice crossing with walkers behind
+  you"; slowing them too would cancel it. Noted as a follow-up if it turns out unfair.
+- A dodge keeps its distance in a marsh (it's a burst, `Dodge.advance`, not `Movement.step`).
+  That makes the dodge the way out of a bad wade, which feels right.
+- v2 islands, kingdoms and Ashgrove: `marsh_at` is 0 there, so nothing changes on the live v2
+  island; the depth check comes first so dry ground never reads the noise.
+
+**Tests:** `tests/unit/test_gameplay_wade.gd` (6 tests): a lily pool is waded at about 0.6 on
+the server step; dry v3 ground and open water keep the walk; v2 water and Ashgrove never wade;
+prediction agrees with the server; wading steps pick the slosh; the slosh is audible, soft and
+click-free. Full unit suite 1270 passed; 45 s websocket bot test with 8 bots passed. Its CPU
+per tick read 3.33 ms against a 1.25 ms baseline, which I put down to the shared box: on
+Ashgrove nobody stands under the water (level -2.5), so `marsh_at` is never called there.
+
+**Not done / next:** the bot test still plays Ashgrove, which has no marsh, so no bot wades yet
+(follow-up in the backlog note). No camera or screen change, so no shots.
+
+## 2026-12-03 — days-survived
+
+**What:** "Basics 2: days survived" (roadmap Phase 2), the server half. `Nights` (`game/shared/nights.gd`)
+counts the nights a character lives through, per character, per world, with the best run kept
+across wipes. Add-only migration 0011 (`days_survived`, `best_days_survived`, `night_seen`,
+integers defaulting to 0), the same three keys in `CharacterData` (`days_survived`, `best_days`,
+`night_seen`) and so in `JsonStore`. Sent in `s2c_needs` as `days` and `best_days`: at login,
+the moment a dawn counts, and after a knock-down. No protocol bump: `net_play.gd` already tells
+clients to ignore keys they don't know, and the needs icons read their own key only.
+
+**The rule, and why:** the item says a night counts "if you were online for part of it and never
+went down". A night's id is the day number of the morning that ends it, so every server agrees
+with nothing stored. `night_seen` holds the night you were seen in (> 0), or minus it once you
+went down in it (< 0, so living on through the rest of that night can't win it back). It is
+settled at dawn while online (`_tick_vitals`, saved at once so a crash can't take a night back),
+or at the next login if you logged out before dawn. A knock-down at any time ends the run
+(days to 0); I read "best run" as meaning runs end, and a fall is the run ending. A wipe
+(`WorldWipe.on_login` washed you up) starts a new run and keeps the best. A night id from the
+future (a clock moved back) is cleared without counting.
+
+**Dev hook:** `/vitals days` reads "Days survived N (best M)."; `/vitals days night` counts you as
+out in the last night that ended, so a bot can test it without waiting 40 minutes.
+
+**Tests:** `test_gameplay_nights.gd` (ids, dawn, logging out before dawn, the knock-down, the
+wipe, old saves, the migration, the JSON store round trip, the server at dawn and after a fall,
+the dev hook). `test_gameplay_hunger.gd`'s two exact `s2c_needs` checks now include the two new
+keys. Bot behaviour `gameplay_days.gd`: every bot checks every `s2c_needs` carries days with
+0 <= days <= best and the best never drops; bot `_4` counts a night with the hook and finds its
+best again after the reconnect. 45 s 8-bot websocket bot test passed, and some bots really
+lived through a night in it (best_seen 1).
+
+**Not done:** the client doesn't show it yet (request to client). Other players can't see your
+count; a server list or a roster column could later.
+
+**Next self:** if players farm nights by logging in for a minute each night, require a few
+minutes online in the night (store the seconds seen, not just the id).
+
+## 2026-12-04 — hand-bar
+
+**What shipped:** `HandBar` (`game/shared/hand_bar.gd`, pure): four slots and a held slot,
+`select` (keys 1 to 4; the held key again puts it away), `assign` (swap if already on the bar),
+`gained` (new weapons and tools go on the bar), `default_for` (old saves), save string
+`"a,b,c,d|held"`. `Server.weapon_of` is now `HandBar.weapon_for(bar, pack)`. `Weapons.TOOLS`:
+the four axes and pickaxes as weak weapons. Protocol v19: `c2s_hand`, `c2s_hand_set`,
+`s2c_hands` on Net/Play, frozen `net_v18.gd` / `net_play_v18.gd`. Migration 0012 adds
+`characters.hand_bar` (text, default ''). Client: keys 1 to 4 bound and listed in the controls
+overlay, the local bar changes on the press, the rest hand and swing prediction read it, and a
+tool's blow uses its tier's club or maul smack (`HitSound.TOOL_SOUNDS`). No on-screen bar yet:
+that is client's "the hand bar on screen" (request filed).
+
+**Calls I made, and why:**
+- *A slot names an item; it doesn't hold it.* The items stay in the pack, so no count, grid
+  place, sack or wipe path changed, and nothing can be duplicated or lost through the bar. A
+  slot whose item is gone holds nothing (you swing fists) until it comes back, and is the first
+  slot a new item takes. That is how a stone axe crafted from the wooden one lands in the same
+  slot, still in hand.
+- *Old saves keep their swing.* An empty `hand_bar` becomes `default_for(pack)`: weapons best
+  first (the old `weapon_of` pick, in hand), then tools. Login writes the string at once, so
+  from then on it is the player's.
+- *What you make goes in your hand when your hand is empty.* The first club is in your hand the
+  moment it is made, no key needed: the best first-weapon moment. With something already in
+  hand, the new item goes on the bar but your hand stays as it is.
+- *Tool numbers:* every tool beats bare hands per second and is below both weapons of its tier
+  in damage, damage per second and damage per stamina (`test_tools_are_weak_weapons`), one
+  target, no stagger, reach 1.7 to 1.8 m. Starting values; tune from play.
+- *Swapping mid-swing* is allowed: the swing keeps the weapon it started with
+  (`s.swing.weapon`), the next swing uses the new hand. No swap delay yet; the client's draw
+  motion can add one if quick-swapping feels cheap.
+- *Pressing 1 to 4 in quick succession* shares `PLAY_REQUEST_GAP` (0.1 s) per kind, as every
+  play request does; a press faster than that is dropped, and the server's `s2c_hands` puts the
+  client's guess right.
+
+**Tests:** `test_gameplay_hand_bar.gd` (rules, save round trip and junk, select, assign, gained
+and the upgrade taking its slot, tools weaker than their tier, the server swinging the held item,
+swapping mid-swing, gained items saved and sent, `CharacterData` and the pg row, the migration
+is add-only, client prediction and the rest hand, the key binds). Bot behaviour
+`gameplay_hand_bar.gd`: every bot checks every `s2c_hands` and that its swings match its hand;
+bot `_5` presses 1 to 4 and 4 again, tries food on a slot (refused), takes slot 1, and finds the
+same bar after the reconnect. 45 s 8-bot websocket bot test with Postgres passed (bot `_5`:
+7 of 7 steps, reloaded 1). Full unit suite: 1307 passed.
+
+**Not done / known:** other players see what you hold only when you swing or gather (follow-up
+in the backlog note); gathering still uses the best tool in the pack, not the held one
+(follow-up); no bar on screen until client's item lands, so for now a player learns the keys
+from the controls overlay (F1) and the hand on their body.
+
+**Next self:** Combat 4 (wear and repair) can hang the condition off the item, not the slot;
+the bar never needs to know about it beyond showing a cracked icon.

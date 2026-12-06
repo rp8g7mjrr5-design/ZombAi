@@ -46,6 +46,11 @@ var time_dial: TimeDial
 var compass: CompassStrip
 var gather_prompt: GatherPrompt
 var vitals_bar: VitalsBar ## health and stamina, bottom centre (protocol v7 s2c_vitals)
+var hand_bar_view: HandBarView ## the hand bar's four slots, just right of the health bar (keys 1 to 4)
+var sfx_draw: AudioStreamPlayer ## a hand bar key took something in hand or put it away (Sfx.draw)
+var sfx_crack: AudioStreamPlayer ## a tool or weapon just cracked (Sfx.crack, Combat 4)
+var sfx_snap: AudioStreamPlayer ## a tool or weapon broke (Sfx.snap, Combat 4)
+var wear: Variant = null ## {item: fraction left} (s2c_wear, Wear.from_wire); null until the first one
 var needs_icon: NeedsIcon ## hunger, left of the health bar, only when you're hungry (protocol v12 s2c_needs)
 var thirst_icon: NeedsIcon ## thirst, left of the hunger mark, only when you're thirsty (survival plan step 3)
 var sfx_drink: AudioStreamPlayer ## a drink from a lake, a river or a waterskin
@@ -69,6 +74,9 @@ const CAME_TO_FADE := 1.1
 const CAME_TO_LIE := 0.7 ## s you lie there before getting up
 var gather_watch := GatherWatch.new() ## everyone's gathers -> node hits and empty looks
 var hand_kit := HandKit.new() ## what each traveller in view holds: the tool at work, the weapon swung
+## Your hand bar (HandBar: keys 1 to 4, what you fight with), null until s2c_hands. A press of 1
+## to 4 changes this copy at once, so the hand answers the key; s2c_hands then settles it.
+var hands = null
 var sfx_haul := {} ## node kind -> AudioStreamPlayer for Sfx.haul(kind)
 var craft_window: CraftWindow
 var sfx_craft: AudioStreamPlayer
@@ -111,6 +119,8 @@ var zombai := ZombaiView.new() ## the Zombai walkers in view (protocol v10), smo
 var zombai_figures: ZombaiFigures ## draws them and gives them voices, in the world
 var night_rounds_cue := NightRoundsCue.new() ## hears a night's wave start (Gloam.night_round)
 var sfx_rising: AudioStreamPlayer ## the far chorus when a wave starts (Sfx.rising)
+var sfx_dawn: AudioStreamPlayer ## a night counted at dawn (Sfx.dawn, with the DawnTally card)
+var dawn_tally: DawnTally ## "3 days survived", quietly at dawn (s2c_needs days and best_days)
 var _args := {} ## command-line test hooks
 var place_ghost: PlaceGhost ## the campfire you are about to set down (B), in the world
 var placing := false ## a campfire or workbench is held up (pack right-click, or B): the ghost follows your aim
@@ -183,6 +193,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.campfires_changed.connect(_on_campfires)
 	net.benches_changed.connect(_on_benches)
 	net.sack_changed.connect(_on_sack)
+	net.hands_changed.connect(_on_hands)
+	net.wear_changed.connect(_on_wear)
 	net.roster_changed.connect(_on_roster)
 	net.unstuck_result.connect(_on_unstuck)
 	net.wildlife_changed.connect(_on_wildlife)
@@ -191,7 +203,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.vitals_changed.connect(_on_vitals)
 	net.needs_changed.connect(func(needs: Dictionary):
 		needs_icon.on_needs(needs)
-		thirst_icon.on_needs(needs))
+		thirst_icon.on_needs(needs)
+		dawn_tally.on_needs(needs))
 	net.attack_refused.connect(_on_attack_refused)
 	net.swing_begun.connect(_on_swing_begun)
 	net.dodged.connect(_on_dodged)
@@ -514,6 +527,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			# (Prediction), and s2c_dodge confirms it or takes it back.
 			_dodge(Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
 			get_viewport().set_input_as_handled()
+		elif HandInput.slot_for(event) >= 0:
+			_take_in_hand(HandInput.slot_for(event))
+			get_viewport().set_input_as_handled()
 		elif event.is_action("use_bandage"):
 			# Put a bandage on (Server.use_bandage, carried by c2s_place). The health bar
 			# filling is the answer; only a refusal says anything.
@@ -595,9 +611,12 @@ func _move_vector() -> Vector2:
 func _process(delta: float) -> void:
 	perf_overlay.step(delta)
 	vitals_bar.step(delta)
+	hand_bar_view.step(delta, pack_window.visible)
 	needs_icon.step(delta)
 	thirst_icon.step(delta)
 	notice_line.step(delta)
+	if dawn_tally.step(delta, in_fight()):
+		sfx_dawn.play()
 	_step_came_to(delta)
 	_step_hurt_edge()
 	if not _held_toasts.is_empty() and not in_fight():
@@ -980,6 +999,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	craft_window.seed_pack(character.get("inventory"))
 	pack_window.seed_places(character.get("pack", []))
 	pack_window.seed_pack(character.get("inventory"))
+	hand_bar_view.set_pack(character.get("inventory") if character.get("inventory") is Dictionary else {})
 	notice_line.show_notice(message, false) # "Welcome back, Ash." centre screen, not in chat
 	sfx_arrive.play()
 
@@ -1001,6 +1021,8 @@ func _on_server_disconnected() -> void:
 	gather_prompt.hide_all()
 	vitals_bar.visible = false
 	vitals_bar.hide_all()
+	hand_bar_view.hide_all()
+	wear = null
 	needs_icon.visible = false
 	needs_icon.hide_all()
 	thirst_icon.visible = false
@@ -1008,6 +1030,7 @@ func _on_server_disconnected() -> void:
 	_search = {}
 	_searched = {}
 	notice_line.hide_all()
+	dawn_tally.hide_all()
 	gather_watch.reset()
 	herd.clear()
 	grazers.clear()
@@ -1305,6 +1328,8 @@ func _on_craft_result(recipe_id: String, ok: bool, text: String) -> void:
 	if str(r.crafted) != "":
 		gather_prompt.show_toast(CraftWindow.toast_text(str(r.crafted)), str(r.crafted))
 		sfx_craft.play()
+	elif str(r.get("repaired", "")) != "":
+		sfx_craft.play() # the bench window's status line says it; the knock of the bench is the answer
 
 
 ## The answer to c2s_place (a bandage put on, from H). Success is told by the sound and the
@@ -1411,6 +1436,51 @@ func _on_benches(entries: PackedFloat32Array) -> void:
 
 ## s2c_sack (v17): the sack you dropped when knocked down, drawn where you fell (DroppedSack),
 ## or gone once you took it all back.
+## s2c_hands (protocol v19): your hand bar as the server keeps it.
+func _on_hands(slots: PackedStringArray, held: int) -> void:
+	hands = HandBar.normalize({"slots": Array(slots), "held": held})
+	hand_bar_view.show_bar(hands)
+
+
+## s2c_wear (v20, Combat 4): how worn your tools and weapons are. A thing that just got to its
+## crack (Wear.CRACKED_AT) plays one dry crack and gets its mark on the hand bar; one that broke
+## plays the snap. No words: the sound and the faint empty slot say it (a clean fight). The first
+## message after login is not news and plays nothing.
+func _on_wear(left: Dictionary, broke: String) -> void:
+	var now := Wear.from_wire(left)
+	var cracks := HandBarView.newly_cracked(wear, now) if wear is Dictionary else []
+	wear = now
+	hand_bar_view.set_wear(now)
+	craft_window.set_wear(now)
+	if broke != "" and Wear.wears(broke):
+		sfx_snap.play()
+	elif not cracks.is_empty():
+		sfx_crack.play()
+
+
+## Keys 1 to 4: the item comes into your hand on the press (HandBar.select on our copy; the body
+## shows it next frame), and c2s_hand asks the server, whose s2c_hands settles it. No text: the
+## hand is the answer, and a press mid-fight never puts words on screen.
+func _take_in_hand(slot: int) -> void:
+	if hands is Dictionary:
+		var was := HandBar.held_item(hands, gather_prompt.pack)
+		HandBar.select(hands, slot)
+		hand_bar_view.show_bar(hands) # the slot lights on the press, before the server answers
+		var now := HandBar.held_item(hands, gather_prompt.pack)
+		if now != was:
+			sfx_draw.pitch_scale = HandBarView.draw_pitch(now != "")
+			sfx_draw.play()
+	net.play.c2s_hand.rpc_id(1, slot)
+
+
+## The pack asked for a weapon or tool on hand bar slot `slot` (a key 1 to 4 over it, or dragged
+## onto the bar). The bar is the server's: our copy waits for s2c_hands, which lights the slot.
+func _set_hand_slot(slot: int, item: String) -> void:
+	if multiplayer.multiplayer_peer != null and logged_in:
+		sfx_tick.play()
+		net.play.c2s_hand_set.rpc_id(1, slot, item)
+
+
 func _on_sack(entries: PackedFloat32Array) -> void:
 	dropped_sack.sync(entries)
 
@@ -1495,6 +1565,7 @@ func _on_inventory(items: Dictionary) -> void:
 	gather_prompt.pack = items
 	craft_window.seed_pack(items)
 	pack_window.seed_pack(items)
+	hand_bar_view.set_pack(items)
 
 
 ## At login: every node that is empty right now (the rest show live, in case they were
@@ -1559,7 +1630,7 @@ func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, ya
 ## Puts what avatar `id` holds now (HandKit) in its right hand. HeldItems.attach keeps the
 ## node when nothing changed, and a rebuilt body (_restyle) gets its item back next frame.
 func _update_hand(id: int, a: Dictionary) -> void:
-	var want := hand_kit.want(id, _now(), gather_prompt.pack if id == my_id else null)
+	var want := hand_kit.want(id, _now(), gather_prompt.pack if id == my_id else null, hands if id == my_id else null)
 	var skel: Skeleton3D = a.skel
 	if HeldItems.held(skel) != want:
 		HeldItems.attach(skel, want)
@@ -1631,7 +1702,7 @@ func _hide_hud_for_look(hide: bool) -> void:
 
 ## What steps aside for the appearance window: every HUD piece the login shows.
 func look_hud_nodes() -> Array:
-	return [chat_panel, time_dial, compass, gather_prompt, vitals_bar, needs_icon, thirst_icon,
+	return [chat_panel, time_dial, compass, gather_prompt, vitals_bar, hand_bar_view, needs_icon, thirst_icon, dawn_tally,
 		hud_label, help_label, controls_button, pack_button, players_button]
 
 
@@ -1802,6 +1873,19 @@ func _build_ui() -> void:
 	vitals_bar.visible = false
 	ui.add_child(vitals_bar)
 	vitals_bar.setup(hud_theme)
+	# The hand bar's four slots, just right of the bars: what is on keys 1 to 4 and what you hold.
+	hand_bar_view = HandBarView.new()
+	hand_bar_view.anchor_left = 0.5
+	hand_bar_view.anchor_right = 0.5
+	hand_bar_view.anchor_top = 1.0
+	hand_bar_view.anchor_bottom = 1.0
+	hand_bar_view.offset_left = vitals_bar.offset_right + 14.0
+	hand_bar_view.offset_right = hand_bar_view.offset_left + HandBarView.WIDTH
+	hand_bar_view.offset_top = -12.0 - HandBarView.HEIGHT
+	hand_bar_view.offset_bottom = -12.0
+	hand_bar_view.icons = icon_shelf
+	ui.add_child(hand_bar_view)
+	hand_bar_view.setup(hud_theme)
 	needs_icon = NeedsIcon.new()
 	needs_icon.anchor_left = 0.5
 	needs_icon.anchor_right = 0.5
@@ -1840,6 +1924,18 @@ func _build_ui() -> void:
 	notice_line.offset_bottom = -150 + NoticeLine.HEIGHT
 	ui.add_child(notice_line)
 	notice_line.setup(hud_theme)
+	dawn_tally = DawnTally.new()
+	dawn_tally.name = "DawnTally"
+	dawn_tally.anchor_left = 0.5
+	dawn_tally.anchor_right = 0.5
+	dawn_tally.anchor_top = 0.5
+	dawn_tally.anchor_bottom = 0.5
+	dawn_tally.offset_left = -DawnTally.WIDTH * 0.5
+	dawn_tally.offset_right = DawnTally.WIDTH * 0.5
+	dawn_tally.offset_top = -250 # above the notice line, under the compass
+	dawn_tally.offset_bottom = -250 + DawnTally.HEIGHT
+	ui.add_child(dawn_tally)
+	dawn_tally.setup(hud_theme)
 	came_to_shade = ColorRect.new()
 	came_to_shade.name = "CameToShade"
 	came_to_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1945,6 +2041,9 @@ func _build_ui() -> void:
 	pack_window = PackWindow.new()
 	pack_window.icons = icon_shelf
 	pack_window.setup(theme)
+	pack_window.hand_slot_at = func(grid_pos: Vector2) -> int:
+		return hand_bar_view.slot_at_global(pack_window.grid_to_global(grid_pos))
+	pack_window.hand_set_requested.connect(_set_hand_slot)
 	pack_window.closed.connect(func(): sfx_chime.play())
 	pack_window.move_requested.connect(func(item: String, index: int, x: int, y: int, turned: bool):
 		if multiplayer.multiplayer_peer != null and logged_in:
@@ -2025,6 +2124,18 @@ func _build_audio() -> void:
 	sfx_chime.stream = Sfx.chime()
 	sfx_chime.volume_db = -8.0
 	add_child(sfx_chime)
+	sfx_draw = AudioStreamPlayer.new()
+	sfx_draw.stream = Sfx.draw()
+	sfx_draw.volume_db = -9.0
+	add_child(sfx_draw)
+	sfx_crack = AudioStreamPlayer.new()
+	sfx_crack.stream = Sfx.crack()
+	sfx_crack.volume_db = -5.0
+	add_child(sfx_crack)
+	sfx_snap = AudioStreamPlayer.new()
+	sfx_snap.stream = Sfx.snap()
+	sfx_snap.volume_db = -3.0
+	add_child(sfx_snap)
 	sfx_tick = AudioStreamPlayer.new()
 	sfx_tick.stream = Sfx.tick()
 	sfx_tick.volume_db = -10.0
@@ -2043,6 +2154,10 @@ func _build_audio() -> void:
 	sfx_rising.stream = Sfx.rising()
 	sfx_rising.volume_db = -7.0
 	add_child(sfx_rising)
+	sfx_dawn = AudioStreamPlayer.new()
+	sfx_dawn.stream = Sfx.dawn()
+	sfx_dawn.volume_db = -8.0
+	add_child(sfx_dawn)
 	sfx_kindle = AudioStreamPlayer.new()
 	sfx_kindle.stream = Sfx.kindle()
 	sfx_kindle.volume_db = -5.0
@@ -2135,7 +2250,7 @@ func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
 ## of stamina, knocked down), the swing plays now, wind-up, weapon and whoosh, instead of a
 ## round trip later (SwingPrediction). s2c_swing then only confirms it.
 func _predict_swing(kind: String) -> void:
-	var weapon := SwingPrediction.weapon_for(gather_prompt.pack)
+	var weapon := SwingPrediction.weapon_for(gather_prompt.pack, hands)
 	if not SwingPrediction.predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until, weapon, kind):
 		return
 	var secs := swing_prediction.start(weapon, kind, _now())
@@ -2191,7 +2306,8 @@ static func dodge_predictable(known: bool, hp: int, stamina: int, now: float, wi
 
 
 ## Someone's dodge heading `yaw`, shown: their swing is cut short (no blow, no whoosh for it),
-## their body dodges (AvatarClips.dodge) and the dash is a light rush of air.
+## their body dodges (AvatarClips.dodge), the dash is a light rush of air, and as it ends the
+## feet land with a scuff on the turf (or a splash in a marsh).
 func _show_dodge(peer_id: int, yaw: float) -> void:
 	var a: Dictionary = avatars[peer_id]
 	a.swing_token = int(a.get("swing_token", 0)) + 1
@@ -2201,6 +2317,18 @@ func _show_dodge(peer_id: int, yaw: float) -> void:
 	if peer_id == my_id:
 		_swing_until = 0.0
 	_whoosh(peer_id, false)
+	var token := int(a.get("dodge_token", 0)) + 1
+	a.dodge_token = token
+	get_tree().create_timer(Dodge.DASH_SECONDS).timeout.connect(_dodge_land.bind(peer_id, token))
+
+
+## A dodge's dash ended: the feet catch with a scuff (Footsteps.land), unless that dodge was
+## taken back (a refused press) or another started since (its token moved on).
+func _dodge_land(peer_id: int, token: int) -> void:
+	if not avatars.has(peer_id) or int(avatars[peer_id].get("dodge_token", 0)) != token:
+		return
+	var ear: Vector3 = prediction.position if logged_in and prediction.has_position else camera.position
+	footsteps.land(peer_id, avatars[peer_id].node, my_id, ear)
 
 
 ## s2c_dodge (v16): someone in view, maybe you, dodged; the move comes in the snapshots. Your
@@ -2211,6 +2339,8 @@ func _show_dodge(peer_id: int, yaw: float) -> void:
 func _on_dodged(peer_id: int, yaw: float, seconds: float, reason: String) -> void:
 	if peer_id == my_id and (reason != "" or seconds <= 0.0):
 		prediction.cancel_dash()
+		if avatars.has(my_id): # the dash is taken back, so it never lands
+			avatars[my_id].dodge_token = int(avatars[my_id].get("dodge_token", 0)) + 1
 		if reason == "winded" or reason == "tired":
 			vitals_bar.flash_stamina()
 			sfx_nope.play()
@@ -2333,7 +2463,7 @@ var _hit_streams := {}
 
 
 func _play_hit(target: String) -> void:
-	var key := HitSound.key(SwingPrediction.weapon_for(gather_prompt.pack), target)
+	var key := HitSound.key(SwingPrediction.weapon_for(gather_prompt.pack, hands), target)
 	if not _hit_streams.has(key):
 		_hit_streams[key] = HitSound.stream(key)
 	sfx_thwack.stream = _hit_streams[key]

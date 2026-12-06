@@ -241,9 +241,10 @@ func s2c_campfires(entries: PackedFloat32Array) -> void:
 
 # --- protocol v10: the Gloam walkers (Basics 2, zombie survival) ---
 
-## The walkers within GameConfig.VIEW_RANGE of you, about 5 times a second, as 6 values per
-## walker (Gloam.to_wire_near): [id, x, z, yaw, state_index, windup_left] (int() the id and
-## the state; names in Gloam.STATES; y from Terrain.height). State "grab" is the arms-up
+## The walkers within GameConfig.VIEW_RANGE of you, about 5 times a second, as 7 values per
+## walker (Gloam.to_wire_near): [id, x, z, yaw, state_index, windup_left, kind_index] (int()
+## the id, the state and the kind; names in Gloam.STATES and Gloam.KIND_ORDER, the kind since
+## v21: "walker" or "sprinter"; y from Terrain.height). State "grab" is the arms-up
 ## telegraph and windup_left the seconds until it closes on whoever is still in reach: show
 ## it, it is the player's cue to step back or land a heavy blow. Unreliable like
 ## s2c_wildlife; an empty list means the last walker just left your view (sent a few times).
@@ -351,3 +352,38 @@ func c2s_block(raised: bool) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_block(peer_id: int, raised: bool, blocked: float, reason: String) -> void:
 	_net().block_changed.emit(peer_id, raised, blocked, reason)
+
+
+# --- protocol v19: the hand bar (HandBar, Combat 3) ---
+
+## Keys 1 to 4: take slot `slot` (0 to 3) of your hand bar in hand; the slot already in hand
+## puts it away, -1 puts away whatever you hold. Answered with s2c_hands.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_hand(slot: int) -> void:
+	_net().hand_requested.emit(_sender(), slot)
+
+
+## Put `item` (a weapon or tool in your pack) on slot `slot` of your hand bar, "" to clear it;
+## if it is on another slot already the two swap. Answered with s2c_hands either way.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_hand_set(slot: int, item: String) -> void:
+	_net().hand_set_requested.emit(_sender(), slot, item)
+
+
+## Your hand bar (HandBar.to_wire): the four slots' item ids ("" for empty) and the slot in hand
+## (-1 for bare hands). Sent at login, after every c2s_hand or c2s_hand_set, and when a new
+## weapon or tool you gained went on the bar by itself.
+@rpc("authority", "call_remote", "reliable")
+func s2c_hands(slots: PackedStringArray, held: int) -> void:
+	_net().hands_changed.emit(slots, held)
+
+
+# --- protocol v20: wear and repair (Wear, Combat 4) ---
+
+## How worn your tools and weapons are (Wear.to_wire): {item: fraction of life left} for every
+## worn one you carry (a missing item is new), and `broke`, the item that just broke ("" for
+## none). Sent at login, when one wears a tenth more, cracks, breaks or is repaired. A repair is
+## asked for with c2s_craft("repair_<item>") and answered with s2c_craft_result as ever.
+@rpc("authority", "call_remote", "reliable")
+func s2c_wear(left: Dictionary, broke: String) -> void:
+	_net().wear_changed.emit(left, broke)

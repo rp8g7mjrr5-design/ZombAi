@@ -282,6 +282,15 @@ static func biome_for(x: float, z: float, h: float) -> String:
 	return "farmland"
 
 
+## How much of a marsh (x, z) is, 0..1: only island version 3 has marshes, so 0 everywhere
+## else. Answers under the marsh's pools too (where biome_at says "water").
+static func marsh_at(x: float, z: float) -> float:
+	if _gen < ISLAND_HILLS:
+		return 0.0
+	_ensure()
+	return IslandGen.marsh_at(_L, x, z)
+
+
 ## True when beach sand or water lies within `r` metres of (x, z) on a generated world: where
 ## no tree belongs (palms are the beach's own trees, Flora). Always false on Ashgrove, whose
 ## shores are hand-tuned and stay as they are. Cheap on high ground.

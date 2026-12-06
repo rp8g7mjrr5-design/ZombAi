@@ -124,6 +124,17 @@ signal block_requested(peer_id: int, raised: bool)
 ## peer_id's guard is up or down; blocked > 0 when a blow just landed on it; a refused raise
 ## (to the raiser alone) carries a reason.
 signal block_changed(peer_id: int, raised: bool, blocked: float, reason: String)
+# --- protocol v19, carried by Net/Play: the hand bar (HandBar) ---
+## peer_id pressed 1 to 4: take slot `slot` in hand (the held one again puts it away).
+signal hand_requested(peer_id: int, slot: int)
+## peer_id puts `item` on slot `slot` of their hand bar ("" clears it).
+signal hand_set_requested(peer_id: int, slot: int, item: String)
+## Your hand bar: four item ids ("" for empty) and the slot in hand (-1 for bare hands).
+signal hands_changed(slots: PackedStringArray, held: int)
+
+# --- protocol v20, carried by Net/Play: wear and repair (Wear) ---
+## How worn your tools and weapons are ({item: fraction left}) and the item that just broke ("").
+signal wear_changed(left: Dictionary, broke: String)
 
 var last_ack_seq := -1
 var play: Node

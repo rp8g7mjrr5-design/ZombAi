@@ -14,6 +14,12 @@ static func arrive() -> AudioStreamWAV:
 	return _tones([[523.25, 0.12], [659.25, 0.12], [783.99, 0.3]], 0.3)
 
 
+## Dawn counts a night you lived through (DawnTally): a soft, low rising pair, quieter and
+## slower than the arrival, so morning is felt more than heard (art bible section 10).
+static func dawn() -> AudioStreamWAV:
+	return _tones([[392.0, 0.22], [587.33, 0.6]], 0.2)
+
+
 ## A refusal ("that line wasn't sent", "this ash is spent"): a soft, low falling pair, quiet
 ## and short (about 0.3 s), so a "no" is heard without sounding like an error box.
 const NOPE_NOTES := [[0.0, 293.66], [0.11, 233.08]] ## D4 then B-flat 3
@@ -181,6 +187,99 @@ static func footstep(variant: int) -> AudioStreamWAV:
 		if d >= 0.0:
 			v += lp2 * sin(PI * clampf(d / 0.09, 0.0, 1.0)) * 2.4
 		var fade := clampf((FOOTSTEP_LENGTH - t) / 0.02, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf(v * fade * 0.3, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
+## A step through marsh water (Wade): a soft low plop as the foot goes in, then a wet slosh of
+## low-passed noise with a little burble as it drags out. Longer and duller than the turf
+## step, so a wade is heard as well as felt. Same variants, peak about the turf step's.
+const WADE_STEP_LENGTH := 0.26
+
+
+static func wade_step(variant: int) -> AudioStreamWAV:
+	var v_i := posmod(variant, FOOTSTEP_VARIANTS)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7900 + v_i
+	var plop := 120.0 + 14.0 * v_i # Hz, falling as the foot sinks
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	var phase := 0.0
+	var n := int(RATE * WADE_STEP_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * 0.12
+		lp2 += (lp - lp2) * 0.22
+		phase += TAU * plop * (1.0 - 0.45 * minf(t / 0.06, 1.0)) / RATE
+		var v := sin(phase) * minf(1.0, t * 300.0) * exp(-t * 40.0) * 0.7
+		var burble := 0.6 + 0.4 * sin(TAU * (17.0 + 3.0 * v_i) * t)
+		var d := t - 0.03
+		if d >= 0.0:
+			v += lp2 * sin(PI * clampf(d / 0.2, 0.0, 1.0)) * 3.0 * burble
+		var fade := clampf((WADE_STEP_LENGTH - t) / 0.03, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf(v * fade * 0.3, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
+## A dodge landing (Dodge, the end of the dash): both feet catch the turf wide apart, the lead
+## heel a beat before the trailing one, and the soles skid a short way through the grass, a
+## gritty brush of low-passed noise that rises fast and drags out. Heavier and longer than a
+## footstep, so the landing is heard as well as the whoosh of the dash (client backlog,
+## follow-up from #291). `wet` is the same landing in marsh water (Wade): a deep plop and a
+## spray of slosh instead of the skid. Peak about 0.3 full scale, like the steps.
+const SCUFF_LENGTH := 0.24
+const WET_SCUFF_LENGTH := 0.32
+const SCUFF_FEET := [0.0, 0.045] ## s: lead foot, then the trailing one
+
+
+static func dodge_scuff(wet: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8100 + (1 if wet else 0)
+	var length := WET_SCUFF_LENGTH if wet else SCUFF_LENGTH
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	var grit := 0.0
+	var n := int(RATE * length)
+	for i in n:
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * (0.12 if wet else 0.3)
+		lp2 += (lp - lp2) * (0.2 if wet else 0.45)
+		var v := 0.0
+		for k in SCUFF_FEET.size():
+			var d: float = t - float(SCUFF_FEET[k])
+			if d >= 0.0:
+				var pitch := (105.0 if wet else 78.0) - 10.0 * k
+				var fall := 1.0 - (0.4 if wet else 0.2) * minf(d / 0.05, 1.0) # the foot sinks in
+				v += sin(TAU * pitch * fall * d) * minf(1.0, d * 400.0) * exp(-d * (38.0 if wet else 48.0)) * (0.75 - 0.2 * k)
+		var s := t - 0.012
+		if s >= 0.0:
+			var span := length - 0.03
+			var env := minf(1.0, s / 0.025) * exp(-s * (9.0 if wet else 13.0)) * clampf((span - s) / 0.06, 0.0, 1.0)
+			if wet:
+				env *= 0.65 + 0.35 * sin(TAU * 19.0 * t) # a burble in the spray
+			elif rng.randf() < 0.012:
+				grit = rng.randf_range(0.5, 1.0) * signf(noise) # a fleck of grit under the sole
+			v += (lp2 * (3.2 if wet else 2.6) + grit * 0.35) * env
+		grit *= 0.82
+		var fade := clampf((length - t) / 0.02, 0.0, 1.0) # no click at the end
 		var s16 := int(clampf(v * fade * 0.3, -1.0, 1.0) * 32767.0)
 		data.append(s16 & 0xFF)
 		data.append((s16 >> 8) & 0xFF)
@@ -399,6 +498,81 @@ static func parry_crack() -> AudioStreamWAV:
 	return wav
 
 
+## A tool or weapon has cracked (Combat 4, Wear.CRACKED_AT left): a dry, quiet splintering
+## creak, a few tiny ticks of breaking fibre over a low groan of strained wood, about 0.3 s.
+## Quiet (peak about 0.22 full scale) and lower than parry_crack(): a warning you notice after
+## the blow, never one that sounds like a hit. Played once, when it gets there.
+const CRACK_LENGTH := 0.3
+const CRACK_TICKS := [0.0, 0.035, 0.08, 0.14, 0.2]
+
+
+static func crack() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5120
+	var data := PackedByteArray()
+	var hp_prev := 0.0
+	var hp := 0.0
+	var groan := 0.0
+	var n := int(RATE * CRACK_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		hp = 0.6 * (hp + white - hp_prev)
+		hp_prev = white
+		var ticks := 0.0
+		for k in CRACK_TICKS.size():
+			var dt := t - float(CRACK_TICKS[k])
+			if dt >= 0.0:
+				ticks += exp(-dt * 260.0) * (1.0 - 0.13 * k)
+		groan += TAU * (180.0 + 40.0 * sin(t * 23.0)) / RATE
+		var body := (sin(groan) + 0.3 * sin(groan * 2.4)) * minf(1.0, t * 30.0) * exp(-t * 9.0)
+		var fade := clampf((CRACK_LENGTH - t) / 0.03, 0.0, 1.0)
+		var v := (hp * ticks * 0.8 + body * 0.25) * fade * 0.3
+		var s16 := int(clampf(v, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
+## A tool or weapon broke (Combat 4: its last landed use): a hard snap of splitting wood or a
+## chipped stone head, then the pieces knocking to the ground, about 0.55 s. Louder than
+## crack() and duller than parry_crack(): something of yours is gone. Peak about 0.4 full scale.
+const SNAP_LENGTH := 0.55
+const SNAP_BOUNCES := [0.24, 0.34, 0.41]
+
+
+static func snap() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6071
+	var data := PackedByteArray()
+	var hp_prev := 0.0
+	var hp := 0.0
+	var lp := 0.0
+	var ring := 0.0
+	var n := int(RATE * SNAP_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		hp = 0.75 * (hp + white - hp_prev)
+		hp_prev = white
+		lp += 0.25 * (white - lp)
+		var split := hp * exp(-t * 55.0)
+		ring += TAU * (640.0 - 220.0 * minf(1.0, t * 12.0)) / RATE
+		var wood := sin(ring) * exp(-t * 28.0)
+		var knocks := 0.0
+		for k in SNAP_BOUNCES.size():
+			var dt := t - float(SNAP_BOUNCES[k])
+			if dt >= 0.0:
+				knocks += exp(-dt * 140.0) * (0.7 - 0.18 * k)
+		var attack := minf(1.0, t * 3000.0)
+		var fade := clampf((SNAP_LENGTH - t) / 0.03, 0.0, 1.0)
+		var v := (split * 0.85 + wood * 0.4 + lp * knocks * 1.6) * attack * fade * 0.34
+		var s16 := int(clampf(v, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## A campfire catching (the place key, CampfireProps): a soft low "whumph" as the kindling
 ## takes, a breath of rushing air and a few dry crackles, about 0.6 s. Warmer and longer than
 ## craft(), quieter than a blow: a small, good moment. Peak about 0.3 full scale.
@@ -545,6 +719,41 @@ static func rummage() -> AudioStreamWAV:
 				if k == 3 and dt < 0.05: # one knock on wood
 					v += sin(TAU * 190.0 * dt) * exp(-dt * 70.0) * 0.6
 		var s16 := int(clampf(v * 0.3, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
+## A hand bar key (1 to 4) took something in hand or put it away (HandBarView.draw_pitch sets
+## the pitch): a short slide of leather, a haft drawn from a strap, ending in a soft wooden
+## tock as it settles in the palm. About 0.18 s, quiet (peak about 0.3 full scale), faded at
+## the end so nothing clicks. Never a metallic "shing": nobody carries a sword.
+const DRAW_LENGTH := 0.18
+const DRAW_TOCK := 0.12 ## s: the haft meets the hand
+
+
+static func draw() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5203
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in int(RATE * DRAW_LENGTH):
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.22 # leather: soft, low-passed scrape
+		lp2 += (lp - lp2) * 0.5
+		var slide := 0.0
+		if t < DRAW_TOCK:
+			var u := t / DRAW_TOCK
+			slide = lp2 * 2.2 * minf(1.0, t * 80.0) * (0.5 + 0.5 * u) * (1.0 - u * 0.4)
+		var v := slide
+		var dt := t - DRAW_TOCK
+		if dt >= 0.0:
+			v += sin(TAU * 210.0 * dt) * exp(-dt * 55.0) * 0.7 # wood into the palm
+			v += lp * exp(-dt * 90.0) * 0.8
+		var fade := clampf((DRAW_LENGTH - t) / 0.012, 0.0, 1.0)
+		var s16 := int(clampf(v * fade * 0.3, -1.0, 1.0) * 32767.0)
 		data.append(s16 & 0xFF)
 		data.append((s16 >> 8) & 0xFF)
 	return _wav(data)

@@ -7,8 +7,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## Fails if a predicted dash doesn't move the bot on the frame it was pressed, if the server's
 ## s2c_dodge never answers it, if prediction snaps during a dash, or if SETTLE seconds after
 ## the answer the predicted position and the server's still disagree by more than
-## MAX_SETTLED_ERROR (the dash was pulled back or overshot). A login too short to finish is
-## counted, not failed.
+## MAX_SETTLED_ERROR (the dash was pulled back or overshot), or if a dash that settled would
+## land silently (Footsteps.pick_land, the scuff as the feet catch). A login too short to
+## finish is counted, not failed.
 
 const PredictionScript := preload("res://client/prediction.gd")
 const SETTLE := 0.8 ## s after s2c_dodge: the dash, two ticks and the snapshot's trip
@@ -26,6 +27,9 @@ var predicted := 0
 var answered := 0
 var refused := 0
 var settled := 0
+var landings_heard := 0
+var wet_landings := 0
+var _steps := Footsteps.new()
 var cut_short := 0
 var _settled_error_sum := 0.0
 var _max_settled_error := 0.0
@@ -105,6 +109,12 @@ func _walk_sent(delta: float) -> void:
 		_max_settled_error = maxf(_max_settled_error, err)
 		if err > MAX_SETTLED_ERROR:
 			fail("%.2f m off the server after a dodge settled (pulled back or overshot)" % err)
+		var land := _steps.pick_land(bot.my_id, _pred.position, bot.my_id, _pred.position)
+		if land.is_empty() or not bool(land.own):
+			fail("a dodge landed without its scuff")
+		else:
+			landings_heard += 1
+			wet_landings += int(bool(land.wet))
 		_pressed_at = -1.0
 
 
@@ -124,5 +134,7 @@ func on_finish() -> void:
 	stat("refused", refused)
 	stat("settled", settled)
 	stat("cut_short", cut_short)
+	stat("landings_heard", landings_heard)
+	stat("wet_landings", wet_landings)
 	stat("mean_settled_error_m", snappedf(_settled_error_sum / settled, 0.001) if settled > 0 else 0.0)
 	stat("max_settled_error_m", snappedf(_max_settled_error, 0.001))

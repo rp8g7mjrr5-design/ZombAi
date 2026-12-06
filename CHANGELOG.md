@@ -1,23 +1,38 @@
 # AiMMO Patch Notes
 
+## Week 02 — Made It to Morning
+
+Live through a night and the morning says so now, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. More notes fill in here as the week's updates land.
+
+### The night and the fight
+- **Made it to morning?** When dawn breaks on a night you lived through, a quiet line tells you how many days you have survived, and whether you just beat your best. It waits politely until any fight is over.
+- **Dodges land with a scuff.** As your dash ends, both feet catch the turf with a short skid you can hear, and a dodge into marsh water lands with a splash. You hear your friends' landings too, from where they are.
+
+### Your hands
+- **You fight with what's in your hand.** Keys 1 to 4 take a weapon or tool from your hand bar into your hand, and that's what you swing: the spear to keep a walker at arm's length, the club when they crowd you. Press the same key again to put it away.
+- Anything you make or find that you can swing goes on the bar by itself, and in your hand if it was empty: the club you just made is the club you're holding. A stone axe takes its wooden one's place.
+- An axe or pickaxe in hand hits too, harder than your fists but softer than a real weapon. Returning players start holding the weapon they always swung. (Protocol update: the game asks to update once.)
+- **Your hand bar is on screen.** Four quiet slots sit just right of your health bar, showing what's on keys 1 to 4, with a thin ember rim on the one in your hand. Press a key and the slot lights at once, with the soft slide of a haft drawn into your palm.
+- **Fill it from your pack.** With the pack open (I), hover a weapon or tool and press 1 to 4, or drag it down onto a slot. It stays in your pack; the bar just remembers where you want it.
+
+### Getting back in
+- **Updates no longer make you wait on the shore.** Your game remembers the island between updates now, so after most patches you wash up on your beach in about a second instead of watching the island roll in again. Only an update that really changes how the island is made rolls it fresh.
+
 ## Week 01 — The Dead Bite Back
 
-The Zombai stopped being scenery this week. A walker's grab is real, the ruins are guarded, nights come in waves, and going down leaves a sack you have to walk back for. You get a dodge to answer it, a workbench you build where you land, a better bandage from the cloth they leave, and the beach, the roadside shrines, the woodcutter's huts and the abandoned villages (look for the broken bell tower) now have something to search. Up close, everyone is a real sculpted person with their kit in their hand, and coming back to your island takes about two seconds.
+The Zombai stopped being scenery this week. A walker's grab is real, the ruins are guarded, nights come in waves, and going down leaves a sack you have to walk back for. You get a dodge, a guard and a parry to answer it, a workbench you build where you land, a better bandage from the cloth they leave, and the beach, the roadside shrines, the woodcutter's huts and the abandoned villages (look for the broken bell tower) now have something to search. Up close, everyone is a real sculpted person with their kit in their hand, and coming back to your island takes about two seconds.
 
 ### The fight
 - **The Zombai's grab is real now.** When a walker raises its arms, bare fists won't stop it: step back out of reach, or hit it with something you made. Any crafted club, spear or maul still breaks the grab with a heavy blow, so your first weapon really earns its place.
-- **Dodge with Space.** See the arms come up too late? Tap Space to dash a few steps the way you're moving (or straight back), and the grab closes on air. It costs a chunk of stamina and cuts your own swing short, so it's a way out you earn, not a free pass.
-- **Space dodges the instant you press it.** You dash clear on the same frame, no waiting on the server, and your traveller drops low and skims out of the way instead of sliding upright. Hold a direction to dodge that way, or tap Space alone to step straight back out of a grab.
+- **Dodge with Space.** See the arms come up too late? Tap Space and you dash clear on the same frame, no waiting on the server: your traveller drops low and skims a few steps the way you're moving, or straight back if you hold no direction, and the grab closes on air. It costs a chunk of stamina and cuts your own swing short, so it's a way out you earn, not a free pass.
 - **You can see a friend dodge.** Anyone near you ducks and dashes with the same motion, so a fight with two of you reads at a glance.
 - Too winded to dodge? The stamina bar flashes, and you stay put.
+- **Hold your ground.** Hold right click and your forearms come up: a Zombai's grab from in front lands on your guard for a dull knock and a little health, paid in stamina. Grabs from behind still get through, so turn to face them. You walk while you guard.
+- **The parry.** Raise your guard in the last instant before a Zombai's grab closes and you throw it off: nothing gets through, it costs no stamina, and the walker reels back long enough for a free swing. Listen for the crack. Raise it early and it's still the ordinary block, so holding your ground never got worse.
+- **Tap or hold to swing.** Left click is a quick jab on a tap and a heavy haymaker if you hold it a moment; right click is your guard now, not a heavy swing (both rebindable; F1 shows them).
 - **Your swing answers the click.** Your character winds up the instant you click, weapon in hand, and the whoosh lands with the blow, instead of waiting a round trip for the server. If the server says no (out of breath, still mid-swing), your arms simply ease back out of it.
 - **Blows you can feel.** When your swing connects, it catches for a heartbeat at the impact and the camera dips with the blow; heavy swings bite harder.
 - **Grabs you can feel too.** A Zombai's grab jolts your view and a dull red edge flares round the screen for half a second. Hunger and thirst wearing you down stay quiet.
-- **Hold your ground.** Hold right click and your forearms come up: a Zombai's grab from in front lands on your guard for a dull knock and a little health, paid in stamina. Grabs from behind still get through, so turn to face them. You walk while you guard.
-- **Tap or hold to swing.** Left click is a quick jab on a tap and a heavy haymaker if you hold it a moment. Right click blocks now instead of swinging heavy (both rebindable; F1 shows them).
-- This is a protocol update (v18): your game updates itself when it starts.
-- **The parry.** Raise your guard (right click) in the last instant before a Zombai's grab closes and you throw it off: nothing gets through, it costs no stamina, and the walker reels back long enough for a free swing. Listen for the crack.
-- Raise it early and it's still the ordinary block, so holding your ground never got worse.
 - **You hear what you hit with.** Bare knuckles slap, a club knocks deep and round, the stone maul lands with a dry clack of stone, and a spear punches in with a sharp tear. A walker's dead body sounds dull and wet; a deer's hide sounds tight, with the animal thumping under it.
 - **Going down costs something.** When a Zombai knocks you down, half of your two biggest stacks fall into a sack where you went down. Your tools and weapons never do. You come to a short walk away (on a nearby beach if there is one); walk back, stand at the sack and press E to take your things back. Only you can see or open it, and it waits for you through logouts and restarts.
 - **Fights pay.** A Zombai you put down sometimes leaves a scrap of cloth in your pack, and the first one you beat each time you play always does.
@@ -38,6 +53,7 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 - **You get thirsty now.** Thirst comes on faster than hunger, about every twenty minutes on your feet, and a small waterskin mark appears beside the food mark when it does. Thirsty, your stamina comes back slower; parched, you weaken too (never past one bad fight from going down, the same as hunger, and the two never stack).
 - **Drink at the lakes and rivers.** Walk to fresh water and press **E** to drink your fill. The sea is salt: it won't help.
 - **Waterskins.** Craft one from 2 hide and 2 plant fibre, anywhere. Fill it at a lake or river, and press **F** away from water to take a long drink. **F** now eats or drinks, whichever you need more.
+- **Days survived.** Your character now keeps count of the nights you live through on this island. Be out for part of a night and don't go down, and dawn adds one; go down and the run starts again from zero. Your best run is kept for good, even across a wipe.
 
 ### Your camp and your pack
 - **Build your own workbench.** Washed up far from Spawn Meadow? Knock a workbench together in your hands (4 ash wood, 4 pine wood, 2 stone), press **B** and set it down where your camp is. Stone tools and campfires are made right there, by you and anyone passing by. It is saved through restarts and updates; set a new one down and the old one is taken apart. A wipe clears it along with your pack.
@@ -50,18 +66,23 @@ The Zombai stopped being scenery this week. A walker's grab is real, the ruins a
 - **The whole coast washed up something.** Every beach on the island now has a line of kelp along the tide mark, shells and pebbles, grey drift logs, clusters of rocks and the odd washed-up board, with marram grass dunes behind the sand.
 
 ### The island
-- **The next island has real hills.** From the wipe on Thursday 3 December, every new island has biomes of its own: open meadows by the sea, broadleaf woods, **pine hills** that rise 15 to 40 metres with valleys between them, **marshes** of sedge, pools and drowned dead trees, windswept moor, and taller crags around the snowy heart. Climb a hill and look back: you can finally see where you've been. The island you're on now stays exactly as it is until then, so nothing you've built will float.
+- **The island has real hills.** Since the wipe on Thursday 3 December, the island has biomes of its own: open meadows by the sea, broadleaf woods, **pine hills** that rise 15 to 40 metres with valleys between them, **marshes** of sedge, pools and drowned dead trees, windswept moor, and taller crags around the snowy heart. Climb a hill and look back: you can finally see where you've been.
 - **Wash ashore faster.** Your game remembers the island after your first visit, so every join after that lands you on the beach in about 2 seconds instead of 6 to 7. The first visit after each update or wipe still takes the long way round, and plants now grow in about half the time while the world loads.
 - **The camera stays out of the ruins and the wrecks.** Search the farmhouse, the barn, the shipwreck or the fisher's shack and the camera slides in front of the wall or hull instead of looking out from inside it.
 - Every update is now played on the islands before it reaches you: bots wash up on the live island and on a new-style one, pick through the beach, make a wooden axe in their hands and log back in with it. If that loop ever breaks, the update doesn't ship.
 - **Back on your own beach.** Logging out at the water's edge (a tideline, a river bank, a ford) now brings you back right where you stood, not to the far side of the island. Logged out wading? You come to on the nearest dry ground.
+- **Every island has a name.** The top-left of your screen, the M map and the time dial now say where you really are. Ashgrove is still Ashgrove; each generated island gets an old sea-side name of its own from its seed (and a new one with every wipe), and new arrivals are welcomed by it.
+- **No more dropped world data on a hitch.** If your game stutters for a moment while the island streams in, it now keeps everything the server sent instead of throwing some of it away, so the world around you stays in step.
+- Your first wash-up on a new island gets there a little sooner: the forest and wildflowers are worked out about a fifth faster, without moving a single tree.
+- **The marshes look wet.** Reed beds stand thick along the marsh's wet ground and shallows, some going to straw with dark seed heads, and lily pads float on the still pools. You can see a marsh coming before your boots get wet. Walk straight through them: reeds and pads never block you or the camera.
+- **The marsh slows you down.** Wading through marsh water is a slog: your walk drops to about two thirds and every step sloshes. Think twice before cutting across a fen at night with walkers on your heels.
 
 ### The look
 - **Realistic travellers and Zombai.** Everyone up close is now a fully sculpted person: a real face with lids, brows and lips, hands with fingers, a linen shirt with folds, a leather jerkin, boots and a pack. Every look you pick in the mirror still shows. The Zombai got the same treatment, with ash-grey mottled skin, clouded eyes, a bite wound and torn clothes. Far away, figures switch to a lighter body so a horde night still runs smoothly, and Low graphics brings that switch closer.
 - **Making your traveller is calmer and quicker.** The chat and HUD step aside while the appearance window is open, so your figure is all you see. Up and Down pick a row, Left and Right step it, R rolls a random look and Enter sets out, and every step answers with a soft wooden click.
 - **No more grass wall.** The grass reaches more than twice as far and thins out gently into the distance, a tuft at a time, so it never visibly loads in around you.
 
-The game updated itself four times this week (protocol v14 to v17): just launch it and it fetches the new version.
+The game updated itself five times this week (protocol v14 to v18): just launch it and it fetches the new version.
 
 ## Week 00 — Washed Ashore
 

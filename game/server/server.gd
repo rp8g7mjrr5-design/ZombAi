@@ -142,6 +142,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.pack_drop_requested.connect(_on_pack_drop)
 	net.dodge_requested.connect(_on_dodge)
 	net.block_requested.connect(_on_block)
+	net.hand_requested.connect(_on_hand)
+	net.hand_set_requested.connect(_on_hand_set)
 	get_tree().set_auto_accept_quit(false)
 	print("[server] listening on port %d via %s, protocol v%d" % [port, transport, GameConfig.PROTOCOL_VERSION])
 	print("[server] world clock: ", WorldClock.describe(world_seconds()))
@@ -666,6 +668,9 @@ func _tick_gloam(now: float) -> Dictionary:
 	if gloam_on:
 		_say_round(rounds)
 	var risen: Array = Gloam.rise_near_players(gloam, players, now, night, rounds) if gloam_on else []
+	for wid in risen:
+		if _walker_kind(int(wid)) == "sprinter":
+			print("[gloam] a sprinter rose (walker %d)" % int(wid))
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
 	for g in r.grabs:
@@ -689,7 +694,8 @@ func _tick_gloam(now: float) -> Dictionary:
 			s.blocked_grabs = int(s.get("blocked_grabs", 0)) + 1
 			if not bool(hit.get("knocked_down", false)):
 				_send_block(pid, float(hit.blocked)) # the thud on the guard, for everyone in view
-		print("[gloam] walker %d grabbed %s for %d%s%s" % [int(g.walker), s.character.name, roundi(float(hit.get("taken", 0.0))),
+		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), "swiped" if _walker_kind(int(g.walker)) == "sprinter" else "grabbed",
+			s.character.name, roundi(float(hit.get("taken", 0.0))),
 			" through a block" if float(hit.get("blocked", 0.0)) > 0.0 else "",
 			" and knocked them down" if bool(hit.get("knocked_down", false)) else ""])
 	return r
@@ -828,12 +834,19 @@ func _on_login(id: int, protocol: int, username: String, password: String) -> vo
 		return # disconnected while we were talking to the database
 	s.logged_in = true
 	var washed := WorldWipe.on_login(store, ch, world_record)
+	if washed:
+		Nights.new_world(ch) # a new island, a new run; the best is kept
+	if Nights.tick(ch, world_seconds()): # a night you logged out in, before its dawn
+		print("[nights] %s lived through night %d while away (days %d, best %d)" % [ch.name, Nights.last_night_id(world_seconds()), Nights.days(ch), Nights.best(ch)])
+		if not washed and not store.save_character(ch):
+			push_error("[server] could not save %s's days survived: %s" % [ch.name, store.last_error])
 	if washed and not store.save_character(ch):
 		push_error("[server] could not save %s after the wipe: %s" % [ch.name, store.last_error])
 	place_on_this_world(ch)
 	s.character = ch
 	_restore_bench(ch) # before the world state goes out, so the newcomer gets their own bench too
 	_relayout(ch) # an older save gets its grid places here (PackGrid)
+	ch.hands = HandBar.to_save(HandBar.from_save(str(ch.get("hands", "")), ch.inventory)) # an older save gets its bar here
 	s.yaw = ch.yaw
 	s.vitals = Vitals.full() # not saved: every login starts at full health
 	s.vitals_shown = Vitals.shown(s.vitals)
@@ -1278,6 +1291,8 @@ func _finish_channel(id: int, now: float) -> void:
 	if not in_ashore_grace(id, now):
 		Gloam.noise(gloam, pos, now, GATHER_NOISE) # chopping and mining carry (not in your first minute ashore)
 	_gather_event(id, "done", node_id, {"item": got.item, "count": added, "tool": tool, "depleted": got.depleted, "audience": audience})
+	if tool != "":
+		wear_use(id, tool) # every stroke wears the axe or pickaxe that did it (Combat 4)
 	for extra in extras:
 		if int(extras[extra]) > 0:
 			_send(id, "s2c_gather_result", [extra, int(extras[extra])]) # a second haul toast
@@ -1404,6 +1419,8 @@ func _send_world_state(id: int) -> void:
 		_send(id, "s2c_benches", [Benches.to_wire(benches)])
 	if not sack_of(id).is_empty():
 		_send_sack(id) # v17: the sack you dropped and haven't fetched yet
+	_send_hands(id) # v19: your hand bar
+	_send_wear(id) # v20: how worn your tools and weapons are
 	sessions[id].inv_dirty = false
 
 
@@ -1443,7 +1460,9 @@ func craft_request(id: int, recipe_id: String) -> Dictionary:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return {"ok": false, "reason": "offline", "text": ""}
 	var r: Dictionary
-	if not Crafting.is_recipe(recipe_id):
+	if Wear.repaired_item(recipe_id) != "":
+		r = repair_request(id, Wear.repaired_item(recipe_id))
+	elif not Crafting.is_recipe(recipe_id):
 		r = {"ok": false, "reason": "unknown", "text": "You don't know how to make that."}
 	else:
 		r = _craft(id, recipe_id)
@@ -1477,6 +1496,80 @@ func _craft(id: int, recipe: String) -> Dictionary:
 		return {"ok": false, "reason": "full", "text": Crafting.refusal("full", inv, recipe, pos)}
 	print("[craft] %s made %d %s" % [s.character.name, made, recipe])
 	return {"ok": true, "reason": "", "text": Crafting.success(recipe, made, inv)}
+
+
+## --- Wear and repair (protocol v20, Combat 4; Wear) ---
+
+## Player `id`'s wear (Wear), read from their character (saved with it).
+func wear_of(id: int) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return {}
+	return Wear.from_save(str(sessions[id].character.get("wear", "")))
+
+
+func _set_wear(id: int, w: Dictionary) -> void:
+	sessions[id].character.wear = Wear.to_save(w)
+
+
+func _forget_wear(id: int, item: String) -> void:
+	var w := wear_of(id)
+	if Wear.forget(w, item):
+		_set_wear(id, w)
+
+
+## s2c_wear(left, broke): {item: fraction left} for every worn thing you carry, and the item
+## that just broke ("" for none). At login, and when Wear.use says something changed.
+func _send_wear(id: int, broke: String = "") -> void:
+	_send(id, "s2c_wear", [Wear.to_wire(wear_of(id), sessions[id].character.get("inventory", {})), broke])
+
+
+## One use of `item` by player `id` (a landed blow, a finished gather). Breaks it on its last use:
+## it leaves the pack (its hand bar slot keeps the name, faint, like a dropped one), and the
+## player hears it go. Returns Wear.use's answer.
+func wear_use(id: int, item: String) -> String:
+	if not sessions.has(id) or not sessions[id].logged_in or not Wear.wears(item):
+		return ""
+	var s: Dictionary = sessions[id]
+	if Inventory.count(s.character.inventory, item) <= 0:
+		return "" # it left the pack while the blow was in the air
+	var w := wear_of(id)
+	var what := Wear.use(w, item)
+	_set_wear(id, w)
+	match what:
+		"broke":
+			take_item(id, item, 1)
+			s.broken = int(s.get("broken", 0)) + 1
+			print("[wear] %s's %s broke" % [s.character.name, Weapons.label(item).to_lower()])
+			_send_wear(id, item)
+			_send_hands(id)
+		"cracked", "notch":
+			_send_wear(id)
+	return what
+
+
+## c2s_craft("repair_<item>"): mends `item` at a workbench for half its materials (Wear.repair_cost).
+## Returns {ok, reason, text} like _craft; craft_request sends the s2c_craft_result.
+func repair_request(id: int, item: String) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var inv: Dictionary = s.character.inventory
+	var w := wear_of(id)
+	var why := Wear.repair_check(w, inv, item, CharacterData.position(s.character))
+	if why != "":
+		return {"ok": false, "reason": why, "text": Wear.repair_text(why, inv, item)}
+	var cost := Wear.repair_cost(item)
+	var taken := {}
+	for part in cost:
+		if not take_item(id, str(part), int(cost[part])):
+			for back in taken:
+				give_item(id, back, int(taken[back]), true)
+			return {"ok": false, "reason": "missing", "text": Wear.repair_text("missing", inv, item)}
+		taken[str(part)] = int(cost[part])
+	Wear.mend(w, item)
+	_set_wear(id, w)
+	s.repairs = int(s.get("repairs", 0)) + 1
+	print("[wear] %s repaired their %s" % [s.character.name, Weapons.label(item).to_lower()])
+	_send_wear(id)
+	return {"ok": true, "reason": "", "text": Wear.repair_text("", inv, item)}
 
 
 ## Everyone online for the players panel (s2c_roster): [{id, name}, ...] sorted by name,
@@ -1555,10 +1648,13 @@ func vitals_of(id: int) -> Dictionary:
 ## Every tick: stamina and health come back (Vitals.tick), and a player whose whole points
 ## changed gets s2c_vitals(hp, max_hp, stamina, max_stamina) (protocol v7, also sent once at login).
 func _tick_vitals(now: float) -> void:
+	var ws := world_seconds()
 	for id in sessions:
 		if not sessions[id].logged_in:
 			continue
 		var s: Dictionary = sessions[id]
+		if Nights.tick(s.character, ws):
+			_lived_through_the_night(id, ws)
 		var v := vitals_of(id)
 		var tier := Needs.tick(s.character, v, GameConfig.TICK_DT)
 		Vitals.tick(v, now, GameConfig.TICK_DT, Needs.stamina_regen(s.character), Needs.can_heal(s.character))
@@ -1602,14 +1698,32 @@ func _tick_needs(id: int, tier: String) -> void:
 		s.thirst_tier = thirst
 		if Needs.TIERS.find(thirst) > Needs.TIERS.find(was_thirst) and Needs.text("thirst_" + thirst) != "":
 			_send(id, "s2c_system", [Needs.text("thirst_" + thirst)])
-	if Needs.to_wire(s.character) != s.get("needs_shown", {}):
+	if needs_wire(s.character) != s.get("needs_shown", {}):
 		_send_needs(id)
 
 
-## s2c_needs({"hunger": 0..100}) (protocol v12), and remember what was shown.
+## What s2c_needs carries: the needs (Needs.to_wire) and days survived (Nights.to_wire), so
+## the client hears the count at login and the moment a dawn adds to it.
+static func needs_wire(ch: Dictionary) -> Dictionary:
+	var wire := Needs.to_wire(ch)
+	wire.merge(Nights.to_wire(ch))
+	return wire
+
+
+## Player `id` lived through the night that just ended (Nights.tick counted it): saved at
+## once, so a crash at dawn never takes a night back, and the new count goes out in s2c_needs.
+func _lived_through_the_night(id: int, ws: float) -> void:
+	var s: Dictionary = sessions[id]
+	print("[nights] %s lived through night %d (days %d, best %d)" % [s.character.name, Nights.last_night_id(ws), Nights.days(s.character), Nights.best(s.character)])
+	if store != null and not store.save_character(s.character):
+		push_error("[server] could not save %s's days survived: %s" % [s.character.name, store.last_error])
+	_send_needs(id)
+
+
+## s2c_needs({"hunger": 0..100, ...}) (protocol v12), and remember what was shown.
 func _send_needs(id: int) -> void:
 	var s: Dictionary = sessions[id]
-	var wire := Needs.to_wire(s.character)
+	var wire := needs_wire(s.character)
 	s.needs_shown = wire
 	_send(id, "s2c_needs", [wire])
 
@@ -1846,8 +1960,11 @@ func knock_down(id: int) -> void:
 			dropped.erase(item)
 	var old := sack_of(id)
 	var items := Sacks.merge(old.get("items", {}), dropped)
+	var had_run := Nights.days(s.character) > 0
+	Nights.down(s.character, world_seconds()) # the run is over, and this night can't count
 	if not items.is_empty():
 		s.character.sack = Sacks.to_save({"pos": Terrain.clamp_to_world(pos), "items": items})
+	if not items.is_empty() or had_run:
 		if store != null and not store.save_character(s.character):
 			push_error("[server] failed to save %s's dropped sack: %s" % [s.character.name, store.last_error])
 	var spot := come_to_spot(id, pos)
@@ -1866,6 +1983,8 @@ func knock_down(id: int) -> void:
 	_send_vitals_if_changed(id)
 	_send(id, "s2c_system", [Vitals.KNOCKED_DOWN_TEXT])
 	_send_sack(id)
+	if needs_wire(s.character) != s.get("needs_shown", {}):
+		_send_needs(id) # the run went back to 0
 	print("[combat] %s was knocked down at %s, dropped %s (sack holds %d) and came to at %s" % [s.character.name, pos,
 		str(dropped), Sacks.total(sack_of(id)), spot])
 
@@ -1921,16 +2040,87 @@ func _empty_sack_into_pack(id: int) -> Dictionary:
 
 ## --- The first swing (protocol v7, roadmap Milestone 2 "First blood") ---
 
-## What player `id` swings: the best weapon in their pack (Weapons.ORDER, last is best), or
-## bare hands. Weapons are crafted (Crafting: club and spear in wood, then stone).
+## What player `id` swings: what they hold on their hand bar (HandBar, Combat 3), a weapon or a
+## tool as a weak one, or bare hands. Weapons are crafted (Crafting: club and spear in wood, then
+## stone).
 func weapon_of(id: int) -> String:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return Weapons.FISTS
-	var inv: Dictionary = sessions[id].character.get("inventory", {})
-	for i in range(Weapons.ORDER.size() - 1, -1, -1):
-		if int(inv.get(Weapons.ORDER[i], 0)) > 0:
-			return Weapons.ORDER[i]
-	return Weapons.FISTS
+	return HandBar.weapon_for(hands_of(id), sessions[id].character.get("inventory", {}))
+
+
+## --- The hand bar (protocol v19, Combat 3) ---
+
+## Player `id`'s hand bar (HandBar), read from their character (saved with it).
+func hands_of(id: int) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return HandBar.empty()
+	var ch: Dictionary = sessions[id].character
+	return HandBar.from_save(str(ch.get("hands", "")), ch.get("inventory", {}))
+
+
+func _set_hands(id: int, bar: Dictionary) -> void:
+	sessions[id].character.hands = HandBar.to_save(bar)
+
+
+func _send_hands(id: int) -> void:
+	var wire := HandBar.to_wire(hands_of(id))
+	_send(id, "s2c_hands", [wire[0], wire[1]])
+
+
+## Keys 1 to 4 (c2s_hand): take slot `slot` in hand, or put it away (HandBar.select). A swing
+## already going keeps the weapon it started with; the next one uses the new hand. Always
+## answered with s2c_hands, so a stray press still hears back. Returns whether it changed.
+func hand_request(id: int, slot: int) -> bool:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return false
+	var bar := hands_of(id)
+	var changed := HandBar.select(bar, slot)
+	if changed:
+		_set_hands(id, bar)
+		_count_hand_swap(id)
+	_send_hands(id)
+	return changed
+
+
+## c2s_hand_set: put `item` on slot `slot` ("" clears it; HandBar.assign). Answered with
+## s2c_hands either way. Returns "" when done, else HandBar.assign's reason.
+func hand_set_request(id: int, slot: int, item: String) -> String:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return "offline"
+	var bar := hands_of(id)
+	var why := HandBar.assign(bar, slot, item.left(32), sessions[id].character.get("inventory", {}))
+	if why == "":
+		_set_hands(id, bar)
+	_send_hands(id)
+	return why
+
+
+## Counts hand swaps per session (bot test and logs).
+func _count_hand_swap(id: int) -> void:
+	sessions[id].hand_swaps = int(sessions[id].get("hand_swaps", 0)) + 1
+
+
+## A weapon or tool came into `id`'s pack: on the bar it goes, if there is room (HandBar.gained).
+func _hand_gained(id: int, item: String) -> void:
+	if not HandBar.holdable(item):
+		return
+	var bar := hands_of(id)
+	if HandBar.gained(bar, item, sessions[id].character.inventory):
+		_set_hands(id, bar)
+		_send_hands(id)
+
+
+func _on_hand(id: int, slot: int) -> void:
+	if not _play_allowed(id, "_last_hand"):
+		return
+	hand_request(id, slot)
+
+
+func _on_hand_set(id: int, slot: int, item: String) -> void:
+	if not _play_allowed(id, "_last_hand_set"):
+		return
+	hand_set_request(id, slot, item)
 
 
 ## A swing (c2s_attack): `kind` "light" or "heavy", facing `yaw`. Refused ("unknown", "busy"
@@ -2058,6 +2248,12 @@ func _send_block(id: int, blocked: float, reason: String = "") -> void:
 
 ## Where walker `walker_id` stands (for which way its grab comes from), or far off if it is
 ## gone (a grab from a walker that crumbled this tick then counts as not in front).
+## Walker `walker_id`'s kind (Gloam.KINDS), or "" when it is gone.
+func _walker_kind(walker_id: int) -> String:
+	var w := Gloam.get_by_id(gloam, walker_id)
+	return "" if w.is_empty() else str(w.kind)
+
+
 func gloam_walker_pos(walker_id: int) -> Vector3:
 	for w in gloam.get("walkers", []):
 		if int(w.id) == walker_id:
@@ -2113,6 +2309,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	if not all_hits.is_empty():
 		Vitals.dealt(vitals_of(id), now)
 		s.swing_hits = int(s.get("swing_hits", 0)) + all_hits.size()
+		wear_use(id, str(sw.weapon)) # a landed blow wears what struck it (Combat 4); a miss is free
 	if not hits.is_empty():
 		print("[combat] %s's %s %s struck grazer %s" % [s.character.name, Weapons.label(str(sw.weapon)).to_lower(), sw.kind, hits])
 	if not walkers.is_empty():
@@ -2198,9 +2395,11 @@ func gloam_command(id: int, arg: String) -> String:
 		if left > 0.0:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
-	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds())
+	var kind := "sprinter" if arg.strip_edges().to_lower() == "sprinter" else "walker"
+	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind)
 	s.gloam_summoned = int(w.id)
-	return "A Zombai rises %d m in front of you (walker %d)." % [roundi(Gloam.SUMMON_DISTANCE), int(w.id)]
+	return "A %s rises %d m in front of you (walker %d)." % ["sprinter" if kind == "sprinter" else "Zombai",
+		roundi(Gloam.SUMMON_DISTANCE), int(w.id)]
 
 
 ## The hidden dev commands /hurt N (1 to 1000 damage, default 10) and /vitals. Returns the
@@ -2214,6 +2413,28 @@ func vitals_command(id: int, line: String) -> String:
 				Needs.set_hunger(sessions[id].character, arg[1].to_float())
 				_tick_needs(id, Needs.tier_of(sessions[id].character))
 			return "%s %s" % [Vitals.describe(vitals_of(id), now_seconds()), Needs.describe(sessions[id].character)]
+		if arg.size() >= 1 and arg[0] == "days":
+			# "/vitals days" reads days survived; "/vitals days night" (bots, dev servers) counts
+			# you as having been out in the last night that ended, so the next tick settles it
+			# as it would at dawn (a bot can't wait out a 40-minute day).
+			if arg.size() == 2 and arg[1] == "night":
+				sessions[id].character.night_seen = Nights.last_night_id(world_seconds())
+				if Nights.tick(sessions[id].character, world_seconds()):
+					_lived_through_the_night(id, world_seconds())
+			return Nights.describe(sessions[id].character)
+		if arg.size() >= 1 and arg[0] == "wear":
+			# "/vitals wear" reads your wear; "/vitals wear wooden_club 3" (bots, dev servers) leaves
+			# the club 3 uses from breaking, so a bot can hear the crack and the break, and repair.
+			if arg.size() == 3 and Wear.wears(arg[1]) and arg[2].is_valid_int():
+				var w := wear_of(id)
+				var uses := clampi(Wear.life(arg[1]) - arg[2].to_int(), 0, Wear.life(arg[1]) - 1)
+				if uses > 0:
+					w[arg[1]] = uses
+				else:
+					w.erase(arg[1])
+				_set_wear(id, w)
+				_send_wear(id)
+			return "Wear: %s" % JSON.stringify(Wear.to_wire(wear_of(id), sessions[id].character.inventory))
 		if arg.size() >= 1 and arg[0] == "thirst":
 			# "/vitals thirst" reads thirst, "/vitals thirst 30" sets it (bots, dev servers).
 			if arg.size() == 2 and arg[1].is_valid_float():
@@ -2252,11 +2473,15 @@ func give_item(id: int, item: String, qty: int, force := false) -> int:
 	var ch: Dictionary = sessions[id].character
 	if not force:
 		qty = mini(qty, PackGrid.room_for(ch.inventory, ch.get("pack", []), item))
+	var fresh := Wear.wears(item) and Inventory.count(ch.inventory, item) <= 0
 	var added := Inventory.add(ch.inventory, item, qty)
+	if added > 0 and fresh:
+		_forget_wear(id, item) # a new one is new, whatever happened to the last
 	if added > 0:
 		_relayout(ch)
 		sessions[id].inv_dirty = true
 		print("[inventory] %s +%d %s" % [sessions[id].character.name, added, item])
+		_hand_gained(id, item) # a new weapon or tool goes on the hand bar (HandBar.gained)
 	return added
 
 
@@ -2326,6 +2551,8 @@ func take_item(id: int, item: String, qty: int) -> bool:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return false
 	var ok := Inventory.remove(sessions[id].character.inventory, item, qty)
+	if ok and Inventory.count(sessions[id].character.inventory, item) <= 0:
+		_forget_wear(id, item) # gone from the pack: its wear goes with it (Wear.forget)
 	if ok:
 		_relayout(sessions[id].character)
 		sessions[id].inv_dirty = true
