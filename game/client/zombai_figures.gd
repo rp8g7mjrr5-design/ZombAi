@@ -13,6 +13,13 @@ extends Node3D
 ## rasp as its arms come up (the grab you can hear coming); a dull thud as a body hits the
 ## ground.
 ##
+## A sprinter (protocol v21's kind, gameplay's Combat 5) wears SprinterBody's stretched, hunched
+## figure and lopes on it (`SprinterBody.lope`, the traveller's run in the legs, feet planted);
+## its blow is a short swipe tell (`SprinterBody.swipe`, an arm cocked back then raked across)
+## timed to its own 0.45 s windup. Its voice is a thin keen (`Sfx.keen`) that carries to
+## SprinterBody.SWIPE_HEAR, further than a walker's groan, and it cries as it comes into range
+## and when it turns on you: you hear one before you see it. Its rasp is quicker and higher.
+##
 ## Usage: `figures.setup()`, add it to the world, then each frame `figures.sync(view, now,
 ## delta)`, and pass ZombaiView's events to `play_events(events, view, now)`.
 
@@ -23,13 +30,17 @@ const FLINCH_KICK := 0.35 ## rad a struck walker's upper body jerks back
 const GROAN_HUNT := Vector2(3.5, 7.0) ## seconds between groans once it's after someone
 const GROAN_IDLE := Vector2(9.0, 18.0) ## ... and while it wanders
 const HEAR_RANGE := 45.0
+const KEEN_HUNT := Vector2(2.0, 3.5) ## seconds between a sprinter's cries once it's after someone
+const KEEN_IDLE := Vector2(6.0, 11.0) ## ... and while it wanders
+const SPRINTER_RASP_PITCH := 1.35 ## its rasp, quicker and higher: over well inside its short windup
 
 var _meshes: Array = [] ## ArrayMesh per ZombaiBody variant
 var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
 var _rasp: AudioStreamWAV
+var _keens: Array = [] ## AudioStreamWAV per Sfx keen variant (the sprinter's cry)
 var _thud: AudioStreamWAV
 ## id -> {node: Node3D, sk: Skeleton3D, voice: AudioStreamPlayer3D, last: Vector3, phase,
-## speed, t, pose: Dictionary, groan_at: float, thudded: bool}
+## speed, t, pose: Dictionary, groan_at: float, thudded: bool, kind: String}
 var _figs := {}
 var drawn := 0 ## walkers and bodies drawn last sync (tests and the F3 panel)
 var poses := {} ## id -> the pose last drawn (tests)
@@ -41,29 +52,34 @@ func setup() -> void:
 	for v in ZombaiBody.VARIANTS:
 		_meshes.append(Carved.zombai_mesh(v))
 		RealBody.prepare(Carved.zombai_style(v)) # the realistic bodies build in the background
+	SprinterBody.prepare()
 	for v in Sfx.GROAN_VARIANTS:
 		_groans.append(Sfx.groan(v))
+	for v in Sfx.KEEN_VARIANTS:
+		_keens.append(Sfx.keen(v))
 	_rasp = Sfx.rasp()
 	_thud = Sfx.thwack()
 
 
 ## The pose a walker should be in this frame, before blending: pure, for tests.
 ## `st` is the view's state; `k` the windup (0..1); the times are seconds since a stagger,
-## a flinch and going down.
+## a flinch and going down; `kind` the view's kind ("walker" or "sprinter").
 static func pose_for(st: String, phase: float, speed: float, t: float, k: float, since_stagger: float,
-		since_flinch: float, since_down: float, sd: float) -> Dictionary:
+		since_flinch: float, since_down: float, sd: float, kind: String = "walker") -> Dictionary:
 	var p: Dictionary
+	var sprinter := kind == "sprinter"
 	match st:
 		"down":
 			return ZombaiBody.fall(since_down)
 		"grab":
-			p = ZombaiBody.grab(k, sd)
+			p = SprinterBody.swipe(k, sd) if sprinter else ZombaiBody.grab(k, sd)
 		"recover":
-			p = ZombaiBody.grab(1.0, sd) # it hangs there a beat, arms out, then sags (the blend)
+			# It hangs there a beat, arms out (the sprinter: arm through), then sags (the blend).
+			p = SprinterBody.swipe(1.0, sd) if sprinter else ZombaiBody.grab(1.0, sd)
 		"stagger":
 			p = ZombaiBody.stagger(minf(since_stagger, ZombaiBody.STAGGER), sd)
 		_:
-			p = ZombaiBody.shamble(phase, speed, t, sd)
+			p = SprinterBody.lope(phase, speed, t, sd) if sprinter else ZombaiBody.shamble(phase, speed, t, sd)
 	if since_flinch >= 0.0 and since_flinch < ZombaiView.FLINCH_SECONDS:
 		var j := FLINCH_KICK * (1.0 - since_flinch / ZombaiView.FLINCH_SECONDS)
 		p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) - Vector3(j, 0.0, 0.0)
@@ -81,7 +97,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		var pos := view.position(id, now)
 		var f: Dictionary = _figs.get(id, {})
 		if f.is_empty():
-			f = _make(id, pos, now)
+			f = _make(id, view.kind(id), pos, now)
 		var st := view.state(id)
 		var moved := Vector2(pos.x - f.last.x, pos.z - f.last.z).length()
 		if moved > ZombaiView.SNAP_DIST:
@@ -90,12 +106,15 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		f.speed = lerpf(float(f.speed), measured, 1.0 - exp(-SPEED_RATE * delta))
 		# Short dragging steps, as many a metre as the legs' gait needs for a planted foot to
 		# hold still on the ground (no skating, at a day shuffle or a night hunt).
-		f.phase = fposmod(float(f.phase) + moved * ZombaiBody.strides_per_metre(float(f.speed)), 1.0)
+		# A sprinter lopes on its longer legs at a run's cadence.
+		var spm := SprinterBody.strides_per_metre(float(f.speed)) if f.kind == "sprinter" \
+			else ZombaiBody.strides_per_metre(float(f.speed))
+		f.phase = fposmod(float(f.phase) + moved * spm, 1.0)
 		f.t = float(f.t) + delta
 		f.last = pos
 		var sd := ZombaiBody.lean_side(id)
 		var target := pose_for(st, f.phase, f.speed, f.t, view.windup(id, now), view.since_stagger(id, now),
-			view.since_flinch(id, now), view.since_down(id, now), sd)
+			view.since_flinch(id, now), view.since_down(id, now), sd, str(f.kind))
 		var rate := GRAB_RATE if st in ["grab", "down"] else POSE_RATE
 		f.pose = target if (f.pose as Dictionary).is_empty() else AvatarClips.blend(f.pose, target, 1.0 - exp(-rate * delta))
 		poses[id] = f.pose
@@ -107,8 +126,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			f.thudded = true
 			_say(f, _thud, 0.55, -4.0)
 		elif st != "down" and now >= float(f.groan_at):
-			_say(f, _groans[posmod(id + int(f.t), _groans.size())], 0.92 + 0.16 * fposmod(float(id) * 0.37, 1.0), -3.0)
-			f.groan_at = now + _next_groan(id, st, f.t)
+			_cry(f, id, st, now)
 		_figs[id] = f
 		drawn += 1
 	for id in _figs.keys():
@@ -126,37 +144,64 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 			continue
 		match str(e.event):
 			"windup":
-				_say(f, _rasp, 1.0, 0.0)
+				if f.kind == "sprinter":
+					_say(f, _rasp, SPRINTER_RASP_PITCH, 1.0)
+				else:
+					_say(f, _rasp, 1.0, 0.0)
 				n += 1
 			"hunt":
-				_say(f, _groans[posmod(int(e.id), _groans.size())], 1.05, -1.0)
-				f.groan_at = now + _next_groan(int(e.id), "hunt", f.t)
+				if f.kind == "sprinter":
+					_say(f, _keens[posmod(int(e.id), _keens.size())], 1.04, 0.0)
+				else:
+					_say(f, _groans[posmod(int(e.id), _groans.size())], 1.05, -1.0)
+				f.groan_at = now + _next_groan(int(e.id), "hunt", f.t, str(f.kind))
 				n += 1
 	return n
 
 
-static func _next_groan(id: int, st: String, t: float) -> float:
-	var r := GROAN_HUNT if st in ["hunt", "drawn", "grab"] else GROAN_IDLE
+## Seconds until a walker's next groan (a sprinter's next cry: quicker).
+static func _next_groan(id: int, st: String, t: float, kind: String = "walker") -> float:
+	var hunting := st in ["hunt", "drawn", "grab"]
+	var r := (KEEN_HUNT if hunting else KEEN_IDLE) if kind == "sprinter" else (GROAN_HUNT if hunting else GROAN_IDLE)
 	return lerpf(r.x, r.y, fposmod(float(id) * 0.6180339 + t * 0.137, 1.0))
 
 
-func _make(id: int, pos: Vector3, now: float) -> Dictionary:
+## How far kind's voice carries: a sprinter's cry reaches well past where you can see it.
+static func hear_range(kind: String) -> float:
+	return SprinterBody.SWIPE_HEAR if kind == "sprinter" else HEAR_RANGE
+
+
+## The groan (a sprinter: the keen) that comes round now and then.
+func _cry(f: Dictionary, id: int, st: String, now: float) -> void:
+	if f.kind == "sprinter":
+		_say(f, _keens[posmod(id + int(f.t), _keens.size())], 0.95 + 0.1 * fposmod(float(id) * 0.37, 1.0), -2.0)
+	else:
+		_say(f, _groans[posmod(id + int(f.t), _groans.size())], 0.92 + 0.16 * fposmod(float(id) * 0.37, 1.0), -3.0)
+	f.groan_at = now + _next_groan(id, st, f.t, str(f.kind))
+
+
+func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 	var node := Node3D.new()
 	node.name = "Walker%d" % id
-	node.scale = Vector3.ONE * ZombaiBody.size_of(id)
-	var sk := Carved.rig(_meshes[ZombaiBody.variant_of(id)])
-	RealBody.dress(sk, Carved.zombai_style(ZombaiBody.variant_of(id)))
+	node.scale = Vector3.ONE * ZombaiBody.size_of(id) # always even: the sprinter is stretched in its rest
+	var sk: Skeleton3D
+	if kind == "sprinter":
+		sk = SprinterBody.rig(SprinterBody.variant_of(id))
+	else:
+		sk = Carved.rig(_meshes[ZombaiBody.variant_of(id)])
+		RealBody.dress(sk, Carved.zombai_style(ZombaiBody.variant_of(id)))
 	node.add_child(sk)
 	var voice := AudioStreamPlayer3D.new()
 	voice.name = "Voice"
-	voice.unit_size = 5.0
-	voice.max_distance = HEAR_RANGE
+	voice.unit_size = 7.0 if kind == "sprinter" else 5.0
+	voice.max_distance = hear_range(kind)
 	voice.position = Vector3(0.0, 1.5, 0.0)
 	node.add_child(voice)
 	add_child(node)
+	# A sprinter cries out almost as soon as it's in range, often before it's out of the dark.
+	var first := 0.3 + fposmod(float(id) * 0.71, 1.0) * 0.5 if kind == "sprinter" else 1.0 + fposmod(float(id) * 0.71, 1.0) * 4.0
 	return {"node": node, "sk": sk, "voice": voice, "last": pos, "phase": fposmod(float(id) * 0.37, 1.0),
-		"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + 1.0 + fposmod(float(id) * 0.71, 1.0) * 4.0,
-		"thudded": false}
+		"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + first, "thudded": false, "kind": kind}
 
 
 func _say(f: Dictionary, stream: AudioStream, pitch: float, db: float) -> void:

@@ -844,6 +844,51 @@ static func rasp() -> AudioStreamWAV:
 	return _wav(data)
 
 
+## A sprinter's cry (client's "the sprinter on screen"): a thin, strained keen through a dry
+## throat, higher than a walker's groan (about 190 Hz bending up to 260 and cracking back),
+## with ragged, quick breath under it: three short pulls of air, then the cry. It is the sound
+## you hear before you see it, so ZombaiFigures plays it out to SprinterBody.SWIPE_HEAR (70 m,
+## the walker's groan carries 45); still restrained, a voice in the dark, never a monster's roar
+## (art bible section 11). Each variant its own pitch, so a pair never cries in unison.
+const KEEN_VARIANTS := 2
+const KEEN_LENGTH := 1.0
+
+
+static func keen(variant: int) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7400 + variant
+	var f0 := 190.0 + 22.0 * float(variant)
+	var data := PackedByteArray()
+	var lp := 0.0
+	var hp_prev := 0.0
+	var lp2 := 0.0
+	var ph := 0.0
+	for i in int(RATE * KEEN_LENGTH):
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * 0.4
+		var breath := lp - hp_prev
+		hp_prev = lp
+		var v := 0.0
+		if t < 0.36:
+			# Three quick, ragged pulls of breath.
+			var u := fposmod(t, 0.12) / 0.12
+			v = breath * 1.3 * sin(PI * u) * (0.7 + 0.3 * float(int(t / 0.12) % 2))
+		else:
+			var k := (t - 0.36) / (KEEN_LENGTH - 0.36)
+			var env := smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.55, 1.0, k))
+			var bend := 1.0 + 0.36 * smoothstep(0.0, 0.45, k) - 0.3 * smoothstep(0.6, 1.0, k) # up, then cracking back
+			var f := f0 * bend * (1.0 + 0.025 * sin(TAU * 7.0 * t) + 0.01 * rng.randf_range(-1.0, 1.0))
+			ph += f / RATE
+			var buzz := fposmod(ph, 1.0) * 2.0 - 1.0
+			lp2 += (buzz * 0.7 + breath * 0.9 - lp2) * 0.3 # the throat takes the edge off
+			v = lp2 * env
+		var s16 := int(clampf(v * 0.5, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## A night's wave coming (Gloam.night_round, NightRoundsCue): the dead rising somewhere out
 ## in the dark, far off. Several groaning throats (the groan's sagging sawtooth, each its own
 ## pitch and start) under a low wind of breath, all heavily muffled by distance, swelling over

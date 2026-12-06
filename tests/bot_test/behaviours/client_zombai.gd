@@ -10,8 +10,12 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   its arms reach the top (windup 1) exactly when the server's windup_left runs out;
 ## - every walker a blow puts down becomes a body the client draws where it fell, which has
 ##   sunk away by ZombaiView.LIE_SECONDS + SINK_SECONDS (bodies_gone counts the ones dropped).
+## - every sprinter the server sends (its kind, protocol v21) is one the client knows as a
+##   sprinter, so it is drawn on its own body with its own lope, swipe tell and cry (the poses
+##   and sounds are checked in test_client_zombai.gd: bot behaviours stay art-free), and its
+##   swipe's windup is timed to its own short windup (the check below, per kind).
 ## gameplay_gloam's bot raises and fights one in every long run; on long runs walkers also
-## rise on their own near bots outside the meadow.
+## rise on their own near bots outside the meadow, and gameplay_sprinter raises a sprinter.
 
 const ViewScript := preload("res://client/zombai_view.gd")
 
@@ -24,6 +28,8 @@ var _jumps := 0
 var _most := 0
 var _downs := 0
 var _bodies_gone := 0
+var _sprinters := {} ## ids seen as sprinters
+var _swipes := 0
 
 
 func setup(net: Node) -> void:
@@ -85,6 +91,12 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		var landed: Vector3 = _view.position(id, now + ViewScript.BLEND)
 		if Vector2(landed.x - float(w.x), landed.z - float(w.z)).length() > 0.01:
 			fail("walker %d settles at %s, server has it at (%.2f, %.2f)" % [id, str(landed), float(w.x), float(w.z)])
+		if str(w.kind) != _view.kind(id):
+			fail("walker %d is a %s on the wire, the client would draw a %s" % [id, str(w.kind), _view.kind(id)])
+		if str(w.kind) == "sprinter":
+			_sprinters[id] = true
+			if str(w.state) == "grab":
+				_swipes += 1
 		if str(w.state) == "grab":
 			var at_close := now + float(w.windup_left)
 			if absf(_view.windup(id, at_close) - 1.0) > 0.001 or (float(w.windup_left) > 0.05 and _view.windup(id, now) >= 1.0):
@@ -110,3 +122,5 @@ func on_finish() -> void:
 	stat("downs_seen", _downs)
 	stat("bodies_gone", _bodies_gone)
 	stat("jumps", _jumps)
+	stat("sprinters_seen", _sprinters.size())
+	stat("sprinter_swipe_updates", _swipes)

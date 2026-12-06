@@ -1,0 +1,2 @@
+- **You'll hear a sprinter before you see it.** Late in the night a thin, ragged cry carries out of the dark much further than a walker's groan, and then it comes: a lean, hunched shape loping at you on long legs.
+- **Watch its arm.** A sprinter's swipe is quick, but it always shows: one long arm cocks up and back with a sharp hiss, then rakes across. Raise your guard when the arm goes up.
