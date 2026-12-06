@@ -12,11 +12,10 @@ class_name SprinterBody
 ##   at the joints: nothing new is sculpted and no new mesh is built for the shape.
 ## - Hunched forward (`stance`): head pushed out, back bowed, knees bent, the long arms hanging
 ##   ahead of it. The client's quick gait goes on top of this (client's "the sprinter on screen").
-## - Lighter, torn clothes: near, it wears the realistic Zombai's torn, grimed wool rags (skin
-##   showing through the holes); its carved far figure wears the same pale wool (`rag`) instead
-##   of the walker's dark drained dyes, so a sprinter reads paler and thinner across a clearing
-##   and nothing changes colour as it closes past 32 m. (Bleaching the near rags paler still
-##   needs a dye on RealBody's Zombai cloth: a follow-up once the owner's #314 lands there.)
+## - Bleached, torn clothes: near, it wears the realistic Zombai's torn wool rags (skin showing
+##   through the holes) bleached pale by its style's `rag_bleach` (RealBody's shader); its carved
+##   far figure wears the same bleached colour (`rag`, through `RealBody.bleach`), so a sprinter
+##   reads as a pale, thin shape at any range and nothing changes colour as it closes past 32 m.
 ##
 ## Grounded, not a monster (art bible sections 3 and 11): real anatomy pulled long and thin,
 ## never claws, spikes or a glow. Inside the walker's budget: the near and far bodies are the
@@ -30,6 +29,7 @@ const ARM_STRETCH := 1.12 ## upper arm and forearm, against the traveller's
 const LEG_STRETCH := 1.06 ## thigh and shin
 const NECK_STRETCH := 1.35 ## the neck bone (the head's offset): a thin, craned neck
 const HUNCH := 0.62 ## rad the spine and chest bow forward between them at rest (the walker: 0.32)
+const BLEACH := 1.0 ## how far its rags are bleached (RealBody's `rag_bleach`; the walker's are 0)
 
 
 ## Sprinter body `variant`'s style (Carved.style's format, `zombai` on): a lean dead traveller in
@@ -47,15 +47,17 @@ static func style(variant: int) -> Dictionary:
 	st.trousers = rag(false)
 	st.hair_col = ZombaiBody.drained(st.hair_col)
 	st.hood_col = rag(true)
+	st.rag_bleach = BLEACH
 	return st
 
 
-## A sprinter's rags for its carved figure, the shirt or the trousers: the pale grimed wool the
-## realistic Zombai wears near (RealBody's Zombai cloth), so the far figure matches the near one.
-## Paler than a walker's far clothes, still muted (art bible: naturals under 0.45 saturation).
+## A sprinter's rags for its carved figure, the shirt or the trousers: the realistic Zombai's
+## grimed wool (RealBody's Zombai cloth) bleached as its near body's shader bleaches it, so the
+## far figure matches the near one. Paler than a walker's, still muted (art bible: naturals
+## under 0.45 saturation, never white).
 static func rag(shirt: bool) -> Color:
 	var base := Palette.WOOL.darkened(0.1) if shirt else Palette.TROUSERS.lightened(0.1)
-	return base.lerp(Palette.GRIME, 0.3)
+	return RealBody.bleach(base.lerp(Palette.GRIME, 0.3), BLEACH)
 
 
 ## Which body a sprinter wears, from its id: steady for as long as it's in view.

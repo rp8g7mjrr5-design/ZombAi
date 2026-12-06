@@ -91,3 +91,26 @@ func test_a_sprinter_keeps_its_body() -> void:
 		var v := SprinterBody.variant_of(id)
 		check(v >= 0 and v < SprinterBody.VARIANTS, "id %d picks a body" % id)
 		check_eq(SprinterBody.variant_of(id), v, "steady")
+
+
+func test_near_rags_are_bleached_and_match_the_far_figure() -> void:
+	var walker_m := RealBody.look_material(Carved.zombai_style(0))
+	check_eq(float(walker_m.get_shader_parameter("rag_bleach")), 0.0, "a walker's rags stay grimed")
+	for v in SprinterBody.VARIANTS:
+		var st := SprinterBody.style(v)
+		var m := RealBody.look_material(st)
+		check(m != walker_m, "variant %d has its own material" % v)
+		check(absf(float(m.get_shader_parameter("rag_bleach")) - SprinterBody.BLEACH) < 0.001, "variant %d's near rags are bleached" % v)
+	var grimed := Palette.WOOL.darkened(0.1).lerp(Palette.GRIME, 0.3)
+	check(RealBody.bleach(grimed, 0.0).is_equal_approx(grimed), "no bleach, no change")
+	var pale := RealBody.bleach(grimed, 1.0)
+	check(pale.get_luminance() > grimed.get_luminance() + 0.1, "bleached reads clearly paler (%.2f vs %.2f)" % [pale.get_luminance(), grimed.get_luminance()])
+	check(pale.s < grimed.s, "bleaching greys the wool")
+	check(pale.get_luminance() < Palette.BONE.get_luminance(), "pale, never white")
+	check(SprinterBody.rag(true).is_equal_approx(pale), "the far figure wears what the near body shows")
+
+
+func test_travellers_cloth_is_never_bleached() -> void:
+	var m := RealBody.look_material(Carved.style({}, 7))
+	check_eq(float(m.get_shader_parameter("rag_bleach")), 0.0, "a traveller's hood and wraps keep their wool")
+	check(RealBody.material().shader.code.contains("const float RAG_LIFT = 2.3000;"), "the shader bleaches by RealBody.RAG_LIFT")
