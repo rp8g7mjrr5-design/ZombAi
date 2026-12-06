@@ -9,9 +9,15 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## the press are then refused for stamina ("winded" or "tired": the bars said it was sure).
 ## Presses a real client would never send (mid-swing, or mid-gather without the cancel) are
 ## not predicted, as client.gd's AttackInput drops or cancels them.
+##
+## The stamina bar on the press (VitalsBar.spend): each predicted swing holds its whole-point
+## cost off the bar, as client.gd does, and the server's answering s2c_vitals must land within
+## SPEND_SLACK points of what the bar drew, so the bar neither jumps back up nor dips twice.
+## Fails if more than MAX_TAKEN_BACK_SHARE of the answered spends are further off than that.
 
 const ANSWER_TIMEOUT := 4.0
 const MAX_TAKEN_BACK_SHARE := 0.25
+const SPEND_SLACK := 2 ## whole points: rounding of a fractional cost, plus a regen tick
 
 var _pred := SwingPrediction.new()
 var _pack := {}
@@ -28,6 +34,10 @@ var wrong_weapon := 0
 var taken_back_stamina := 0
 var taken_back_other := 0
 var unpredicted := 0
+var _held := 0
+var spend_matched := 0
+var spend_off := 0
+var spend_worst := 0
 
 
 func setup(net: Node) -> void:
@@ -50,6 +60,7 @@ func on_login(_reconnect: bool, character: Dictionary) -> void:
 	_shown_until = -INF
 	_sent_at = -1.0
 	_winded_until = -INF
+	_held = 0
 	var inv = character.get("inventory", {})
 	_pack = inv if inv is Dictionary else {}
 	if not bot.play_sent.is_connected(_on_play_sent):
@@ -59,6 +70,14 @@ func on_login(_reconnect: bool, character: Dictionary) -> void:
 func _on_vitals(hp: int, _max_hp: int, stamina: int, _max_stamina: int) -> void:
 	if stamina <= 0 and _stamina > 0:
 		_winded_until = bot.elapsed + Vitals.WINDED_SECONDS
+	if VitalsBar.answers_spend(_held, _stamina, stamina):
+		var off := absi(VitalsBar.drawn_points(_stamina, _held) - stamina)
+		spend_worst = maxi(spend_worst, off)
+		if off <= SPEND_SLACK:
+			spend_matched += 1
+		else:
+			spend_off += 1
+		_held = 0
 	_known = true
 	_hp = hp
 	_stamina = stamina
@@ -79,6 +98,7 @@ func _on_play_sent(method: String, args: Array) -> void:
 		predicted += 1
 		_sent_at = bot.elapsed
 		_shown_until = _pred.ends_at()
+		_held = int(ceilf(Weapons.stamina_cost(weapon, kind))) # client.gd's vitals_bar.spend
 
 
 func _on_swing(peer: int, weapon: String, kind: String, _seconds: float) -> void:
@@ -91,6 +111,7 @@ func _on_swing(peer: int, weapon: String, kind: String, _seconds: float) -> void
 		wrong_weapon += 1
 		fail("shown with %s on the press, but the server swung %s" % [guessed, weapon])
 	_sent_at = -1.0
+	_held = 0
 
 
 func _on_refused(_kind: String, reason: String) -> void:
@@ -98,6 +119,7 @@ func _on_refused(_kind: String, reason: String) -> void:
 		return
 	_sent_at = -1.0
 	_shown_until = -INF
+	_held = 0
 	if reason == "winded" or reason == "tired":
 		taken_back_stamina += 1
 	else:
@@ -118,5 +140,12 @@ func on_finish() -> void:
 	stat("taken_back_stamina", taken_back_stamina)
 	stat("taken_back_other", taken_back_other)
 	stat("unpredicted", unpredicted)
+	stat("spend_matched", spend_matched)
+	stat("spend_off", spend_off)
+	stat("spend_worst", spend_worst)
+	var answered := spend_matched + spend_off
+	if answered >= 4 and float(spend_off) / float(answered) > MAX_TAKEN_BACK_SHARE:
+		fail("%d of %d stamina spends on the press were off the server's by more than %d points (worst %d)"
+			% [spend_off, answered, SPEND_SLACK, spend_worst])
 	if predicted >= 4 and float(taken_back_stamina) / float(predicted) > MAX_TAKEN_BACK_SHARE:
 		fail("%d of %d swings shown on the press were refused for stamina" % [taken_back_stamina, predicted])
