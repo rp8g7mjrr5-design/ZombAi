@@ -67,6 +67,13 @@ class NightLog(unittest.TestCase):
         self.assertIn("no walker grabbed anyone all night", p)
         self.assertIn("nobody put a walker down all night", p)
 
+    def test_a_sprinter_swipe_or_a_parry_is_a_grab(self):
+        # CI 2026-12-06: only sprinters reached the bots, and their grabs log as "swiped".
+        rest = "\n".join(l for l in GOOD.splitlines() if " grabbed " not in l)
+        self.assertIn("no walker grabbed anyone all night", r.night_log_problems(rest))
+        for line in ("[gloam] walker 7 swiped bot_night1 for 9", "[gloam] walker 7's grab on bot_night1 was parried"):
+            self.assertNotIn("no walker grabbed anyone all night", r.night_log_problems(rest + "\n" + line))
+
 
 
 class ArmedNight(unittest.TestCase):

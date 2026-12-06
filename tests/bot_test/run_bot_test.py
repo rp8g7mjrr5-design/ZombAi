@@ -533,7 +533,9 @@ def night_log_problems(text: str) -> list:
         problems.append("the night server's clock is not at night")
     if not re.search(r"^\[gloam\] night round \d+: the dead are rising", text, re.M):
         problems.append("the night server never said a round's wave started")
-    if not re.search(r"^\[gloam\] walker \d+ grabbed ", text, re.M):
+    # A sprinter's grab logs as "swiped" and a parried one as "'s grab on ... was parried": both
+    # are a walker reaching someone, so a night where only sprinters got close still counts.
+    if not re.search(r"^\[gloam\] walker \d+(?: grabbed | swiped |'s grab on )", text, re.M):
         problems.append("no walker grabbed anyone all night")
     if not re.search(r"^\[gloam\] \S+ put walker \d+ down", text, re.M):
         problems.append("nobody put a walker down all night")

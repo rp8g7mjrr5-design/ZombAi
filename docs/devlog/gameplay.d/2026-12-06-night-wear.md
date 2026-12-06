@@ -16,3 +16,8 @@ Why seed in the save, not `/vitals wear`: the night server runs with `--dev-comm
 Local results: unit tests (see PR), `tests/bot_test/test_*.py` all OK. Night phase alone, two local WebSocket runs: both "cracked at login True, broke 1", then 7 and 4 bare-handed swings, 0 knockdowns; run 1 failed only the old defence check (fixed above), run 2 passed. Did not run the full 3-minute bot test or the client smoke test locally; CI does.
 
 Watch: the worn bot's "broke after 1 blows" counts blows that struck a walker as heard in s2c_gloam_hits, while the server wears on every landed swing, so the numbers can differ by one; the check only uses the bot's own count as a lower bound.
+
+**Second run (17:07):** CI went red on "night: no walker grabbed anyone all night" although two
+bots were grabbed: every grab that night came from a sprinter, and the server logs those as
+"walker N swiped ...". The server-log check now also takes "swiped" and a parried grab
+("walker N's grab on ... was parried"); `test_night.py` covers both. Same flake would hit `main`.
