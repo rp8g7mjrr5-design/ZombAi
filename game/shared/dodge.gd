@@ -16,31 +16,101 @@ class_name Dodge
 ## (Movement.limit_for_facing) doesn't cap it; stepping back out of a grab is the point. It
 ## is capped by its cost and by RECOVER_SECONDS between dodges, so you can't skate on them.
 ##
-## A dodge in flight is {yaw, started, done}: yaw is the heading of the dash (world x, z
-## along (sin yaw, cos yaw), as c2s_input's facing), done is how much of DISTANCE is already
-## applied (0..1).
+## Your weight picks the dodge (owner, 2026-12-07; Burden): KINDS holds one per load class.
+## Light, a long quick tuck roll; medium, the low skimming dash (DISTANCE, DASH_SECONDS,
+## RECOVER_SECONDS, kept as the medium numbers); heavy, a short braced hop that costs more and
+## recovers slower. Every kind clears a raised grab (tests). The dash's length in seconds is
+## different for each kind, so s2c_dodge's `seconds` also tells a watching client which body
+## to play (kind_of_seconds): no new message.
+##
+## A dodge in flight is {yaw, started, done, kind, distance, dash, recover}: yaw is the heading
+## of the dash (world x, z along (sin yaw, cos yaw), as c2s_input's facing), done is how much
+## of its distance is already applied (0..1). A dict without the last four (an older test or
+## caller) is a medium dodge.
+##
+## The close call (combat feel, 2026-12-07): a dodge pressed in the last CLOSE_CALL seconds of
+## a walker's raised grab, which then closes on air, gives back CLOSE_CALL_REFUND of the
+## dodge's stamina. Reading the moment pays; panic-rolling early doesn't.
 
 const DISTANCE := 3.2 ## metres: from GRAB_START (1.5 m) to well past GRAB_REACH (2.0 m)
 const DASH_SECONDS := 0.25 ## the dash itself (12.8 m/s, a burst)
 const RECOVER_SECONDS := 0.25 ## after the dash before the next dodge can start
+## Per load class (Burden.CLASSES): metres, dash seconds, recovery seconds, and a scale on
+## Vitals.COSTS.dodge. Dash seconds differ between kinds (kind_of_seconds reads them back).
+const KINDS := {
+	"light": {"distance": 4.2, "dash": 0.30, "recover": 0.18, "cost": 0.8},
+	"medium": {"distance": DISTANCE, "dash": DASH_SECONDS, "recover": RECOVER_SECONDS, "cost": 1.0},
+	"heavy": {"distance": 2.3, "dash": 0.34, "recover": 0.42, "cost": 1.3},
+}
+const CLOSE_CALL := 0.35 ## seconds before a grab closes that count as reading it
+const CLOSE_CALL_REFUND := 0.6 ## share of the dodge's stamina a close call gives back
 ## What a dodger is told when it can't (s2c_dodge's reason): never shown as text in a fight
 ## (owner direction 10); the client answers with a winded breath or nothing.
 const REASONS := ["unknown", "busy", "dead", "winded", "tired"]
 
 
-## A new dodge heading `yaw`, started at `now`.
-static func start(yaw: float, now: float) -> Dictionary:
-	return {"yaw": wrapf(yaw, -PI, PI), "started": now, "done": 0.0}
+## The numbers of dodge kind `kind` (an unknown one is medium).
+static func kind_data(kind: String) -> Dictionary:
+	return KINDS.get(kind, KINDS.medium)
+
+
+## A new dodge heading `yaw`, started at `now`, of kind `kind` (Burden.class_of your pack).
+static func start(yaw: float, now: float, kind: String = "medium") -> Dictionary:
+	var k := kind if KINDS.has(kind) else "medium"
+	var data: Dictionary = KINDS[k]
+	return {"yaw": wrapf(yaw, -PI, PI), "started": now, "done": 0.0, "kind": k,
+		"distance": float(data.distance), "dash": float(data.dash), "recover": float(data.recover)}
+
+
+## Seconds dodge `d` dashes for.
+static func dash_of(d: Dictionary) -> float:
+	return float(d.get("dash", DASH_SECONDS))
+
+
+## Metres dodge `d` covers.
+static func distance_of(d: Dictionary) -> float:
+	return float(d.get("distance", DISTANCE))
+
+
+## Seconds after dodge `d`'s dash before the next can start.
+static func recover_of(d: Dictionary) -> float:
+	return float(d.get("recover", RECOVER_SECONDS))
+
+
+## Stamina a dodge of `kind` costs.
+static func cost(kind: String) -> float:
+	return float(Vitals.COSTS.dodge) * float(kind_data(kind).cost)
+
+
+## The dodge kind whose dash lasts `seconds` (s2c_dodge's), the nearest one: a watching
+## client plays that body. 0 or less (a refusal) is medium.
+static func kind_of_seconds(seconds: float) -> String:
+	var best := "medium"
+	var best_d := INF
+	if not is_finite(seconds) or seconds <= 0.0:
+		return best
+	for k in KINDS:
+		var dd := absf(float(KINDS[k].dash) - seconds)
+		if dd < best_d:
+			best_d = dd
+			best = k
+	return best
+
+
+## Whether a dodge pressed with `grab_left` seconds of a raised grab still to go is a close
+## call (it still has to close on air for the refund).
+static func is_close_call(grab_left: float) -> bool:
+	return grab_left > 0.0 and grab_left <= CLOSE_CALL
 
 
 ## Whether `d` (a dodge in flight, or {}) still moves you at `now`.
 static func is_dashing(d: Dictionary, now: float) -> bool:
-	return not d.is_empty() and now < float(d.started) + DASH_SECONDS
+	return not d.is_empty() and now < float(d.started) + dash_of(d)
 
 
 ## Whether a new dodge is refused as "busy" at `now`: the last one's dash and recovery aren't over.
 static func is_busy(d: Dictionary, now: float) -> bool:
-	return not d.is_empty() and now < float(d.started) + DASH_SECONDS + RECOVER_SECONDS
+	return not d.is_empty() and now < float(d.started) + dash_of(d) + recover_of(d)
 
 
 ## Why a dodge heading `yaw` can't start now, or "": "unknown" (not a number), "busy", then
@@ -58,18 +128,18 @@ static func direction(yaw: float) -> Vector2:
 	return Vector2(sin(yaw), cos(yaw))
 
 
-## Moves `pos` along dodge `d` up to `now`: the share of DISTANCE that has passed since the
-## last call (so ticks of any length add up to exactly DISTANCE), clamped to the world and
-## put on the ground. Updates d.done. Returns the new position (pos unchanged once it's over).
+## Moves `pos` along dodge `d` up to `now`: the share of its distance that has passed since
+## the last call (so ticks of any length add up to exactly that distance), clamped to the world
+## and put on the ground. Updates d.done. Returns the new position (pos unchanged once it's over).
 static func advance(d: Dictionary, pos: Vector3, now: float) -> Vector3:
 	if d.is_empty():
 		return pos
-	var share := clampf((now - float(d.started)) / DASH_SECONDS, 0.0, 1.0)
+	var share := clampf((now - float(d.started)) / dash_of(d), 0.0, 1.0)
 	var step := share - float(d.done)
 	if step <= 0.0:
 		return pos
 	d.done = share
-	var dir := direction(float(d.yaw)) * DISTANCE * step
+	var dir := direction(float(d.yaw)) * distance_of(d) * step
 	return Terrain.clamp_to_world(pos + Vector3(dir.x, 0.0, dir.y))
 
 

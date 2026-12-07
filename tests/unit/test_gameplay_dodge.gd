@@ -91,6 +91,7 @@ func test_check_reasons() -> void:
 func test_a_dodge_moves_you_spends_stamina_and_tells_everyone() -> void:
 	var here := _field()
 	var srv := _server(here)
+	srv.sessions[1].character.inventory = {"stone": 40} # 32 kg: a medium load, the dash
 	var r: Dictionary = srv.dodge_request(1, PI / 2.0) # dash along +x
 	check(bool(r.ok), "dodged: %s" % r)
 	check_near(float(srv.vitals_of(1).stamina), Vitals.MAX_STAMINA - Vitals.COSTS.dodge, 0.01, "paid in stamina")
@@ -162,3 +163,108 @@ func test_a_dodge_stops_a_gather() -> void:
 	check(bool(srv.dodge_request(1, 0.0).ok), "dodged")
 	check(not GatherChannel.is_active(srv.sessions[1].channel), "hands off the node")
 	srv.free()
+
+
+## Weight-based dodging (owner, 2026-12-07): the pack's weight picks the dodge.
+func test_your_load_picks_the_dodge() -> void:
+	check_eq(Burden.class_of({}), "light", "empty hands roll")
+	check_eq(Burden.class_of({"wooden_axe": 1, "wooden_spear": 1, "stone": 5}), "light", "a starter kit still rolls")
+	check_eq(Burden.class_of({"stone": 40}), "medium")
+	check_eq(Burden.class_of({"stone": 40, "pine_wood": 40}), "heavy", "a haul of stone and logs hops")
+	check_eq(Burden.class_of({"workbench": 1, "stone_maul": 1, "stone": 40}), "heavy")
+	check_near(Burden.kg({"stone": 10, "ash_wood": 0, "bandage": -3}), 8.0, 0.001, "none and junk counts weigh nothing")
+	check_near(Burden.kg({"mystery": 2}), 2.0 * Burden.DEFAULT_KG, 0.001, "an unknown item has a weight")
+	check_eq(Burden.class_of_kg(NAN), "light")
+	for item in Inventory.ITEMS:
+		check(Burden.KG.has(item), "%s has a weight" % item)
+	var here := _field()
+	for load in [[{}, "light"], [{"stone": 40}, "medium"], [{"stone": 80}, "heavy"]]:
+		var srv := _server(here)
+		srv.sessions[1].character.inventory = load[0]
+		var kind: String = load[1]
+		check(bool(srv.dodge_request(1, PI / 2.0).ok), "%s dodged" % kind)
+		check_eq(str(srv.sessions[1].dodge.kind), kind)
+		check_near(float(srv.vitals_of(1).stamina), Vitals.MAX_STAMINA - Dodge.cost(kind), 0.01, "%s paid its own cost" % kind)
+		var told := _sent(srv, "s2c_dodge")
+		check_eq(Dodge.kind_of_seconds(float(told[0][2])), kind, "a watcher reads %s from the dash's seconds" % kind)
+		_run(srv, 0.8)
+		var p := CharacterData.position(srv.sessions[1].character)
+		check_near(p.x - here.x, float(Dodge.KINDS[kind].distance), 0.05, "%s went its distance" % kind)
+		srv.free()
+
+
+func test_lighter_is_further_cheaper_and_quicker_to_recover() -> void:
+	var l: Dictionary = Dodge.KINDS.light
+	var m: Dictionary = Dodge.KINDS.medium
+	var h: Dictionary = Dodge.KINDS.heavy
+	check(float(l.distance) > float(m.distance) and float(m.distance) > float(h.distance), "distance falls with weight")
+	check(Dodge.cost("light") < Dodge.cost("medium") and Dodge.cost("medium") < Dodge.cost("heavy"), "cost rises with weight")
+	check(float(l.recover) < float(m.recover) and float(m.recover) < float(h.recover), "recovery grows with weight")
+	var seen := {}
+	for k in Dodge.KINDS:
+		var d: Dictionary = Dodge.KINDS[k]
+		# Every kind leaves a raised grab: from where its windup starts to past its reach.
+		check(float(d.distance) > Gloam.GRAB_REACH - Gloam.GRAB_START + 0.5, "%s clears a raised grab" % k)
+		check(float(d.distance) / float(d.dash) > GameConfig.WALK_SPEED, "%s is still a burst" % k)
+		check(not seen.has(float(d.dash)), "%s's dash seconds are its own" % k)
+		seen[float(d.dash)] = true
+		check_eq(Dodge.kind_of_seconds(float(d.dash)), k)
+	check_eq(Dodge.kind_of_seconds(0.0), "medium", "a refusal reads as nothing in particular")
+	var old := {"yaw": 0.0, "started": 10.0, "done": 0.0} # a dodge from before kinds
+	check_near(Dodge.dash_of(old), Dodge.DASH_SECONDS, 0.0001)
+	check_near(Dodge.advance(old, Vector3(5, 0, 5), 11.0).z - 5.0, Dodge.DISTANCE, 0.01, "an old dodge dict is medium")
+
+
+func test_a_heavy_hop_still_leaves_a_raised_grab() -> void:
+	var here := _field()
+	var srv := _server(here)
+	srv.sessions[1].character.inventory = {"stone": 80}
+	var w := Gloam.summon(srv.gloam, 1, here, 0.0, srv.test_now)
+	w.pos = here + Vector3(0, 0, 1.2)
+	var hp_before := float(srv.vitals_of(1).hp)
+	var dodged := false
+	var t0: float = srv.test_now
+	while srv.test_now < t0 + 3.0:
+		srv.test_now += DT
+		srv._tick()
+		# as late as a player would: the last fifth of a second of the windup
+		if not dodged and Gloam.windup_left(w, srv.test_now) > 0.0 and Gloam.windup_left(w, srv.test_now) < 0.2:
+			dodged = bool(srv.dodge_request(1, Dodge.heading(Vector2.ZERO, 0.0)).ok)
+		if int(w.grabs) > 0 or str(w.state) == "recover":
+			break
+	check(dodged, "hopped late")
+	check_eq(float(srv.vitals_of(1).hp), hp_before, "the grab closed on air")
+	srv.free()
+
+
+## The close call: a dodge pressed in the last Dodge.CLOSE_CALL of a grab gives stamina back
+## once the grab closes on air; an early one doesn't.
+func test_a_close_call_gives_stamina_back() -> void:
+	for late in [true, false]:
+		var here := _field()
+		var srv := _server(here)
+		srv.sessions[1].character.inventory = {"stone": 40} # medium
+		var w := Gloam.summon(srv.gloam, 1, here, 0.0, srv.test_now)
+		w.pos = here + Vector3(0, 0, 1.2)
+		var dodged := false
+		var after := 0.0
+		var t0: float = srv.test_now
+		while srv.test_now < t0 + 3.0:
+			srv.test_now += DT
+			srv._tick()
+			var left := Gloam.windup_left(w, srv.test_now)
+			var want := (left > 0.0 and left < Dodge.CLOSE_CALL - 0.05) if late else (left > Dodge.CLOSE_CALL + 0.2)
+			if not dodged and want:
+				dodged = bool(srv.dodge_request(1, Dodge.heading(Vector2.ZERO, 0.0)).ok)
+				after = float(srv.vitals_of(1).stamina)
+			if str(w.state) == "recover":
+				break
+		check(dodged, "dodged (%s)" % ("late" if late else "early"))
+		check_eq(int(w.grabs), 0, "the grab missed")
+		var back := float(srv.vitals_of(1).stamina) - after
+		if late:
+			check_eq(int(srv.sessions[1].get("close_calls", 0)), 1, "a close call")
+			check(back >= Dodge.cost("medium") * Dodge.CLOSE_CALL_REFUND - 0.01, "stamina back: %.1f" % back)
+		else:
+			check_eq(int(srv.sessions[1].get("close_calls", 0)), 0, "an early roll is no close call")
+		srv.free()

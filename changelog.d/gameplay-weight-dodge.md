@@ -1,0 +1,2 @@
+- **Your pack decides your dodge.** Travel light and Space is a quick tuck roll that goes further and costs less. Carry a medium load and you dash as before. Haul a pack full of stone and logs home and you get a short, heavy hop that costs more and takes longer to recover. Open your pack (I) to see your load and which dodge it gives you.
+- **Close calls pay.** Dodge in the last instant before a Zombai's hands close and you hear them slap shut on air behind you, and most of the dodge's stamina comes straight back. Panic-rolling early gets you nothing.

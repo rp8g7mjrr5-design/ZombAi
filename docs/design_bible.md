@@ -138,7 +138,10 @@ reaction or a lid that opens, a sound, a toast, and the item landing in your pac
 Directions 2 and 3 give the camera, gathering and looting that feel; the owner wants the
 *whole game* to have it. In our own design and our own names:
 - **Action combat, not tab-target.** You aim with the reticle and swing; hits land where you
-  aim. Light and heavy attacks, a block, and a dodge roll on a stamina bar. The Zombai and
+  aim. Light and heavy attacks, a block, and a dodge on a stamina bar whose shape follows what
+  you carry (owner, 2026-12-07: a light pack rolls, a medium one dashes, a heavy haul hops;
+  `Burden`, `Dodge.KINDS`), and a dodge that reads a grab's last moment gives stamina back
+  (the close call). The Zombai and
   wildlife telegraph their attacks so a good player can read and avoid them (fair and
   readable). No auto-attack, no target lock required.
 - **Weapons you made or found.** Weapons come from crafting and from ruins, never from a shop
@@ -418,6 +421,7 @@ The goal is survival, with no story endgame (owner, 2026-11-24).
 - Database changes are add-only migrations. Every stored field has a default in `CharacterData` so old saves always load.
 
 ## Revision history
+- **Week 03 (2026-12-07, weight-based dodging):** The owner: "What if we based our dodge by our weight ... I also want to make the combat fun." Direction 4's dodge now depends on your load: every item weighs something (`Burden`), and a light pack rolls far and cheap, a medium one keeps the old dash, a heavy haul hops short, costs more and recovers slower. We tie it to what you carry rather than to armour picked once, so it changes through a trip (set out nimble, walk home heavy) and the pack window says which you are. Every kind still clears a raised grab, so a heavy pack is a cost, never a death you couldn't see coming. Added the close call: dodge in a grab's last 0.35 s and, when it closes on air, 60% of the dodge's stamina comes back with a slap of hands on nothing, so reading the moment pays.
 - **Week 02 (2026-12-05, characters that move polished):** The owner asked how to make the characters "fully polished", was given an ordered list (merge the detail pass, gear that swings, feet and head, materials, wear and variety, faces, the Zombai) and said "do what we need to do". The second and third steps land with the detail pass: art bible section 3's animation paragraph gains how the body sits in the world (hanging gear on springs of its own, feet on the slope, a turning step, a head that looks). Materials, wear, faces and the Zombai pass stay on the client backlog in that order.
 - **Week 02 (2026-12-03, character detail):** The owner, with a screenshot of their traveller: "our character needs more detail. everything looks to smooth and our arms look connected weird to our belt." Direction 7 is unchanged; art bible section 3 gains how the realistic figures keep their layers apart (sleeves meshed on their own, nothing at the waist riding an arm, each layer shadowed by the one over it, a cowl that sits on the shoulders) and the detail painted per pixel by garment (seams, stitching, laces, eyelets, patches, weave), inside the same triangle budget. Shown the first pass, the owner said "it still needs more": bracers, shin wraps, a knife on the hip and a second pouch were added, cloth shows uneven dye and grime at game-camera distance, and the near budget rose from 26,000 to 30,000 triangles a figure to pay for them.
 - **Week 02 (2026-12-02, a little magic):** The owner: "A little bit of magic is fine." Direction 11's "No magic, only fire glows" eases to a light touch: the ember glow on resource nodes stays (the world backlog's "No magic on the nodes" item is dropped), potions and scrolls from the vision stay welcome, and the grounded wood-then-stone tools and retired ember tools are unchanged.

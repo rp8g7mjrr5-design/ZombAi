@@ -291,6 +291,44 @@ static func dodge_scuff(wet: bool) -> AudioStreamWAV:
 	return wav
 
 
+## A close call (Dodge.CLOSE_CALL): a Zombai's hands slap shut on the air where you just were.
+## A short low rush of air past you, then two dull, fleshy claps a hair apart (both hands, one
+## a little late), deep and dry so it reads as "missed you", never as a hit on you.
+const CLOSE_CALL_LENGTH := 0.32
+static func close_call() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8300
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	var n := int(RATE * CLOSE_CALL_LENGTH)
+	var claps := [0.07, 0.095]
+	for i in n:
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * 0.18
+		lp2 += (lp - lp2) * 0.3
+		# the rush of air: swells in and dies before the claps finish
+		var rush := sin(PI * clampf(t / 0.11, 0.0, 1.0)) * (1.0 if t < 0.11 else 0.0)
+		var v := lp2 * 2.2 * rush * 0.6
+		for k in claps.size():
+			var d: float = t - float(claps[k])
+			if d >= 0.0:
+				var body := sin(TAU * (132.0 - 18.0 * k) * d) * exp(-d * 34.0)
+				var slap := noise * exp(-d * 160.0) * 0.55
+				v += (body * 0.8 + slap) * minf(1.0, d * 900.0) * (1.0 - 0.25 * k)
+		var fade := clampf((CLOSE_CALL_LENGTH - t) / 0.03, 0.0, 1.0)
+		var s16 := int(clampf(v * fade * 0.32, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
 ## A left-click that hit nothing (the sky, a spent node, a tree out of reach): a dry, quiet
 ## tick, a 40 ms brush of bright noise over a fast-dying 640 Hz blip. It is much shorter and
 ## softer than nope() (a refusal from the server), so a missed swing reads as "nothing
