@@ -37,6 +37,9 @@ const FADE_SECONDS := 0.6 ## the last part of the hold
 const REFUSAL := HudStyle.NOTE ## GatherPrompt.NOTICE: warm, not alarming
 const INFO := Color(0.95, 0.90, 0.78) ## a welcome: a touch brighter than a refusal
 const DETAIL := Color(HudStyle.TEXT, 0.85)
+## A soft dark band behind the words, so a notice reads on a noon sky (owner, 2026-12-06).
+const BAND_ALPHA := 0.5
+const BAND_PAD := 70.0 ## px of band past the words on each side (most of it the fade)
 
 var headline_label: Label
 var detail_label: Label
@@ -161,9 +164,29 @@ func show_notice(text: String, is_refusal := true) -> void:
 	detail_label.visible = str(parts.detail) != ""
 	refusal = is_refusal
 	headline_label.add_theme_color_override("font_color", REFUSAL if is_refusal else INFO)
+	queue_redraw()
 	_hold = hold_seconds(text)
 	_age = POP_SECONDS if again else 0.0 # no second pop for a repeat, just a longer hold
 	_apply()
+
+
+## The band's width for words `text_width` px wide: the words plus a fade each side, never
+## wider than the notice.
+static func band_width(text_width: float) -> float:
+	return minf(WIDTH, text_width + BAND_PAD * 2.0)
+
+
+func _draw() -> void:
+	if headline_label == null or headline_label.text == "":
+		return
+	var font := headline_label.get_theme_font("font")
+	var tw := font.get_string_size(headline_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, headline_label.get_theme_font_size("font_size")).x
+	var bottom := 27.0
+	if detail_label.visible and detail_label.text != "":
+		tw = maxf(tw, font.get_string_size(detail_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, detail_label.get_theme_font_size("font_size")).x)
+		bottom = 50.0
+	var bw := band_width(tw)
+	HudStyle.draw_band(self, Rect2((WIDTH - bw) * 0.5, -4.0, bw, bottom + 6.0), BAND_ALPHA, BAND_PAD)
 
 
 func visible_now() -> bool:

@@ -1,0 +1,1 @@
+- **Tidier windows.** The F1 controls list now sits in two columns that fit any screen and no longer runs into the stitching, the map's title is in the same brass capitals as every other window, and the workbench opens with the keyboard on the first thing you can make, so the arrow keys and Enter craft without the mouse.

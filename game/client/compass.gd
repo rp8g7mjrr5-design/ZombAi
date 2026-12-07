@@ -22,7 +22,10 @@ const EDGE_FADE := 28.0 ## px over which letters and ticks fade at the strip's e
 const UPDATE_INTERVAL := 0.05 ## s between redraws (20 Hz is plenty for a strip)
 
 const CARDINALS := [["N", 0.0], ["E", PI / 2.0], ["S", PI], ["W", PI * 1.5]]
-const BG_COLOR := Color(HudStyle.PANEL, 0.55) ## warm grey, as the windows
+## No box: a soft dark band that fades out toward both ends, with a thin thread rule along its
+## foot (owner, 2026-12-06: the flat grey-blue slab looked unfinished).
+const BAND_ALPHA := 0.42
+const RULE_COLOR := Color(HudStyle.THREAD, 0.55)
 const TICK_COLOR := Color(HudStyle.TEXT, 0.45)
 const LETTER_COLOR := Color(HudStyle.TEXT, 0.9)
 const NORTH_COLOR := HudStyle.EMBER ## the one accent, so north stands out
@@ -148,7 +151,8 @@ func due(delta: float) -> bool:
 func _draw() -> void:
 	var w := WIDTH
 	var mid := HEIGHT * 0.5
-	draw_rect(Rect2(0, 0, w, HEIGHT), BG_COLOR)
+	HudStyle.draw_band(self, Rect2(0, 0, w, HEIGHT), BAND_ALPHA, w * 0.3)
+	HudStyle.draw_band(self, Rect2(0, HEIGHT - 1.0, w, 1.0), RULE_COLOR.a, w * 0.35)
 	# Ticks every 15 degrees; taller every 45.
 	var h := heading(cam_yaw)
 	for i in 24:
@@ -164,7 +168,9 @@ func _draw() -> void:
 		var s: String = c.letter
 		var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var lc: Color = NORTH_COLOR if s == "N" else LETTER_COLOR
-		draw_string(font, Vector2(c.x - tw * 0.5, mid + 3.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(lc, lc.a * edge_fade(c.x, w)))
+		var fa := edge_fade(c.x, w)
+		draw_string(font, Vector2(c.x - tw * 0.5 + 1.0, mid + 4.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(HudStyle.SHADOW, HudStyle.SHADOW.a * fa))
+		draw_string(font, Vector2(c.x - tw * 0.5, mid + 3.0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(lc, lc.a * fa))
 	# Home: an ember diamond (a small chevron at the edge when it is behind you).
 	if not _home.is_empty():
 		var hx: float = _home.x

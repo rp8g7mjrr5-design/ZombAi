@@ -162,3 +162,10 @@ func test_window_fits_a_720p_screen() -> void:
 	check(h <= 700.0, "window wants %d px, a 720p screen has 720" % h)
 	check(w.list_scroll != null and w.list_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "rows scroll up and down only")
 	w.free()
+
+
+func test_keyboard_starts_on_something_you_can_press() -> void:
+	var w := CraftWindow.new()
+	w.setup(Theme.new())
+	check_eq(w.first_ready_button(), w.close_button, "nothing known yet: Close")
+	w.free()

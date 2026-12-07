@@ -183,8 +183,8 @@ func _notification(what: int) -> void:
 
 func _place_title() -> void:
 	var sheet: Rect2 = layout().sheet
-	_title.text = title_text()
-	_title.position = Vector2(sheet.position.x, sheet.position.y - HEAD_H - 4.0)
+	_title.text = HudStyle.title_case(title_text()) # brass capitals, as every window title
+	_title.position = Vector2(sheet.position.x + 8.0, sheet.position.y - HEAD_H - 4.0)
 	_title.size = Vector2(sheet.size.x * 0.5, HEAD_H)
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 

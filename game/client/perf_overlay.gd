@@ -10,6 +10,9 @@ var _label: Label
 var _t := 0.0
 var _frames := 0
 var _time := 0.0
+## Where you stand ("x, z" in metres), set by the client: the coordinates left the HUD for
+## here (owner, 2026-12-06), so they are still one key away when someone reports a bug.
+var where := ""
 
 
 func setup(theme_res: Theme) -> void:
@@ -68,6 +71,8 @@ func step(delta: float) -> bool:
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 		Quality.level_name())
+	if where != "":
+		_label.text += "\n" + where
 	return true
 
 

@@ -39,6 +39,7 @@ var pack_known := false
 var wear := {} ## {item: fraction of life left} (s2c_wear); a missing item is new
 var pos := Vector3.ZERO ## where you stand, for the bench check
 var status_label: Label
+var close_button: Button
 var list_scroll: ScrollContainer
 ## Where the icons come from (set by the client; without one, world's cache draws them).
 var icons: IconShelf
@@ -232,7 +233,7 @@ func setup(theme_res: Theme) -> void:
 	keys.modulate = DIM
 	keys.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close_row.add_child(keys)
-	var close_button := Button.new()
+	close_button = Button.new()
 	close_button.text = "Close"
 	close_button.pressed.connect(close)
 	close_row.add_child(close_button)
@@ -246,6 +247,20 @@ func open(p: Vector3) -> void:
 		status_label.text = "" if pack_known else "Checking your pack..."
 		status_label.modulate = Color.WHITE
 	refresh()
+	# Keyboard first (owner, 2026-12-06): the first thing you can make holds the focus, so
+	# the arrow keys walk the list and Enter crafts; with nothing ready, Close does.
+	var first := first_ready_button()
+	if first != null and first.is_inside_tree():
+		first.grab_focus.call_deferred()
+
+
+## The first enabled Craft button in list order, else the Close button.
+func first_ready_button() -> Button:
+	for id in _rows:
+		var b: Button = _rows[id].button
+		if not b.disabled:
+			return b
+	return close_button
 
 
 func close() -> void:

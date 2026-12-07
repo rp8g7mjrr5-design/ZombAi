@@ -91,6 +91,29 @@ static func quiet_label(l: Label, font_size: int, colour: Color) -> Label:
 	return l
 
 
+## A soft dark band behind words that sit on the bright world (the compass, centre notices):
+## dark in the middle and fading to nothing at both ends over `ramp` px, so text reads on a
+## noon sky without a hard-edged box (art bible section 9: the HUD is the frame, not the picture).
+const BAND := Color(0.05, 0.04, 0.03)
+
+
+static func draw_band(ci: CanvasItem, rect: Rect2, alpha: float, ramp: float) -> void:
+	var r := minf(ramp, rect.size.x * 0.5)
+	var x0 := rect.position.x
+	var x1 := x0 + r
+	var x2 := rect.end.x - r
+	var x3 := rect.end.x
+	var y0 := rect.position.y
+	var y1 := rect.end.y
+	var clear := Color(BAND, 0.0)
+	var solid := Color(BAND, alpha)
+	for q in [[x0, x1, clear, solid], [x1, x2, solid, solid], [x2, x3, solid, clear]]:
+		if q[1] - q[0] <= 0.0:
+			continue
+		ci.draw_polygon(PackedVector2Array([Vector2(q[0], y0), Vector2(q[1], y0), Vector2(q[1], y1), Vector2(q[0], y1)]),
+			PackedColorArray([q[2], q[3], q[3], q[2]]))
+
+
 ## A window's panel: stitched dark leather with an iron stud in each corner (UiSkin, one
 ## generated texture shared by every window). `opacity` is kept for old callers.
 static func panel(_opacity: float = PANEL.a) -> StyleBox:
