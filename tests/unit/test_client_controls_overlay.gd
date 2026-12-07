@@ -73,3 +73,17 @@ func test_window_opens_and_closes() -> void:
 	w.close()
 	check_eq(closes[0], 1, "closing a closed window does nothing")
 	w.free()
+
+
+func test_two_columns_keep_sections_whole_and_even() -> void:
+	var rows := ControlsOverlay.rows()
+	var where := ControlsOverlay.columns_for(rows)
+	var heights := [0, 0]
+	var seen := {}
+	for r in rows:
+		heights[int(where[r[0]])] += 1
+		seen[r[0]] = true
+	check_eq(where.size(), seen.size(), "every section placed once")
+	check(heights[0] > 0 and heights[1] > 0, "both columns used")
+	check(absi(heights[0] - heights[1]) <= 8, "about even: %s" % str(heights))
+	check_eq(ControlsOverlay.corner_hint().contains("Esc"), true)

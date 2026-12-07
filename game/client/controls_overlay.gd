@@ -7,7 +7,7 @@ extends PanelContainer
 
 signal closed
 
-const WIDTH := 460.0
+const WIDTH := 860.0 ## two columns, so the list fits a 720 p screen (owner, 2026-12-06)
 const ACCENT := HudStyle.EMBER ## ember orange, as the workbench window
 const DIM := HudStyle.TEXT_DIM
 
@@ -79,7 +79,7 @@ const SECTIONS := [
 	]],
 ]
 
-var _keys_box: VBoxContainer
+var _keys_box: HBoxContainer
 
 
 ## Adds every default binding to the InputMap (once; existing actions keep their keys).
@@ -169,13 +169,13 @@ func setup(theme_res: Theme) -> void:
 	anchor_bottom = 0.5
 	offset_left = -WIDTH * 0.5
 	offset_right = WIDTH * 0.5
-	offset_top = -230
-	offset_bottom = 230
+	offset_top = -200
+	offset_bottom = 200
 	grow_vertical = Control.GROW_DIRECTION_BOTH
 	add_theme_stylebox_override("panel", HudStyle.panel()) # the satchel leather every window shares (art bible section 9)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 12) # the leather's own rim pads the rest
+		margin.add_theme_constant_override("margin_" + side, 22 if side in ["left", "right"] else 18) # clear of the stitching
 	add_child(margin)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
@@ -184,8 +184,8 @@ func setup(theme_res: Theme) -> void:
 	title.text = "Controls"
 	HudStyle.title(title, 21)
 	box.add_child(title)
-	_keys_box = VBoxContainer.new()
-	_keys_box.add_theme_constant_override("separation", 3)
+	_keys_box = HBoxContainer.new()
+	_keys_box.add_theme_constant_override("separation", 36)
 	box.add_child(_keys_box)
 	var foot := HBoxContainer.new()
 	box.add_child(foot)
@@ -201,28 +201,61 @@ func setup(theme_res: Theme) -> void:
 	_fill()
 
 
-## Rebuilds the rows from the InputMap (called on every open, so rebinds show at once).
+## Rebuilds the rows from the InputMap (called on every open, so rebinds show at once), in two
+## columns: whole sections, balanced by rows (`columns_for`).
 func _fill() -> void:
 	for c in _keys_box.get_children():
 		_keys_box.remove_child(c)
 		c.queue_free()
+	var cols: Array = []
+	for i in 2:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 3)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_keys_box.add_child(col)
+		cols.append(col)
+	var where := columns_for(rows())
 	var last_section := ""
 	for r in rows():
+		var col: VBoxContainer = cols[int(where[r[0]])]
 		if r[0] != last_section:
 			last_section = r[0]
 			var head := Label.new()
 			head.text = last_section
 			head.add_theme_color_override("font_color", HudStyle.BRASS)
-			_keys_box.add_child(head)
+			if col.get_child_count() > 0:
+				var gap := Control.new()
+				gap.custom_minimum_size = Vector2(0, 8)
+				col.add_child(gap)
+			col.add_child(head)
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 4)
-		_keys_box.add_child(line)
+		col.add_child(line)
 		var what := Label.new()
 		what.text = r[1]
 		what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(what)
 		for k in r[2]:
 			line.add_child(_keycap(k))
+
+
+## Which column (0 or 1) each section goes in: in order, each to the shorter column so far, so
+## the two come out about the same height and a section is never split.
+static func columns_for(all_rows: Array) -> Dictionary:
+	var sizes := {}
+	var order: Array = []
+	for r in all_rows:
+		if not sizes.has(r[0]):
+			sizes[r[0]] = 0
+			order.append(r[0])
+		sizes[r[0]] += 1
+	var heights := [0, 0]
+	var out := {}
+	for sec in order:
+		var c := 0 if heights[0] <= heights[1] else 1
+		out[sec] = c
+		heights[c] += int(sizes[sec]) + 1
+	return out
 
 
 ## One key drawn as a small keycap: a dark rounded box with a lighter bottom edge.
