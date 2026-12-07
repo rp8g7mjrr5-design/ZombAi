@@ -21,6 +21,9 @@ func test_texts() -> void:
 	check_eq(PackWindow.total_text({}), "Empty")
 	check_eq(PackWindow.total_text({"stone": 1}), "1 item")
 	check_eq(PackWindow.total_text({"stone": 3, "ash_wood": 4}), "7 items")
+	check_eq(PackWindow.load_text({"stone": 10}), "Light load · 8 kg, you roll", "what your load does to your dodge")
+	check_eq(PackWindow.load_text({"stone": 40}), "Medium load · 32 kg, you dash")
+	check_eq(PackWindow.load_text({"stone": 80}), "Heavy load · 64 kg, you hop")
 	check(PackWindow.empty_text().ends_with("press E."), PackWindow.empty_text())
 	check(not PackWindow.empty_text().contains("/"), "no chat command in the empty text")
 	# Built from the recipe table and the stack cap, so new recipes (the ember lantern) and a
