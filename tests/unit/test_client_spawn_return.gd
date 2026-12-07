@@ -1,6 +1,6 @@
 extends TestCase
 ## Return to Spawn Meadow (Esc menu, gameplay's c2s_unstuck): the button's countdown and
-## answer handling, the settings menu showing it only in game, and the camera going with you.
+## answer handling, the Esc menu carrying it, and the camera going with you.
 
 
 
@@ -62,16 +62,11 @@ func test_reset_forgets_the_session() -> void:
 	check(r.enabled(1), "a new login starts ready")
 
 
-func test_settings_menu_shows_it_only_in_game() -> void:
-	var m := SettingsMenu.new()
-	m.setup(ClientSettings.new(), Theme.new())
-	check(not m.home_button.visible, "not on the login screen")
+func test_esc_menu_carries_the_trip_home() -> void:
+	var m := PauseMenu.new()
+	m.setup(Theme.new())
 	var asked := [0]
 	m.home_requested.connect(func(): asked[0] += 1)
-	m.home_button.pressed.emit()
-	check_eq(asked[0], 0, "no ask before login")
-	m.set_in_game(true)
-	check(m.home_button.visible, "shown once you play")
 	check_eq(m.home_button.text, "Return to Spawn Meadow")
 	m.home_button.pressed.emit()
 	m.home_button.pressed.emit()
@@ -81,9 +76,9 @@ func test_settings_menu_shows_it_only_in_game() -> void:
 	m.home.answered(true, 60.0, now)
 	m.refresh_home(now)
 	check(m.home_button.text.begins_with("Return to Spawn Meadow ("), m.home_button.text)
-	m.set_in_game(false)
-	check(not m.home_button.visible, "hidden again after logout")
-	check(m.home.enabled(now), "and the next login starts ready")
+	m.reset()
+	check(m.home.enabled(now), "the next login starts ready")
+	check(not m.home_button.disabled, "and the button shows it")
 	m.free()
 
 

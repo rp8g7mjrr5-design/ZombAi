@@ -1,15 +1,12 @@
 class_name SettingsMenu
 extends PanelContainer
-## The settings window (Esc in game, or the button on the login screen). It edits a
-## ClientSettings in place, emits `changed` on every tweak so the effect is visible at once,
-## and saves to disk when closed.
+## The settings window (Settings in the Esc menu, or the button on the login screen). It edits
+## a ClientSettings in place, emits `changed` on every tweak so the effect is visible at once,
+## and saves to disk when closed. The trip home and "Change appearance" live in the Esc menu
+## (PauseMenu) since 2026-12-06: this window is settings only.
 
 signal changed(settings: ClientSettings)
 signal closed
-## The in-game "Return to Spawn Meadow" button was pressed (and `home` let it through).
-signal home_requested
-## The in-game "Change appearance" button was pressed: open the character-creation window.
-signal look_requested
 
 var settings: ClientSettings
 var _sens: HSlider
@@ -24,10 +21,6 @@ var _draw_value: Label
 var _fov: HSlider
 var _fov_value: Label
 var _shoulder: OptionButton
-## "Return to Spawn Meadow": shown only while playing (`set_in_game`), drawn from `home`.
-var home := SpawnReturn.new()
-var home_button: Button
-var look_button: Button
 var in_game := false
 
 
@@ -109,23 +102,6 @@ func setup(p_settings: ClientSettings, theme_res: Theme) -> void:
 	_draw_value = grid.get_child(grid.get_child_count() - 1)
 	_draw.value_changed.connect(_on_draw)
 
-	home_button = Button.new()
-	home_button.text = SpawnReturn.LABEL
-	home_button.tooltip_text = SpawnReturn.TOOLTIP
-	home_button.visible = false
-	home_button.pressed.connect(_on_home)
-	box.add_child(home_button)
-
-	look_button = Button.new()
-	look_button.text = "Change appearance"
-	look_button.tooltip_text = "Your build, face, hair, beard and clothes. Everyone sees the change."
-	look_button.visible = false
-	look_button.pressed.connect(func():
-		if in_game:
-			close(true)
-			look_requested.emit())
-	box.add_child(look_button)
-
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 8)
@@ -142,34 +118,12 @@ func setup(p_settings: ClientSettings, theme_res: Theme) -> void:
 
 func open() -> void:
 	_sync_controls()
-	refresh_home(Time.get_ticks_msec())
 	visible = true
 
 
-## Show the "Return to Spawn Meadow" button only while logged in (not on the login screen).
+## Whether you are playing (the Esc menu opened this) or on the login screen.
 func set_in_game(on: bool) -> void:
 	in_game = on
-	home_button.visible = on
-	look_button.visible = on
-	offset_top = -250 if on else -210
-	offset_bottom = 250 if on else 210
-	if not on:
-		home.reset()
-	refresh_home(Time.get_ticks_msec())
-
-
-## Redraws the button's countdown; client.gd calls it every frame while the menu is open.
-func refresh_home(now_ms: int) -> void:
-	if home_button == null:
-		return
-	home_button.text = home.label(now_ms)
-	home_button.disabled = not home.enabled(now_ms)
-
-
-func _on_home() -> void:
-	if in_game and home.ask(Time.get_ticks_msec()):
-		refresh_home(Time.get_ticks_msec())
-		home_requested.emit()
 
 
 ## `quiet` skips the `closed` signal's chime when another sound already marks the moment
