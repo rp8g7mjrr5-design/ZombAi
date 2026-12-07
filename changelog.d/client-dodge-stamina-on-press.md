@@ -1,1 +1,0 @@
-- Rolling out of a grab now takes its stamina off the bar the instant you press Space, not a moment later, and a dodge out of a swing never makes the bar bounce.

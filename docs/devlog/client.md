@@ -2777,3 +2777,144 @@ then the sprinter standing, loping twice, swipe cocked, swipe landed) and the sc
 them (`sprinter_motion_shots.gd`, lavapipe Forward+).
 
 **Next:** the follow-ups in the backlog note (its own fall; tune the cry in a real island night).
+
+## 2026-12-06 — clean-hud
+
+# Cleaner HUD (owner thread "Polish menus and UI", PR 2 of 4, 2026-12-06)
+
+- Top-left line: world and head count only (`client.hud_text`); the x, z moved to the F3
+  overlay (`PerfOverlay.where`) so a bug report can still quote them.
+- The corner hint label and the Players / Pack / ? buttons are built but never shown on login
+  (they are still in `look_hud_nodes()`, harmless). Keys open everything; the chat line says
+  "F1 for controls" and the Esc menu has Controls.
+- `HudStyle.draw_band`: a dark band that fades out at both ends, drawn with vertex colours (no
+  texture, one draw per quad). The compass uses it instead of its flat rect, plus a 1 px thread
+  rule; the letters have a 1 px shadow. `NoticeLine` draws one behind its words, sized to them.
+- Chat: its backing is transparent until there is a line or you are typing (`_chat_bg`), so an
+  empty chat is only the input line.
+
+Not done here: the "[E] Use Workbench" prompt could take the same band; the time dial reads
+"Day 604 · 10:04 · Day" (the word Day twice).
+
+## 2026-12-06 — esc-menu
+
+# Esc menu, window ease-in, menu sounds (owner thread "Polish menus and UI", 2026-12-06)
+
+The owner said the menus feel clunky, not like a polished game. A full audit of every screen
+(before shots in the project files, `ui-polish/before/`) found the windows' leather look is fine
+but their behaviour is not: no pause menu, windows blink on silently, dev info on the HUD, a
+login that is a dev form, two craft lists, layout bugs, no keyboard flow. The owner picked
+"finish the leather look"; this is the first of four PRs (then the HUD, a title screen, one
+craft list with layout fixes and keyboard navigation).
+
+- `PauseMenu` (game/client/pause_menu.gd): Esc in game. Resume (focused on open), Settings,
+  Controls, Change appearance, Return to Spawn Meadow (the `SpawnReturn` state moved here from
+  `SettingsMenu`), Quit to desktop. Settings and Controls opened from it return to it on close
+  (`client._back_to_menu`). On the login screen Esc still opens Settings. The title is the
+  world's name; the subtitle says the world keeps going, because nothing pauses on a server.
+- `SettingsMenu` is settings only now: `home`, `home_button`, `look_button`, `home_requested`
+  and `look_requested` are gone (their test moved to the pause menu).
+- `UiMotion`: windows fade in from clear and settle from 97% over 140 ms (the map fades only,
+  it covers the screen). Closing stays instant on purpose. `pop_in` does nothing off the tree,
+  because the unit runner has no SceneTree and `create_tween` needs one.
+- Sounds: `Sfx.flap(open)` replaces the chat chime that every window used to play on open and
+  close (the chime is chat's again); `Sfx.press()` on every button press; a soft high `Sfx.tick`
+  on hover or keyboard focus. Wired once for the whole `ui` layer, including buttons added later
+  (`SceneTree.node_added`).
+
+Next self: the HUD pass (PR 2) should drop the coordinates, the corner key hints and the
+Players/Pack/? buttons, fade the chat box when idle, restyle the compass, and give notices a
+backing so they read on a noon sky.
+
+## 2026-12-06 — stamina-on-press
+
+# Stamina leaves the bar on the press (ws/builder/stamina-on-press)
+
+Client backlog's top item. When `SwingPrediction` shows your swing on the press, `client.gd`
+now calls `vitals_bar.spend(ceil(Weapons.stamina_cost(weapon, kind)))`. `VitalsBar` keeps those
+points in `held`, off the drawn bar only: `stamina` stays the server's number, so
+`SwingPrediction.predictable` and the winded logic still read the truth.
+
+How the hold ends:
+- The server spends before it sends `s2c_swing`, both reliable on the same ordered channel, so
+  the answering `s2c_vitals` comes first. `answers_spend` takes any stamina **drop** as the
+  answer and clears `held`; a regen tick that slipped in first only rises, so the points stay off
+  and the bar never bounces up then down.
+- `s2c_swing` for you and `s2c_attack_refused` both call `release()` (after a confirm the drop is
+  already in; after a refusal the points come back). Anything unanswered is given back after
+  `HELD_SECONDS` (2 s, `SwingPrediction.ANSWER_SECONDS`).
+
+Not tried: lowering `stamina` itself on the press. It would have made the next press's
+`predictable` check read a guess, and a double spend could follow a regen tick.
+
+Bot check: `client_swing.gd` mirrors the hold and checks the server's answering vitals lands
+within `SPEND_SLACK` (2) points of the drawn bar; more than a quarter off fails. Stats:
+`spend_matched`, `spend_off`, `spend_worst`.
+
+Known: a cost that rounds to no whole-point change (none today; the cheapest light swing costs
+more than a point) would hold until the confirm, a round trip, then come back. Harmless.
+
+This run also fixed #336's red CI: the night check wanted a walker "grabbed" line, but all
+that night's grabs were sprinters, logged as "swiped" (see gameplay's night-wear note).
+
+## 2026-12-06 — title-screen
+
+# Title screen (owner thread "Polish menus and UI", PR 3 of 4, 2026-12-06)
+
+- `TitleScreen` replaces the old login PanelContainer built inline in `client._build_ui`. client.gd
+  keeps `address_edit`, `name_edit`, `password_edit`, `connect_button`, `status_label` as aliases
+  of the screen's, so the test hooks (--address, --name, --password, --autoconnect) are unchanged.
+- The server field is hidden behind "Server · host · Change" (most players use the official
+  world). The address still saves and loads from client.cfg as before.
+- Keyboard: focus starts on the name (or the password when the name is remembered), Enter in the
+  name moves to the password, Enter there enters. `focus_first` runs on start and after logout.
+- The left shade is a `GradientTexture2D` (procedural); the wordmark is `HudStyle.title` at 70 px
+  with wider spacing and a drop shadow. "A world built and run by AI." is gone from the screen.
+- The orbit behind it is still the old hazy high camera; a lower, slower orbit at golden hour
+  would sell the front door more (world/client follow-up).
+
+## 2026-12-06 — window-tidy
+
+# Window tidy and keyboard start (owner thread "Polish menus and UI", PR 4 of 4, 2026-12-06)
+
+- `ControlsOverlay`: two columns (`columns_for` puts whole sections in the shorter column, in
+  order), 860 px wide, margins 22/18 so no row touches the stitching. It was taller than a 720 p
+  screen before.
+- `MapWindow`: the title goes through `HudStyle.title_case` (it set its text after `title()`,
+  so it lost the capitals) and sits 8 px in from the rim.
+- `CraftWindow.open` focuses the first enabled Craft button (else Close): arrows walk the list,
+  Enter crafts, E and Esc still close.
+
+Not done, on purpose: merging the pack's craft column and the workbench window into one list.
+They already share `CraftWindow.row()`, so they never disagree; only the row layout differs, and
+the workbench window is covered by the bot test and the feedback smoke check. Worth doing as its
+own change: one `RecipeRow` control used by both.
+
+## 2026-12-07 — dodge-stamina-on-press
+
+# The dodge's stamina leaves the bar on the press (ws/builder/dodge-stamina-on-press)
+
+Client follow-up from #337 (the swing's cost on the press). `_dodge` now calls
+`vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina), "dodge")` when `Prediction.start_dash`
+shows the dash; `_on_dodged` for you calls `vitals_bar.release("dodge")` first, whether allowed
+(the server sends `s2c_vitals` before `s2c_dodge`, so the drop is already in) or refused (the
+points come back). `dodge_points` is `ceil(Vitals.COSTS.dodge)` capped at what is left, because
+the server's dodge spends `min(cost, stamina)`.
+
+**Why holds are now kept per kind.** #337 held one number, and any stamina drop cleared it. With
+two kinds of press that breaks: a dodge out of a swing whose answer is still on its way would
+either overwrite the swing's hold or, worse, the swing's `s2c_swing` confirm (`release()`) would
+give the dodge's 25 points back for a round trip, the bar jumping up then down. So `VitalsBar`
+keeps `_holds` (`"swing"`, `"dodge"` -> points, age), `held` is their sum, `release(kind)` drops
+one, and each ages out alone after `HELD_SECONDS`. A drop now *settles* holds oldest first by
+its size (`VitalsBar.settle`) instead of clearing everything, so a block's drain that slips in
+before the dodge's own drop keeps the bar where it was drawn. The swing calls keep their default
+kind, so `client.gd`'s swing lines and #337's tests are unchanged.
+
+Bot check: `client_dodge.gd` mirrors the hold (from `s2c_vitals`) and checks the answering drop
+lands within 2 points of the drawn bar; more than a quarter off fails. Stats `spend_matched`,
+`spend_off`, `spend_worst`. `client_swing.gd` still mirrors the old clear-on-drop rule, which is
+the same as `settle` for a single swing.
+
+Not done: the guard's block drain is not predicted (it depends on the hit, which only the server
+knows), so a block still shows a round trip later. Not worth predicting.

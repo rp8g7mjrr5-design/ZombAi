@@ -1,1 +1,0 @@
-- **A proper front door.** The game now opens on a title screen: the ZombAi name over the world, a clean sign-in with one big "Enter the world" button, Settings and Quit, and the full patch notes on their own card so nothing is cut off. Press Enter in your name to move to the password, and Enter again to go in.

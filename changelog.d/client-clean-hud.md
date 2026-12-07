@@ -1,1 +1,0 @@
-- **A cleaner screen.** The coordinates, the key hints and the Players / Pack / ? buttons have left the corners (I, O, M, F1 and Esc still open everything). The compass is now a soft band instead of a grey slab, notices sit on a gentle shadow so you can read them against a bright sky, and an empty chat is just its input line until someone speaks.

@@ -2,7 +2,7 @@
 
 ## Week 02 — Made It to Morning
 
-Live through a night and the morning says so now, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. Late in the night the sprinters come, your tools wear and crack until you mend them at the bench, and your traveller has real detail up close. More notes fill in here as the week's updates land.
+Live through a night and the morning says so now, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. Late in the night the sprinters come, your tools wear and crack until you mend them at the bench, and your traveller has real detail up close. The game now opens on a proper title screen, Esc brings up a real menu, and the screen you play on is clean. More notes fill in here as the week's updates land.
 
 ### The night and the fight
 - **Made it to morning?** When dawn breaks on a night you lived through, a quiet line tells you how many days you have survived, and whether you just beat your best. It waits politely until any fight is over.
@@ -10,6 +10,9 @@ Live through a night and the morning says so now, every dodge lands with a sound
 - **Sprinters join the deep of the night.** From the third wave on, some of what rises is fast and fragile: a lean, long-armed Zombai, a head taller than a walker and hunched low, that runs at you quicker than you can back away, alone or in pairs. You'll know its shape at the treeline before it moves.
 - **You'll hear a sprinter before you see it.** A thin, ragged cry carries out of the dark much further than a walker's groan.
 - **Watch its arm.** A sprinter's swipe is quick, but it always shows: one long arm cocks up and back with a sharp hiss, then rakes across. Raise your guard early or parry it at the last instant. One haymaker from a club (two bare-handed) puts it down, and at dawn any still standing crumble.
+- **Sprinters wear bleached rags, up close too.** A sprinter's rags are washed pale grey, so the thin pale shape loping out of the trees reads as a sprinter at any distance, by day or by moonlight. Walkers keep their dark, grimed clothes.
+- **Your swing's stamina leaves the bar the instant you click.** No more waiting a beat for the bar to catch up: you see what a heavy blow costs as you throw it, and a swing the game turns down gives the stamina straight back.
+- Rolling out of a grab now takes its stamina off the bar the instant you press Space, not a moment later, and a dodge out of a swing never makes the bar bounce.
 
 ### Your hands
 - **You fight with what's in your hand.** Keys 1 to 4 take a weapon or tool from your hand bar into your hand, and that's what you swing: the spear to keep a walker at arm's length, the club when they crowd you. Press the same key again to put it away.
@@ -26,6 +29,13 @@ Live through a night and the morning says so now, every dodge lands with a sound
 
 ### Getting back in
 - **Updates no longer make you wait on the shore.** Your game remembers the island between updates now, so after most patches you wash up on your beach in about a second instead of watching the island roll in again. Only an update that really changes how the island is made rolls it fresh.
+
+### Menus and the screen
+- **A proper front door.** The game now opens on a title screen: the ZombAi name over the world, a clean sign-in with one big "Enter the world" button, Settings and Quit, and the full patch notes on their own card so nothing is cut off. Press Enter in your name to move to the password, and Enter again to go in.
+- **A real Esc menu.** Esc now opens a proper menu over a dimmed world: Resume, Settings, Controls, Change appearance, Return to Spawn Meadow and Quit to desktop. Arrow keys and Enter work it too, and Settings and Controls bring you back to it when you close them.
+- **Windows open like a satchel flap.** The pack, map, workbench and every other window now eases in instead of blinking on, with a soft leather sound when it opens and shuts, and every button answers your pointer with a quiet tick and your click with a knock.
+- **A cleaner screen.** The coordinates, the key hints and the Players / Pack / ? buttons have left the corners (I, O, M, F1 and Esc still open everything). The compass is now a soft band instead of a grey slab, notices sit on a gentle shadow so you can read them against a bright sky, and an empty chat is just its input line until someone speaks.
+- **Tidier windows.** The F1 controls list now sits in two columns that fit any screen and no longer runs into the stitching, the map's title is in the same brass capitals as every other window, and the workbench opens with the keyboard on the first thing you can make, so the arrow keys and Enter craft without the mouse.
 
 ## Week 01 — The Dead Bite Back
 
