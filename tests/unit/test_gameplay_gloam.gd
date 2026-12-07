@@ -390,3 +390,175 @@ func test_haymakers_alone_take_a_grab() -> void:
 	check(Gloam.get_by_id(g, int(w.id)).is_empty(), "it still goes down to fists")
 	check(grabs >= 1, "but not before it gets a grab in: %d" % grabs)
 	check(grabs * Gloam.grab_damage("walker") < Vitals.MAX_HP * 0.6, "and it doesn't take more than half your health: %d grabs" % grabs)
+
+
+## --- The clumsy dead (owner, 2026-12-07: weave, stumble, trip, trip over each other) ---
+
+## Chases a player standing `dist` east of `at` until it raises its arms; returns the walker's
+## largest sideways step off the straight line and the seconds it took.
+func _chase_line(bound: int, dist: float) -> Array:
+	var at := _field()
+	var g := Gloam.new_state()
+	g.clumsy = false
+	var w := Gloam.rise(g, at, 0.0, bound)
+	var prey := at + Vector3(dist, 0, 0)
+	var off := 0.0
+	var t := 0.0
+	while t < 20.0 and str(w.state) != "grab":
+		t += DT
+		Gloam.step(g, [_p(7, prey)], [], t, DT, true)
+		off = maxf(off, absf(float(w.pos.z) - at.z))
+	return [off, t, str(w.state)]
+
+
+func test_walkers_weave_but_still_close_on_you() -> void:
+	var r := _chase_line(-1, 12.0)
+	check(float(r[0]) > 0.3, "a hunting walker weaves off the straight line: %.2f m" % r[0])
+	check_eq(str(r[2]), "grab", "and still gets to you")
+	check(float(r[1]) < 12.0 / (Gloam.NIGHT_SPEED * 0.8), "without losing much time: %.1f s" % r[1])
+	var straight := _chase_line(7, 12.0)
+	check(float(straight[0]) < 0.05, "a bound test walker walks straight: %.3f m" % straight[0])
+	var at := _field()
+	var w := Gloam.rise(Gloam.new_state(), at, 0.0)
+	check_near(Gloam.weave(w, 3.3, Gloam.blow_start("walker")), 0.0, 0.0001, "no weave by the time its arms come up")
+	var sprinter := Gloam.rise(Gloam.new_state(), at, 0.0, -1, "sprinter")
+	var most := 0.0
+	for i in 200:
+		most = maxf(most, absf(Gloam.weave(sprinter, i * 0.05, 20.0)))
+	check(most <= Gloam.WEAVE_SPRINTER + 0.001 and Gloam.WEAVE_SPRINTER < Gloam.WEAVE_ANGLE, "a sprinter weaves less")
+
+
+func test_a_trip_goes_over_slides_lies_and_gets_up() -> void:
+	var at := _field()
+	var g := Gloam.new_state()
+	g.clumsy = false
+	var w := Gloam.rise(g, at, 0.0)
+	var prey := at + Vector3(12.0, 0, 0)
+	_run(g, [_p(1, prey)], [], 0.0, 0.5, true)
+	check_eq(str(w.state), "hunt")
+	var from: Vector3 = w.pos
+	check(Gloam.trip(g, int(w.id), 0.5), "it trips")
+	check_eq(str(w.state), "trip")
+	check_near(Gloam.windup_left(w, 0.5), Gloam.TRIP_SECONDS, 0.001, "the wire carries its seconds down")
+	var all := _run(g, [_p(1, prey)], [], 0.5, Gloam.TRIP_FALL + Gloam.TRIP_LIE, true)
+	check(all.grabs.is_empty(), "no grab from the ground")
+	check_eq(str(w.state), "trip", "still down")
+	check_near(_flat(w.pos, from), Gloam.TRIP_SLIDE, 0.1, "it pitched forward about TRIP_SLIDE")
+	var lying: Vector3 = w.pos
+	_run(g, [_p(1, prey)], [], 0.5 + Gloam.TRIP_FALL + Gloam.TRIP_LIE, Gloam.TRIP_GETUP - 0.1, true)
+	check_near(_flat(w.pos, lying), 0.0, 0.01, "it gets up where it fell")
+	_run(g, [_p(1, prey)], [], 0.5 + Gloam.TRIP_SECONDS - 0.1, 0.2, true)
+	check_eq(str(w.state), "hunt", "and comes on again")
+	check(not Gloam.trip(g, int(w.id), 0.5 + Gloam.TRIP_SECONDS + 0.2), "steady for a moment after")
+	check(Gloam.trip(g, int(w.id), 0.5 + Gloam.TRIP_SECONDS + Gloam.CLUMSY_REST + 0.2), "then clumsy again")
+
+
+func test_never_trips_mid_grab_and_noise_leaves_a_fallen_one_be() -> void:
+	var at := _field()
+	var g := Gloam.new_state()
+	g.clumsy = false
+	var w := Gloam.rise(g, at, 0.0)
+	var prey := at + Vector3(1.0, 0, 0)
+	Gloam.step(g, [_p(7, prey)], [], 0.0, DT, false)
+	Gloam.step(g, [_p(7, prey)], [], DT, DT, false)
+	check_eq(str(w.state), "grab")
+	check(not Gloam.trip(g, int(w.id), 0.2), "a raised grab never trips: the telegraph always plays")
+	var g2 := Gloam.new_state()
+	var w2 := Gloam.rise(g2, at, 0.0)
+	check(Gloam.trip(g2, int(w2.id), 0.0), "a wanderer can trip")
+	check(Gloam.noise(g2, at, 0.1).is_empty(), "a noise doesn't pull it off the ground")
+	check_eq(str(w2.state), "trip")
+
+
+func test_a_heavy_blow_on_a_stumble_knocks_it_over() -> void:
+	var at := _field()
+	var g := Gloam.new_state()
+	g.clumsy = false
+	var w := Gloam.rise(g, at, 0.0)
+	w.state = "hunt"
+	check(Gloam.stumble(g, w, 1.0, false), "it stumbles")
+	Gloam.strike(g, int(w.id), 7, at + Vector3(1, 0, 0), 1.1, 5.0, false)
+	check_eq(str(w.state), "stumble", "a light blow doesn't change it")
+	Gloam.strike(g, int(w.id), 7, at + Vector3(1, 0, 0), 1.2, 9.0, true)
+	check_eq(str(w.state), "trip", "a heavy blow on a stumble puts it over")
+	Gloam.strike(g, int(w.id), 7, at + Vector3(1, 0, 0), 1.6, 9.0, true)
+	check_eq(str(w.state), "trip", "and on the ground it stays down, not staggered")
+	check(float(w.hp) < Gloam.max_hp("walker") - 20.0, "every blow still counts")
+
+
+func test_crowds_shoulder_apart_and_tangle() -> void:
+	var at := _field()
+	var g := Gloam.new_state()
+	g.clumsy = false
+	var a := Gloam.rise(g, at, 0.0)
+	var b := Gloam.rise(g, at + Vector3(0.1, 0, 0), 0.0)
+	_run(g, [], [], 0.0, 0.1, false)
+	check(_flat(a.pos, b.pos) >= Gloam.SEPARATE - 0.01, "two on one spot shoulder apart: %.2f m" % _flat(a.pos, b.pos))
+	# A pack chasing one player in a tight file: feet tangle, some go over.
+	var trips := 0
+	var stumbles := 0
+	for k in 6:
+		var g2 := Gloam.new_state(k)
+		var prey := at + Vector3(40.0, 0, 0)
+		for i in 6:
+			var w := Gloam.rise(g2, at + Vector3(-0.6 * i, 0, 0.15 * (i % 2)), 0.0)
+			w.state = "hunt"
+			w.prey = 1
+		var t := 0.0
+		while t < 6.0:
+			t += DT
+			prey = at + Vector3(40.0 + t * Gloam.NIGHT_SPEED, 0, 0) # always just out of sight-loss
+			Gloam.step(g2, [_p(1, prey)], [], t, DT, true)
+		trips += int(g2.trips)
+		stumbles += int(g2.stumbles)
+	check(trips + stumbles >= 6, "a packed chase tangles: %d stumbles, %d trips" % [stumbles, trips])
+	check(trips >= 1, "and some go right over: %d" % trips)
+
+
+func test_walking_over_the_fallen_trips_them() -> void:
+	var at := _field()
+	var over := 0
+	var runs := 20
+	for k in runs:
+		var g := Gloam.new_state(k)
+		var w := Gloam.rise(g, at, 0.0)
+		var prey := at + Vector3(10.0, 0, 0)
+		g.bodies = [{"pos": at + Vector3(1.0, 0, 0), "at": 0.0}] # a body just put down, on its path
+		var t := 0.0
+		while t < 1.5:
+			t += DT
+			Gloam.step(g, [_p(1, prey)], [], t, DT, true)
+		if int(g.trips) + int(g.stumbles) > 0:
+			over += 1
+	check(over >= runs / 2, "most walkers walking over a fresh body go over it: %d of %d" % [over, runs])
+	# A body that has sunk away trips nobody.
+	var g3 := Gloam.new_state()
+	g3.bodies = [{"pos": at, "at": -100.0}]
+	Gloam.step(g3, [], [], 0.0, DT, false)
+	check((g3.bodies as Array).is_empty(), "old bodies are forgotten")
+	# A walker put down leaves a body behind.
+	var g4 := Gloam.new_state()
+	var dead := Gloam.rise(g4, at, 0.0)
+	Gloam.strike(g4, int(dead.id), 7, at, 1.0, 999.0, false)
+	check_eq((g4.bodies as Array).size(), 1, "a put-down walker leaves a body to trip on")
+
+
+func test_the_trip_rides_the_wire() -> void:
+	var at := _field()
+	var g := Gloam.new_state()
+	var w := Gloam.rise(g, at, 0.0)
+	Gloam.trip(g, int(w.id), 1.0)
+	var back := Gloam.from_wire(Gloam.to_wire_near(g, at, 10.0, 2.0))
+	check_eq(str(back[0].state), "trip")
+	check_near(float(back[0].windup_left), Gloam.TRIP_SECONDS - 1.0, 0.001, "with its seconds left")
+
+
+func test_gloam_trip_command() -> void:
+	var at := _field()
+	var srv := _server({1: at})
+	check(srv.gloam_command(1, "").begins_with("A Zombai rises"), "/gloam raises one")
+	var reply: String = srv.gloam_command(1, "trip")
+	check(reply.ends_with("trips."), reply)
+	check_eq(str(Gloam.get_by_id(srv.gloam, int(srv.sessions[1].gloam_summoned)).state), "trip")
+	check(srv.gloam_command(1, "trip").contains("can't trip now"), "not twice while down")
+	srv.free()

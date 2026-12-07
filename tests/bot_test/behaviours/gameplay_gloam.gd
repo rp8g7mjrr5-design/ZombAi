@@ -33,6 +33,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## always leaves a scrap of cloth (Gloam.drops_cloth): s2c_gather_result("cloth", 1) comes
 ## within CLOTH_WITHIN of the put-down and the next s2c_inventory holds one more cloth. A pack
 ## with no room for it is counted, not failed.
+## The clumsy dead (2026-12-07): as soon as our walker shows on the wire, the bot types
+## "/gloam trip". If the answer is "Zombai N trips." s2c_gloam must show it "trip" with its
+## seconds left (no more than Gloam.TRIP_SECONDS), then on its feet again, and only then the
+## grab; GRAB_WITHIN allows for the trip. "can't trip now" (it was already reaching for us) is
+## counted, not failed.
 ## A login too short to finish is counted, not failed.
 
 const MY_SUFFIX := "_3"
@@ -40,7 +45,7 @@ const LONG_RUN := 120.0
 const LOGIN_SETTLE := 8.0
 const QUIET_BEFORE := 35.0 ## no fight this close to the end of the run
 const ANSWER_TIMEOUT := 4.0
-const GRAB_WITHIN := 12.0 ## 7 m at 1.8 m/s by day, plus the windup, plus slack
+const GRAB_WITHIN := 12.0 + Gloam.TRIP_SECONDS ## 7 m at 1.8 m/s by day, plus the windup, plus the trip, plus slack
 const SWINGS_PER_CHECK := 4
 const MAX_SWINGS := 10
 const SWING_TIMEOUT := 3.0
@@ -98,6 +103,12 @@ var parries := 0 ## s2c_block "parry" naming us, with no health lost
 var parry_misses := 0 ## a try whose grab came through as a block or a full grab
 var parry_stagger_seen := false
 var _inv := {} ## the last s2c_inventory
+var _trip_sent := false
+var trip_said := false ## "Zombai N trips."
+var trip_refused := 0 ## "can't trip now"
+var trip_wire := false ## s2c_gloam showed it "trip" with time left
+var trip_up := false ## ... and later back on its feet
+var trip_grabbed_down := false
 var _cloth_before := -1 ## cloth in the pack when our walker went down; -1 = not watching
 var cloth_toasts := 0
 var cloth_in_pack := false
@@ -256,6 +267,12 @@ func _send(line: String) -> void:
 
 
 func _on_system(text: String) -> void:
+	if _walker >= 0 and text == "Zombai %d trips." % _walker:
+		trip_said = true
+		return
+	if _walker >= 0 and text.begins_with("Zombai %d can't trip now" % _walker):
+		trip_refused += 1
+		return
 	if _sent_at < 0.0 or _sent_at > bot.elapsed:
 		return
 	if _step == Step.SUMMON:
@@ -289,6 +306,9 @@ func _on_system(text: String) -> void:
 
 func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
 	if _step == Step.GRAB and _hp >= 0 and hp < _hp:
+		if trip_wire and not trip_up:
+			trip_grabbed_down = true
+			fail("walker %d grabbed us while it lay tripped" % _walker)
 		var drop := _hp - hp
 		if absf(float(drop) - Gloam.grab_damage("walker")) > 1.0:
 			fail("a grab took %d health, not %d" % [drop, roundi(Gloam.grab_damage("walker"))])
@@ -396,6 +416,15 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if int(w.id) != _walker:
 			continue
 		wire_seen += 1
+		if _step == Step.GRAB and not _trip_sent:
+			_trip_sent = true
+			bot.send_command("/gloam trip")
+		if str(w.state) == "trip":
+			if float(w.windup_left) <= 0.0 or float(w.windup_left) > Gloam.TRIP_SECONDS + 0.01:
+				fail("walker %d's trip came with %.2f s left" % [_walker, float(w.windup_left)])
+			trip_wire = true
+		elif trip_wire and not trip_up:
+			trip_up = true
 		if _down_at >= 0.0 and bot.elapsed - _down_at > 1.0:
 			fail("walker %d is still in s2c_gloam after it went down" % _walker)
 			_down_at = -1.0
@@ -457,6 +486,14 @@ func _on_inventory(items: Dictionary) -> void:
 
 
 func on_finish() -> void:
+	if trip_said and not trip_wire and grabs > 0:
+		fail("walker %d tripped but s2c_gloam never showed it down" % _walker)
+	if trip_wire and not trip_up and grabs > 0:
+		fail("walker %d never got up from its trip" % _walker)
+	stat("trip_said", trip_said)
+	stat("trip_refused", trip_refused)
+	stat("trip_wire", trip_wire)
+	stat("trip_up", trip_up)
 	stat("cloth_toasts", cloth_toasts)
 	stat("cloth_in_pack", cloth_in_pack)
 	stat("cloth_no_room", cloth_no_room)

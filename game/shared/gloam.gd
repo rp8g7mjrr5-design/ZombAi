@@ -59,6 +59,26 @@ class_name Gloam
 ##   its swipe (poise 0). It is the night's: at dawn every sprinter not bound to a test
 ##   crumbles where it stands.
 ##
+## - **Clumsy dead** (owner, 2026-12-07: "zombies shouldn't walk in a straight line and they
+##   should trip and fall and trip over each other"). A walker on the move never beelines: its
+##   heading weaves either side of the line to its target (WEAVE_ANGLE, two slow sines of its
+##   own, so no two weave alike), fading out within WEAVE_NEAR so the last steps still close
+##   on you and the grab's telegraph is where you expect it. A sprinter weaves less
+##   (WEAVE_SPRINTER): it wants you. Now and then (about every STUMBLE_EVERY seconds of
+##   chasing) it stumbles: a lurch that slows it for STUMBLE_SECONDS; TRIP_SHARE of those are
+##   a full trip instead, face down for TRIP_SECONDS (TRIP_FALL to go over, sliding on,
+##   TRIP_LIE on the ground, TRIP_GETUP to get back up). In a crowd they shoulder each other
+##   apart (SEPARATE) and one that walks into another stumbles or trips (TANGLE_EVERY); one
+##   that walks over a downed walker, or a body put down in the last BODY_SECONDS, goes over
+##   much more often (BODY_EVERY): a pile-up. A trip is an opening for you: it can't grab from
+##   the ground, and a heavy blow on a stumbling walker knocks it over. After either it is
+##   steady for CLUMSY_REST, so nothing trips twice in a row. Nothing here can surprise you
+##   into harm: it never trips mid-grab, and getting up always ends in the plain hunt. A bound
+##   test walker (/gloam) walks straight and only trips when told ("/gloam trip"), so the bot
+##   test stays exact. The rolls use their own generator (`trip_rng`), so rises are unchanged.
+##   On the wire a stumble and a trip are two more STATES (the windup_left value carries their
+##   seconds left); a client that doesn't know them draws a walker standing still.
+##
 ## Players call them the Zombai (owner's name, `docs/vision.md`); the code kept "Gloam".
 ## On by default since the client draws them (2026-11-25); `--gloam=0` / AIMMO_GLOAM=0 turns
 ## rising off, and the hidden /gloam dev command raises one walker bound to its caller for the
@@ -158,11 +178,37 @@ const SPRINTER_PAIR := 0.5 ## chance a second rises beside the first
 const SPRINTER_NEAR := 2 ## never more sprinters than this about one player
 const SPRINTER_PAIR_GAP := 2.5 ## metres between a pair as they rise
 
+## Clumsy dead (see the header).
+const WEAVE_ANGLE := 0.5 ## rad a walker's heading swings either side of its target
+const WEAVE_SPRINTER := 0.18 ## ... a sprinter's
+const WEAVE_NEAR := 4.0 ## metres from its target where the weave starts fading (gone at blow_start)
+const WEAVE_PERIOD := Vector2(2.4, 4.2) ## seconds per weave, picked per walker
+const STUMBLE_EVERY := 16.0 ## mean seconds of chasing between stumbles (hunt, drawn)
+const STUMBLE_SECONDS := 0.8
+const STUMBLE_SLOW := 0.35 ## of its speed while it lurches
+const TRIP_SHARE := 0.3 ## of random stumbles that are a full trip
+const TRIP_FALL := 0.75 ## seconds to go over ...
+const TRIP_LIE := 1.0 ## ... on the ground ...
+const TRIP_GETUP := 1.4 ## ... and back up
+const TRIP_SECONDS := TRIP_FALL + TRIP_LIE + TRIP_GETUP
+const TRIP_SLIDE := 0.9 ## metres it pitches forward going over (a sprinter twice that)
+const CLUMSY_REST := 3.0 ## seconds steady after a stumble or a trip
+const SEPARATE := 0.85 ## centre to centre: closer than this, two walkers shoulder apart
+const TANGLE := 0.7 ## walking into another this close (ahead of it) tangles its feet ...
+const TANGLE_EVERY := 1.5 ## ... about once in this many seconds of contact
+const TANGLE_TRIP := 0.45 ## of tangles that are a trip
+const BODY_REACH := 0.8 ## walking within this of a downed walker or a body ...
+const BODY_EVERY := 0.35 ## ... goes over about once in this many seconds there
+const BODY_TRIP := 0.7 ## of those, a trip (else a stumble)
+const BODY_SECONDS := 6.0 ## a body put down lies this long (ZombaiView.LIE_SECONDS)
+
 const CLOTH_ITEM := "cloth"
 const CLOTH_CHANCE := 0.4
 const CLOTH_PITY := 3
 
-const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary"]
+const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary", "stumble", "trip"]
+## States that are already busy: noise doesn't draw them, a blow doesn't redirect them.
+const BUSY := ["hunt", "grab", "recover", "stagger", "stumble", "trip"]
 
 
 ## A fresh, empty Gloam: {walkers: Array, next_id, rng, rise_at: {player_key: seconds},
@@ -172,7 +218,10 @@ const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary"
 static func new_state(seed_extra: int = 0) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(WorldGen.config().seed) + 409 + seed_extra
-	return {"walkers": [], "next_id": 0, "rng": rng, "rise_at": {}, "guard_at": {}, "downs": 0, "wave_round": 0}
+	var trips := RandomNumberGenerator.new()
+	trips.seed = int(WorldGen.config().seed) + 977 + seed_extra
+	return {"walkers": [], "next_id": 0, "rng": rng, "rise_at": {}, "guard_at": {}, "downs": 0, "wave_round": 0,
+		"trip_rng": trips, "clumsy": true, "bodies": [], "trips": 0, "stumbles": 0}
 
 
 ## --- Night rounds ---
@@ -349,7 +398,7 @@ static func rise(state: Dictionary, pos: Vector3, now: float, bound: int = -1, k
 static func noise(state: Dictionary, pos: Vector3, now: float, radius: float = NOISE_RADIUS) -> Array:
 	var drawn: Array = []
 	for w in state.walkers:
-		if str(w.state) in ["hunt", "grab", "recover", "stagger"]:
+		if str(w.state) in BUSY:
 			continue
 		if _flat(w.pos).distance_to(_flat(pos)) <= radius:
 			w.state = "drawn"
@@ -372,8 +421,9 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 			continue
 		keep.append(w)
 		_think(w, players, now, night, out)
-		_move(w, fires, dt, night)
+		_move(w, fires, dt, night, now)
 	state.walkers = keep
+	_crowd(state, now, dt)
 	return out
 
 
@@ -413,10 +463,12 @@ static func _candidates(w: Dictionary, players: Array) -> Array:
 static func _think(w: Dictionary, players: Array, now: float, night: bool, out: Dictionary) -> void:
 	var cands := _candidates(w, players)
 	match str(w.state):
-		"stagger", "recover":
+		"stagger", "recover", "stumble", "trip":
 			if now < float(w.until):
 				return
-			w.state = "hunt" if int(w.prey) >= 0 else "wander"
+			if str(w.state) in ["stumble", "trip"]:
+				w.steady_until = now + CLUMSY_REST
+			w.state = "hunt" if int(w.prey) >= 0 else ("drawn" if bool(w.get("was_drawn", false)) else "wander")
 		"grab":
 			var prey := _player(cands, int(w.prey))
 			if now < float(w.grab_at):
@@ -481,9 +533,12 @@ static func _nearest(pos: Vector3, players: Array, radius: float) -> Dictionary:
 	return best
 
 
-static func _move(w: Dictionary, fires: Array, dt: float, night: bool) -> void:
+static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: float = 0.0) -> void:
 	var st := str(w.state)
 	if st in ["grab", "recover", "stagger"]:
+		return
+	if st in ["stumble", "trip"]:
+		_lurch(w, dt, night, now)
 		return
 	var v := 0.0
 	match st:
@@ -496,6 +551,8 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool) -> void:
 	if to.length() <= stop:
 		v = 0.0
 	var dir := to.normalized() if to.length() > 0.01 else Vector2.ZERO
+	if st in ["hunt", "drawn"] and dir != Vector2.ZERO:
+		dir = dir.rotated(-weave(w, now, to.length())) # (yaw = atan2(x, y): +yaw turns the other way round)
 	# Ember keeps them wary: inside a fire's ring, walk straight out of it; heading into one,
 	# stop at its edge.
 	for f in fires:
@@ -518,13 +575,155 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool) -> void:
 			w.yaw = atan2(dir.x, dir.y)
 		return
 	var stride := minf(v * dt, to.length()) if st != "wary" else v * dt
-	var x: float = w.pos.x + dir.x * stride
-	var z: float = w.pos.z + dir.y * stride
-	var lim := WorldGen.half_size() - 1.0
-	x = clampf(x, -lim, lim)
-	z = clampf(z, -lim, lim)
-	w.pos = Vector3(x, Terrain.height(x, z), z)
+	_place(w, _flat(w.pos) + dir * stride)
 	w.yaw = atan2(dir.x, dir.y)
+
+
+## Moves walker `w` to the flat point `at`, inside the world, on the ground.
+static func _place(w: Dictionary, at: Vector2) -> void:
+	var lim := WorldGen.half_size() - 1.0
+	var x := clampf(at.x, -lim, lim)
+	var z := clampf(at.y, -lim, lim)
+	w.pos = Vector3(x, Terrain.height(x, z), z)
+
+
+## --- Clumsy dead ---
+
+## The angle (rad) walker `w`'s heading is turned off the line to its target at `now`, `dist`
+## metres away: two slow sines of its own, full out past WEAVE_NEAR and nothing by the time it
+## is close enough to raise its arms. A bound test walker walks straight.
+static func weave(w: Dictionary, now: float, dist: float) -> float:
+	if int(w.get("bound", -1)) >= 0:
+		return 0.0
+	var id := int(w.id)
+	var amp := WEAVE_SPRINTER if str(w.kind) == "sprinter" else WEAVE_ANGLE
+	var fade := smoothstep(blow_start(str(w.kind)), WEAVE_NEAR, dist)
+	var period := lerpf(WEAVE_PERIOD.x, WEAVE_PERIOD.y, fposmod(float(id) * 0.6180339, 1.0))
+	var ph := float(id) * 2.399963
+	var s := 0.7 * sin(TAU * now / period + ph) + 0.3 * sin(TAU * now / (period * 0.43) + ph * 1.7)
+	return amp * fade * s
+
+
+## Walker `w` stumbles (`trip` false: a lurch, slowed, still on its feet) or trips (goes over
+## face down and gets back up) at `now`. Only from walking; never mid-grab, never while it is
+## steady after the last one. Returns whether it did.
+static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) -> bool:
+	var st := str(w.state)
+	if not st in ["hunt", "drawn", "wander", "stumble"] or (st == "stumble" and not trip):
+		return false
+	if st != "stumble" and now < float(w.get("steady_until", -INF)):
+		return false
+	if st != "stumble":
+		w.was_drawn = st == "drawn" # what it goes back to when it is up (hunting wins if it has prey)
+	w.state = "trip" if trip else "stumble"
+	w.tripped_at = now
+	w.until = now + (TRIP_SECONDS if trip else STUMBLE_SECONDS)
+	if trip:
+		state.trips = int(state.get("trips", 0)) + 1
+	else:
+		state.stumbles = int(state.get("stumbles", 0)) + 1
+	return true
+
+
+## The hidden "/gloam trip": walker `id` trips now if it is on its feet and walking. Returns
+## whether it did.
+static func trip(state: Dictionary, id: int, now: float) -> bool:
+	var w := get_by_id(state, id)
+	return not w.is_empty() and stumble(state, w, now, true)
+
+
+## A stumbling walker lurches on slowly along its heading; a tripping one pitches forward as it
+## goes over (TRIP_SLIDE through TRIP_FALL, easing out) and then lies where it fell.
+static func _lurch(w: Dictionary, dt: float, night: bool, now: float) -> void:
+	var fwd := Vector2(sin(float(w.yaw)), cos(float(w.yaw)))
+	var t := now - float(w.get("tripped_at", now))
+	var step := 0.0
+	if str(w.state) == "stumble":
+		step = speed_of(w, night) * STUMBLE_SLOW * dt
+	elif t < TRIP_FALL:
+		var slide := TRIP_SLIDE * (2.0 if str(w.kind) == "sprinter" else 1.0)
+		step = slide * 2.0 * (1.0 - t / TRIP_FALL) / TRIP_FALL * dt # d/dt of slide * (1 - (1 - t/F)^2)
+	if step > 0.0:
+		_place(w, _flat(w.pos) + fwd * step)
+
+
+## Whether walker `w` is down on the ground (a trip, past going over and before it is up).
+static func is_down(w: Dictionary, now: float) -> bool:
+	if str(w.state) != "trip":
+		return false
+	var t := now - float(w.get("tripped_at", now))
+	return t >= TRIP_FALL * 0.6 and t < TRIP_FALL + TRIP_LIE + TRIP_GETUP * 0.5
+
+
+## The crowd, once a tick after everyone moved: walkers closer than SEPARATE shoulder apart (a
+## walker busy with a grab or on the ground holds its spot and the other gives way); then the
+## rolls: a random stumble while chasing, a tangle walking into another, a fall over a downed
+## walker or a fresh body. Rolls only when state.clumsy (tests turn it off for exact motion).
+static func _crowd(state: Dictionary, now: float, dt: float) -> void:
+	var walkers: Array = state.walkers
+	var n := walkers.size()
+	for i in n:
+		for j in range(i + 1, n):
+			var a: Dictionary = walkers[i]
+			var b: Dictionary = walkers[j]
+			var d := _flat(b.pos) - _flat(a.pos)
+			var gap := d.length()
+			if gap >= SEPARATE:
+				continue
+			var push := (d / gap if gap > 0.001 else Vector2(1, 0).rotated(float(i + j))) * (SEPARATE - gap)
+			var a_holds := str(a.state) in ["grab", "recover", "trip"]
+			var b_holds := str(b.state) in ["grab", "recover", "trip"]
+			if a_holds and b_holds:
+				continue
+			var share := 0.0 if a_holds else (1.0 if b_holds else 0.5)
+			_place(a, _flat(a.pos) - push * share)
+			_place(b, _flat(b.pos) + push * (1.0 - share))
+	var bodies: Array = (state.get("bodies", []) as Array).filter(func(b): return now - float(b.at) < BODY_SECONDS)
+	state.bodies = bodies
+	if not bool(state.get("clumsy", true)):
+		return
+	if not state.has("trip_rng"):
+		var r := RandomNumberGenerator.new()
+		r.seed = 977
+		state.trip_rng = r
+	var rng: RandomNumberGenerator = state.trip_rng
+	for w in walkers:
+		var st := str(w.state)
+		if int(w.bound) >= 0 or not st in ["hunt", "drawn", "wander"] or now < float(w.get("steady_until", -INF)):
+			continue
+		var fwd := Vector2(sin(float(w.yaw)), cos(float(w.yaw)))
+		var here := _flat(w.pos)
+		# Over the fallen: a walker on the ground, or a fresh body.
+		var over := false
+		for o in walkers:
+			if int(o.id) != int(w.id) and is_down(o, now) and here.distance_to(_flat(o.pos)) <= BODY_REACH:
+				over = true
+				break
+		if not over:
+			for b in bodies:
+				if here.distance_to(_flat(b.pos)) <= BODY_REACH:
+					over = true
+					break
+		if over and rng.randf() < dt / (BODY_EVERY * (2.0 if st == "wander" else 1.0)):
+			stumble(state, w, now, rng.randf() < BODY_TRIP)
+			continue
+		if st == "wander":
+			continue
+		# Into another's back: feet tangle.
+		var tangled := false
+		for o in walkers:
+			if int(o.id) == int(w.id) or str(o.state) == "trip":
+				continue
+			var d := _flat(o.pos) - here
+			if d.length() <= TANGLE and d.dot(fwd) > 0.0:
+				tangled = true
+				break
+		if tangled and rng.randf() < dt / TANGLE_EVERY:
+			stumble(state, w, now, rng.randf() < TANGLE_TRIP)
+			continue
+		# Just its own feet.
+		if rng.randf() < dt / STUMBLE_EVERY:
+			stumble(state, w, now, rng.randf() < TRIP_SHARE)
 
 
 ## --- Being struck ---
@@ -563,18 +762,26 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	if float(w.hp) <= 0.0:
 		state.walkers.erase(w)
 		state.downs = int(state.downs) + 1
+		if not state.has("bodies"):
+			state.bodies = []
+		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
 		return {"down": true, "broke_grab": false}
 	var broke := false
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
 	var winding := str(w.state) == "grab" and now < float(w.grab_at)
-	if stagger and winding and damage < poise(str(w.kind)):
+	if str(w.state) == "trip":
+		pass # on the ground: it takes the blow where it lies and gets up in its own time
+	elif str(w.state) == "stumble" and stagger:
+		w.steady_until = -INF
+		stumble(state, w, now, true) # caught off balance: a heavy blow puts it over
+	elif stagger and winding and damage < poise(str(w.kind)):
 		pass # bare hands: it shrugs the haymaker off and the grab still closes
 	elif stagger:
 		broke = winding
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
-	elif not str(w.state) in ["grab", "recover", "stagger"]:
+	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
 	return {"down": false, "broke_grab": broke}
@@ -828,8 +1035,12 @@ static func to_wire_near(state: Dictionary, pos: Vector3, radius: float, now: fl
 	return out
 
 
-## Seconds until walker `w`'s raised grab closes, or 0 when it isn't winding up.
+## Seconds until walker `w`'s raised grab closes, or 0 when it isn't winding up. For a
+## stumble or a trip, the seconds until it is steady and walking again (the client times the
+## fall and the get-up on it).
 static func windup_left(w: Dictionary, now: float) -> float:
+	if str(w.state) in ["stumble", "trip"]:
+		return maxf(0.0, float(w.until) - now)
 	if str(w.state) != "grab":
 		return 0.0
 	return maxf(0.0, float(w.get("grab_at", now)) - now)

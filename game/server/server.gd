@@ -2381,11 +2381,17 @@ func lure_command(id: int) -> String:
 ## The hidden dev command /gloam (bot test, dev servers only): with no walker of yours
 ## standing, one rises Gloam.SUMMON_DISTANCE in front of you, bound to you (it hunts only you
 ## and crumbles when you leave). "/gloam status" (or /gloam with yours still standing) says
-## how it is; once you put it down it says so. Returns the reply.
+## how it is; once you put it down it says so. "/gloam trip" makes yours trip now (Gloam.trip).
+## Returns the reply.
 func gloam_command(id: int, arg: String) -> String:
 	var s: Dictionary = sessions[id]
 	var pos := CharacterData.position(s.character)
 	var mine := Gloam.get_by_id(gloam, int(s.get("gloam_summoned", -1)))
+	if not mine.is_empty() and arg.strip_edges().to_lower() == "trip":
+		# "/gloam trip" (bots, dev servers): your walker goes over now, if it is on its feet and walking.
+		if Gloam.trip(gloam, int(mine.id), now_seconds()):
+			return "%s %d trips." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id)]
+		return "%s %d can't trip now (%s)." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id), str(mine.state)]
 	if not mine.is_empty():
 		return Gloam.describe_walker(mine, pos)
 	if arg.strip_edges().to_lower() == "status":

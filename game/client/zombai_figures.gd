@@ -63,14 +63,16 @@ func setup() -> void:
 
 ## The pose a walker should be in this frame, before blending: pure, for tests.
 ## `st` is the view's state; `k` the windup (0..1); the times are seconds since a stagger,
-## a flinch and going down; `kind` the view's kind ("walker" or "sprinter").
+## a flinch and going down; `kind` the view's kind ("walker" or "sprinter"); `since_trip`
+## the seconds since a stumble or trip began; `prone_body` a body put down face down.
 static func pose_for(st: String, phase: float, speed: float, t: float, k: float, since_stagger: float,
-		since_flinch: float, since_down: float, sd: float, kind: String = "walker") -> Dictionary:
+		since_flinch: float, since_down: float, sd: float, kind: String = "walker", since_trip: float = 0.0, prone_body: bool = false) -> Dictionary:
 	var p: Dictionary
 	var sprinter := kind == "sprinter"
 	match st:
 		"down":
-			return ZombaiBody.fall(since_down)
+			# Put down where it lay after a trip: it stays face down and goes still.
+			return ZombaiBody.prone(0.0, sd) if prone_body else ZombaiBody.fall(since_down)
 		"grab":
 			p = SprinterBody.swipe(k, sd) if sprinter else ZombaiBody.grab(k, sd)
 		"recover":
@@ -78,6 +80,10 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 			p = SprinterBody.swipe(1.0, sd) if sprinter else ZombaiBody.grab(1.0, sd)
 		"stagger":
 			p = ZombaiBody.stagger(minf(since_stagger, ZombaiBody.STAGGER), sd)
+		"stumble":
+			p = ZombaiBody.stumble(minf(since_trip, Gloam.STUMBLE_SECONDS), sd)
+		"trip":
+			p = ZombaiBody.trip(minf(since_trip, Gloam.TRIP_SECONDS), sd)
 		_:
 			p = SprinterBody.lope(phase, speed, t, sd) if sprinter else ZombaiBody.shamble(phase, speed, t, sd)
 	if since_flinch >= 0.0 and since_flinch < ZombaiView.FLINCH_SECONDS:
@@ -114,18 +120,24 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		f.last = pos
 		var sd := ZombaiBody.lean_side(id)
 		var target := pose_for(st, f.phase, f.speed, f.t, view.windup(id, now), view.since_stagger(id, now),
-			view.since_flinch(id, now), view.since_down(id, now), sd, str(f.kind))
-		var rate := GRAB_RATE if st in ["grab", "down"] else POSE_RATE
+			view.since_flinch(id, now), view.since_down(id, now), sd, str(f.kind), view.since_trip(id, now), view.fell_prone(id))
+		var rate := GRAB_RATE if st in ["grab", "down", "trip", "stumble"] else POSE_RATE
 		f.pose = target if (f.pose as Dictionary).is_empty() else AvatarClips.blend(f.pose, target, 1.0 - exp(-rate * delta))
 		poses[id] = f.pose
 		var node: Node3D = f.node
 		node.position = pos
 		node.rotation = Vector3(0.0, view.facing(id, now), 0.0)
 		AvatarAnimator.apply_pose(f.sk, f.pose)
+		if st != str(f.get("st", st)):
+			f.thudded = false # a new fall gets its own thud
+		f.st = st
 		if st == "down" and not bool(f.thudded) and view.since_down(id, now) >= AvatarClips.KNOCKDOWN * 0.7:
 			f.thudded = true
 			_say(f, _thud, 0.55, -4.0)
-		elif st != "down" and now >= float(f.groan_at):
+		elif st == "trip" and not bool(f.thudded) and view.since_trip(id, now) >= Gloam.TRIP_FALL * 0.75:
+			f.thudded = true # it hits the dirt: a dull thud, lighter than one put down for good
+			_say(f, _thud, 0.7, -7.0)
+		elif st != "down" and st != "trip" and now >= float(f.groan_at):
 			_cry(f, id, st, now)
 		_figs[id] = f
 		drawn += 1
@@ -148,6 +160,13 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 					_say(f, _rasp, SPRINTER_RASP_PITCH, 1.0)
 				else:
 					_say(f, _rasp, 1.0, 0.0)
+				n += 1
+			"stumble", "trip":
+				# A grunt as its feet go (a groan cut short, pitched up), on the next groan's clock.
+				if f.kind == "sprinter":
+					_say(f, _keens[posmod(int(e.id) + 1, _keens.size())], 1.2, -4.0)
+				else:
+					_say(f, _groans[posmod(int(e.id) + 1, _groans.size())], 1.3, -4.0)
 				n += 1
 			"hunt":
 				if f.kind == "sprinter":
