@@ -1,1 +1,0 @@
-- **Your swing's stamina leaves the bar the instant you click.** No more waiting a beat for the bar to catch up: you see what a heavy blow costs as you throw it, and a swing the game turns down gives the stamina straight back.

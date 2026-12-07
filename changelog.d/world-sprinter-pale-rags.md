@@ -1,1 +1,0 @@
-- **Sprinters wear bleached rags, up close too.** A sprinter's rags are washed pale grey, so the thin pale shape loping out of the trees reads as a sprinter at any distance, by day or by moonlight. Walkers keep their dark, grimed clothes.

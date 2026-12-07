@@ -1,2 +1,0 @@
-- **A real Esc menu.** Esc now opens a proper menu over a dimmed world: Resume, Settings, Controls, Change appearance, Return to Spawn Meadow and Quit to desktop. Arrow keys and Enter work it too, and Settings and Controls bring you back to it when you close them.
-- **Windows open like a satchel flap.** The pack, map, workbench and every other window now eases in instead of blinking on, with a soft leather sound when it opens and shuts, and every button answers your pointer with a quiet tick and your click with a knock.
