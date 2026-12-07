@@ -107,6 +107,8 @@ func test_build_makes_a_node_per_farmstead_with_ranges() -> void:
 		var mmi := c as MultiMeshInstance3D
 		check(mmi != null and mmi.multimesh.instance_count > 0, "%s has instances" % c.name)
 		check(mmi.material_override == Emberlight.material("solid"), "%s uses the shared material" % c.name)
+		# FADE_SELF hid a whole layer while the camera stood inside its bounds (in a village).
+		check_eq(mmi.visibility_range_fade_mode, GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED, "%s never fades out round the camera" % c.name)
 		if str(c.name).ends_with("Far"):
 			far += 1
 			check_eq(mmi.visibility_range_end, RuinKit.FAR_RANGE, "far layer seen from afar")

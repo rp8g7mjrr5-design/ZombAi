@@ -20,7 +20,8 @@ func _parts() -> Array:
 	for r in Ruins.all():
 		if RuinLayout.has_plan(str(r.kind)):
 			for p in RuinKit.parts(r):
-				out.append(["ruin", p.xform, rm[p.layer], p])
+				if not str(p.name) in RuinKit.FLAT_PARTS:
+					out.append(["ruin", p.xform, rm[p.layer], p])
 	var bm := BeachProps.meshes()
 	for b in BeachGen.all():
 		for lm in b.landmarks:

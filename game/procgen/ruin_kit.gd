@@ -20,6 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
+const FLAT_PARTS := ["street"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -53,6 +54,12 @@ static var SHAKES := Palette.OLD_ASH_BARK.darkened(0.2) ## split-wood roof shing
 static var FRESH_CUT := Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.35) ## split faces and stump tops, greyed a little
 static var LIME := STONE.lerp(Palette.LINEN, 0.35).darkened(0.08) ## old limewash on cottage walls, gone grey and patchy
 static var DRESSED := STONE.lerp(Palette.LINEN, 0.15).darkened(0.04) ## the chapel's dressed stone: paler, squarer than the cottages'
+static var PLASTER := Palette.LINEN.lerp(Palette.ROCK, 0.35).darkened(0.06) ## old lime plaster between a townhouse's timbers, gone grey
+static var SOOT_PLASTER := PLASTER.lerp(Palette.FIRE_CHAR, 0.45) ## plaster the fire licked
+static var FRAME := Palette.TRUNK.lerp(Palette.FIRE_CHAR, 0.25) ## a townhouse's oak frame: dark, old, not black
+static var STREET_EARTH := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.3).darkened(0.12) ## a town street: trodden, damp earth
+static var STREET_COBBLE := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.6).darkened(0.08) ## the market place: earth and worn cobbles
+static var AWNING_FADE := 0.45 ## how far a stall's dyed awning has faded toward undyed wool
 static var BELL := Palette.IRON.lerp(Palette.MOSS, 0.4).darkened(0.1) ## the fallen bell: old bronze gone dull green-brown
 
 
@@ -77,6 +84,12 @@ static func parts(r: Dictionary) -> Array:
 			"stumps": _stumps(out, r, piece)
 			"cottage": _cottage(out, r, piece)
 			"chapel": _chapel(out, r, piece)
+			"townhouse": _townhouse(out, r, piece)
+			"hall": _hall(out, r, piece)
+			"stall": _stall(out, r, piece)
+			"barricade": _barricade(out, r, piece)
+			"plot": _plot(out, r, piece)
+			"street": _street(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -118,7 +131,9 @@ static func build_ruin(r: Dictionary) -> Node3D:
 		var mmi := _multimesh(key, meshes[layer], lay[key])
 		mmi.visibility_range_end = FAR_RANGE if key.ends_with("Far") else NEAR_RANGE
 		mmi.visibility_range_end_margin = 20.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		# No fade: with FADE_SELF a layer vanished whenever the camera stood inside its bounds
+		# (walk into a village and only its shadows stayed), so a ruin just pops at its range.
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		root.add_child(mmi)
 	return root
 
@@ -756,6 +771,385 @@ static func _chapel(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var sz := rng.randf_range(0.4, 0.75)
 		put.call("rubble", "RuinStone", Vector3(cos(a) * d, sz * 0.25, tz + sin(a) * d), Vector3(sz, sz * 0.6, sz * 0.8),
 			DRESSED.darkened(rng.randf_range(0.05, 0.18)), Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3)))
+
+
+## A townhouse on a market street: a stone ground storey with a door to the street, and above
+## it a timber-framed upper storey of dark oak and grey plaster, jutting out over the street a
+## little (the jetty), under a steep roof of wooden shakes with a stone chimney at one end.
+## `roof` "whole": it all stands (a third of the town; drawn far, so the roofline shows from
+## across the island). "half": the fire took the roof and gutted the upper storey, leaving
+## charred posts, a few plaster panels and a pair of rafters against the sky. "gone": only the
+## ground storey's broken walls. Shares the cottage's ground-storey walls and door.
+static func _townhouse(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var roof: String = piece.roof
+	var door_x: float = piece.door_x
+	var t := 0.5
+	var g_h := 2.6 # the stone storey
+	var u_h := 2.3 # the timber storey
+	var jetty := 0.4
+	var whole := roof == "whole"
+	var gutted := roof == "half"
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var wall_colour := func() -> Color:
+		return (STONE if rng.randf() < 0.6 else STONE_DARK).darkened(rng.randf_range(0.0, 0.1))
+	var run := func(a: float, b: float, fixed: float, along_x: bool, lo: float, hi: float, gone: float) -> void:
+		var at := a
+		while at < b - 0.1:
+			var w := minf(rng.randf_range(0.9, 1.5), b - at)
+			var c := at + w * 0.5
+			at += w
+			if rng.randf() < gone:
+				continue
+			var h := rng.randf_range(lo, hi)
+			var local := Vector3(c, h * 0.5 - 0.05, fixed) if along_x else Vector3(fixed, h * 0.5 - 0.05, c)
+			var sz := Vector3(w - 0.03, h, t) if along_x else Vector3(t, h, w - 0.03)
+			put.call("townhouse_wall", "RuinStone", local, sz, wall_colour.call(), Basis.IDENTITY, whole)
+	var x0 := -hx + t
+	var x1 := hx - t
+	# The stone storey: whole on the houses that stand, broken lower on the shells.
+	var lo := g_h if roof != "gone" else 0.7
+	var hi := g_h if roof != "gone" else 2.2
+	var gone := 0.0 if roof != "gone" else 0.15
+	run.call(x0, door_x - 0.55, hz - t * 0.5, true, lo, hi, gone)
+	run.call(door_x + 0.55, x1, hz - t * 0.5, true, lo, hi, gone)
+	run.call(x0, x1, -hz + t * 0.5, true, lo, hi, gone)
+	for sx in [-1.0, 1.0]:
+		if roof == "gone":
+			run.call(-hz, hz, sx * (hx - t * 0.5), false, 0.7, 2.2, 0.15)
+		else:
+			put.call("townhouse_end", "RuinStone", Vector3(sx * (hx - t * 0.5), g_h * 0.5 - 0.05, 0.0), Vector3(t, g_h, size.y), wall_colour.call(), Basis.IDENTITY, whole)
+	if roof != "gone":
+		put.call("lintel", "RuinWood", Vector3(door_x, 2.1, hz - t * 0.5), Vector3(1.4, 0.2, t + 0.04), FRAME)
+		put.call("townhouse_wall", "RuinStone", Vector3(door_x, 2.35, hz - t * 0.5), Vector3(1.1, 0.4, t), wall_colour.call(), Basis.IDENTITY, whole)
+
+	if roof != "gone":
+		# The upper storey's floor: a sill beam on every wall and the jetty's joist ends at the front.
+		var fz0 := -hz
+		var fz1 := hz + jetty
+		var mid_z := (fz0 + fz1) * 0.5
+		var depth := fz1 - fz0
+		var timber := FRAME if whole else CHAR_BROWN
+		put.call("sill", "RuinWood", Vector3(0.0, g_h + 0.1, fz1 - 0.1), Vector3(size.x + 0.1, 0.22, 0.24), timber, Basis.IDENTITY, whole)
+		put.call("sill", "RuinWood", Vector3(0.0, g_h + 0.1, fz0 + 0.1), Vector3(size.x + 0.1, 0.22, 0.24), timber, Basis.IDENTITY, whole)
+		var jx := -hx + 0.3
+		while jx < hx - 0.2:
+			put.call("joist", "RuinWood", Vector3(jx, g_h - 0.06, hz + jetty * 0.5 - 0.1), Vector3(0.16, 0.16, jetty + 0.3), timber.darkened(0.06))
+			jx += 0.7
+		if whole:
+			put.call("townhouse_floor", "RuinWood", Vector3(0.0, g_h - 0.02, mid_z - 0.1), Vector3(size.x - 0.1, 0.12, depth - 0.3), OLD_PLANK.darkened(0.2))
+		else:
+			# Half the floor came down: boards slumped into the ground storey.
+			put.call("townhouse_floor", "RuinWood", Vector3(rng.randf_range(-0.5, 0.5), 1.1, mid_z - 0.3), Vector3(size.x * 0.6, 0.1, depth * 0.6),
+				CHAR_BROWN.darkened(0.1), Basis(Vector3.FORWARD, rng.randf_range(0.35, 0.6) * (-1.0 if rng.randf() < 0.5 else 1.0)))
+		# The frame: corner posts, a top plate, studs every bay with grey plaster between.
+		var y0 := g_h + 0.21
+		var top := y0 + u_h
+		var panel_gone := 0.0 if whole else 0.6
+		var post_gone := 0.0 if whole else 0.35
+		for cx in [-hx + 0.11, hx - 0.11]:
+			for cz in [fz0 + 0.11, fz1 - 0.11]:
+				var ph := u_h if whole or rng.randf() > post_gone else rng.randf_range(0.6, u_h - 0.4)
+				put.call("frame_post", "RuinWood", Vector3(cx, y0 + ph * 0.5, cz), Vector3(0.22, ph, 0.22), timber, Basis.IDENTITY, whole)
+		if whole:
+			for cz in [fz0 + 0.11, fz1 - 0.11]:
+				put.call("frame_plate", "RuinWood", Vector3(0.0, top + 0.08, cz), Vector3(size.x, 0.18, 0.22), timber, Basis.IDENTITY, true)
+		# Long walls (front at fz1, back at fz0) in bays; ends in two bays. A window in some front bays.
+		var bays := maxi(3, int(round(size.x / 1.2)))
+		var bw := (size.x - 0.22) / float(bays)
+		for wall in [[fz1 - 0.11, true], [fz0 + 0.11, false]]:
+			var z: float = wall[0]
+			for i in bays:
+				var cx := -hx + 0.11 + bw * (float(i) + 0.5)
+				if i > 0 and (whole or rng.randf() > post_gone):
+					var sh := u_h if whole else rng.randf_range(0.5, u_h)
+					put.call("frame_stud", "RuinWood", Vector3(-hx + 0.11 + bw * float(i), y0 + sh * 0.5, z), Vector3(0.14, sh, 0.16), timber, Basis.IDENTITY, whole)
+				if rng.randf() < panel_gone:
+					continue
+				var plaster := PLASTER.darkened(rng.randf_range(0.0, 0.08)) if whole else SOOT_PLASTER.darkened(rng.randf_range(0.0, 0.1))
+				var window: bool = wall[1] and whole and i % 2 == 1 and i < bays - 1
+				if window:
+					# A window: plaster under the sill and over the head, a shutter hanging open.
+					put.call("frame_panel", "RuinStone", Vector3(cx, y0 + 0.45, z), Vector3(bw - 0.14, 0.9, 0.1), plaster, Basis.IDENTITY, true)
+					put.call("frame_panel", "RuinStone", Vector3(cx, top - 0.3, z), Vector3(bw - 0.14, 0.6, 0.1), plaster, Basis.IDENTITY, true)
+					put.call("frame_rail", "RuinWood", Vector3(cx, y0 + 0.92, z), Vector3(bw, 0.1, 0.18), timber)
+					put.call("shutter", "RuinWood", Vector3(cx + bw * 0.5 + 0.05, y0 + 1.35, z + 0.25), Vector3(0.06, 0.8, bw * 0.45), OLD_PLANK.darkened(0.1),
+						Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+				else:
+					var ph := u_h if whole else rng.randf_range(0.6, u_h * 0.8)
+					put.call("frame_panel", "RuinStone", Vector3(cx, y0 + ph * 0.5, z), Vector3(bw - 0.14, ph, 0.1), plaster, Basis.IDENTITY, whole)
+					if whole and rng.randf() < 0.5:
+						put.call("frame_brace", "RuinWood", Vector3(cx, y0 + u_h * 0.5, z + (0.04 if wall[1] else -0.04)), Vector3(0.12, u_h * 1.1, 0.06), timber,
+							Basis(Vector3.BACK, 0.62 * (-1.0 if i % 2 == 0 else 1.0)))
+		for sx in [-1.0, 1.0]:
+			var x: float = sx * (hx - 0.11)
+			for k in 2:
+				if rng.randf() < panel_gone:
+					continue
+				var cz := fz0 + 0.22 + (depth - 0.44) * (float(k) + 0.5) / 2.0
+				var ph := u_h if whole else rng.randf_range(0.6, u_h * 0.8)
+				put.call("frame_panel", "RuinStone", Vector3(x, y0 + ph * 0.5, cz), Vector3(0.1, ph, (depth - 0.44) * 0.5 - 0.1),
+					PLASTER.darkened(rng.randf_range(0.0, 0.08)) if whole else SOOT_PLASTER, Basis.IDENTITY, whole)
+		# The roof.
+		var pitch := 0.82
+		var rise := depth * 0.5 * tan(pitch)
+		var slope := depth * 0.5 / cos(pitch) + 0.45
+		var chim_x: float = float(piece.get("chimney_end", 1.0)) * (hx - 0.55)
+		if whole:
+			var shakes := SHAKES.darkened(rng.randf_range(0.0, 0.08))
+			for sz_side in [1.0, -1.0]:
+				put.call("townhouse_roof", "RuinWood", Vector3(0.0, top + 0.18 + rise * 0.5, mid_z + sz_side * depth * 0.25),
+					Vector3(size.x + 0.6, 0.22, slope), shakes, Basis(Vector3.RIGHT, sz_side * pitch), true)
+			put.call("townhouse_ridge", "RuinWood", Vector3(0.0, top + 0.2 + rise, mid_z), Vector3(size.x + 0.7, 0.2, 0.24), FRAME.darkened(0.1), Basis.IDENTITY, true)
+			# The gable ends in plaster under the eaves, in steps.
+			for sx in [-1.0, 1.0]:
+				for i in 4:
+					var frac := 1.0 - (float(i) + 1.0) / 4.0
+					put.call("townhouse_gable", "RuinStone", Vector3(sx * (hx - 0.11), top + 0.1 + rise / 4.0 * (float(i) + 0.5), mid_z),
+						Vector3(0.12, rise / 4.0, depth * frac + 0.2), PLASTER.darkened(0.04 + 0.02 * float(i)), Basis.IDENTITY, true)
+			put.call("chimney", "RuinStone", Vector3(chim_x, (top + rise + 1.0) * 0.5, mid_z - 0.6), Vector3(0.8, top + rise + 1.0, 0.8),
+				STONE_SOOT.lerp(STONE, 0.4), Basis.IDENTITY, true)
+			put.call("chimney_cap", "RuinStone", Vector3(chim_x, top + rise + 1.05, mid_z - 0.6), Vector3(0.95, 0.14, 0.95), STONE_SOOT, Basis.IDENTITY, true)
+		else:
+			# Burned: one or two rafter couples left black against the sky, the chimney standing.
+			for i in rng.randi_range(1, 2):
+				var x := rng.randf_range(-hx + 0.6, hx - 0.6)
+				for sz_side in [1.0, -1.0]:
+					if rng.randf() < 0.25:
+						continue
+					put.call("rafter", "RuinWood", Vector3(x, top + rise * 0.5, mid_z + sz_side * depth * 0.25), Vector3(0.16, 0.16, slope),
+						CHAR, Basis(Vector3.RIGHT, sz_side * pitch))
+			put.call("chimney", "RuinStone", Vector3(chim_x, (top + rise * 0.6) * 0.5, mid_z - 0.6), Vector3(0.8, top + rise * 0.6, 0.8), STONE_SOOT.lerp(STONE, 0.25))
+			for i in rng.randi_range(2, 3):
+				var w := rng.randf_range(1.2, 2.0)
+				put.call("townhouse_debris", "RuinThatch", Vector3(rng.randf_range(-hx * 0.6, hx * 0.6), 0.15, rng.randf_range(-hz * 0.5, hz * 0.3)),
+					Vector3(w, 0.26, w * rng.randf_range(0.6, 0.9)), THATCH_BURNT.darkened(rng.randf_range(0.0, 0.08)),
+					Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.05, 0.2)))
+	else:
+		for i in 2:
+			put.call("rafter", "RuinWood", Vector3(rng.randf_range(-hx * 0.5, hx * 0.5), 0.3, rng.randf_range(-0.6, 0.6)),
+				Vector3(0.16, 0.14, size.y * 0.8), CHAR, Basis(Vector3.UP, rng.randf_range(-0.7, 0.7)) * Basis(Vector3.RIGHT, rng.randf_range(0.1, 0.25)))
+	# The door: open on the standing house, in the street on the rest.
+	if whole:
+		var swing := rng.randf_range(0.9, 1.3)
+		var hinge := Vector3(door_x - 0.5, 1.0, hz - t)
+		put.call("townhouse_door", "RuinWood", hinge + Vector3(cos(swing) * 0.45, 0.0, -sin(swing) * 0.45), Vector3(0.9, 1.9, 0.06),
+			OLD_PLANK.darkened(0.05), Basis(Vector3.UP, swing))
+		var ts: float = piece.get("table_side", 1.0)
+		var tx := ts * (hx - t - 0.75)
+		put.call("table_top", "RuinWood", Vector3(tx, 0.74, 0.0), Vector3(0.8, 0.07, 1.5), OLD_PLANK.darkened(0.08))
+		for dz in [-0.55, 0.55]:
+			put.call("table_leg", "RuinWood", Vector3(tx, 0.36, dz), Vector3(0.6, 0.72, 0.08), OLD_TIMBER)
+	else:
+		put.call("townhouse_door", "RuinWood", Vector3(door_x + rng.randf_range(-0.6, 0.6), 0.04, hz + rng.randf_range(0.9, 1.3)),
+			Vector3(0.9, 1.9, 0.06), OLD_PLANK.darkened(0.08), Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)) * Basis(Vector3.RIGHT, PI * 0.5))
+
+
+## The market hall: an open ground floor on two rows of stone pillars where the market sheltered
+## from rain, a timber-framed room over it and a steep shake roof. On half the towns one end
+## gave way: its pillars broke and that end of the floor and roof hang down to the ground.
+static func _hall(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var fallen: float = piece.fallen_end
+	var g_h := 2.8
+	var u_h := 2.2
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	# Where the standing part ends along x (the fallen end's last bay is down).
+	var cols := 4
+	var step := (size.x - 0.6) / float(cols - 1)
+	var stand0 := -hx
+	var stand1 := hx
+	if fallen > 0.0:
+		stand1 = hx - step
+	elif fallen < 0.0:
+		stand0 = -hx + step
+	for i in cols:
+		var x := -hx + 0.3 + step * float(i)
+		var down := (fallen > 0.0 and i == cols - 1) or (fallen < 0.0 and i == 0)
+		for z in [-hz + 0.3, hz - 0.3]:
+			var h := g_h if not down else rng.randf_range(0.6, 1.3)
+			put.call("hall_pillar", "RuinStone", Vector3(x, h * 0.5 - 0.05, z), Vector3(0.5, h, 0.5), DRESSED.darkened(rng.randf_range(0.0, 0.1)), Basis.IDENTITY, true)
+			put.call("hall_pillar_base", "RuinStone", Vector3(x, 0.12, z), Vector3(0.7, 0.24, 0.7), STONE_DARK)
+	var w := stand1 - stand0
+	var cx := (stand0 + stand1) * 0.5
+	var y0 := g_h + 0.1
+	put.call("hall_floor", "RuinWood", Vector3(cx, g_h, 0.0), Vector3(w, 0.2, size.y), FRAME.darkened(0.08), Basis.IDENTITY, true)
+	# The room upstairs: plaster between posts, all round the standing part.
+	var bays := maxi(3, int(round(w / 1.3)))
+	var bw := w / float(bays)
+	for z in [-hz + 0.08, hz - 0.08]:
+		for i in bays + 1:
+			put.call("frame_stud", "RuinWood", Vector3(stand0 + bw * float(i), y0 + u_h * 0.5, z), Vector3(0.18, u_h, 0.18), FRAME, Basis.IDENTITY, true)
+		for i in bays:
+			if rng.randf() < 0.12:
+				continue # a panel fell out
+			put.call("frame_panel", "RuinStone", Vector3(stand0 + bw * (float(i) + 0.5), y0 + u_h * 0.5, z), Vector3(bw - 0.16, u_h, 0.1),
+				PLASTER.darkened(rng.randf_range(0.0, 0.08)), Basis.IDENTITY, true)
+	for x in [stand0 + 0.08, stand1 - 0.08]:
+		put.call("frame_panel", "RuinStone", Vector3(x, y0 + u_h * 0.5, 0.0), Vector3(0.1, u_h, size.y - 0.2), PLASTER.darkened(0.06), Basis.IDENTITY, true)
+	var top := y0 + u_h
+	for z in [-hz + 0.08, hz - 0.08]:
+		put.call("frame_plate", "RuinWood", Vector3(cx, top + 0.08, z), Vector3(w + 0.1, 0.18, 0.22), FRAME, Basis.IDENTITY, true)
+	var pitch := 0.8
+	var rise := hz * tan(pitch)
+	var slope := hz / cos(pitch) + 0.5
+	for sz_side in [1.0, -1.0]:
+		put.call("hall_roof", "RuinWood", Vector3(cx, top + 0.18 + rise * 0.5, sz_side * hz * 0.5), Vector3(w + 0.6, 0.22, slope),
+			SHAKES.darkened(rng.randf_range(0.0, 0.06)), Basis(Vector3.RIGHT, sz_side * pitch), true)
+	put.call("hall_ridge", "RuinWood", Vector3(cx, top + 0.2 + rise, 0.0), Vector3(w + 0.7, 0.2, 0.24), FRAME.darkened(0.1), Basis.IDENTITY, true)
+	for sx in [-1.0, 1.0]:
+		for i in 4:
+			var frac := 1.0 - (float(i) + 1.0) / 4.0
+			put.call("hall_gable", "RuinStone", Vector3(cx + sx * (w * 0.5 - 0.08), top + 0.1 + rise / 4.0 * (float(i) + 0.5), 0.0),
+				Vector3(0.12, rise / 4.0, size.y * frac + 0.2), PLASTER.darkened(0.04 + 0.02 * float(i)), Basis.IDENTITY, true)
+	if fallen != 0.0:
+		# The fallen bay: its floor and roof slid down to the ground, broken plaster below.
+		var fx := fallen * (hx - step * 0.5)
+		var lean := Basis(Vector3.BACK, fallen * 0.55)
+		put.call("hall_floor", "RuinWood", Vector3(fx, g_h * 0.5, 0.0), Vector3(step + 0.4, 0.2, size.y * 0.9), CHAR_BROWN, lean)
+		for sz_side in [1.0, -1.0]:
+			put.call("hall_roof", "RuinWood", Vector3(fx + fallen * 0.3, g_h * 0.5 + 0.9, sz_side * hz * 0.45), Vector3(step + 0.4, 0.22, slope * 0.9),
+				SHAKES.darkened(0.1), lean * Basis(Vector3.RIGHT, sz_side * pitch * 0.6))
+		for i in rng.randi_range(3, 5):
+			var sz := rng.randf_range(0.4, 0.8)
+			put.call("rubble", "RuinStone", Vector3(fx + fallen * rng.randf_range(0.0, 1.6), sz * 0.25, rng.randf_range(-hz, hz)),
+				Vector3(sz, sz * 0.5, sz * 0.8), PLASTER.darkened(rng.randf_range(0.05, 0.15)), Basis(Vector3.UP, rng.randf() * TAU))
+	# Under the hall: a trestle and a couple of tipped baskets.
+	put.call("table_top", "RuinWood", Vector3(cx + rng.randf_range(-1.0, 1.0), 0.8, rng.randf_range(-0.6, 0.6)), Vector3(2.2, 0.07, 0.8), OLD_PLANK.darkened(0.1),
+		Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)))
+	for i in 2:
+		put.call("basket", "RuinRound", Vector3(cx + rng.randf_range(-w * 0.4, w * 0.4), 0.22, rng.randf_range(-hz + 0.8, hz - 0.8)), Vector3(0.5, 0.4, 0.5),
+			ROPE.darkened(0.15), Basis(Vector3.FORWARD, PI * 0.5) if rng.randf() < 0.5 else Basis.IDENTITY)
+
+
+## A market stall: four posts, a plank counter at the front and a cloth awning, its dye long
+## faded toward plain wool, sagging off the back posts; a third of them blew over. Clay pots
+## and a basket on the counter.
+static func _stall(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var dye: Color = Palette.CLOTH[int(piece.cloth) % Palette.CLOTH.size()]
+	var cloth := dye.lerp(Palette.CLOTH[0], AWNING_FADE).darkened(0.05)
+	if piece.toppled:
+		# Blown over: the frame on its side, the awning in the dirt.
+		var fall := Basis(Vector3.RIGHT, -PI * 0.5 + 0.1)
+		for x in [-hx + 0.08, hx - 0.08]:
+			put.call("stall_post", "RuinWood", Vector3(x, 0.1, -hz - 0.9), Vector3(0.1, 0.1, 2.0), OLD_TIMBER, Basis(Vector3.UP, rng.randf_range(-0.1, 0.1)))
+		put.call("stall_counter", "RuinWood", Vector3(0.0, 0.3, 0.2), Vector3(size.x, 0.08, 0.5), OLD_PLANK.darkened(0.06), fall)
+		put.call("awning", "RuinThatch", Vector3(rng.randf_range(-0.2, 0.2), 0.05, -hz - 0.6), Vector3(size.x + 0.2, 0.05, 2.0), cloth,
+			Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+	else:
+		for x in [-hx + 0.08, hx - 0.08]:
+			put.call("stall_post", "RuinWood", Vector3(x, 1.05, hz - 0.08), Vector3(0.1, 2.1, 0.1), OLD_TIMBER)
+			put.call("stall_post", "RuinWood", Vector3(x, 0.85, -hz + 0.08), Vector3(0.1, 1.7, 0.1), OLD_TIMBER)
+		put.call("stall_counter", "RuinWood", Vector3(0.0, 0.9, hz - 0.25), Vector3(size.x, 0.08, 0.5), OLD_PLANK.darkened(0.06))
+		put.call("stall_counter", "RuinWood", Vector3(0.0, 0.45, hz - 0.08), Vector3(size.x - 0.2, 0.8, 0.05), OLD_PLANK.darkened(0.14))
+		# The awning, from the front posts' tops sagging past the back.
+		var drop := 0.5 + rng.randf_range(0.0, 0.35)
+		put.call("awning", "RuinThatch", Vector3(0.0, 2.1 - drop * 0.5, 0.0), Vector3(size.x + 0.3, 0.05, size.y + 0.4), cloth,
+			Basis(Vector3.RIGHT, -atan2(drop, size.y)) * Basis(Vector3.FORWARD, rng.randf_range(-0.06, 0.06)))
+		for i in rng.randi_range(1, 3):
+			put.call("pot", "RuinRound", Vector3(rng.randf_range(-hx + 0.3, hx - 0.3), 1.07, hz - 0.25 + rng.randf_range(-0.1, 0.1)), Vector3(0.24, 0.3, 0.24), CLAY.darkened(rng.randf_range(0.0, 0.1)))
+	put.call("basket", "RuinRound", Vector3(rng.randf_range(-hx, hx), 0.18, hz + 0.5), Vector3(0.45, 0.36, 0.45), ROPE.darkened(0.12),
+		Basis(Vector3.FORWARD, PI * 0.5) if rng.randf() < 0.5 else Basis.IDENTITY)
+
+
+## The barricade across a street: crates stacked two high, a cart bed on its side, planks, and
+## sharpened stakes leaning out of town (+z). It didn't hold.
+static func _barricade(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var w: float = piece.width
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	# The cart bed on its side, one end of the line.
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	put.call("barricade_cart", "RuinWood", Vector3(side * (w * 0.5 - 1.2), 0.65, 0.0), Vector3(2.4, 1.3, 0.12), OLD_PLANK.darkened(0.1),
+		Basis(Vector3.UP, rng.randf_range(-0.15, 0.15)))
+	put.call("barricade_wheel", "RuinRound", Vector3(side * (w * 0.5 - 0.4), 0.55, -0.35), Vector3(1.1, 0.1, 1.1), OLD_TIMBER, Basis(Vector3.RIGHT, PI * 0.5))
+	# Crates along the rest, some on top of others, a gap where it was broken through.
+	var x := -side * (w * 0.5 - 0.4)
+	var broke := rng.randi_range(1, 2)
+	var i := 0
+	while absf(x) < w * 0.5 and side * x < w * 0.5 - 2.5:
+		if i != broke:
+			var c := CRATE.darkened(rng.randf_range(0.0, 0.15))
+			put.call("barricade_crate", "RuinWood", Vector3(x, 0.36, rng.randf_range(-0.15, 0.15)), Vector3(0.78, 0.72, 0.7), c, Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+			if rng.randf() < 0.5:
+				put.call("barricade_crate", "RuinWood", Vector3(x, 1.08, rng.randf_range(-0.1, 0.1)), Vector3(0.74, 0.7, 0.66), c.darkened(0.05), Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)))
+		else:
+			put.call("barricade_crate", "RuinWood", Vector3(x, 0.3, -rng.randf_range(1.2, 1.8)), Vector3(0.78, 0.6, 0.7), CRATE.darkened(0.12),
+				Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, 0.3))
+		x += side * 0.85
+		i += 1
+	# Planks nailed across, and stakes leaning out of town.
+	for k in 2:
+		put.call("barricade_plank", "RuinWood", Vector3(rng.randf_range(-0.4, 0.4), 0.5 + 0.45 * float(k), 0.42), Vector3(w * 0.7, 0.18, 0.05), OLD_PLANK,
+			Basis(Vector3.BACK, rng.randf_range(-0.08, 0.08)))
+	var sx := -w * 0.5 + 0.3
+	while sx < w * 0.5:
+		if rng.randf() > 0.2:
+			put.call("stake", "RuinWood", Vector3(sx, 0.55, 0.8), Vector3(0.1, 1.5, 0.1), OLD_TIMBER.darkened(rng.randf_range(0.0, 0.1)),
+				Basis(Vector3.RIGHT, 0.75 + rng.randf_range(-0.15, 0.15)))
+		sx += rng.randf_range(0.5, 0.8)
+
+
+## A town street or its market place: trodden earth, a hand's breadth proud of the turf, the
+## square a little stonier where the cobbles still show.
+static func _street(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var size: Vector2 = piece.size
+	var c := STREET_COBBLE if piece.get("square", false) else STREET_EARTH
+	_put(out, r, piece.pos, piece.rot, "street", "RuinStone", Vector3(0.0, 0.0, 0.0), Vector3(size.x, 0.08, size.y), c)
+
+
+## A burned-out plot between houses: the stone footings, black beams and a heap of ash.
+static func _plot(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	for e in [[Vector3(0.0, 0.0, hz - 0.25), true], [Vector3(0.0, 0.0, -hz + 0.25), true], [Vector3(-hx + 0.25, 0.0, 0.0), false], [Vector3(hx - 0.25, 0.0, 0.0), false]]:
+		var along: bool = e[1]
+		var length := size.x if along else size.y
+		var at := -length * 0.5
+		while at < length * 0.5 - 0.2:
+			var bw := minf(rng.randf_range(0.8, 1.6), length * 0.5 - at)
+			var c := at + bw * 0.5
+			at += bw
+			if rng.randf() < 0.25:
+				continue
+			var h := rng.randf_range(0.2, 0.7)
+			var p: Vector3 = e[0] + (Vector3(c, h * 0.5 - 0.05, 0.0) if along else Vector3(0.0, h * 0.5 - 0.05, c))
+			put.call("plot_footing", "RuinStone", p, Vector3(bw - 0.04, h, 0.45) if along else Vector3(0.45, h, bw - 0.04), STONE_SOOT.lerp(STONE, rng.randf_range(0.2, 0.6)))
+	for i in rng.randi_range(2, 3):
+		put.call("plot_beam", "RuinWood", Vector3(rng.randf_range(-hx * 0.6, hx * 0.6), 0.2, rng.randf_range(-hz * 0.5, hz * 0.5)), Vector3(0.2, 0.18, size.y * 0.8),
+			CHAR, Basis(Vector3.UP, rng.randf_range(-1.2, 1.2)) * Basis(Vector3.RIGHT, rng.randf_range(0.05, 0.3)))
+	var w := rng.randf_range(2.0, 3.0)
+	put.call("plot_ash", "RuinThatch", Vector3(rng.randf_range(-0.6, 0.6), 0.1, rng.randf_range(-0.5, 0.5)), Vector3(w, 0.2, w * 0.7), Palette.FIRE_ASH.darkened(0.15),
+		Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## The chopping block: a broad stump of a round, a half-split billet still on it, split pieces

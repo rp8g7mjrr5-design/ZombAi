@@ -9,16 +9,17 @@ class_name RuinLayout
 ## A plan is {pieces: Array, loot: Array}. Positions are local metres on the pad (x, z) before
 ## the site's `rot`; `to_world()` turns them into ground points.
 ##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble"|"shrine"|"bench"|"hut"|"block"|
-##           "logpile"|"stumps"|"cottage"|"chapel", pos: Vector2, rot: float,
+##           "logpile"|"stumps"|"cottage"|"chapel"|"townhouse"|"hall"|"stall"|"barricade"|"plot"|"street", pos: Vector2, rot: float,
 ##           size: Vector2 (house, barn), seed: int, ...piece-specific}
 ##   loot:  {kind: "crate"|"chest"|"sack"|"body", pos: Vector2, rot: float}
 ##
 ## The burned farmstead, the roadside shrine and the woodcutter's hut (all grade 1) and the
-## abandoned village (grade 2: houses round the well and a chapel) have plans; other kinds
+## abandoned village (grade 2: houses round the well and a chapel) and the market town (grade 3:
+## streets of houses round a market place, a hall, a church) have plans; other kinds
 ## return an empty plan.
 ## Pure and deterministic: safe on the server, in bots and in unit tests.
 
-const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village"] ## ruin kinds with a set piece
+const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -27,6 +28,10 @@ const VILLAGE_YARD := 26.0 ## metres: the village's houses, well and their loot 
 const VILLAGE_GAP := 0.65 ## radians either side of the plan's `gap` angle that no house takes (the landmark's side)
 const VILLAGE_CHAPEL_YARD := 35.0 ## metres: the chapel and its tower, at `gap`, stand inside this (pad is 42)
 const CHAPEL_WALL := 0.7 ## metres: the chapel's wall thickness
+const TOWN_YARD := 63.0 ## metres: everything in a market town stands inside this radius (pad is 70)
+const TOWN_SQUARE := 11.0 ## metres: the market place's radius round its middle
+const TOWN_STREET := 3.2 ## metres: half a street's width, house front to house front
+const TOWN_HOUSE_GAP := 0.8 ## metres: the least room between two buildings' walls (an alley)
 
 
 ## True if `kind` has a set piece.
@@ -45,6 +50,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return woodcutter(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"abandoned_village":
 			return village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"market_town":
+			return town(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 	return {"pieces": [], "loot": []}
 
 
@@ -369,6 +376,297 @@ static func village(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dicti
 	loot.append({"kind": "body", "pos": _hut_at(ch_pos, ch_rot, Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, chz - 1.6))),
 		"rot": ch_rot + rng.randf_range(-0.25, 0.25)}) # face down in the aisle
 	return {"pieces": pieces, "loot": loot, "gap": gap}
+
+
+## The market town (grade 3, the island's one town): a market place with its well, a timber
+## market hall on stone pillars and a few stalls whose awnings sagged, three or four streets
+## running out of it lined with two-storey townhouses (stone below, timber and plaster above)
+## and cottages, burned-out plots between them, and on the widest side of the square the
+## town church, its bell tower 15-17 m tall: the far landmark, over a roofline that still
+## stands on a third of the houses. Down one street the townsfolk barricaded themselves in
+## with crates and stakes; it didn't hold. Loot, the biggest haul on the island: the town's
+## strongbox under the hall, a sack or crate at each stall, a chest in some townhouses that
+## still have their roofs and a crate in many others,
+## bodies in the streets, a crate and a body at the barricade, and the church's chest and
+## body. Per seed the streets' number, angles and lengths, every house, the hall, the stalls,
+## the barricade's street and the church all change.
+##
+## Plan keys besides pieces and loot: `square` (the market place's middle), `streets`
+## ([{a: angle, length}] from the square) and `church` (the chapel piece), for tests and art.
+static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = layout_seed if layout_seed != 0 else hash(Vector2i(int(site_pos.x), int(site_pos.z)))
+	var pieces: Array = []
+	var loot: Array = []
+	var taken: Array = [] # footprints: [{pos, rot, half}]
+
+	# The market place, a little off the pad's middle, and its well.
+	var sq := Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
+	var well_pos := sq + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.5, 3.0)
+	pieces.append({"piece": "well", "pos": well_pos, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	taken.append({"pos": well_pos, "rot": 0.0, "half": Vector2(1.4, 1.4)})
+
+	# The streets, spread round the square.
+	var n := rng.randi_range(3, 4)
+	var a0 := rng.randf() * TAU
+	var streets: Array = []
+	for i in n:
+		streets.append({"a": a0 + TAU * float(i) / float(n) + rng.randf_range(-0.3, 0.3), "length": rng.randf_range(46.0, 56.0)})
+	# The church takes the widest gap between two streets, the hall the next widest.
+	var gaps: Array = [] # [width, middle angle]
+	for i in n:
+		var a: float = streets[i].a
+		var b: float = streets[(i + 1) % n].a + (TAU if i == n - 1 else 0.0)
+		gaps.append([b - a, (a + b) * 0.5])
+	gaps.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
+	var a_church: float = gaps[0][1] + rng.randf_range(-0.08, 0.08)
+	var a_hall: float = gaps[1][1] + rng.randf_range(-0.1, 0.1)
+
+	# The market hall on the square's edge, its long side to the well.
+	var hall_size := Vector2(rng.randf_range(9.0, 11.0), rng.randf_range(5.4, 6.2))
+	var hall_pos := sq + Vector2.from_angle(a_hall) * (TOWN_SQUARE - 1.0)
+	var hall_rot := _facing(hall_pos, sq) + rng.randf_range(-0.08, 0.08)
+	var fallen_end := 0.0 if rng.randf() < 0.5 else (-1.0 if rng.randf() < 0.5 else 1.0)
+	pieces.append({"piece": "hall", "pos": hall_pos, "rot": hall_rot, "size": hall_size, "fallen_end": fallen_end, "seed": rng.randi()})
+	taken.append({"pos": hall_pos, "rot": hall_rot, "half": hall_size * 0.5})
+	# The town's strongbox, under the hall at the end that still stands.
+	var box_x := (-fallen_end if fallen_end != 0.0 else (-1.0 if rng.randf() < 0.5 else 1.0)) * rng.randf_range(1.0, hall_size.x * 0.5 - 1.4)
+	loot.append({"kind": "chest", "pos": _hut_at(hall_pos, hall_rot, Vector2(box_x, rng.randf_range(-0.8, 0.4))), "rot": hall_rot + rng.randf_range(-0.3, 0.3)})
+
+	# The church across the gap, its door to the square, the tower behind.
+	var ch_size := Vector2(rng.randf_range(7.0, 7.8), rng.randf_range(12.5, 14.0))
+	var tower := rng.randf_range(4.2, 4.8)
+	var ch_len := ch_size.y + tower - CHAPEL_WALL
+	var ch_pos := sq + Vector2.from_angle(a_church) * (TOWN_SQUARE + 3.0 + ch_size.y * 0.5)
+	var ch_rot := _facing(ch_pos, sq) + rng.randf_range(-0.06, 0.06)
+	var church := {"piece": "chapel", "pos": ch_pos, "rot": ch_rot, "size": ch_size, "tower": tower,
+		"tower_h": rng.randf_range(15.0, 17.0), "broken": rng.randi_range(0, 3), "chest_side": -1.0 if rng.randf() < 0.5 else 1.0,
+		"seed": rng.randi()}
+	pieces.append(church)
+	taken.append({"pos": ch_pos + _house_side(Vector2(0.0, ch_size.y * 0.5 - ch_len * 0.5), ch_rot), "rot": ch_rot,
+		"half": Vector2(ch_size.x * 0.5, ch_len * 0.5)})
+
+	# Market stalls round the square, their counters to the well; kept out of the streets' mouths.
+	var stalls: Array = []
+	var want_stalls := rng.randi_range(3, 5)
+	for _try in 40:
+		if stalls.size() >= want_stalls:
+			break
+		var a := rng.randf() * TAU
+		var clear := absf(angle_difference(a, a_hall)) > 0.6 and absf(angle_difference(a, a_church)) > 0.5
+		for st in streets:
+			clear = clear and absf(angle_difference(a, float(st.a))) > 0.42
+		if not clear:
+			continue
+		var spos := sq + Vector2.from_angle(a) * rng.randf_range(6.5, 8.5)
+		var srot := _facing(spos, sq) + rng.randf_range(-0.2, 0.2)
+		var ssize := Vector2(rng.randf_range(2.6, 3.2), 1.6)
+		var fp := {"pos": spos, "rot": srot, "half": ssize * 0.5 + Vector2(0.2, 0.6)}
+		if _fits(fp, taken, 1.0, TOWN_YARD):
+			taken.append(fp)
+			var stall := {"piece": "stall", "pos": spos, "rot": srot, "size": ssize, "toppled": rng.randf() < 0.3,
+				"cloth": rng.randi() % 8, "seed": rng.randi()}
+			stalls.append(stall)
+			pieces.append(stall)
+	for i in stalls.size():
+		var st: Dictionary = stalls[i]
+		var behind := _hut_at(st.pos, st.rot, Vector2(rng.randf_range(-0.6, 0.6), -1.4))
+		loot.append({"kind": "sack" if i % 2 == 0 else "crate", "pos": behind, "rot": rng.randf() * TAU})
+
+	# The houses down both sides of every street, fronts to the street; some plots burned out.
+	var houses: Array = []
+	var plots: Array = []
+	for st in streets:
+		var d := Vector2.from_angle(float(st.a))
+		var nrm := d.orthogonal()
+		for side in [-1.0, 1.0]:
+			var t := TOWN_SQUARE + 1.0 + rng.randf_range(0.0, 2.0)
+			while t < float(st.length):
+				var w := rng.randf_range(5.4, 7.4)
+				var depth := rng.randf_range(4.6, 5.6)
+				var hpos: Vector2 = sq + d * (t + w * 0.5) + nrm * side * (TOWN_STREET + 0.3 + depth * 0.5)
+				var hrot := _facing(hpos, hpos - nrm * side)
+				var fp := {"pos": hpos, "rot": hrot, "half": Vector2(w, depth) * 0.5}
+				if not _fits(fp, taken, TOWN_HOUSE_GAP, TOWN_YARD):
+					t += 1.5
+					continue
+				taken.append(fp)
+				t += w + rng.randf_range(0.6, 2.6)
+				if rng.randf() < 0.13:
+					plots.append({"piece": "plot", "pos": hpos, "rot": hrot, "size": Vector2(w, depth), "seed": rng.randi()})
+					continue
+				var town_house := rng.randf() < 0.65
+				var roll := rng.randf()
+				var hx := w * 0.5
+				houses.append({"piece": "townhouse" if town_house else "cottage", "pos": hpos, "rot": hrot, "size": Vector2(w, depth),
+					"roof": "whole" if roll < 0.45 else ("half" if roll < 0.78 else "gone"),
+					"door_x": rng.randf_range(-0.4, 0.4) * (hx - 1.2), "table_side": -1.0 if rng.randf() < 0.5 else 1.0,
+					"chimney_end": -1.0 if rng.randf() < 0.5 else 1.0, "seed": rng.randi()})
+	if not houses.is_empty() and not houses.any(func(h): return h.roof == "whole"):
+		houses[rng.randi() % houses.size()].roof = "whole"
+	for h in houses:
+		pieces.append(h)
+		var hx: float = h.size.x * 0.5
+		var back: float = -h.size.y * 0.5 + 0.55 + 0.5 # off the back wall's inner face
+		# The best houses keep a chest; most of the rest a crate, but looters had the others.
+		if h.roof == "whole" and h.piece == "townhouse" and rng.randf() < 0.4:
+			var cx := -float(h.table_side) * rng.randf_range(0.2, hx - 0.55 - 0.7)
+			loot.append({"kind": "chest", "pos": _hut_at(h.pos, h.rot, Vector2(cx, back)), "rot": float(h.rot) + rng.randf_range(-0.15, 0.15)})
+		elif rng.randf() < {"whole": 0.8, "half": 0.5, "gone": 0.3}[h.roof]:
+			var cx := rng.randf_range(-hx + 0.55 + 0.7, hx - 0.55 - 0.7)
+			loot.append({"kind": "crate", "pos": _hut_at(h.pos, h.rot, Vector2(cx, back)), "rot": float(h.rot) + rng.randf_range(-0.3, 0.3)})
+	pieces.append_array(plots)
+
+	# The barricade across one street, a little way out of the square: crates, a cart's bed and
+	# stakes pointing out of town. Its defenders lie behind it; their spare crate too.
+	var bst: Dictionary = streets[rng.randi() % n]
+	var bd := Vector2.from_angle(float(bst.a))
+	var bt := rng.randf_range(0.45, 0.6) * float(bst.length) + TOWN_SQUARE * 0.5
+	var bpos: Vector2 = sq + bd * bt
+	var brot := _facing(bpos, bpos + bd) + rng.randf_range(-0.12, 0.12) # its front (+z) faces out of town
+	pieces.append({"piece": "barricade", "pos": bpos, "rot": brot, "width": TOWN_STREET * 2.0 - 0.6, "seed": rng.randi()})
+	var across := bd.orthogonal()
+	var crate_off := rng.randf_range(-1.6, 1.6)
+	loot.append({"kind": "crate", "pos": bpos - bd * 1.6 + across * crate_off, "rot": brot + rng.randf_range(-0.4, 0.4)})
+	var bbody := bpos - bd * rng.randf_range(3.2, 3.8) - across * signf(crate_off + 0.001) * rng.randf_range(0.6, 1.8)
+	loot.append({"kind": "body", "pos": bbody, "rot": rng.randf() * TAU})
+
+	# Townsfolk who didn't get away, in the streets and the market place.
+	var bodies := 0
+	for _try in 60:
+		if bodies >= 5:
+			break
+		var p: Vector2
+		if rng.randf() < 0.3:
+			p = sq + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.5, TOWN_SQUARE - 2.0)
+		else:
+			var st: Dictionary = streets[rng.randi() % n]
+			var d := Vector2.from_angle(float(st.a))
+			p = sq + d * rng.randf_range(TOWN_SQUARE + 2.0, float(st.length) - 2.0) + d.orthogonal() * rng.randf_range(-TOWN_STREET + 1.0, TOWN_STREET - 1.0)
+		var ok := p.length() < TOWN_YARD - 3.0 and p.distance_to(bpos) > 2.5
+		for l in loot:
+			ok = ok and p.distance_to(l.pos) > 2.5
+		for fp in taken:
+			ok = ok and not _in_rect(fp, p, 0.6)
+		if ok:
+			loot.append({"kind": "body", "pos": p, "rot": rng.randf() * TAU})
+			bodies += 1
+
+	# Stones fallen from the broken houses, outside their walls.
+	var stones: Array = []
+	for h in houses:
+		if h.roof == "whole":
+			continue
+		var hs: Vector2 = h.size * 0.5
+		for i in rng.randi_range(1, 3):
+			var local := Vector2(rng.randf_range(-hs.x, hs.x), -(hs.y + rng.randf_range(0.4, 1.0)))
+			stones.append({"pos": _hut_at(h.pos, h.rot, local), "size": rng.randf_range(0.3, 0.6), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": sq, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+
+	# The church's chest beside the altar and one who sheltered in the aisle, last.
+	var chx := ch_size.x * 0.5 - CHAPEL_WALL
+	var chz := ch_size.y * 0.5 - CHAPEL_WALL
+	loot.append({"kind": "chest", "pos": _hut_at(ch_pos, ch_rot, Vector2(float(church.chest_side) * rng.randf_range(1.2, chx - 0.6), -chz + 1.4)),
+		"rot": ch_rot + rng.randf_range(-0.2, 0.2)})
+	loot.append({"kind": "body", "pos": _hut_at(ch_pos, ch_rot, Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, chz - 1.6))),
+		"rot": ch_rot + rng.randf_range(-0.25, 0.25)})
+	# The trodden streets and the market place under it all (no rng: drawn from what is above).
+	var bare: Array = [] # footprints where nothing grows: [{pos, rot, half}]
+	for st in streets:
+		var d := Vector2.from_angle(float(st.a))
+		var from := TOWN_SQUARE - 2.0
+		var mid: Vector2 = sq + d * (from + float(st.length)) * 0.5
+		var fp := {"pos": mid, "rot": _facing(mid, mid + d), "half": Vector2(TOWN_STREET - 0.2, (float(st.length) - from) * 0.5)}
+		bare.append(fp)
+		pieces.push_front({"piece": "street", "pos": fp.pos, "rot": fp.rot, "size": fp.half * 2.0})
+	for k in 2:
+		var fp := {"pos": sq, "rot": float(k) * PI * 0.25, "half": Vector2(TOWN_SQUARE, TOWN_SQUARE) * 0.83}
+		bare.append(fp)
+		pieces.push_front({"piece": "street", "pos": fp.pos, "rot": fp.rot, "size": fp.half * 2.0, "square": true})
+	for b in taken:
+		bare.append(b)
+	return {"pieces": pieces, "loot": loot, "square": sq, "streets": streets, "church": church, "bare": bare}
+
+
+static var _bare_key := Vector3i(-1, -1, -1)
+static var _bare_sites: Array = [] ## [Vector3(x, z, radius)] per ruin with bare ground
+static var _bare_rects: Array = [] ## per site: [[centre: Vector2, x axis: Vector2, half: Vector2], ...] in world x, z
+
+
+## True where a set piece keeps the ground bare (a town's streets, market place and floors):
+## grass doesn't grow there. Cheap for points off every such pad (one circle test per site).
+## Worked out once per world config.
+static func is_bare(x: float, z: float) -> bool:
+	var key := Vector3i(WorldGen._seed, int(WorldGen._size), WorldGen._gen)
+	if key != _bare_key:
+		# Built in locals and swapped in whole, key last: a grass thread that asks meanwhile
+		# works it out itself rather than reading half a list.
+		var sites: Array = []
+		var all_rects: Array = []
+		for r in Ruins.all():
+			var p := plan(r)
+			if not p.has("bare"):
+				continue
+			var yaw := float(r.get("rot", 0.0))
+			var rects: Array = []
+			for fp in p.bare:
+				var c: Vector2 = (fp.pos as Vector2).rotated(-yaw) + Vector2(r.pos.x, r.pos.z)
+				rects.append([c, Vector2(1.0, 0.0).rotated(-yaw - float(fp.rot)), fp.half])
+			sites.append(Vector3(r.pos.x, r.pos.z, float(r.radius)))
+			all_rects.append(rects)
+		_bare_sites = sites
+		_bare_rects = all_rects
+		_bare_key = key
+	var sites_now := _bare_sites
+	var rects_now := _bare_rects
+	for i in sites_now.size():
+		var s: Vector3 = sites_now[i]
+		if (x - s.x) * (x - s.x) + (z - s.y) * (z - s.y) > s.z * s.z:
+			continue
+		for rc in rects_now[i]:
+			var d := Vector2(x, z) - (rc[0] as Vector2)
+			var ax: Vector2 = rc[1]
+			var half: Vector2 = rc[2]
+			if absf(d.dot(ax)) < half.x and absf(d.dot(ax.orthogonal())) < half.y:
+				return true
+	return false
+
+
+## The yaw that turns a piece at `from` so its front (+z) faces `to`.
+static func _facing(from: Vector2, to: Vector2) -> float:
+	return PI * 0.5 - (to - from).angle()
+
+
+## True if the footprint `fp` ({pos, rot, half}) lies inside `yard` of the pad's middle and
+## stands at least `margin` from every footprint in `taken`.
+static func _fits(fp: Dictionary, taken: Array, margin: float, yard: float) -> bool:
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			if ((fp.pos as Vector2) + _house_side(Vector2(sx * fp.half.x, sz * fp.half.y), fp.rot)).length() > yard:
+				return false
+	for o in taken:
+		if rects_overlap(fp.pos, fp.rot, fp.half, o.pos, o.rot, o.half, margin):
+			return false
+	return true
+
+
+## True if `p` is inside the footprint `fp`, grown by `margin`.
+static func _in_rect(fp: Dictionary, p: Vector2, margin: float) -> bool:
+	var l := (p - (fp.pos as Vector2)).rotated(float(fp.rot))
+	return absf(l.x) < fp.half.x + margin and absf(l.y) < fp.half.y + margin
+
+
+## True if two rectangles (pad position, yaw, half size) come within `margin` of each other
+## (separating axes; a piece's local x is `Vector2(1, 0).rotated(-rot)`).
+static func rects_overlap(a_pos: Vector2, a_rot: float, a_half: Vector2, b_pos: Vector2, b_rot: float, b_half: Vector2, margin: float) -> bool:
+	var axes := [Vector2(1, 0).rotated(-a_rot), Vector2(0, 1).rotated(-a_rot), Vector2(1, 0).rotated(-b_rot), Vector2(0, 1).rotated(-b_rot)]
+	var d := b_pos - a_pos
+	for ax in axes:
+		var ra := absf(a_half.x * (axes[0] as Vector2).dot(ax)) + absf(a_half.y * (axes[1] as Vector2).dot(ax))
+		var rb := absf(b_half.x * (axes[2] as Vector2).dot(ax)) + absf(b_half.y * (axes[3] as Vector2).dot(ax))
+		if absf(d.dot(ax)) > ra + rb + margin:
+			return false
+	return true
 
 
 ## A point in the hut's frame (x along its length, z out of its door) on the pad.
