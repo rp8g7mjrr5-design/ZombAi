@@ -23,7 +23,7 @@ var hit_feel := HitFeel.new() ## hit-stop and camera kick on a landed blow, jolt
 
 var ui: CanvasLayer
 var shore_cover: ShoreCover ## "Washing ashore" over a big world's build (made on first use)
-var login_panel: PanelContainer
+var title_screen: TitleScreen ## the front door: sign in, settings, what's new
 var address_edit: LineEdit
 var name_edit: LineEdit
 var password_edit: LineEdit
@@ -237,6 +237,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 		name_edit.text = str(args.name)
 	if args.has("password"):
 		password_edit.text = str(args.password)
+	title_screen.focus_first.call_deferred()
 	if args.has("open-settings"):
 		settings_menu.open()
 	if args.has("open-menu"):
@@ -1000,7 +1001,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	var saved := Benches.from_save(str(character.get("bench", "")))
 	my_bench = saved.pos if not saved.is_empty() else Vector3.INF
 	password_edit.text = ""
-	login_panel.visible = false
+	title_screen.visible = false
 	chat_panel.visible = true
 	chat_feed.wake()
 	time_dial.visible = true
@@ -1054,7 +1055,8 @@ func _on_server_disconnected() -> void:
 	swing_prediction.reset()
 	DayNight.clear_sync() # back to this machine's clock (same epoch, so the sky doesn't jump)
 	multiplayer.multiplayer_peer = null
-	login_panel.visible = true
+	title_screen.visible = true
+	title_screen.focus_first.call_deferred()
 	chat_panel.visible = false
 	time_dial.visible = false
 	compass.visible = false
@@ -1793,8 +1795,7 @@ static func wrap_avatar(body: Node3D) -> Node3D:
 
 
 func _set_status(text: String, is_error: bool) -> void:
-	status_label.text = text
-	status_label.modulate = Color(1, 0.55, 0.5) if is_error else Color(0.85, 0.95, 1.0)
+	title_screen.set_status(text, is_error)
 
 
 # --- UI construction ---
@@ -1805,55 +1806,18 @@ func _build_ui() -> void:
 	var hud_theme := HudStyle.theme(true) # the bits that sit over the world
 	var theme := HudStyle.theme() # one quiet look for every window and button (art bible section 9)
 
-	login_panel = PanelContainer.new()
-	login_panel.theme = theme
-	login_panel.position = Vector2(40, 40)
-	login_panel.custom_minimum_size = Vector2(420, 0)
-	ui.add_child(login_panel)
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 18)
-	login_panel.add_child(margin)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	margin.add_child(box)
-
-	var title := Label.new()
-	title.text = "ZombAi" # the world is named once you are in it (the server says which)
-	HudStyle.title(title, 30)
-	box.add_child(title)
-	var sub := Label.new()
-	sub.text = "A world built and run by AI."
-	sub.modulate = Color(1, 1, 1, 0.7)
-	box.add_child(sub)
-
-	address_edit = _field(box, "Server", "host:port, or ws://host:port")
-	name_edit = _field(box, "Name", "3 to 16 letters, numbers, or _")
-	password_edit = _field(box, "Password", "New name? This sets your password.")
-	password_edit.secret = true
-	password_edit.text_submitted.connect(func(_t): _on_connect_pressed())
-	connect_button = Button.new()
-	connect_button.text = "Enter the world"
-	connect_button.pressed.connect(_on_connect_pressed)
-	box.add_child(connect_button)
-	var settings_button := Button.new()
-	settings_button.text = "Settings"
-	settings_button.flat = true
-	settings_button.pressed.connect(func(): settings_menu.open())
-	box.add_child(settings_button)
-	status_label = Label.new()
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(status_label)
-
-	var notes_title := Label.new()
-	notes_title.text = "Patch notes"
-	notes_title.add_theme_font_size_override("font_size", 20)
-	box.add_child(notes_title)
-	var notes := RichTextLabel.new()
-	notes.bbcode_enabled = true
-	notes.custom_minimum_size = Vector2(0, 200)
-	notes.text = PatchNotes.to_bbcode(PatchNotes.load_text())
-	box.add_child(notes)
+	# The front door: wordmark, the sign-in on leather, what's new (TitleScreen).
+	title_screen = TitleScreen.new()
+	title_screen.setup(theme, PatchNotes.to_bbcode(PatchNotes.load_text()))
+	title_screen.enter_requested.connect(_on_connect_pressed)
+	title_screen.settings_requested.connect(func(): settings_menu.open())
+	title_screen.quit_requested.connect(func(): get_tree().quit())
+	ui.add_child(title_screen)
+	address_edit = title_screen.address_edit
+	name_edit = title_screen.name_edit
+	password_edit = title_screen.password_edit
+	connect_button = title_screen.connect_button
+	status_label = title_screen.status_label
 
 	# Chat, bottom-left.
 	chat_panel = PanelContainer.new()
@@ -2192,6 +2156,7 @@ func _build_ui() -> void:
 	for w in [settings_menu, controls_overlay, pack_window, players_panel, craft_window, look_window]:
 		UiMotion.watch(w)
 	UiMotion.watch(map_window, false)
+	UiMotion.watch(title_screen, false)
 	(func(): UiMotion.wire_buttons(ui, func(): sfx_hover.play(), func(): sfx_press.play())).call_deferred()
 
 
@@ -2200,16 +2165,6 @@ func _back_from_window() -> void:
 	if _back_to_menu and logged_in:
 		pause_menu.open()
 	_back_to_menu = false
-
-
-func _field(parent: Control, label_text: String, placeholder: String) -> LineEdit:
-	var l := Label.new()
-	l.text = label_text
-	parent.add_child(l)
-	var e := LineEdit.new()
-	e.placeholder_text = placeholder
-	parent.add_child(e)
-	return e
 
 
 func _build_audio() -> void:
