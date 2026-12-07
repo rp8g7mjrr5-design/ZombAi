@@ -187,6 +187,61 @@ func test_client_spends_on_the_press() -> void:
 	check(begun.contains("vitals_bar.release()"), "the server's swing settles it")
 
 
+func test_a_dodge_spends_on_the_press() -> void:
+	check_eq(VitalsBar.dodge_points(100), int(ceilf(float(Vitals.COSTS.dodge))), "a dodge holds its whole cost")
+	check(VitalsBar.dodge_points(10) == 10 and VitalsBar.dodge_points(0) == 0, "never more than is left")
+	check_eq(VitalsBar.settle({"swing": 8, "dodge": 25}, 8), {"dodge": 25}, "a drop answers the oldest hold first")
+	check_eq(VitalsBar.settle({"dodge": 25}, 10), {"dodge": 15}, "a smaller drop answers part of it")
+	check_eq(VitalsBar.settle({"swing": 8, "dodge": 25}, 40), {}, "a bigger drop answers them all")
+	var b := _bar()
+	b.on_vitals(100, 100, 100, 100)
+	b.spend(VitalsBar.dodge_points(100), "dodge")
+	_run(b, 0.3)
+	check(b.held == 25 and absf(b.shown_stamina - 0.75) < 0.01, "the bar drops as you roll (%.3f)" % b.shown_stamina)
+	b.on_vitals(100, 100, 75, 100)
+	check(b.held == 0, "the server's own drop answers it")
+	b.release("dodge")
+	_run(b, 0.3)
+	check(absf(b.shown_stamina - 0.75) < 0.01, "no jump back up on the confirm (%.3f)" % b.shown_stamina)
+	b.spend(25, "dodge")
+	_run(b, 0.3)
+	b.release("dodge")
+	_run(b, 0.4)
+	check(b.held == 0 and absf(b.shown_stamina - 0.75) < 0.01, "a refused dodge gives it back (%.3f)" % b.shown_stamina)
+	b.free()
+
+
+func test_a_dodge_out_of_a_swing_keeps_both() -> void:
+	var b := _bar()
+	b.on_vitals(100, 100, 100, 100)
+	b.spend(8)
+	b.spend(25, "dodge")
+	check_eq(b.held, 33, "both presses are off the bar")
+	b.on_vitals(100, 100, 92, 100) # the swing's drop comes first
+	check_eq(b.held, 25, "the swing's drop leaves the dodge held")
+	b.release() # s2c_swing confirms the swing
+	check_eq(b.held, 25, "the swing's confirm doesn't give the dodge back")
+	_run(b, 0.3)
+	check(absf(b.shown_stamina - 0.67) < 0.01, "the bar never bounced up (%.3f)" % b.shown_stamina)
+	b.on_vitals(100, 100, 67, 100)
+	check_eq(b.held, 0, "the dodge's drop answers the rest")
+	b.spend(25, "dodge")
+	b.on_vitals(100, 100, 57, 100) # a block's drain slipped in first
+	check_eq(b.held, 15, "someone else's drop keeps the bar where it was drawn")
+	b.spend(8)
+	_run(b, VitalsBar.HELD_SECONDS + 0.1)
+	check_eq(b.held, 0, "holds nobody answered are given back")
+	b.free()
+
+
+func test_client_spends_a_dodge_on_the_press() -> void:
+	var src := FileAccess.get_file_as_string("res://client/client.gd")
+	var dodge := src.substr(src.find("func _dodge("), 400)
+	check(dodge.contains('vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina), "dodge")'), "a predicted dodge spends its cost")
+	var dodged := src.substr(src.find("func _on_dodged"), 300)
+	check(dodged.contains('vitals_bar.release("dodge")'), "the server's answer settles it")
+
+
 func test_hide_all_forgets() -> void:
 	var b := _bar()
 	b.on_vitals(100, 100, 100, 100)

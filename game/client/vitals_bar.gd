@@ -10,9 +10,11 @@ extends Control
 ## - **Stamina** is its own thinner bar in sage green (the glow owns gold); `flash_stamina()` reddens
 ##   its track when a swing is refused for being winded or tired, so the "why" is on the bar
 ##   your eyes go to.
-## - **A swing's cost leaves with the click.** `spend()` takes the swing's points off the drawn
-##   bar on the press (client.gd, when SwingPrediction shows the swing); the server's own
-##   s2c_vitals then carries the real number, and a refusal gives the points back (`release()`).
+## - **A swing's or a dodge's cost leaves with the press.** `spend()` takes its points off the
+##   drawn bar on the press (client.gd, when SwingPrediction shows the swing or Prediction the
+##   dash); the server's own s2c_vitals then carries the real number, and a refusal gives the
+##   points back (`release()`). Each kind of press holds its own points, so a dodge out of a
+##   swing never gives the swing's back early, or the other way round.
 ## - **Out of the way when it doesn't matter.** Both bars full: they fade out HOLD_SECONDS
 ##   after the last change, so gathering in peace has a clean screen. Anything not full, they
 ##   stay. The first s2c_vitals at login (full) doesn't pop the bars up at all.
@@ -55,7 +57,7 @@ var max_hp := 0
 var stamina := 0
 var max_stamina := 0
 var known := false ## has the server told us anything since login?
-var held := 0 ## stamina points spent on the press and not yet answered (drawn off, not in `stamina`)
+var held := 0 ## stamina points spent on the press and not yet answered (drawn off, not in `stamina`): the sum of `_holds`
 var shown_hp := 1.0 ## the drawn health fraction (eases toward the server's)
 var shown_stamina := 1.0
 var chip_from := 1.0 ## where the chip started draining from
@@ -64,7 +66,7 @@ var _since_change := INF
 var _since_hit := INF
 var _since_warn := INF
 var _since_thump := INF
-var _held_age := INF
+var _holds := {} ## press kind ("swing", "dodge") -> {points, age}, oldest first
 var _t := 0.0
 
 
@@ -98,6 +100,28 @@ static func bars_alpha(both_full: bool, since_change: float) -> float:
 ## Stamina points to draw: the server's `stamina` less what a press has `held` off it, never under 0.
 static func drawn_points(p_stamina: int, p_held: int) -> int:
 	return maxi(0, p_stamina - maxi(0, p_held))
+
+
+## The stamina points a dodge pressed now takes off the bar: Vitals' dodge cost, or what is
+## left when that is less (a dodge needs only some stamina; the server spends what there is).
+static func dodge_points(p_stamina: int) -> int:
+	return clampi(int(ceilf(float(Vitals.COSTS.dodge))), 0, maxi(p_stamina, 0))
+
+
+## What is left held after the server's stamina fell by `drop` points: the drop answers the
+## oldest holds first, a whole hold or part of one, so a drop that is someone else's (a block's
+## drain) still leaves the bar where it was drawn, and the real spend's drop then finds less to
+## answer. Takes and returns {kind: points}, in the same order. Pure, for tests.
+static func settle(holds: Dictionary, drop: int) -> Dictionary:
+	var out := {}
+	var left := maxi(drop, 0)
+	for k in holds:
+		var p := int(holds[k])
+		var take := mini(p, left)
+		left -= take
+		if p - take > 0:
+			out[k] = p - take
+	return out
 
 
 ## Whether an s2c_vitals answers a spend held on the press: the server's stamina fell (it
@@ -181,7 +205,13 @@ func on_vitals(p_hp: int, p_max_hp: int, p_stamina: int, p_max_stamina: int) -> 
 	if c.emptied:
 		_since_warn = 0.0
 	if answers_spend(held, stamina, p_stamina):
-		held = 0
+		var left := settle(_points_by_kind(), stamina - p_stamina)
+		for k in _holds.keys():
+			if left.has(k):
+				_holds[k].points = int(left[k])
+			else:
+				_holds.erase(k)
+		held = _sum_held()
 	var changed := not was_known or p_hp != hp or p_max_hp != max_hp or p_stamina != stamina or p_max_stamina != max_stamina
 	hp = p_hp
 	max_hp = p_max_hp
@@ -206,25 +236,46 @@ func on_vitals(p_hp: int, p_max_hp: int, p_stamina: int, p_max_stamina: int) -> 
 	return c
 
 
-## Your own swing shown on the press: its `points` leave the stamina bar now instead of a round
-## trip later. Only one spend is held at a time (a swing can't start while one is unanswered).
-func spend(points: int) -> void:
+## Your own swing or dodge shown on the press: its `points` leave the stamina bar now instead
+## of a round trip later. `kind` keeps a swing's points apart from a dodge's (a dodge can cut
+## a swing whose answer is still on its way); a second press of the same kind adds to it.
+func spend(points: int, kind: String = "swing") -> void:
 	if not known or points <= 0:
 		return
-	held = points
-	_held_age = 0.0
+	if _holds.has(kind):
+		_holds[kind].points = int(_holds[kind].points) + points
+		_holds[kind].age = 0.0
+	else:
+		_holds[kind] = {"points": points, "age": 0.0}
+	held = _sum_held()
 	_since_change = 0.0
 	_draw_bars()
 
 
-## The press was answered (confirmed or refused) or forgotten: draw the server's own number again.
-## After a refusal this gives the points back; after a confirm the drop already came with s2c_vitals.
-func release() -> void:
-	if held == 0:
+## That `kind` of press was answered (confirmed or refused) or forgotten: its points come off
+## the hold, so the bar draws the server's own number again. After a refusal this gives them
+## back; after a confirm the drop already came with s2c_vitals (sent first).
+func release(kind: String = "swing") -> void:
+	if not _holds.has(kind):
 		return
-	held = 0
+	_holds.erase(kind)
+	held = _sum_held()
 	_since_change = 0.0
 	_draw_bars()
+
+
+func _sum_held() -> int:
+	var n := 0
+	for k in _holds:
+		n += int(_holds[k].points)
+	return n
+
+
+func _points_by_kind() -> Dictionary:
+	var out := {}
+	for k in _holds:
+		out[k] = int(_holds[k].points)
+	return out
 
 
 ## A swing refused for "winded" or "tired": redden the stamina track for WARN_SECONDS.
@@ -242,9 +293,10 @@ func step(delta: float) -> void:
 	_since_hit += delta
 	_since_warn += delta
 	_since_thump += delta
-	_held_age += delta
-	if held > 0 and _held_age > HELD_SECONDS:
-		release()
+	for k in _holds.keys():
+		_holds[k].age = float(_holds[k].age) + delta
+		if float(_holds[k].age) > HELD_SECONDS:
+			release(k) # nobody answered: give it back
 	if known:
 		var k := 1.0 - exp(-SMOOTH * delta)
 		var want_hp := fraction(hp, max_hp)
@@ -280,7 +332,7 @@ func hide_all() -> void:
 	stamina = 0
 	max_stamina = 0
 	held = 0
-	_held_age = INF
+	_holds.clear()
 	shown_hp = 1.0
 	shown_stamina = 1.0
 	chip_from = 1.0

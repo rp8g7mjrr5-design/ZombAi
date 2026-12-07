@@ -10,11 +10,18 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## MAX_SETTLED_ERROR (the dash was pulled back or overshot), or if a dash that settled would
 ## land silently (Footsteps.pick_land, the scuff as the feet catch). A login too short to
 ## finish is counted, not failed.
+##
+## The stamina bar on the press (VitalsBar.spend, kind "dodge"): each predicted dash holds
+## VitalsBar.dodge_points off the bar, and the server's answering s2c_vitals must land
+## within SPEND_SLACK points of what the bar drew, so the bar neither jumps back up nor dips
+## twice. Fails if more than MAX_SPEND_OFF_SHARE of the answered spends are further off.
 
 const PredictionScript := preload("res://client/prediction.gd")
 const SETTLE := 0.8 ## s after s2c_dodge: the dash, two ticks and the snapshot's trip
 const MAX_SETTLED_ERROR := 0.6 ## m: a tick of walk and a little more
 const ANSWER_TIMEOUT := 4.0
+const SPEND_SLACK := 2 ## whole points: a regen tick, or a grab's block drain, in between
+const MAX_SPEND_OFF_SHARE := 0.25
 
 var _pred: Prediction
 var _server := Vector3.INF
@@ -33,11 +40,19 @@ var _steps := Footsteps.new()
 var cut_short := 0
 var _settled_error_sum := 0.0
 var _max_settled_error := 0.0
+var _known := false
+var _hp := 0
+var _stamina := 0
+var _held := 0
+var spend_matched := 0
+var spend_off := 0
+var spend_worst := 0
 
 
 func setup(net: Node) -> void:
 	_pred = PredictionScript.new()
 	net.dodged.connect(_on_dodged)
+	net.vitals_changed.connect(_on_vitals)
 
 
 func on_login(_reconnect: bool, character: Dictionary) -> void:
@@ -47,6 +62,8 @@ func on_login(_reconnect: bool, character: Dictionary) -> void:
 	_answered_at = -1.0
 	_first_frame_checked = true
 	_server = Vector3.INF
+	_known = false
+	_held = 0
 	_pred.reset()
 	if character.has("x"):
 		_pred.place(Terrain.clamp_to_world(Vector3(float(character.x), float(character.y), float(character.z))))
@@ -64,11 +81,28 @@ func _on_play_sent(method: String, args: Array) -> void:
 		_press_from = _pred.position
 		_first_frame_checked = false
 		_snaps_at_press = _pred.snaps
+		if _known and _hp > 0 and _stamina > 0:
+			_held = VitalsBar.dodge_points(_stamina) # client.gd's vitals_bar.spend(..., "dodge")
+
+
+func _on_vitals(hp: int, _max_hp: int, stamina: int, _max_stamina: int) -> void:
+	if _known and VitalsBar.answers_spend(_held, _stamina, stamina):
+		var off := absi(VitalsBar.drawn_points(_stamina, _held) - stamina)
+		spend_worst = maxi(spend_worst, off)
+		if off <= SPEND_SLACK:
+			spend_matched += 1
+		else:
+			spend_off += 1
+		_held = 0
+	_known = true
+	_hp = hp
+	_stamina = stamina
 
 
 func _on_dodged(peer: int, _yaw: float, seconds: float, reason: String) -> void:
 	if peer != bot.my_id or _pressed_at < 0.0 or _answered_at >= 0.0:
 		return
+	_held = 0 # vitals_bar.release("dodge")
 	if reason != "" or seconds <= 0.0:
 		refused += 1
 		_pred.cancel_dash()
@@ -138,3 +172,10 @@ func on_finish() -> void:
 	stat("wet_landings", wet_landings)
 	stat("mean_settled_error_m", snappedf(_settled_error_sum / settled, 0.001) if settled > 0 else 0.0)
 	stat("max_settled_error_m", snappedf(_max_settled_error, 0.001))
+	stat("spend_matched", spend_matched)
+	stat("spend_off", spend_off)
+	stat("spend_worst", spend_worst)
+	var spends := spend_matched + spend_off
+	if spends >= 4 and float(spend_off) / float(spends) > MAX_SPEND_OFF_SHARE:
+		fail("%d of %d dodge stamina spends on the press were off the server's by more than %d points (worst %d)"
+			% [spend_off, spends, SPEND_SLACK, spend_worst])
