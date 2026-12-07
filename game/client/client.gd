@@ -2355,12 +2355,14 @@ func _swing_whoosh(peer_id: int, heavy: bool, token: int) -> void:
 
 ## Space: a dodge heading `yaw`. Unless the server is sure to refuse it (knocked down, winded,
 ## no stamina, or the last dash and its recovery still on), it starts here at once: you dash
-## (Prediction.start_dash), your body dodges and the air rushes, the same frame. Always asks
-## the server, which answers with s2c_dodge.
+## (Prediction.start_dash), your body dodges and the air rushes, the same frame, and its stamina
+## leaves the bar (VitalsBar.spend, given back if the server refuses). Always asks the server,
+## which answers with s2c_dodge.
 func _dodge(yaw: float) -> void:
 	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \
 			and avatars.has(my_id) and prediction.start_dash(yaw):
 		_show_dodge(my_id, yaw)
+		vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina), "dodge") # the cost leaves the bar as you roll
 	elif Dodge.is_busy(prediction.dash, prediction.clock):
 		return # mashing Space mid-dash: the server would only say "busy"
 	net.play.c2s_dodge.rpc_id(1, yaw)
@@ -2405,6 +2407,8 @@ func _dodge_land(peer_id: int, token: int) -> void:
 ## takes your predicted dash back, eased, and says nothing: no words in a fight (owner
 ## direction 10). Winded or tired, the stamina bar flashes with the nope, as for a swing.
 func _on_dodged(peer_id: int, yaw: float, seconds: float, reason: String) -> void:
+	if peer_id == my_id:
+		vitals_bar.release("dodge") # allowed: s2c_vitals (sent first) carried the cost; refused: it comes back
 	if peer_id == my_id and (reason != "" or seconds <= 0.0):
 		prediction.cancel_dash()
 		if avatars.has(my_id): # the dash is taken back, so it never lands
