@@ -96,6 +96,8 @@ var sfx_craft: AudioStreamPlayer
 var notice_line: NoticeLine ## centre-screen system notices (chat is for talking)
 var sfx_nope: AudioStreamPlayer
 var sfx_miss: AudioStreamPlayer ## a left-click that did nothing (GatherPrompt.click_missed)
+var sfx_close_call: AudioStreamPlayer ## a grab's hands slapping shut on air behind your dodge (Sfx.close_call)
+var _pack := {} ## your pack's counts (s2c_inventory): its weight picks your dodge (Burden)
 var sfx_hurt: AudioStreamPlayer ## you lost health (VitalsBar thump)
 var footsteps: Footsteps ## turf steps in time with every avatar's walk cycle
 var reticle: Reticle
@@ -1515,6 +1517,8 @@ func _take_in_hand(slot: int) -> void:
 		if now != was:
 			sfx_draw.pitch_scale = HandBarView.draw_pitch(now != "")
 			sfx_draw.play()
+			if avatars.has(my_id): # the hand goes to the hip for it (AvatarClips.draw)
+				(avatars[my_id].anim as AvatarAnimator).draw()
 	net.play.c2s_hand.rpc_id(1, slot)
 
 
@@ -1607,6 +1611,7 @@ func _update_place(delta: float, my_pos: Vector3) -> void:
 
 
 func _on_inventory(items: Dictionary) -> void:
+	_pack = items
 	gather_prompt.pack = items
 	craft_window.seed_pack(items)
 	pack_window.seed_pack(items)
@@ -1694,10 +1699,12 @@ func _look_for(id: int, n: Node3D, anim: AvatarAnimator, ctx: Dictionary) -> voi
 
 ## Puts what avatar `id` holds now (HandKit) in its right hand. HeldItems.attach keeps the
 ## node when nothing changed, and a rebuilt body (_restyle) gets its item back next frame.
+## During a draw (keys 1 to 4) the change waits for the hand to reach the hip (swap_due).
 func _update_hand(id: int, a: Dictionary) -> void:
 	var want := hand_kit.want(id, _now(), gather_prompt.pack if id == my_id else null, hands if id == my_id else null)
 	var skel: Skeleton3D = a.skel
-	if HeldItems.held(skel) != want:
+	# Mid-draw, the old item stays until the hand reaches the hip, where the new one comes out.
+	if HeldItems.held(skel) != want and (a.anim as AvatarAnimator).swap_due():
 		HeldItems.attach(skel, want)
 
 
@@ -2247,6 +2254,10 @@ func _build_audio() -> void:
 	sfx_nope.stream = Sfx.nope()
 	sfx_nope.volume_db = -9.0
 	add_child(sfx_nope)
+	sfx_close_call = AudioStreamPlayer.new()
+	sfx_close_call.stream = Sfx.close_call()
+	sfx_close_call.volume_db = -3.0
+	add_child(sfx_close_call)
 	sfx_miss = AudioStreamPlayer.new()
 	sfx_miss.stream = Sfx.miss()
 	sfx_miss.volume_db = -12.0
@@ -2357,12 +2368,15 @@ func _swing_whoosh(peer_id: int, heavy: bool, token: int) -> void:
 ## no stamina, or the last dash and its recovery still on), it starts here at once: you dash
 ## (Prediction.start_dash), your body dodges and the air rushes, the same frame, and its stamina
 ## leaves the bar (VitalsBar.spend, given back if the server refuses). Always asks the server,
-## which answers with s2c_dodge.
+## which answers with s2c_dodge. Your pack's weight picks the dodge (Burden): a light pack
+## rolls, a medium one dashes, a heavy one hops.
 func _dodge(yaw: float) -> void:
+	var kind := Burden.class_of(_pack)
 	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \
-			and avatars.has(my_id) and prediction.start_dash(yaw):
-		_show_dodge(my_id, yaw)
-		vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina), "dodge") # the cost leaves the bar as you roll
+			and avatars.has(my_id) and prediction.start_dash(yaw, kind):
+		_show_dodge(my_id, yaw, kind)
+		vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina, kind), "dodge") # the cost leaves the bar as you roll
+		_watch_close_calls()
 	elif Dodge.is_busy(prediction.dash, prediction.clock):
 		return # mashing Space mid-dash: the server would only say "busy"
 	net.play.c2s_dodge.rpc_id(1, yaw)
@@ -2376,20 +2390,21 @@ static func dodge_predictable(known: bool, hp: int, stamina: int, now: float, wi
 
 
 ## Someone's dodge heading `yaw`, shown: their swing is cut short (no blow, no whoosh for it),
-## their body dodges (AvatarClips.dodge), the dash is a light rush of air, and as it ends the
-## feet land with a scuff on the turf (or a splash in a marsh).
-func _show_dodge(peer_id: int, yaw: float) -> void:
+## their body dodges (AvatarClips.dodge, the roll, dash or hop of their load `kind`), the dash
+## is a light rush of air, and as it ends the feet land with a scuff on the turf (or a splash
+## in a marsh).
+func _show_dodge(peer_id: int, yaw: float, kind: String = "medium") -> void:
 	var a: Dictionary = avatars[peer_id]
 	a.swing_token = int(a.get("swing_token", 0)) + 1
 	var anim := a.anim as AvatarAnimator
-	anim.dodge(wrapf(yaw - float(a.yaw), -PI, PI))
+	anim.dodge(wrapf(yaw - float(a.yaw), -PI, PI), kind)
 	hand_kit.swing_cut(peer_id)
 	if peer_id == my_id:
 		_swing_until = 0.0
 	_whoosh(peer_id, false)
 	var token := int(a.get("dodge_token", 0)) + 1
 	a.dodge_token = token
-	get_tree().create_timer(Dodge.DASH_SECONDS).timeout.connect(_dodge_land.bind(peer_id, token))
+	get_tree().create_timer(float(Dodge.kind_data(kind).dash)).timeout.connect(_dodge_land.bind(peer_id, token))
 
 
 ## A dodge's dash ended: the feet catch with a scuff (Footsteps.land), unless that dodge was
@@ -2422,7 +2437,46 @@ func _on_dodged(peer_id: int, yaw: float, seconds: float, reason: String) -> voi
 	if peer_id == my_id and not prediction.dash.is_empty() and float(prediction.dash.answered) < 0.0:
 		prediction.confirm_dash()
 		return
-	_show_dodge(peer_id, yaw)
+	_show_dodge(peer_id, yaw, Dodge.kind_of_seconds(seconds)) # the dash's length says roll, dash or hop
+
+
+## Right after your dodge goes: every walker in view whose raised grab on you closes within
+## Dodge.CLOSE_CALL is watched, and when its hands close on air you hear and feel the close
+## call (the server gives the stamina back the same moment).
+func _watch_close_calls() -> void:
+	var now := _now()
+	for wid in zombai.ids():
+		var kind := zombai.kind(int(wid))
+		var left := close_call_left(zombai.state(int(wid)), zombai.windup(int(wid), now), kind,
+			_flat_dist(prediction.position, zombai.position(int(wid), now)))
+		if left > 0.0:
+			get_tree().create_timer(left).timeout.connect(_close_call_check.bind(int(wid)))
+
+
+## Seconds until a walker's grab closes, if a dodge pressed now reads it as a close call, else
+## -1: it must be in its raised grab (`state` "grab", `windup` 0..1 through it, `kind`'s
+## windup long), within reach of you plus a step (`dist` m), and Dodge.is_close_call. Pure.
+static func close_call_left(state: String, windup: float, kind: String, dist: float) -> float:
+	if state != "grab" or dist > Gloam.blow_reach(kind) + 0.6:
+		return -1.0
+	var left := (1.0 - clampf(windup, 0.0, 1.0)) * Gloam.windup_seconds(kind)
+	return left if Dodge.is_close_call(left) else -1.0
+
+
+## A watched grab's moment: if you are out of its reach, its hands slap shut on air.
+func _close_call_check(wid: int) -> void:
+	if not logged_in or not zombai.has(wid):
+		return
+	var now := _now()
+	if _flat_dist(prediction.position, zombai.position(wid, now)) <= Gloam.blow_reach(zombai.kind(wid)):
+		return
+	hit_feel.close_call(now)
+	if sfx_close_call != null:
+		sfx_close_call.play()
+
+
+static func _flat_dist(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
 ## The block (protocol v18): right click held raises your guard, answered on the press

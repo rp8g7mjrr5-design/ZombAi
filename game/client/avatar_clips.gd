@@ -451,6 +451,46 @@ static func swing(kind: String, t: float, windup: float, active: float, recovery
 	return timeline(keys, t)
 
 
+## The draw (follow-up from #325, "the hand bar on screen"): a new thing coming into the hand
+## off the bar (keys 1 to 4). The right hand drops back to the hip, takes hold and brings it
+## forward, the chest turning a little after it and the eyes dropping to the belt for an
+## instant. `DRAW` long. The hand is at the hip at `DRAW_SWAP`, so the old item goes and the new
+## one comes there, never in mid-air (AvatarAnimator.swap_due). Only `DRAW_BONES` move: the left
+## arm keeps its swing, and the legs keep walking or standing as they were.
+const DRAW := 0.5
+const DRAW_SWAP := 0.2
+const DRAW_BONES := ["Spine", "Chest", "Neck", "Head", "RightUpperArm", "RightLowerArm", "RightHand"]
+static func draw(t: float) -> Dictionary:
+	var hang := make({
+		"armRight": {"x": 0.05, "z": 0.06, "elbow": -0.25, "hand": 0.0},
+	})
+	var reach := make({
+		"Spine": Vector3(0.04, -0.1, 0.0),
+		"Chest": Vector3(0.05, -0.12, 0.0),
+		"Neck": Vector3(0.1, -0.12, 0.0),
+		"Head": Vector3(0.14, -0.1, 0.0),
+		"armRight": {"x": 0.5, "z": 0.24, "elbow": -0.8, "hand": -0.25},
+	})
+	var grip := reach.duplicate()
+	grip["RightHand"] = Vector3(0.1, 0.0, 0.0) # the wrist closes on it
+	var present := make({
+		"Spine": Vector3(0.02, 0.05, 0.0),
+		"Chest": Vector3(0.02, 0.06, 0.0),
+		"Neck": Vector3(0.0, 0.02, 0.0),
+		"Head": Vector3(-0.02, 0.0, 0.0),
+		"armRight": {"x": -0.38, "z": 0.12, "elbow": -0.8, "hand": 0.1},
+	})
+	var carry := make({
+		"armRight": {"x": -0.2, "z": 0.08, "elbow": -0.7, "hand": 0.05},
+	})
+	var keys := [[0.0, hang], [0.16, reach, "out"], [DRAW_SWAP + 0.04, grip, "linear"],
+		[0.4, present, "out"], [DRAW, carry, "smooth"]]
+	var out := timeline(keys, t)
+	out.crouch = 0.0
+	out.feet = Vector2(0.02, -0.02)
+	return out
+
+
 ## --- full-body moves: jump, dodge, knockdown and getting up, sitting ---
 
 ## Jump take-off, `t` seconds after the press: a quick dip that loads the legs, arms drawn
@@ -506,21 +546,154 @@ static func jump_land(t: float, hard: float = 1.0) -> Dictionary:
 
 ## The dodge (Dodge, protocol v16), `t` seconds after the press, dashing `rel` rad off where
 ## the body faces (0 ahead, +PI/2 to its own left, +-PI straight back: the usual step out of a
-## grab). The hips drop to load, a low skimming push along the line with the leading foot
-## reaching and the chest leaning in, the feet set wide to catch it, then up out of the crouch.
-## It never turns the body: you keep facing what you are fighting. `DODGE` long, the dash and
-## its recovery (Dodge), so you are standing just as the next one is allowed.
+## grab). Your load picks the body (`kind`, Burden and Dodge.KINDS):
+## - **light**, a tuck roll: drop, curl into a ball and go over once along the line (a back
+##   roll going back, a shoulder roll to a side), and come up out of it on bent knees.
+## - **medium**, the dash: the hips drop to load, a low skimming push along the line with the
+##   leading foot reaching and the chest leaning in, the feet set wide to catch it, up again.
+## - **heavy**, a braced hop: a deep load, a short low hop, and a heavy landing that sinks the
+##   hips and throws the arms out to keep the balance, then a slow straighten.
+## It never turns the body: you keep facing what you are fighting. dodge_length(kind) long,
+## the dash and its recovery (Dodge), so you are standing just as the next one is allowed.
 const DODGE := Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS
-static func dodge(t: float, rel: float) -> Dictionary:
+static func dodge_length(kind: String = "medium") -> float:
+	var k := Dodge.kind_data(kind)
+	return float(k.dash) + float(k.recover)
+
+
+static func dodge(t: float, rel: float, kind: String = "medium") -> Dictionary:
+	match kind:
+		"light":
+			return _dodge_roll(t, rel)
+		"heavy":
+			return _dodge_hop(t, rel)
 	var f := cos(rel)
 	var s := sin(rel)
 	var stand := make({})
 	stand_legs(stand, 0.0)
-	var load := _dodge_pose(f, s, 0.16, 0.25, 0.0, 0.08)
-	var drive := _dodge_pose(f, s, 0.1, 1.0, 0.09, 0.3)
-	var catch := _dodge_pose(f, s, 0.2, 0.5, 0.0, 0.24)
-	return timeline([[0.0, stand], [0.05, load, "out"], [Dodge.DASH_SECONDS * 0.7, drive, "smooth"],
-		[Dodge.DASH_SECONDS + 0.04, catch, "in"], [DODGE, stand, "smooth"]], t)
+	var dash := Dodge.DASH_SECONDS
+	var load := _dodge_pose(f, s, 0.2, 0.35, 0.0, 0.1)
+	var drive := _dodge_pose(f, s, 0.14, 1.0, 0.1, 0.42)
+	var catch := _dodge_pose(f, s, 0.26, 0.6, 0.0, 0.32)
+	return timeline([[0.0, stand], [0.045, load, "out"], [dash * 0.72, drive, "smooth"],
+		[dash + 0.03, catch, "in"], [DODGE, stand, "smooth"]], t)
+
+
+## The heavy hop (see dodge): `t` seconds in, heading `rel`.
+static func _dodge_hop(t: float, rel: float) -> Dictionary:
+	var f := cos(rel)
+	var s := sin(rel)
+	var k := Dodge.kind_data("heavy")
+	var dash := float(k.dash)
+	var total := dodge_length("heavy")
+	var stand := make({})
+	stand_legs(stand, 0.0)
+	var load := _dodge_pose(f, s, 0.3, 0.3, 0.0, 0.12)
+	var hop := _dodge_pose(f, s, 0.06, 0.7, 0.13, 0.3)
+	var thud := _dodge_pose(f, s, 0.38, 1.0, 0.0, 0.46)
+	# Braced through the hop, the forearms up and in, holding the load to the body; on the
+	# landing they fly out low for balance and the chest pitches over the knees.
+	for side_name in SIDES:
+		load[side_name + "UpperArm"] = Vector3(-0.55, 0.0, side(side_name) * 0.12)
+		load[side_name + "LowerArm"] = Vector3(-2.0, 0.0, 0.0)
+		hop[side_name + "UpperArm"] = Vector3(-0.7, 0.0, side(side_name) * 0.15)
+		hop[side_name + "LowerArm"] = Vector3(-2.1, 0.0, 0.0)
+		thud[side_name + "UpperArm"] = Vector3(-0.2, 0.0, side(side_name) * 0.95)
+		thud[side_name + "LowerArm"] = Vector3(-0.35, 0.0, 0.0)
+	thud["Spine"] = (thud.get("Spine", Vector3.ZERO) as Vector3) + Vector3(0.22, 0.0, 0.0)
+	thud["Head"] = (thud.get("Head", Vector3.ZERO) as Vector3) + Vector3(-0.2, 0.0, 0.0)
+	var settle := _dodge_pose(f, s, 0.16, 0.3, 0.0, 0.22)
+	return timeline([[0.0, stand], [0.08, load, "out"], [dash * 0.6, hop, "out"],
+		[dash + 0.02, thud, "in"], [dash + 0.16, settle, "smooth"], [total, stand, "smooth"]], t)
+
+
+## The light roll (see dodge): `t` seconds in, heading `rel`. The body curls into a ball about
+## ROLL_RADIUS round and the hips turn one full circle about the axis across the line of
+## travel (ahead or back: a somersault; to a side: a shoulder roll), so it goes over the ground
+## the way a ball would. The turn is worked out here, not blended between keys, so it never
+## unwinds; at the end it is a whole turn, which is the same as none.
+const ROLL_RADIUS := 0.46 ## m: the hip joint's height while curled
+const ROLL_MIDDLE := Vector3(0.0, 0.14, 0.18) ## the curled ball's middle from the hip joint (m, body space)
+static func _dodge_roll(t: float, rel: float) -> Dictionary:
+	var f := cos(rel)
+	var s := sin(rel)
+	var k := Dodge.kind_data("light")
+	var dash := float(k.dash)
+	var total := dodge_length("light")
+	var stand := make({})
+	stand_legs(stand, 0.0)
+	var dip := _dodge_pose(f, s, 0.3, 0.6, 0.0, 0.22) # the first step in, low
+	var ball := make({
+		"root": Vector3(0.0, ROLL_RADIUS - HIP, 0.0),
+		"Spine": Vector3(0.85, 0.0, 0.0), "Chest": Vector3(0.65, 0.0, 0.0),
+		"Neck": Vector3(0.5, 0.0, 0.0), "Head": Vector3(0.45, 0.0, 0.0),
+		"arms": {"x": -1.1, "z": 0.2, "elbow": -2.0},
+		"legs": {"x": -2.15, "knee": 2.45, "foot": 0.5},
+	})
+	var kneel := make({ # coming up out of it, low on bent knees
+		"root": Vector3(0.0, -0.34, 0.0),
+		"Hips": Vector3(0.45, 0.0, 0.0), "Spine": Vector3(0.3, 0.0, 0.0), "Chest": Vector3(0.12, 0.0, 0.0),
+		"Head": Vector3(-0.55, 0.0, 0.0),
+		"arms": {"x": -0.55, "z": 0.3, "elbow": -1.1},
+	})
+	plant_legs(kneel, {"Left": Vector2(0.16, ANKLE), "Right": Vector2(-0.12, ANKLE)}, {"Left": 0.0, "Right": 0.5})
+	var tuck_in := 0.07
+	var open_at := dash - 0.02
+	var p: Dictionary = timeline([[0.0, stand], [tuck_in * 0.6, dip, "out"], [tuck_in + 0.05, ball, "smooth"],
+		[open_at, ball, "linear"], [dash + 0.06, kneel, "out"], [total, stand, "smooth"]], t)
+	# One turn over the ground: eased in as the body pitches over, quickest upside down,
+	# finished as the feet come round under it.
+	var spin := TAU * smoothstep(0.02, open_at + 0.04, t)
+	if t >= open_at + 0.04:
+		spin = 0.0 # a whole turn is no turn: the body is upright again
+	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
+	var turn := Vector3.ZERO
+	if absf(f) >= absf(s):
+		turn.x = spin * signf(f if f != 0.0 else 1.0) # ahead: tip forward; back: over backwards
+	else:
+		turn.z = -spin * signf(s) # +z tilts to its own right: rolling left tips the other way
+	p["Hips"] = hips + turn
+	# Turn about the ball's middle, not the hip joint: the curled body sits ahead of and above
+	# the hips, so the root moves to keep that middle where it was; then the whole ball is
+	# set on the turf (lowest_point), so the head never goes through it and nothing floats.
+	var curl := clampf((t - tuck_in * 0.6) / 0.06, 0.0, 1.0) * (1.0 - clampf((t - open_at) / 0.06, 0.0, 1.0))
+	var mid := ROLL_MIDDLE * curl
+	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + mid - Basis.from_euler(turn) * mid
+	p["root_pos"] = root
+	root.y -= lowest_point(p) * curl
+	p["root_pos"] = root
+	return p
+
+
+## Points on the body, as [bone, offset from that bone's joint in its own space, how far the
+## body's surface stands out round it]: enough to find what touches the ground first.
+const _HULL := [["Hips", Vector3(0, 0.0, 0), 0.14], ["Spine", Vector3(0, 0.1, 0), 0.15],
+	["Chest", Vector3(0, 0.1, 0), 0.15], ["Head", Vector3(0, 0.12, 0), 0.13],
+	["Chest", Vector3(0, 0.12, -0.22), 0.1], # the pack on the back
+	["LeftLowerLeg", Vector3.ZERO, 0.07], ["RightLowerLeg", Vector3.ZERO, 0.07],
+	["LeftFoot", Vector3.ZERO, 0.07], ["RightFoot", Vector3.ZERO, 0.07],
+	["LeftLowerArm", Vector3.ZERO, 0.06], ["RightLowerArm", Vector3.ZERO, 0.06],
+	["LeftHand", Vector3.ZERO, 0.05], ["RightHand", Vector3.ZERO, 0.05]]
+
+
+## How far the lowest part of the body in pose `p` is above the soles' ground (m, negative
+## below it), by forward kinematics over AvatarSkeleton.BONES. Pure.
+static func lowest_point(p: Dictionary) -> float:
+	var world := {}
+	for b in AvatarSkeleton.BONES:
+		var name: String = b[0]
+		var parent: String = b[1]
+		var offset: Vector3 = b[2]
+		var rot := Basis.from_euler(p.get(name, Vector3.ZERO))
+		if parent == "":
+			world[name] = Transform3D(rot, offset + (p.get("root_pos", Vector3.ZERO) as Vector3))
+		else:
+			world[name] = (world[parent] as Transform3D) * Transform3D(rot, offset)
+	var low := INF
+	for h in _HULL:
+		var at: Vector3 = (world[h[0]] as Transform3D) * (h[1] as Vector3)
+		low = minf(low, at.y - float(h[2]))
+	return low
 
 
 ## One beat of the dodge: hips `sink` m down, `lean` (0..1) into the line of travel (f ahead,

@@ -15,6 +15,13 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## VitalsBar.dodge_points off the bar, and the server's answering s2c_vitals must land
 ## within SPEND_SLACK points of what the bar drew, so the bar neither jumps back up nor dips
 ## twice. Fails if more than MAX_SPEND_OFF_SHARE of the answered spends are further off.
+##
+## Weight-based dodging (owner, 2026-12-07): the bot's pack (s2c_inventory) picks its dodge
+## (Burden.class_of), as client.gd does, so the prediction dashes that load's distance and the
+## bar draws that load's cost. The server's s2c_dodge must name the same kind through its dash
+## seconds (Dodge.kind_of_seconds): fails if more than MAX_KIND_MISMATCH of them differ (a pack
+## that changed on the very tick of the press can race), which would show the wrong body to
+## everyone watching and pull the dodger back.
 
 const PredictionScript := preload("res://client/prediction.gd")
 const SETTLE := 0.8 ## s after s2c_dodge: the dash, two ticks and the snapshot's trip
@@ -22,6 +29,7 @@ const MAX_SETTLED_ERROR := 0.6 ## m: a tick of walk and a little more
 const ANSWER_TIMEOUT := 4.0
 const SPEND_SLACK := 2 ## whole points: a regen tick, or a grab's block drain, in between
 const MAX_SPEND_OFF_SHARE := 0.25
+const MAX_KIND_MISMATCH := 2
 
 var _pred: Prediction
 var _server := Vector3.INF
@@ -47,12 +55,17 @@ var _held := 0
 var spend_matched := 0
 var spend_off := 0
 var spend_worst := 0
+var _pack := {}
+var _kind := "medium" ## the kind predicted on the last press
+var kinds := {} ## kind -> dodges the server answered with it
+var kind_mismatch := 0
 
 
 func setup(net: Node) -> void:
 	_pred = PredictionScript.new()
 	net.dodged.connect(_on_dodged)
 	net.vitals_changed.connect(_on_vitals)
+	net.inventory_changed.connect(func(items: Dictionary) -> void: _pack = items)
 
 
 func on_login(_reconnect: bool, character: Dictionary) -> void:
@@ -74,7 +87,8 @@ func on_login(_reconnect: bool, character: Dictionary) -> void:
 func _on_play_sent(method: String, args: Array) -> void:
 	if method != "c2s_dodge" or args.is_empty() or not _pred.has_position:
 		return
-	if _pred.start_dash(float(args[0])):
+	_kind = Burden.class_of(_pack)
+	if _pred.start_dash(float(args[0]), _kind):
 		predicted += 1
 		_pressed_at = bot.elapsed
 		_answered_at = -1.0
@@ -82,7 +96,7 @@ func _on_play_sent(method: String, args: Array) -> void:
 		_first_frame_checked = false
 		_snaps_at_press = _pred.snaps
 		if _known and _hp > 0 and _stamina > 0:
-			_held = VitalsBar.dodge_points(_stamina) # client.gd's vitals_bar.spend(..., "dodge")
+			_held = VitalsBar.dodge_points(_stamina, _kind) # client.gd's vitals_bar.spend(..., "dodge")
 
 
 func _on_vitals(hp: int, _max_hp: int, stamina: int, _max_stamina: int) -> void:
@@ -109,6 +123,10 @@ func _on_dodged(peer: int, _yaw: float, seconds: float, reason: String) -> void:
 		_pressed_at = -1.0
 		return
 	answered += 1
+	var told := Dodge.kind_of_seconds(seconds)
+	kinds[told] = int(kinds.get(told, 0)) + 1
+	if told != _kind:
+		kind_mismatch += 1 # a pack that changed on the same tick can race; many can't
 	_pred.confirm_dash()
 	_answered_at = bot.elapsed
 
@@ -175,6 +193,11 @@ func on_finish() -> void:
 	stat("spend_matched", spend_matched)
 	stat("spend_off", spend_off)
 	stat("spend_worst", spend_worst)
+	for k in Dodge.KINDS:
+		stat("kind_" + k, int(kinds.get(k, 0)))
+	stat("kind_mismatch", kind_mismatch)
+	if kind_mismatch > MAX_KIND_MISMATCH:
+		fail("%d dodges were a different kind on the server than the pack said" % kind_mismatch)
 	var spends := spend_matched + spend_off
 	if spends >= 4 and float(spend_off) / float(spends) > MAX_SPEND_OFF_SHARE:
 		fail("%d of %d dodge stamina spends on the press were off the server's by more than %d points (worst %d)"

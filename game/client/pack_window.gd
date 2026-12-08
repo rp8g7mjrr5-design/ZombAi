@@ -57,6 +57,7 @@ var _gain := {} ## item id -> how many just arrived (the "+N")
 var _total_label: Label
 var _empty_label: Label
 var _over_label: Label
+var _load_label: Label ## your load and the dodge it gives you (Burden)
 var _grid: Control
 var preview: PackPreview ## your traveller, facing you, holding your best kit
 var crafting: CraftPanel ## basic crafting, right here in the pack
@@ -80,6 +81,13 @@ static func slots(inv: Dictionary) -> Array:
 
 
 ## "23 items" / "1 item" / "Empty" for the header.
+## What your pack weighs and the dodge that gives you (Burden): "Light load · 12 kg, you roll".
+## Shown here, out of the fight, so the rule is never a surprise.
+const DODGE_WORDS := {"light": "you roll", "medium": "you dash", "heavy": "you hop"}
+static func load_text(inv: Dictionary) -> String:
+	return "%s, %s" % [Burden.describe(inv), DODGE_WORDS[Burden.class_of(inv)]]
+
+
 static func total_text(inv: Dictionary) -> String:
 	var n := 0
 	for item in Inventory.held(inv):
@@ -204,6 +212,10 @@ func setup(theme_res: Theme) -> void:
 	_total_label.modulate = DIM
 	_total_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_total_label)
+	_load_label = Label.new()
+	_load_label.modulate = DIM
+	_load_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(_load_label)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", int(GAP))
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -264,6 +276,7 @@ func refresh() -> void:
 	if _grid == null:
 		return
 	_total_label.text = total_text(pack) if pack_known else ""
+	_load_label.text = ("   " + load_text(pack)) if pack_known else ""
 	_empty_label.text = empty_text() if pack_known and pack.is_empty() else ""
 	_empty_label.visible = _empty_label.text != ""
 	_over_label.text = over_text(_laid) if pack_known else ""

@@ -78,6 +78,7 @@ func test_every_clip_is_finite() -> void:
 			AvatarClips.jump_takeoff(t * 0.1), AvatarClips.jump_air(t * 0.3, 4.0 - t * 5.0), AvatarClips.jump_land(t * 0.2),
 			AvatarClips.knockdown(t * 0.6), AvatarClips.lying(t), AvatarClips.getup(t),
 			AvatarClips.sit_down(t * 0.6), AvatarClips.sitting(t), AvatarClips.stand_up(t * 0.5),
+			AvatarClips.draw(t * 0.4),
 		])
 	var bones := AvatarSkeleton.names()
 	for p in poses:
@@ -261,3 +262,53 @@ func test_idle_stands_at_ease_on_one_leg() -> void:
 	for i in 320:
 		var t := i * 0.05
 		check(absf(AvatarClips.idle_weight(t + 0.05) - AvatarClips.idle_weight(t)) < 0.12, "the weight shift eases at %.2f s" % t)
+
+
+## The draw (keys 1 to 4, follow-up from #325): the hand reaches the hip before the item
+## changes, then brings it forward; it never plays over a swing, a gather or a raised guard.
+func test_draw_swaps_at_the_hip_then_brings_it_forward() -> void:
+	var anim := AvatarAnimator.new()
+	_run(anim, 0.3, func(_t): return {"pos": Vector3.ZERO})
+	check(anim.swap_due(), "no draw: the hand changes at once")
+	check(anim.draw(), "a draw plays over an idle body")
+	check(not anim.swap_due(), "the old item stays while the hand goes to the hip")
+	_run(anim, AvatarClips.DRAW_SWAP + DT, func(_t): return {"pos": Vector3.ZERO})
+	check(anim.swap_due(), "at the hip the new item comes")
+	check_eq(anim.action, "draw")
+	_run(anim, AvatarClips.DRAW, func(_t): return {"pos": Vector3.ZERO})
+	check_eq(anim.action, "", "the draw ends")
+	# Where the hand is: back at the hip at the swap, out in front once presented.
+	var rest := _at(AvatarClips.draw(0.0), "RightHand")
+	var hip := _at(AvatarClips.draw(AvatarClips.DRAW_SWAP), "RightHand")
+	var shown := _at(AvatarClips.draw(0.4), "RightHand")
+	var fwd := _at(AvatarClips.rest(), "Chest").z # the body faces +z
+	check(hip.z < rest.z - 0.05, "the hand goes back to the hip (%.2f vs %.2f)" % [hip.z, rest.z])
+	check(absf(hip.y - AvatarSkeleton.HIP_HEIGHT) < 0.25, "at hip height (%.2f)" % hip.y)
+	check(shown.z > rest.z + 0.15 and shown.z > fwd, "then out in front (%.2f)" % shown.z)
+
+
+func test_draw_is_one_arm_and_never_over_a_fight() -> void:
+	for b in AvatarClips.DRAW_BONES:
+		check(not str(b).begins_with("Left") and not b in AvatarSkeleton.LEGS, "%s: the draw leaves the left arm and legs alone" % b)
+	var anim := AvatarAnimator.new()
+	anim.swing("light", 0.12, 0.10, 0.22)
+	check(not anim.draw(), "no draw over a swing")
+	check(anim.swap_due(), "so the hand changes at once")
+	anim = AvatarAnimator.new()
+	anim.block(true)
+	check(not anim.draw(), "no draw over a raised guard")
+	anim = AvatarAnimator.new()
+	_run(anim, 0.2, func(_t): return {"pos": Vector3.ZERO, "gather": {"kind": "ash", "pos": Vector3(0, 0, 1.2)}})
+	check(not anim.draw(), "no draw over a gather")
+	# A gather that starts mid-draw takes the arms (the tool is what the hand shows then).
+	anim = AvatarAnimator.new()
+	check(anim.draw(), "draw")
+	_run(anim, 0.1, func(_t): return {"pos": Vector3.ZERO, "gather": {"kind": "ash", "pos": Vector3(0, 0, 1.2)}})
+	check_eq(anim.action, "gather", "a gather takes over a draw")
+	check(anim.swap_due(), "and the hand shows the tool")
+	# A second key mid-draw starts it again rather than stacking.
+	anim = AvatarAnimator.new()
+	anim.draw()
+	_run(anim, 0.3, func(_t): return {"pos": Vector3.ZERO})
+	check(anim.draw(), "a draw over a draw plays")
+	check(not anim.swap_due(), "from the start")

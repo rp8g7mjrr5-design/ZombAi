@@ -154,13 +154,13 @@ func replay(from: Vector3) -> Vector3:
 	return p
 
 
-## Starts a dash heading `yaw` (Dodge.heading) the moment you press: false (and nothing
+## Starts a dash heading `yaw` (Dodge.heading), of load kind `kind` (Burden), the moment you press: false (and nothing
 ## starts) before the first snapshot, or while the last dash and its recovery are still on
 ## (Dodge.is_busy: the server would refuse it as "busy" too).
-func start_dash(yaw: float) -> bool:
+func start_dash(yaw: float, kind: String = "medium") -> bool:
 	if not has_position or not is_finite(yaw) or Dodge.is_busy(dash, clock):
 		return false
-	dash = Dodge.start(yaw, clock)
+	dash = Dodge.start(yaw, clock, kind)
 	dash.answered = -1.0
 	dashes += 1
 	return true
@@ -190,7 +190,7 @@ func dash_held() -> bool:
 	if dash.is_empty():
 		return false
 	var answered := float(dash.answered)
-	return answered < 0.0 or clock - answered < Dodge.DASH_SECONDS + 2.0 * GameConfig.TICK_DT
+	return answered < 0.0 or clock - answered < Dodge.dash_of(dash) + 2.0 * GameConfig.TICK_DT
 
 
 ## The part of the predicted dash already drawn that the server's snapshots don't show yet:
@@ -202,11 +202,11 @@ func dash_unseen() -> Vector3:
 		return Vector3.ZERO
 	var seen := 0.0
 	if float(dash.answered) >= 0.0:
-		seen = clampf((clock - float(dash.answered)) / Dodge.DASH_SECONDS, 0.0, 1.0)
+		seen = clampf((clock - float(dash.answered)) / Dodge.dash_of(dash), 0.0, 1.0)
 	var unseen := float(dash.done) - seen
 	if unseen <= 0.0:
 		return Vector3.ZERO
-	var d := Dodge.direction(float(dash.yaw)) * Dodge.DISTANCE * unseen
+	var d := Dodge.direction(float(dash.yaw)) * Dodge.distance_of(dash) * unseen
 	return Vector3(d.x, 0.0, d.y)
 
 
