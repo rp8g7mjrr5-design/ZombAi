@@ -90,6 +90,11 @@ static func parts(r: Dictionary) -> Array:
 			"barricade": _barricade(out, r, piece)
 			"plot": _plot(out, r, piece)
 			"street": _street(out, r, piece)
+			"watchtower": _watchtower(out, r, piece)
+			"fold": _fold(out, r, piece)
+			"wheel": _wheel(out, r, piece)
+			"millstones": _millstones(out, r, piece)
+			"trestle": _trestle(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1119,6 +1124,153 @@ static func _street(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var size: Vector2 = piece.size
 	var c := STREET_COBBLE if piece.get("square", false) else STREET_EARTH
 	_put(out, r, piece.pos, piece.rot, "street", "RuinStone", Vector3(0.0, 0.0, 0.0), Vector3(size.x, 0.08, size.y), c)
+
+
+## The watchtower: a square shaft of field stone, a door at its foot (+z), arrow slits, the
+## stubs of its burned timber parapet at the top and one face broken down from the top. Walls
+## drawn far: it is a landmark. A ladder lies in the grass.
+static func _watchtower(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var w := RuinLayout.TOWER_SIZE
+	var t := 0.7
+	var h: float = piece.height
+	var broken: int = piece.broken
+	for f in 4:
+		var n := Vector2.from_angle(float(f) * PI * 0.5)
+		var along_x := absf(n.y) > 0.5
+		var cx := n.x * (w - t) * 0.5
+		var cz := n.y * (w - t) * 0.5
+		var span := w if along_x else w - 2.0 * t
+		var top := h if f != broken else h - rng.randf_range(2.5, 4.0)
+		# Built in courses of slightly different stone, so it reads as masonry, not a slab.
+		var y := 0.0
+		var course := 0
+		while y < top - 0.05:
+			var ch := minf(rng.randf_range(1.0, 1.6), top - y)
+			var gap_door := f == 1 and y < 2.2 # the front face (+z): the door
+			var c := STONE.lerp(STONE_DARK, 0.5 - 0.5 * y / h).darkened(rng.randf_range(0.0, 0.08))
+			if gap_door:
+				var pw := (span - 1.1) * 0.5
+				for side in [-1.0, 1.0]:
+					var px: float = side * (1.1 + pw) * 0.5
+					put.call("tower_wall", "RuinStone", Vector3(px, y + ch * 0.5 - 0.05, cz), Vector3(pw, ch, t), c, Basis.IDENTITY, true)
+			else:
+				var sz := Vector3(span, ch, t) if along_x else Vector3(t, ch, span)
+				put.call("tower_wall", "RuinStone", Vector3(cx, y + ch * 0.5 - 0.05, cz), sz, c, Basis.IDENTITY, true)
+			y += ch
+			course += 1
+		if f == broken:
+			# A jagged stub left at one corner of the fallen face.
+			var off := (span - 0.9) * 0.5 * (-1.0 if rng.randf() < 0.5 else 1.0)
+			var sh := rng.randf_range(1.2, 2.4)
+			put.call("tower_wall", "RuinStone", Vector3(cx + (off if along_x else 0.0), top + sh * 0.5, cz + (0.0 if along_x else off)),
+				Vector3(0.9, sh, t) if along_x else Vector3(t, sh, 0.9), STONE.darkened(0.06), Basis.IDENTITY, true)
+		else:
+			# A slit high up, a dark stone set proud, and the parapet's charred post stubs.
+			put.call("tower_slit", "RuinStone", Vector3(cx + n.x * 0.04, h * 0.62, cz + n.y * 0.04),
+				Vector3(0.18, 0.9, t) if along_x else Vector3(t, 0.9, 0.18), STONE_SOOT)
+			for k in [-1.0, 1.0]:
+				if rng.randf() < 0.3:
+					continue
+				var px: float = k * (span * 0.5 - 0.3)
+				var ph := rng.randf_range(0.6, 1.3)
+				put.call("parapet_post", "RuinWood", Vector3(cx + (px if along_x else n.x * 0.1), h + ph * 0.5, cz + (n.y * 0.1 if along_x else px)),
+					Vector3(0.18, ph, 0.18), CHAR, Basis.IDENTITY, true)
+	put.call("lintel", "RuinWood", Vector3(0.0, 2.25, (w - t) * 0.5), Vector3(1.5, 0.2, t + 0.04), OLD_TIMBER)
+	# The ladder he never pulled up, lying out from the door.
+	var lrot := Basis(Vector3.UP, rng.randf_range(-0.4, 0.4))
+	for sx in [-1.0, 1.0]:
+		put.call("ladder_rail", "RuinWood", Vector3(sx * 0.25, 0.05, w * 0.5 + 2.4) , Vector3(0.08, 0.08, 3.6), OLD_TIMBER, lrot)
+	for k in 7:
+		put.call("ladder_rung", "RuinWood", Vector3(0.0, 0.05, w * 0.5 + 0.9 + 0.5 * float(k)), Vector3(0.5, 0.05, 0.06), OLD_TIMBER.darkened(0.06), lrot)
+
+
+## A shepherd's fold: a ring of dry-stone wall about 1.2 m high, a gap for the gate with its
+## hurdle fallen, a stretch of wall tumbled into a heap.
+static func _fold(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var c: Vector2 = piece.pos
+	var radius: float = piece.radius
+	var gate: float = piece.gate
+	var n := int(TAU * radius / 1.1)
+	var tumbled := gate + PI + rng.randf_range(-1.2, 1.2)
+	for i in n:
+		var a := TAU * (float(i) + 0.5) / float(n)
+		if absf(angle_difference(a, gate)) < 0.16:
+			continue
+		var down := absf(angle_difference(a, tumbled)) < 0.3
+		var h := rng.randf_range(0.3, 0.6) if down else rng.randf_range(1.0, 1.3)
+		var p := c + Vector2.from_angle(a) * radius
+		var yaw := RuinLayout._facing(p, c)
+		_put(out, r, p, yaw, "fold_wall", "RuinStone", Vector3(0.0, h * 0.5 - 0.05, 0.0), Vector3(TAU * radius / float(n) + 0.06, h, 0.7),
+			STONE.lerp(MOSS, rng.randf_range(0.0, 0.2)).darkened(rng.randf_range(0.0, 0.12)))
+		if down:
+			_put(out, r, p + Vector2.from_angle(a) * rng.randf_range(0.8, 1.4), rng.randf() * TAU, "rubble", "RuinStone",
+				Vector3(0.0, 0.15, 0.0), Vector3(0.6, 0.35, 0.5), STONE.darkened(rng.randf_range(0.0, 0.15)))
+	# The gate hurdle, flat in the grass inside the gap.
+	var gp := c + Vector2.from_angle(gate) * (radius - 1.3)
+	_put(out, r, gp, RuinLayout._facing(gp, c) + rng.randf_range(-0.4, 0.4), "hurdle", "RuinWood", Vector3(0.0, 0.05, 0.0), Vector3(1.8, 0.08, 1.0),
+		OLD_PLANK.darkened(0.1))
+
+
+## The mill wheel: an undershot wheel standing in its race against the mill's water end, its
+## two rims and paddles of old wet timber, a few paddles gone, the axle into the wall.
+static func _wheel(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var rad: float = piece.radius
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var wet := OLD_TIMBER.darkened(0.18)
+	var cy := rad - 0.1 # its hub; the bottom rim just touches the bed of the race
+	var axis := Basis(Vector3.FORWARD, PI * 0.5) # a cylinder on its side, axle along x
+	put.call("axle", "RuinRound", Vector3(-0.3, cy, 0.0), Vector3(0.3, 1.6, 0.3), wet, axis)
+	var spokes := 8
+	var paddles := 16
+	for side in [-0.45, 0.45]:
+		for k in spokes:
+			var a := TAU * float(k) / float(spokes)
+			put.call("wheel_spoke", "RuinWood", Vector3(side, cy + sin(a) * rad * 0.5, cos(a) * rad * 0.5), Vector3(0.1, 0.12, rad),
+				wet, Basis(Vector3.RIGHT, -a), true)
+		for k in paddles:
+			var a := TAU * (float(k) + 0.5) / float(paddles)
+			put.call("wheel_rim", "RuinWood", Vector3(side, cy + sin(a) * rad, cos(a) * rad), Vector3(0.12, 0.14, TAU * rad / float(paddles) + 0.05),
+				wet, Basis(Vector3.RIGHT, -a + PI * 0.5), true)
+	var broken: int = piece.broken
+	for k in paddles:
+		if k % 4 == broken and rng.randf() < 0.8:
+			continue
+		var a := TAU * (float(k) + 0.5) / float(paddles)
+		put.call("wheel_paddle", "RuinWood", Vector3(0.0, cy + sin(a) * (rad - 0.2), cos(a) * (rad - 0.2)), Vector3(1.0, 0.06, 0.45),
+			OLD_PLANK.darkened(0.15), Basis(Vector3.RIGHT, -a))
+
+
+## Millstones: two round stones leaning on the wall, a third flat in the grass.
+static func _millstones(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	for i in 2:
+		_put(out, r, o, rot, "millstone", "RuinRound", Vector3(float(i) * 0.5 - 0.25, 0.62, 0.05 + float(i) * 0.12), Vector3(1.2, 0.26, 1.2),
+			STONE.lerp(Palette.LINEN, 0.15).darkened(rng.randf_range(0.0, 0.08)), Basis(Vector3.RIGHT, PI * 0.5 - 0.15))
+	_put(out, r, o, rot, "millstone", "RuinRound", Vector3(rng.randf_range(-0.6, 0.6), 0.13, 1.6), Vector3(1.2, 0.26, 1.2), STONE.darkened(0.06))
+
+
+## The barber-surgeon's trestle: a scrubbed board on two trestles with a clay basin and a jug.
+static func _trestle(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	_put(out, r, o, rot, "table_top", "RuinWood", Vector3(0.0, 0.8, 0.0), Vector3(2.0, 0.07, 0.75), OLD_PLANK.lightened(0.05))
+	for sx in [-0.75, 0.75]:
+		_put(out, r, o, rot, "table_leg", "RuinWood", Vector3(sx, 0.38, 0.0), Vector3(0.08, 0.76, 0.6), OLD_TIMBER)
+	_put(out, r, o, rot, "basin", "RuinRound", Vector3(rng.randf_range(-0.6, 0.0), 0.9, 0.0), Vector3(0.5, 0.14, 0.5), CLAY)
+	_put(out, r, o, rot, "jug", "RuinRound", Vector3(rng.randf_range(0.3, 0.7), 0.97, 0.1), Vector3(0.18, 0.3, 0.18), CLAY.darkened(0.1))
 
 
 ## A burned-out plot between houses: the stone footings, black beams and a heap of ash.

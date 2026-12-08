@@ -10,10 +10,12 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   - every spot is on the shared ground and inside the town's pad (Ruins.at), so what the
 ##     client draws and what the server lets you search are the same place;
 ##   - its streets keep the grass off (RuinLayout.is_bare at the market place).
-## Stats: towns, spots, houses.
+## The same for every wrecked cart, watchtower, fold, barber-surgeon and mill (at least 3 spots).
+## Stats: towns, spots, houses, small_landmarks.
 
 const SETTLE := 5.0 ## seconds after the login answer: s2c_world has come by then
 const MIN_SPOTS := 18
+const SMALL := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill"]
 
 var active := false
 var _login_at := -1.0
@@ -62,3 +64,19 @@ func on_play(_delta: float) -> void:
 			fail("town %d: grass grows in the market place" % r.id)
 	stat("spots", spots)
 	stat("houses", houses)
+	# The smaller landmarks (wrecked carts, watchtowers, folds, the barber-surgeon, mills): each
+	# one on the island has its set piece and its loot, on the ground and in the server's list.
+	var small := 0
+	for r in Ruins.all():
+		if not r.kind in SMALL:
+			continue
+		small += 1
+		var mine := RuinLayout.loot_spots(r)
+		if mine.size() < 3:
+			fail("%s %d has only %d loot spots" % [r.kind, r.id, mine.size()])
+		if all.filter(func(l): return l.get("ruin_id", -1) == r.id).size() != mine.size():
+			fail("the server's loot list doesn't hold %s %d's spots" % [r.kind, r.id])
+		for l in mine:
+			if absf(l.pos.y - Terrain.height(l.pos.x, l.pos.z)) > 0.01 or int(Ruins.at(l.pos).get("id", -1)) != int(r.id):
+				fail("%s %d: a %s is off its pad or the ground at %s" % [r.kind, r.id, l.kind, l.pos])
+	stat("small_landmarks", small)

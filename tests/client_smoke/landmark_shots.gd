@@ -1,0 +1,133 @@
+extends SceneTree
+## The small landmarks (wrecked cart, watchtower, shepherd's fold, barber-surgeon, watermill),
+## photographed (not a test: it never fails, it only draws). The first of each on the island,
+## from just past its pad at eye height, and the watchtower from 120 m:
+##
+##   xvfb-run -a -s "-screen 0 1600x900x24" godot --path game \
+##     -s tests/client_smoke/landmark_shots.gd -- --out=/abs/dir [--seed=1126] [--tag=after] [--time=noon] [--view=watchtower]
+
+const W := 1600
+const H := 900
+const TIMES := {"noon": 0.5, "golden": 0.74, "night": 0.0}
+
+var out := ""
+var seed_v := 1126
+var tag := "shot"
+var only_time := ""
+var only_view := ""
+var views_file := "" ## --views=: read the views from this JSON instead (a build without the town: "before" shots)
+var dump_file := "" ## --dump-views=: write the views here too
+
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			out = a.substr(6)
+		elif a.begins_with("--seed="):
+			seed_v = a.substr(7).to_int()
+		elif a.begins_with("--tag="):
+			tag = a.substr(6)
+		elif a.begins_with("--time="):
+			only_time = a.substr(7)
+		elif a.begins_with("--view="):
+			only_view = a.substr(7)
+		elif a.begins_with("--views="):
+			views_file = a.substr(8)
+		elif a.begins_with("--dump-views="):
+			dump_file = a.substr(13)
+
+	DisplayServer.window_set_size(Vector2i(W, H))
+	root.size = Vector2i(W, H)
+	_run.call_deferred()
+
+
+## Pad metres (before the site's rot) to a world point `up` metres over the ground.
+func _at(r: Dictionary, local: Vector2, up: float) -> Vector3:
+	var g := RuinLayout.to_world(r, local)
+	return Vector3(g.x, maxf(g.y, 0.0) + up, g.z)
+
+
+const KINDS := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill"]
+
+
+## One view per kind: the first site of it, from a little past its pad's edge, eye height, on
+## the side with the most open ground; the watchtower also from 120 m.
+func _views(_r: Dictionary) -> Dictionary:
+	var v := {}
+	for kind in KINDS:
+		var sites := Ruins.all().filter(func(x): return x.kind == kind)
+		if sites.is_empty():
+			continue
+		var r: Dictionary = sites[0]
+		var c := Vector2(r.pos.x, r.pos.z)
+		var best := Vector2.RIGHT
+		var low := INF
+		for k in 16:
+			var d := Vector2.from_angle(TAU * k / 16.0)
+			var e := c + d * (float(r.radius) + 7.0)
+			var h := Terrain.height(e.x, e.y)
+			if h > 0.5 and absf(h - r.pos.y) < low:
+				low = absf(h - r.pos.y)
+				best = d
+		var eye := c + best * (float(r.radius) + 7.0)
+		v[kind] = [Vector3(eye.x, Terrain.height(eye.x, eye.y) + 2.2, eye.y), Vector3(c.x, r.pos.y + 1.6, c.y)]
+		if kind == "watchtower":
+			var far := c + best * 120.0
+			v["watchtower-far"] = [Vector3(far.x, Terrain.height(far.x, far.y) + 2.2, far.y), Vector3(c.x, r.pos.y + 6.0, c.y)]
+	return v
+
+
+func _run() -> void:
+	WorldGen.configure(seed_v, 3000.0, WorldGen.ISLAND_HILLS)
+	ResourceNodes.reset()
+	var r := {}
+	var views := {}
+	if views_file != "":
+		var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(views_file))
+		for k in raw:
+			views[k] = [Vector3(raw[k][0], raw[k][1], raw[k][2]), Vector3(raw[k][3], raw[k][4], raw[k][5])]
+	else:
+		views = _views(r)
+	if dump_file != "":
+		var raw := {}
+		for k in views:
+			raw[k] = [views[k][0].x, views[k][0].y, views[k][0].z, views[k][1].x, views[k][1].y, views[k][1].z]
+		FileAccess.open(dump_file, FileAccess.WRITE).store_string(JSON.stringify(raw))
+	DayNight.pinned_fraction = 0.5
+	var world := WorldBuilder.build()
+	root.add_child(world)
+	var ruins := RuinKit.build()
+	world.add_child(ruins)
+	var cam := Camera3D.new()
+	cam.fov = 60.0
+	cam.far = 1200.0
+	root.add_child(cam)
+	cam.make_current()
+	var dn: DayNight = world.get_node("DayNight")
+	for name in views:
+		if only_view != "" and name != only_view:
+			continue
+		var from: Vector3 = views[name][0]
+		var to: Vector3 = views[name][1]
+		cam.look_at_from_position(from, to, Vector3.UP)
+		for node in world.find_children("*", "", true, false):
+			if not node is TerrainStream:
+				continue
+			var ts: TerrainStream = node
+			ts.rethink(from)
+			for c in ts.cells_within(from, 300.0):
+				if not ts.is_built(c):
+					ts._add(c, TerrainMesh.build_chunk(ts.corner(c).x, ts.corner(c).y))
+		for t in TIMES:
+			if only_time != "" and t != only_time:
+				continue
+			DayNight.pinned_fraction = TIMES[t]
+			dn.apply(TIMES[t])
+			for i in 60:
+				await process_frame
+			await RenderingServer.frame_post_draw
+			var img := root.get_texture().get_image()
+			DirAccess.make_dir_recursive_absolute(out)
+			img.save_png(out.path_join("%s-%s-%s.png" % [tag, name, t]))
+			print("[landmark_shots] saved ", tag, "-", name, "-", t)
+	quit(0)
