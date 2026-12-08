@@ -7,9 +7,13 @@ extends SceneTree
 ## $DATABASE_URL, else the JSON store in $AIMMO_DATA_DIR). Prints one "seed: armed ..." line;
 ## exits 1 on any problem. With --worn-left=N the weapon is saved worn (Wear, characters.wear), N
 ## landed blows from breaking, the way a long-used club comes back after a restart (Combat 6,
-## "wear in the night skirmish").
+## "wear in the night skirmish"). With --spare=<item> --spare-left=N the pack also holds that
+## item, saved cracked N landed uses from breaking, and exactly the parts Wear.repair_cost asks
+## to mend it (gameplay "repair in the night phase": the bot repairs it at Spawn Meadow's bench
+## in the lull). The weapon stays the one in hand (HandBar.default_for puts a club before a
+## wooden spear); the seed checks that too.
 ##
-## Usage: godot --headless --path game -s tests/bot_test/seed_armed.gd -- --name=x --password=y [--weapon=wooden_club] [--worn-left=2]
+## Usage: godot --headless --path game -s tests/bot_test/seed_armed.gd -- --name=x --password=y [--weapon=wooden_club] [--worn-left=2] [--spare=wooden_spear --spare-left=20]
 
 
 func _init() -> void:
@@ -23,6 +27,13 @@ func _init() -> void:
 	var worn_left := int(str(args.get("worn-left", "0")))
 	if worn_left < 0 or worn_left >= Wear.life(weapon):
 		printerr("seed: --worn-left must be 1 to %d (got %d)" % [Wear.life(weapon) - 1, worn_left])
+		quit(1)
+		return
+	var spare := str(args.get("spare", ""))
+	var spare_left := int(str(args.get("spare-left", "0")))
+	var problem := spare_problem(weapon, spare, spare_left)
+	if problem != "":
+		printerr("seed: ", problem)
 		quit(1)
 		return
 	var store := PlayerStore.create_from_env(OS.get_environment("AIMMO_DATA_DIR"))
@@ -47,9 +58,9 @@ func _init() -> void:
 		store.close()
 		quit(1)
 		return
-	ch.inventory = {weapon: 1}
+	ch.inventory = pack_for(weapon, spare)
 	ch.hands = ""
-	ch.wear = Wear.to_save({weapon: Wear.life(weapon) - worn_left}) if worn_left > 0 else ""
+	ch.wear = Wear.to_save(wear_for(weapon, worn_left, spare, spare_left))
 	if not store.save_character(ch):
 		printerr("seed: could not save %s: %s" % [name, store.last_error])
 		store.close()
@@ -63,10 +74,56 @@ func _init() -> void:
 		printerr("seed: %s would swing %s, wanted %s (pack %s)" % [name, held, weapon, inv])
 		quit(1)
 		return
-	var left := Wear.life(weapon) - Wear.used(Wear.from_save(str(back.get("wear", ""))), weapon)
+	var w_back := Wear.from_save(str(back.get("wear", "")))
+	var left := Wear.life(weapon) - Wear.used(w_back, weapon)
 	if worn_left > 0 and left != worn_left:
 		printerr("seed: %s's %s came back %d blows from breaking, wanted %d" % [name, weapon, left, worn_left])
 		quit(1)
 		return
-	print("seed: armed %s with a %s in hand%s" % [name, weapon, " (cracked, %d blows left)" % worn_left if worn_left > 0 else ""])
+	var spare_note := ""
+	if spare != "":
+		var s_left := Wear.life(spare) - Wear.used(w_back, spare)
+		if s_left != spare_left or not Wear.repair_missing(inv, spare).is_empty():
+			printerr("seed: %s's %s came back %d uses from breaking (wanted %d), pack %s" % [name, spare, s_left, spare_left, inv])
+			quit(1)
+			return
+		spare_note = ", a cracked %s (%d uses left) and %s to mend it" % [spare, spare_left, Crafting.needs_text(Wear.repair_cost(spare))]
+	print("seed: armed %s with a %s in hand%s%s" % [name, weapon, " (cracked, %d blows left)" % worn_left if worn_left > 0 else "", spare_note])
 	quit(0)
+
+
+## Why --spare / --spare-left can't be seeded, or "" (no spare is fine). The spare must be a
+## different thing that wears, cracked (Wear.CRACKED_AT) but not broken, so a repair can mend it
+## (a broken one is gone), and must not take the weapon's place in hand.
+static func spare_problem(weapon: String, spare: String, spare_left: int) -> String:
+	if spare == "":
+		return ""
+	if spare == weapon or not Wear.wears(spare) or not Crafting.is_recipe(spare):
+		return "--spare must be another tool or weapon that wears (got %s)" % spare
+	if spare_left < 1 or not Wear.cracked(float(spare_left) / float(Wear.life(spare))):
+		return "--spare-left must leave the %s cracked, 1 to %d uses (got %d)" % [spare, int(floor(Wear.life(spare) * Wear.CRACKED_AT)), spare_left]
+	var bar := HandBar.default_for(pack_for(weapon, spare))
+	if HandBar.weapon_for(bar, pack_for(weapon, spare)) != weapon:
+		return "a %s would go in hand before the %s" % [spare, weapon]
+	return ""
+
+
+## The seeded pack: the weapon, and the spare with its repair's parts when there is one.
+static func pack_for(weapon: String, spare: String) -> Dictionary:
+	var inv := {weapon: 1}
+	if spare != "":
+		inv[spare] = 1
+		var cost := Wear.repair_cost(spare)
+		for part in cost:
+			inv[str(part)] = int(cost[part])
+	return inv
+
+
+## The seeded wear: {item: uses so far} for the worn weapon and the spare.
+static func wear_for(weapon: String, worn_left: int, spare: String, spare_left: int) -> Dictionary:
+	var w := {}
+	if worn_left > 0:
+		w[weapon] = Wear.life(weapon) - worn_left
+	if spare != "":
+		w[spare] = Wear.life(spare) - spare_left
+	return w
