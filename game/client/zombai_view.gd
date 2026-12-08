@@ -26,7 +26,11 @@ const FLINCH_SECONDS := 0.25 ## a struck walker jerks for this long
 ## update that still says it is walking doesn't cancel the stagger and restart it.
 const STAGGER_HOLD := 0.35
 
-## id -> {from, to, from_yaw, to_yaw, since, state, windup_left, windup_at, flinch_at, stagger_at, kind}
+## A stumble or a trip ("stumble", "trip": the clumsy dead, Gloam.stumble) carries its seconds
+## left in windup_left, so the fall and the get-up are timed to the server's: `trip_at` is when
+## it started, as this client's clock has it.
+##
+## id -> {from, to, from_yaw, to_yaw, since, state, windup_left, windup_at, flinch_at, stagger_at, kind, trip_at}
 var walkers := {}
 ## id -> {pos, yaw, since}: walkers put down, lying where they fell
 var fallen := {}
@@ -55,7 +59,7 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		if not walkers.has(id):
 			walkers[id] = {"from": target, "to": target, "from_yaw": yaw, "to_yaw": yaw, "since": now,
 				"state": st, "windup_left": float(w.windup_left), "windup_at": now, "flinch_at": -INF, "stagger_at": -INF,
-				"kind": str(w.kind)}
+				"kind": str(w.kind), "trip_at": _trip_start(st, float(w.windup_left), now)}
 			events.append({"id": id, "event": "appear"})
 			if st == "grab":
 				windups += 1
@@ -72,7 +76,7 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		c.since = now
 		# A late update from before the blow: keep reeling. Never over a raised grab, though:
 		# the telegraph always shows (a death you can see coming).
-		if str(c.state) == "stagger" and not st in ["stagger", "grab"] and now - float(c.stagger_at) < STAGGER_HOLD:
+		if str(c.state) == "stagger" and not st in ["stagger", "grab", "stumble", "trip"] and now - float(c.stagger_at) < STAGGER_HOLD:
 			st = "stagger"
 		if st != str(c.state):
 			if st == "grab":
@@ -82,6 +86,9 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 				events.append({"id": id, "event": "hunt"})
 			if st == "stagger":
 				c.stagger_at = now
+			if st in ["stumble", "trip"]:
+				c.trip_at = _trip_start(st, float(w.windup_left), now)
+				events.append({"id": id, "event": st})
 		if st == "grab":
 			c.windup_left = float(w.windup_left)
 			c.windup_at = now
@@ -106,14 +113,16 @@ func struck(kind: String, ids: Array, downed: Array, now: float) -> Array:
 		if not walkers.has(id):
 			continue
 		if downed.has(raw) or downed.has(id):
-			fallen[id] = {"pos": position(id, now), "yaw": facing(id, now), "since": now}
+			var t := since_trip(id, now)
+			var prone := state(id) == "trip" and t >= Gloam.TRIP_FALL * 0.6 and t < Gloam.TRIP_FALL + Gloam.TRIP_LIE + Gloam.TRIP_GETUP * 0.5
+			fallen[id] = {"pos": position(id, now), "yaw": facing(id, now), "since": now, "prone": prone}
 			walkers.erase(id)
 			downs += 1
 			events.append({"id": id, "event": "down"})
 			continue
 		var c: Dictionary = walkers[id]
 		c.flinch_at = now
-		if kind == "heavy" and str(c.state) != "grab":
+		if kind == "heavy" and not str(c.state) in ["grab", "stumble", "trip"]: # (the server says when one goes over)
 			c.state = "stagger"
 			c.stagger_at = now
 		events.append({"id": id, "event": "struck"})
@@ -217,6 +226,29 @@ func since_flinch(id: int, now: float) -> float:
 
 func since_stagger(id: int, now: float) -> float:
 	return now - float(walkers.get(id, {}).get("stagger_at", -INF))
+
+
+## Seconds since a walker's stumble or trip began (INF when it isn't stumbling or tripping).
+func since_trip(id: int, now: float) -> float:
+	var c: Dictionary = walkers.get(id, {})
+	if c.is_empty() or not str(c.state) in ["stumble", "trip"]:
+		return INF
+	return maxf(0.0, now - float(c.get("trip_at", now)))
+
+
+## When a stumble or trip with `left` seconds to go, seen at `now`, began.
+static func _trip_start(st: String, left: float, now: float) -> float:
+	match st:
+		"trip":
+			return now - maxf(0.0, Gloam.TRIP_SECONDS - left)
+		"stumble":
+			return now - maxf(0.0, Gloam.STUMBLE_SECONDS - left)
+	return -INF
+
+
+## Whether a body went down face down (put down on the ground after a trip).
+func fell_prone(id: int) -> bool:
+	return bool(fallen.get(id, {}).get("prone", false))
 
 
 ## Seconds since a body went down.

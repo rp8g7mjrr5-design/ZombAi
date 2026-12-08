@@ -15,6 +15,11 @@ class_name ZombaiBody
 ##   reach for you, the body leans in; at the very end it lunges. This is the cue to step back
 ##   or hit first, so it reads from behind the player's shoulder at 15 m.
 ## - stagger(t): a heavy blow rocks it back on its heels and it sags forward again.
+## - stumble(t): its feet go from under it and it catches itself: a lurch forward, arms flung
+##   out, a hop on the bad leg, and it shambles on (Gloam.STUMBLE_SECONDS).
+## - trip(t): it goes over face first (a foot catches, it pitches forward, arms out, hits the
+##   ground and skids), lies a beat clawing at the dirt, then pushes up onto its knees, gets a
+##   foot under it and stands (Gloam.TRIP_FALL, TRIP_LIE, TRIP_GETUP).
 ## - fall(t): put down for good. It folds and goes over (the traveller's knock-down, without
 ##   the breathing), then lies still.
 
@@ -169,3 +174,118 @@ static func fall(t: float) -> Dictionary:
 	still["Spine"] = Vector3.ZERO
 	still["Chest"] = Vector3.ZERO
 	return still
+
+
+## Its feet go from under it, `t` seconds in (Gloam.STUMBLE_SECONDS long): the bad foot
+## catches, it lurches forward with its arms flung out, hops to catch itself and sags back into
+## the hunch.
+static func stumble(t: float, sd: float = 1.0) -> Dictionary:
+	var bad := "Left" if sd > 0.0 else "Right"
+	var good := "Right" if sd > 0.0 else "Left"
+	var lurch := AvatarClips.make({
+		"root": Vector3(0.0, -0.16, 0.18),
+		"Hips": Vector3(0.45, 0.0, 0.08 * sd), "Spine": Vector3(0.35, -0.1 * sd, -0.08 * sd), "Chest": Vector3(0.2, 0.0, 0.0),
+		"Neck": Vector3(-0.25, 0.0, 0.0), "Head": Vector3(-0.35, 0.1 * sd, 0.2 * sd),
+		"arm" + bad: {"x": -1.3, "z": 0.7, "elbow": -0.3}, "arm" + good: {"x": -0.9, "z": 0.95, "elbow": -0.5},
+		"leg" + bad: {"x": 0.55, "knee": 0.7, "foot": 0.4}, "leg" + good: {"x": -0.85, "knee": 0.75, "flat": true},
+	})
+	var catch_ := AvatarClips.make({
+		"root": Vector3(0.0, -0.22, 0.1),
+		"Hips": Vector3(0.3, 0.0, 0.04 * sd), "Spine": Vector3(0.4, 0.05 * sd, -0.05 * sd), "Chest": Vector3(0.25, 0.0, 0.0),
+		"Neck": Vector3(-0.15, 0.0, 0.0), "Head": Vector3(-0.2, 0.12 * sd, LOLL * sd),
+		"arm" + bad: {"x": -0.9, "z": 0.45, "elbow": -0.4}, "arm" + good: {"x": -0.5, "z": 0.5, "elbow": -0.3},
+		"leg" + bad: {"x": -0.7, "knee": 0.9, "flat": true}, "leg" + good: {"x": -0.2, "knee": 0.6, "flat": true},
+	})
+	var walk := shamble(0.0, 0.0, t, sd)
+	return AvatarClips.timeline([[0.0, walk], [0.2, lurch, "out"], [0.45, catch_, "smooth"], [0.8, walk, "smooth"]], t)
+
+
+## Over face first and back up, `t` seconds in (Gloam.TRIP_SECONDS long). Times come from
+## Gloam so the fall lands where the server stops its slide and the get-up ends as it walks.
+static func trip(t: float, sd: float = 1.0) -> Dictionary:
+	var fall := Gloam.TRIP_FALL
+	var up_at := Gloam.TRIP_FALL + Gloam.TRIP_LIE
+	if t < up_at:
+		if t < fall:
+			return AvatarClips.timeline(_trip_keys(sd), t)
+		return prone(t - fall, sd)
+	return AvatarClips.timeline(_getup_keys(sd), t - up_at)
+
+
+static func _trip_keys(sd: float) -> Array:
+	var bad := "Left" if sd > 0.0 else "Right"
+	var good := "Right" if sd > 0.0 else "Left"
+	var caught := AvatarClips.make({
+		"root": Vector3(0.0, -0.1, 0.15),
+		"Hips": Vector3(0.4, 0.0, 0.05 * sd), "Spine": Vector3(0.3, 0.0, -0.05 * sd), "Chest": Vector3(0.2, 0.0, 0.0),
+		"Neck": Vector3(-0.3, 0.0, 0.0), "Head": Vector3(-0.4, 0.1 * sd, 0.1 * sd),
+		"arms": {"x": -1.25, "z": 0.55, "elbow": -0.25},
+		"leg" + bad: {"x": 0.6, "knee": 0.9, "foot": 0.5}, "leg" + good: {"x": -0.55, "knee": 0.35, "flat": true},
+	})
+	var dive := AvatarClips.make({
+		"root": Vector3(0.0, -0.45, 0.4),
+		"Hips": Vector3(1.0, 0.0, 0.0), "Spine": Vector3(0.1, 0.0, 0.0), "Chest": Vector3(0.05, 0.0, 0.0),
+		"Neck": Vector3(-0.4, 0.0, 0.0), "Head": Vector3(-0.45, 0.0, 0.0),
+		"arms": {"x": -1.9, "z": 0.45, "elbow": -0.15, "hand": 0.3},
+		"leg" + bad: {"x": -0.2, "knee": 1.1, "foot": 0.4}, "leg" + good: {"x": -0.8, "knee": 1.3, "foot": 0.3},
+	})
+	var impact := prone(0.0, sd)
+	impact.root_pos = (impact.root_pos as Vector3) + Vector3(0.0, -0.03, 0.0)
+	var bounce := prone(0.0, sd)
+	bounce.root_pos = (bounce.root_pos as Vector3) + Vector3(0.0, 0.04, 0.0)
+	bounce["Head"] = (bounce.get("Head", Vector3.ZERO) as Vector3) + Vector3(-0.25, 0.0, 0.0)
+	var f := Gloam.TRIP_FALL
+	return [[0.0, shamble(0.0, 0.0, 0.0, sd)], [f * 0.2, caught, "out"], [f * 0.55, dive, "in"],
+		[f * 0.75, impact, "in"], [f * 0.88, bounce, "out"], [f, prone(0.0, sd), "smooth"]]
+
+
+## Face down on the ground, `t` seconds after it landed: the head up off the dirt, the arms
+## out ahead clawing slowly, one knee drawn up.
+static func prone(t: float, sd: float = 1.0) -> Dictionary:
+	var claw := sin(t * 5.0)
+	var bad := "Left" if sd > 0.0 else "Right"
+	var good := "Right" if sd > 0.0 else "Left"
+	return AvatarClips.make({
+		"root": Vector3(0.0, -0.84, 0.5),
+		"Hips": Vector3(1.5, 0.0, 0.0), "Spine": Vector3(-0.05, 0.0, 0.05 * sd), "Chest": Vector3(-0.1, 0.0, 0.0),
+		"Neck": Vector3(-0.35, 0.1 * sd, 0.0), "Head": Vector3(-0.45, 0.2 * sd, 0.1 * sd),
+		"arm" + bad: {"x": -2.5 + 0.12 * claw, "z": 0.55, "elbow": -0.5 - 0.25 * claw, "hand": 0.4},
+		"arm" + good: {"x": -2.2 - 0.1 * claw, "z": 0.75, "elbow": -0.8 + 0.2 * claw, "hand": 0.3},
+		"leg" + bad: {"x": 0.05, "knee": 0.35, "foot": 0.6, "z": 0.1}, "leg" + good: {"x": -0.35, "knee": 0.6, "foot": 0.5, "z": 0.15},
+	})
+
+
+static func _getup_keys(sd: float) -> Array:
+	var bad := "Left" if sd > 0.0 else "Right"
+	var good := "Right" if sd > 0.0 else "Left"
+	var push := AvatarClips.make({
+		"root": Vector3(0.0, -0.6, 0.42),
+		"Hips": Vector3(1.15, 0.0, 0.0), "Spine": Vector3(-0.3, 0.0, 0.0), "Chest": Vector3(-0.2, 0.0, 0.0),
+		"Neck": Vector3(-0.2, 0.0, 0.0), "Head": Vector3(-0.25, 0.1 * sd, 0.1 * sd),
+		"arms": {"x": -1.25, "z": 0.25, "elbow": -0.2, "hand": 1.0},
+		"legs": {"x": -0.2, "knee": 0.5, "foot": 0.6},
+	})
+	var knees := AvatarClips.make({
+		"root": Vector3(0.0, -0.55, 0.22),
+		"Hips": Vector3(0.55, 0.0, 0.0), "Spine": Vector3(0.25, 0.0, 0.0), "Chest": Vector3(0.15, 0.0, 0.0),
+		"Neck": Vector3(-0.2, 0.0, 0.0), "Head": Vector3(-0.2, 0.1 * sd, 0.15 * sd),
+		"arms": {"x": -0.9, "z": 0.25, "elbow": -0.4, "hand": 0.6},
+		"legs": {"x": -1.2, "knee": 1.95, "foot": 0.9},
+	})
+	var foot := AvatarClips.make({
+		"root": Vector3(0.0, -0.45, 0.1),
+		"Hips": Vector3(0.45, 0.0, 0.0), "Spine": Vector3(0.3, 0.0, -0.05 * sd), "Chest": Vector3(0.2, 0.0, 0.0),
+		"Neck": Vector3(-0.15, 0.0, 0.0), "Head": Vector3(-0.15, 0.12 * sd, LOLL * sd),
+		"arm" + good: {"x": -0.6, "z": 0.2, "elbow": -0.6, "hand": 0.2}, "arm" + bad: {"x": -0.35, "z": 0.3, "elbow": -0.3},
+		"leg" + good: {"x": -1.85, "knee": 1.55, "flat": true}, "leg" + bad: {"x": -0.35, "knee": 1.8, "foot": 0.9},
+	})
+	var rise := AvatarClips.make({
+		"root": Vector3(0.0, -0.18, 0.04),
+		"Hips": Vector3(0.35, 0.0, 0.0), "Spine": Vector3(0.3, 0.0, -0.05 * sd), "Chest": Vector3(0.2, 0.0, 0.0),
+		"Neck": Vector3(-0.1, 0.0, 0.0), "Head": Vector3(-0.12, 0.15 * sd, LOLL * sd),
+		"arm" + good: {"x": -0.55, "z": 0.15, "elbow": -0.5}, "arm" + bad: {"x": 0.0, "z": 0.1, "elbow": -0.1},
+		"leg" + good: {"x": -1.15, "knee": 1.05, "flat": true}, "leg" + bad: {"x": -0.2, "knee": 0.55, "flat": true},
+	})
+	var g := Gloam.TRIP_GETUP
+	return [[0.0, prone(Gloam.TRIP_LIE, sd)], [g * 0.25, push, "smooth"], [g * 0.5, knees, "smooth"],
+		[g * 0.7, foot, "smooth"], [g * 0.88, rise, "smooth"], [g, shamble(0.0, 0.0, 0.0, sd), "out"]]

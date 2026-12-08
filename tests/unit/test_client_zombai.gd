@@ -260,3 +260,37 @@ func test_the_sprinters_keen_is_generated_and_higher_than_a_groan() -> void:
 		check(_peak(k) < 0.9, "and isn't a roar")
 	check(Sfx.RASP_LENGTH / ZombaiFigures.SPRINTER_RASP_PITCH < Gloam.windup_seconds("sprinter"),
 		"its quicker rasp is over before the swipe lands")
+
+
+## --- the clumsy dead (2026-12-07) ---
+
+func test_the_view_times_a_trip_to_the_server() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire([[3, 0.0, 0.0, 0.0, "hunt"]]), 0.0)
+	var ev := v.feed(_wire([[3, 0.2, 0.0, 0.0, "trip", Gloam.TRIP_SECONDS - 0.3]]), 1.0)
+	check(ev.any(func(e): return str(e.event) == "trip"), "its feet going is a moment")
+	check_near(v.since_trip(3, 1.0), 0.3, 0.001, "begun when the server says, not when we heard")
+	v.feed(_wire([[3, 0.2, 0.0, 0.0, "trip", Gloam.TRIP_SECONDS - 0.5]]), 1.2)
+	check_near(v.since_trip(3, 1.2), 0.5, 0.001, "and it doesn't restart on every update")
+	v.struck("heavy", [3], [], 1.3)
+	check_eq(v.state(3), "trip", "a heavy blow on the ground isn't drawn as a stagger")
+	v.feed(_wire([[3, 0.2, 0.0, 0.0, "trip", Gloam.TRIP_SECONDS - Gloam.TRIP_FALL - 0.2]]), 1.4)
+	v.struck("heavy", [3], [3], 1.5)
+	check(v.fell_prone(3), "put down on the ground, it stays face down")
+	check_eq(v.since_trip(3, 1.5), INF)
+
+
+func test_the_trip_goes_over_face_first_and_gets_up() -> void:
+	var stand := ZombaiFigures.pose_for("trip", 0.0, 0.0, 1.0, 0.0, INF, INF, 0.0, 1.0, "walker", 0.0)
+	var lying := ZombaiFigures.pose_for("trip", 0.0, 0.0, 1.0, 0.0, INF, INF, 0.0, 1.0, "walker", Gloam.TRIP_FALL + 0.5)
+	var up := ZombaiFigures.pose_for("trip", 0.0, 0.0, 1.0, 0.0, INF, INF, 0.0, 1.0, "walker", Gloam.TRIP_SECONDS)
+	check((stand.root_pos as Vector3).y > -0.15, "it starts on its feet")
+	check((lying.root_pos as Vector3).y < -0.7, "on the ground")
+	check((lying.Hips as Vector3).x > 1.2, "face down, not on its back")
+	check((lying.root_pos as Vector3).z > 0.2, "forward of where it tripped")
+	check(absf((up.root_pos as Vector3).y - (ZombaiBody.shamble(0.0, 0.0, 0.0, 1.0).root_pos as Vector3).y) < 0.01, "back up into its hunch")
+	var lurch := ZombaiFigures.pose_for("stumble", 0.0, 0.0, 1.0, 0.0, INF, INF, 0.0, 1.0, "walker", 0.2)
+	check((lurch.Hips as Vector3).x > 0.3, "a stumble lurches forward")
+	check((lurch.root_pos as Vector3).y > -0.3, "but stays on its feet")
+	var prone_body := ZombaiFigures.pose_for("down", 0.0, 0.0, 1.0, 0.0, INF, INF, 5.0, 1.0, "walker", INF, true)
+	check((prone_body.Hips as Vector3).x > 1.2, "a body put down after a trip lies face down")
