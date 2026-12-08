@@ -1,0 +1,1 @@
+- **More of the island is built.** Watchtowers now stand on their hills (you can see them from far off), mills turn by the rivers (or did), shepherds' folds sit out on the moor, the barber-surgeon still has his house, and carts lie wrecked along the roads. Every one has something to search: about 30 more crates, chests, sacks and bodies on the island.
