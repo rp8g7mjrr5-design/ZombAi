@@ -1517,6 +1517,8 @@ func _take_in_hand(slot: int) -> void:
 		if now != was:
 			sfx_draw.pitch_scale = HandBarView.draw_pitch(now != "")
 			sfx_draw.play()
+			if avatars.has(my_id): # the hand goes to the hip for it (AvatarClips.draw)
+				(avatars[my_id].anim as AvatarAnimator).draw()
 	net.play.c2s_hand.rpc_id(1, slot)
 
 
@@ -1697,10 +1699,12 @@ func _look_for(id: int, n: Node3D, anim: AvatarAnimator, ctx: Dictionary) -> voi
 
 ## Puts what avatar `id` holds now (HandKit) in its right hand. HeldItems.attach keeps the
 ## node when nothing changed, and a rebuilt body (_restyle) gets its item back next frame.
+## During a draw (keys 1 to 4) the change waits for the hand to reach the hip (swap_due).
 func _update_hand(id: int, a: Dictionary) -> void:
 	var want := hand_kit.want(id, _now(), gather_prompt.pack if id == my_id else null, hands if id == my_id else null)
 	var skel: Skeleton3D = a.skel
-	if HeldItems.held(skel) != want:
+	# Mid-draw, the old item stays until the hand reaches the hip, where the new one comes out.
+	if HeldItems.held(skel) != want and (a.anim as AvatarAnimator).swap_due():
 		HeldItems.attach(skel, want)
 
 

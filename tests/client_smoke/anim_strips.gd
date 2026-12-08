@@ -39,6 +39,8 @@ const CLIPS := {
 	"hop_back": [1.0, "Dodge back, heavy load: the hop"],
 	"hop_side": [1.0, "Dodge left, heavy load: the hop"],
 	"block": [1.6, "Block (right click held), a grab on it"],
+	"draw": [1.0, "Draw (key 2): club off the bar, swapped at the hip"],
+	"draw_walk": [1.2, "Draw while walking: the left arm keeps swinging"],
 	"knockdown": [3.2, "Knocked down, getting up"],
 	"sit": [3.4, "Sit, rest, stand"],
 }
@@ -156,6 +158,8 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 			v = 1.5
 		"run", "swing_run":
 			v = 6.0
+		"draw_walk":
+			v = 1.5
 		"walk_to_run":
 			v = 1.5 if t < 1.0 else (6.0 if t < 2.3 else 0.0)
 		"backpedal": # holding S: the server's cap (Movement.BACK_SPEED)
@@ -210,6 +214,14 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 			if t >= 0.1 and not state.has("fired"):
 				anim.dodge(0.0 if clip.ends_with("fwd") else (PI if clip.ends_with("back") else PI * 0.5), _dodge_kind(clip))
 				state.fired = true
+		"draw", "draw_walk":
+			# The hand starts empty; key 2 puts the club in it, as the client does (_update_hand).
+			if t >= 0.15 and not state.has("drawn"):
+				anim.draw()
+				state.drawn = true
+			var want := "wooden_club" if state.has("drawn") else ""
+			if HeldItems.held(skel) != want and anim.swap_due():
+				HeldItems.attach(skel, want)
 		"block":
 			# Raised at 0.1 s, a walker's grab lands on it at 0.8 s, lowered at 1.2 s.
 			if t >= 0.1 and not state.has("fired"):
@@ -256,7 +268,7 @@ func _render(clip: String) -> void:
 	var dt := 1.0 / float(fps)
 	var state := {}
 	# Moving clips start already up to speed: a second of the same motion, unrendered.
-	if clip in ["walk", "run", "swing_run", "backpedal", "strafe"]:
+	if clip in ["walk", "run", "swing_run", "backpedal", "strafe", "draw_walk"]:
 		var pre := {"fired": true}
 		for i in fps:
 			anim.step(dt, _drive(clip, 0.0, dt, pre))
