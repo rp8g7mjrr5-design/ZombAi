@@ -451,6 +451,46 @@ static func swing(kind: String, t: float, windup: float, active: float, recovery
 	return timeline(keys, t)
 
 
+## The draw (follow-up from #325, "the hand bar on screen"): a new thing coming into the hand
+## off the bar (keys 1 to 4). The right hand drops back to the hip, takes hold and brings it
+## forward, the chest turning a little after it and the eyes dropping to the belt for an
+## instant. `DRAW` long. The hand is at the hip at `DRAW_SWAP`, so the old item goes and the new
+## one comes there, never in mid-air (AvatarAnimator.swap_due). Only `DRAW_BONES` move: the left
+## arm keeps its swing, and the legs keep walking or standing as they were.
+const DRAW := 0.5
+const DRAW_SWAP := 0.2
+const DRAW_BONES := ["Spine", "Chest", "Neck", "Head", "RightUpperArm", "RightLowerArm", "RightHand"]
+static func draw(t: float) -> Dictionary:
+	var hang := make({
+		"armRight": {"x": 0.05, "z": 0.06, "elbow": -0.25, "hand": 0.0},
+	})
+	var reach := make({
+		"Spine": Vector3(0.04, -0.1, 0.0),
+		"Chest": Vector3(0.05, -0.12, 0.0),
+		"Neck": Vector3(0.1, -0.12, 0.0),
+		"Head": Vector3(0.14, -0.1, 0.0),
+		"armRight": {"x": 0.5, "z": 0.24, "elbow": -0.8, "hand": -0.25},
+	})
+	var grip := reach.duplicate()
+	grip["RightHand"] = Vector3(0.1, 0.0, 0.0) # the wrist closes on it
+	var present := make({
+		"Spine": Vector3(0.02, 0.05, 0.0),
+		"Chest": Vector3(0.02, 0.06, 0.0),
+		"Neck": Vector3(0.0, 0.02, 0.0),
+		"Head": Vector3(-0.02, 0.0, 0.0),
+		"armRight": {"x": -0.38, "z": 0.12, "elbow": -0.8, "hand": 0.1},
+	})
+	var carry := make({
+		"armRight": {"x": -0.2, "z": 0.08, "elbow": -0.7, "hand": 0.05},
+	})
+	var keys := [[0.0, hang], [0.16, reach, "out"], [DRAW_SWAP + 0.04, grip, "linear"],
+		[0.4, present, "out"], [DRAW, carry, "smooth"]]
+	var out := timeline(keys, t)
+	out.crouch = 0.0
+	out.feet = Vector2(0.02, -0.02)
+	return out
+
+
 ## --- full-body moves: jump, dodge, knockdown and getting up, sitting ---
 
 ## Jump take-off, `t` seconds after the press: a quick dip that loads the legs, arms drawn

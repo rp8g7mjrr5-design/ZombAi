@@ -116,7 +116,7 @@ var phase := 0.0 ## stride phase 0..1, the left foot strikes at 0
 var clock := 0.0 ## seconds alive, for idle breathing
 var body := "move"
 var body_t := 0.0 ## seconds in the current body state
-var action := "" ## "", "gather", "craft", "swing", "block"
+var action := "" ## "", "gather", "craft", "swing", "block", "draw"
 var action_t := 0.0
 var action_weight := 0.0
 var action_args := {}
@@ -255,6 +255,24 @@ func craft() -> void:
 	if body == "move":
 		action = "craft"
 		action_t = 0.0
+
+
+## A new thing comes into the hand off the bar (AvatarClips.draw): only over an idle upper body
+## or another draw (which starts again), never over a swing, a gather, a block or the bench, and
+## not lying, sitting or mid-dodge. Returns whether it plays; when it doesn't, the hand simply
+## changes (swap_due is true).
+func draw() -> bool:
+	if not body in ["move", "land"] or not action in ["", "draw"]:
+		return false
+	action = "draw"
+	action_t = 0.0
+	return true
+
+
+## Whether the hand may show its new item now: false only in the first part of a draw, while
+## the hand travels to the hip (AvatarClips.DRAW_SWAP).
+func swap_due() -> bool:
+	return action != "draw" or action_t >= AvatarClips.DRAW_SWAP
 
 
 ## A dodge heading `rel` rad off where the body faces (protocol v16). Any swing or gather is
@@ -402,7 +420,7 @@ func _body_transitions() -> void:
 func _actions(delta: float, ctx: Dictionary) -> void:
 	var node: Dictionary = ctx.get("gather", {})
 	jolt = maxf(jolt - delta * JOLT_EASE, 0.0)
-	if not node.is_empty() and action in ["", "gather"] and body == "move":
+	if not node.is_empty() and action in ["", "gather", "draw"] and body == "move":
 		var st := GatherSwing.style_for(str(node.get("kind", "")))
 		if action == "" or st != gather_style:
 			gather_style = st
@@ -423,6 +441,8 @@ func _actions(delta: float, ctx: Dictionary) -> void:
 			if action_t >= float(a.windup) + float(a.active) + float(a.recovery):
 				action = ""
 		elif action == "craft" and action_t >= CRAFT_SECONDS:
+			action = ""
+		elif action == "draw" and action_t >= AvatarClips.DRAW:
 			action = ""
 	var suppressed := body in ["down", "getup", "sit", "stand", "dodge"]
 	var want := 0.0 if action == "" or suppressed else 1.0
@@ -493,6 +513,8 @@ func action_pose() -> Dictionary:
 			return AvatarClips.craft(action_t)
 		"block":
 			return AvatarClips.block(jolt)
+		"draw":
+			return AvatarClips.draw(action_t)
 		"swing":
 			var a := action_args
 			return AvatarClips.swing(str(a.kind), action_t, float(a.windup), float(a.active), float(a.recovery))
@@ -504,10 +526,12 @@ func _compose() -> Dictionary:
 	if action_weight > 0.0:
 		var act := action_pose()
 		if not act.is_empty():
-			p = AvatarClips.blend(p, act, action_weight, AvatarSkeleton.UPPER)
+			# The draw is one arm's business: the other arm and the stance stay as they were.
+			var drawing := action == "draw"
+			p = AvatarClips.blend(p, act, action_weight, AvatarClips.DRAW_BONES if drawing else AvatarSkeleton.UPPER)
 			# Standing still, the action's stance takes the legs too: feet set, hips sunk.
 			var planted := action_weight * (1.0 - clampf(speed / 1.5, 0.0, 1.0))
-			if planted > 0.0 and body == "move":
+			if planted > 0.0 and body == "move" and not drawing:
 				var legs := p.duplicate()
 				var feet: Vector2 = act.get("feet", Vector2(0.02, -0.02))
 				legs.root_pos = p.root_pos * 0.3
