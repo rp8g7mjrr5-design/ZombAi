@@ -66,7 +66,11 @@ out. The armed bot must swing its club, and when the club and bare hands both pu
 the club must have needed fewer blows a walker (qa "armed nights": the weapon you made really
 matters). Between haymakers the night bots hold their ground (Combat 6): each meets a grab with
 a parry, a block or a dodge in turn, and once they have raised a guard for a few grabs, at least
-one must have landed on it. Skip it with --no-night.
+one must have landed on it. The phase starts late in round 3's wave and crosses into its lull
+(the server log must say so): the second bot, whose club is cracked and breaks, also carries a
+cracked wooden spear and the wood to mend it (NIGHT_REPAIR), and in the lull it walks back to
+Spawn Meadow's bench and repairs the spear (gameplay "repair in the night phase"). Skip it with
+--no-night.
 
 Long runs also run the island phase (basics 3, a generated map): the official world is a 3 km
 island (AIMMO_WORLD=1126:2:3000) and from the 3 December wipe new islands are generator v3, so
@@ -135,14 +139,23 @@ ISLAND_LOGIN_MAX = 8.0
 # Night phase (basics 2): bots out past Spawn Meadow in the deep of the night on a server where
 # the Zombai rise on their own. How many, how long they play (a reconnect falls in the middle),
 # and the world clock it runs at (keep equal to game/shared/world_clock.gd and gloam.gd's night
-# rounds; a unit test checks): just after round 3's wave starts, so the whole phase is a wave.
+# rounds; a unit test checks): late in round 3's wave, so the bots fight the wave and then
+# cross into its lull, where the worn bot repairs its spare (NIGHT_REPAIR).
 NIGHT_BOTS = 4
-NIGHT_PLAY = 60.0
+NIGHT_PLAY = 75.0
 NIGHT_ARMED = "wooden_club"  # the first night bot's weapon (seed_armed.gd); the rest are bare-handed
 # The second night bot carries the same weapon, cracked, this many landed blows from breaking
 # (Combat 6, "wear in the night skirmish"): a club lands about 6 blows a night, so it breaks
 # early and the bot fights on bare-handed.
 NIGHT_WORN_LEFT = 2
+# ... and a wooden spear this many uses from breaking (cracked: Wear.CRACKED_AT of 150 is 22),
+# with the wood to mend it, which it repairs at Spawn Meadow's bench once the wave turns to a
+# lull (gameplay "repair in the night phase"). It is never in hand, so it stays cracked.
+NIGHT_REPAIR = "wooden_spear"
+NIGHT_REPAIR_LEFT = 20
+# The worn bot must have had this many seconds of lull (walk back about 55 m and ask) before a
+# missing repair fails; a later lull is reported, not failed.
+NIGHT_REPAIR_LULL = 20.0
 WORLD_EPOCH_UNIX = 1795154400.0
 DAY_SECONDS = 2400.0
 START_FRACTION = 0.25
@@ -150,7 +163,7 @@ NIGHT_START = 0.78  # WorldClock.NIGHT_START
 ROUND_WAVE = 150.0  # Gloam.ROUND_WAVE: a night comes in rounds, a wave then a lull
 ROUND_LULL = 90.0  # Gloam.ROUND_LULL: nothing new rises in the open in a lull
 NIGHT_ROUND = 3  # the round the phase plays: the deep of the night, just before midnight
-NIGHT_INTO_WAVE = 5.0  # seconds into that round's wave when the server's clock starts
+NIGHT_INTO_WAVE = 105.0  # seconds into that round's wave when the server's clock starts (45 s of wave left)
 NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL) + NIGHT_INTO_WAVE) / DAY_SECONDS) % 1.0
 
 REPO = Path(__file__).resolve().parents[2]
@@ -261,12 +274,16 @@ def seed_veteran(env: dict, work: Path, name: str):
     return int(m.group(1)), scan_log(log, "seed_veteran")
 
 
-def seed_armed(env: dict, work: Path, name: str, weapon: str, worn_left: int = 0) -> list:
+def seed_armed(env: dict, work: Path, name: str, weapon: str, worn_left: int = 0,
+               spare: str = "", spare_left: int = 0) -> list:
     """Saves the night phase's armed bot (one `weapon`, held) before the night server starts,
-    `worn_left` landed blows from breaking when above 0."""
+    `worn_left` landed blows from breaking when above 0, and with a cracked `spare` (`spare_left`
+    uses from breaking) and the parts to repair it when `spare` is given."""
     log = work / f"seed_armed_{name}.log"
+    extra = [f"--spare={spare}", f"--spare-left={spare_left}"] if spare else []
     r = subprocess.run([GODOT, "--headless", "--path", str(GAME), "-s", "tests/bot_test/seed_armed.gd", "--",
-                        f"--name={name}", f"--password=pw-{name}", f"--weapon={weapon}", f"--worn-left={worn_left}"],
+                        f"--name={name}", f"--password=pw-{name}", f"--weapon={weapon}", f"--worn-left={worn_left}",
+                        *extra],
                        stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env, timeout=120)
     text = log.read_text(errors="replace")
     seeded = [l for l in text.splitlines() if l.startswith("seed: armed")]
@@ -324,6 +341,26 @@ def worn_night_problems(row: dict, weapon: str, worn_left: int) -> list:
     blows = int((row.get("weapons") or {}).get(weapon, {}).get("blows", 0))
     if int(w.get("broke", 0)) == 0 and blows >= worn_left and int(row.get("knockdowns", 0)) == 0:
         return [f"the worn {weapon} struck {blows} blows with {worn_left} left and never broke"]
+    return []
+
+
+def repair_night_problems(row: dict, item: str, lull_needed: float = NIGHT_REPAIR_LULL) -> list:
+    """The worn bot's spare (qa_night_walkers --repair): told cracked at login, and once the bot
+    played `lull_needed` seconds of lull it must have repaired it at the bench. Knocked down before
+    the repair (the sack holds the spare), or a lull that came too late, is reported, not failed.
+    A refusal the bot can't explain, or a repair whose wear still shows the crack, fails in the
+    behaviour itself."""
+    rp = row.get("repair")
+    if not rp:
+        return [f"the worn bot reported no repair (seeded a cracked {item})"]
+    if not rp.get("told_cracked"):
+        return [f"the {item} to repair was not cracked at login (left {rp.get('left_at_login')})"]
+    if float(rp.get("repaired_at", -1)) >= 0 or rp.get("lost"):
+        return []
+    lull = float(rp.get("lull_secs", 0))
+    if lull >= lull_needed:
+        return [f"played {lull:.0f} s of lull and never repaired the {item} "
+                f"(asked {rp.get('asked')}, refused {rp.get('refused')}, walk {rp.get('walk_secs')} s)"]
     return []
 
 
@@ -533,6 +570,8 @@ def night_log_problems(text: str) -> list:
         problems.append("the night server's clock is not at night")
     if not re.search(r"^\[gloam\] night round \d+: the dead are rising", text, re.M):
         problems.append("the night server never said a round's wave started")
+    if not re.search(r"^\[gloam\] night round \d+ is over: a lull", text, re.M):
+        problems.append("the night never crossed from a wave into a lull")
     # A sprinter's grab logs as "swiped" and a parried one as "'s grab on ... was parried": both
     # are a walker reaching someone, so a night where only sprinters got close still counts.
     if not re.search(r"^\[gloam\] walker \d+(?: grabbed | swiped |'s grab on )", text, re.M):
@@ -629,7 +668,8 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
     log = night / "server.log"
     armed_name = f"bot{run_tag}_night1"
     worn_name = f"bot{run_tag}_night2"
-    seeded = seed_armed(env, night, armed_name, NIGHT_ARMED) + seed_armed(env, night, worn_name, NIGHT_ARMED, NIGHT_WORN_LEFT)
+    seeded = seed_armed(env, night, armed_name, NIGHT_ARMED) + seed_armed(
+        env, night, worn_name, NIGHT_ARMED, NIGHT_WORN_LEFT, NIGHT_REPAIR, NIGHT_REPAIR_LEFT)
     if seeded:
         return [f"night: {p}" for p in seeded]
     offset = night_clock_offset(time.time())
@@ -642,7 +682,7 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
         result, blog = night / f"{name}.json", night / f"{name}.log"
         armed = [f"--armed={NIGHT_ARMED}"] if name == armed_name else []
         if name == worn_name:
-            armed = [f"--armed={NIGHT_ARMED}", f"--worn={NIGHT_WORN_LEFT}"]
+            armed = [f"--armed={NIGHT_ARMED}", f"--worn={NIGHT_WORN_LEFT}", f"--repair={NIGHT_REPAIR}"]
         cmd = bot_cmd(name, port, transport, NIGHT_PLAY, result, "--only-behaviour=qa_night_walkers", "--night-walkers",
                       *armed)
         procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
@@ -685,6 +725,12 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
               f"{ww.get('blows_before_break')} blows, swings after {ww.get('swings_after_break')}, "
               f"knockdowns {w.get('knockdowns')}")
         problems += worn_night_problems(w, NIGHT_ARMED, NIGHT_WORN_LEFT)
+        rp = w.get("repair") or {}
+        print(f"[bot-test] night repair: {worn_name} carried a {NIGHT_REPAIR} {NIGHT_REPAIR_LEFT} uses from breaking; "
+              f"cracked at login {rp.get('told_cracked')}, lull from {rp.get('lull_at')} s ({rp.get('lull_secs')} s played), walk to the bench "
+              f"{rp.get('walk_secs')} s, asked {rp.get('asked')}, refused {rp.get('refused')}, repaired at "
+              f"{rp.get('repaired_at')} s (left after {rp.get('left_after')}), lost to the sack {rp.get('lost')}")
+        problems += repair_night_problems(w, NIGHT_REPAIR)
         d = night_defence(night_rows)
         print("[bot-test] night defence: " + ", ".join(
             f"{k} {t['tries']} tried (" + ", ".join(f"{o} {t[o]}" for o in DEFENCE_OUTCOMES) + ")"

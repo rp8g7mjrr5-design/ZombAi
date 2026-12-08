@@ -9,7 +9,8 @@ import run_bot_test as r  # noqa: E402
 GOOD = "\n".join([
     "[server] world clock: Day 214, 00:00 (night)",
     "[server] gloam: on: walkers rise near players, 1 each by day, 3 at night, ruins guarded by grade, at most 32",
-    "[gloam] night round 3: the dead are rising (5 about each player, 145s)",
+    "[gloam] night round 3: the dead are rising (5 about each player, 45s)",
+    "[gloam] night round 3 is over: a lull (90s)",
     "[gloam] walker 3 grabbed botx_night1 for 15",
     "[gloam] botx_night2 put walker 4 down",
 ]) + "\n"
@@ -32,15 +33,20 @@ class NightClock(unittest.TestCase):
             f = fraction(unix, off)
             self.assertAlmostEqual(f, r.NIGHT_AT_FRACTION, places=6)
 
-    def test_the_phase_is_one_wave_in_the_dark(self):
+    def test_the_phase_is_a_wave_then_its_lull_in_the_dark(self):
         # Seconds since nightfall at the phase's start, as Gloam.night_round counts them.
         into_night = ((r.NIGHT_AT_FRACTION - r.NIGHT_START) % 1.0) * r.DAY_SECONDS
         cycle = r.ROUND_WAVE + r.ROUND_LULL
         self.assertEqual(int(into_night // cycle) + 1, r.NIGHT_ROUND)
         wave_left = r.ROUND_WAVE - into_night % cycle
-        # Boot, NIGHT_PLAY and the reconnect must fit inside the wave, and the night (it ends
-        # at 0.22 of the day, WorldClock.DAWN_START) must outlast it.
-        self.assertGreater(wave_left, r.NIGHT_PLAY + 60)
+        # Enough wave for the fight (walkers rise, grab, go down; the reconnect falls in it or
+        # just after), and the lull comes early enough that the worn bot plays NIGHT_REPAIR_LULL
+        # seconds of it even after a slow boot (up to 10 s). The lull itself outlasts the phase,
+        # so round 4's wave never starts, and the night (it ends at 0.22 of the day,
+        # WorldClock.DAWN_START) outlasts it all.
+        self.assertGreaterEqual(wave_left, 0.5 * r.NIGHT_PLAY)
+        self.assertLessEqual(wave_left + r.NIGHT_REPAIR_LULL, r.NIGHT_PLAY)
+        self.assertGreater(wave_left + r.ROUND_LULL, r.NIGHT_PLAY + 45)
         night_left = ((0.22 - r.NIGHT_AT_FRACTION) % 1.0) * r.DAY_SECONDS
         self.assertGreater(night_left, r.NIGHT_PLAY + 120)
 
@@ -52,6 +58,10 @@ class NightClock(unittest.TestCase):
 class NightLog(unittest.TestCase):
     def test_a_good_night(self):
         self.assertEqual(r.night_log_problems(GOOD), [])
+
+    def test_no_lull_line(self):
+        text = "\n".join(l for l in GOOD.splitlines() if "is over: a lull" not in l)
+        self.assertEqual(r.night_log_problems(text), ["the night never crossed from a wave into a lull"])
 
     def test_walkers_off(self):
         text = GOOD.replace("gloam: on: walkers rise", "gloam: off (no walkers rise")
@@ -130,6 +140,29 @@ class WornNight(unittest.TestCase):
         self.assertIn("never broke", r.worn_night_problems(self.row(broke=0, blows=2), "wooden_club", 2)[0])
         self.assertIn("not cracked", r.worn_night_problems(self.row(told=False), "wooden_club", 2)[0])
         self.assertIn("no wear", r.worn_night_problems({}, "wooden_club", 2)[0])
+
+
+class RepairNight(unittest.TestCase):
+    """Gameplay "repair in the night phase": the worn bot mends its cracked spear in the lull."""
+
+    @staticmethod
+    def row(told=True, repaired=True, lost=False, lull=30.0):
+        return {"repair": {"told_cracked": told, "left_at_login": 0.133 if told else 1.0,
+                           "repaired_at": 52.0 if repaired else -1.0, "left_after": 1.0 if repaired else -1.0,
+                           "lost": lost, "lull_secs": lull, "asked": 1 if repaired else 0, "refused": {},
+                           "walk_secs": 9.5}}
+
+    def test_repaired_passes(self):
+        self.assertEqual(r.repair_night_problems(self.row(), "wooden_spear"), [])
+
+    def test_lost_to_the_sack_or_too_little_lull_is_reported_not_failed(self):
+        self.assertEqual(r.repair_night_problems(self.row(repaired=False, lost=True), "wooden_spear"), [])
+        self.assertEqual(r.repair_night_problems(self.row(repaired=False, lull=12.0), "wooden_spear"), [])
+
+    def test_failures(self):
+        self.assertIn("never repaired", r.repair_night_problems(self.row(repaired=False), "wooden_spear")[0])
+        self.assertIn("not cracked", r.repair_night_problems(self.row(told=False), "wooden_spear")[0])
+        self.assertIn("no repair", r.repair_night_problems({}, "wooden_spear")[0])
 
 
 class NightDefenceTest(unittest.TestCase):

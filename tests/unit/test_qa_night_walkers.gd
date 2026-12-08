@@ -40,6 +40,8 @@ class FakeNet:
 	signal block_changed(peer_id: int, raised: bool, blocked: float, reason: String)
 	signal dodged(peer_id: int, yaw: float, seconds: float, reason: String)
 	signal wear_changed(left: Dictionary, broke: String)
+	signal world_time(world_seconds: float)
+	signal craft_result(recipe_id: String, ok: bool, text: String)
 
 
 var _made: Array = []
@@ -186,6 +188,150 @@ func test_a_worn_club_cracks_first_breaks_and_the_bot_fights_on() -> void:
 	made3[0].on_finish()
 	check(not made3[0].stats.has("wear"), "no wear stat without --worn")
 	_free_fakes()
+
+
+## The first world second (from 0, a whole day) where Gloam.night_round is round `n`, its wave
+## when `wave`, else its lull.
+func _round_at(n: int, wave: bool) -> float:
+	for t in int(WorldClock.DAY_SECONDS):
+		var r := Gloam.night_round(float(t))
+		if int(r.round) == n and bool(r.wave) == wave:
+			return float(t)
+	return NAN
+
+
+func test_in_lull() -> void:
+	var wave := _round_at(3, true)
+	var lull := _round_at(3, false)
+	check(not is_nan(wave) and not is_nan(lull), "round 3 has a wave and a lull")
+	check(not NightBehaviour.in_lull(wave), "a wave is no lull")
+	check(NightBehaviour.in_lull(lull), "after the wave, the lull")
+	check(not NightBehaviour.in_lull(WorldClock.DAY_SECONDS * 0.5 - WorldClock.START_FRACTION * WorldClock.DAY_SECONDS), "midday is no lull")
+	check(not NightBehaviour.in_lull(NAN), "no clock yet, no lull")
+	check(NightBehaviour.repair_refusal_ok("bench"), "walking up, the bench can be just out of reach")
+	for why in ["missing", "fine", "none", "unknown"]:
+		check(not NightBehaviour.repair_refusal_ok(why), "a %s refusal is a bug in the night phase" % why)
+	check(NightBehaviour.REPAIR_REACH < Crafting.BENCH_RANGE, "the bot stops inside the bench's reach")
+
+
+## The worn bot with a cracked spear to mend (gameplay "repair in the night phase"), logged in
+## at its post with the club and the spear both told cracked.
+func _repair_bot() -> Array:
+	var made := _behaviour({"night-walkers": true, "armed": "wooden_club", "worn": "2", "repair": "wooden_spear"})
+	var bench := Crafting.workbench_xz()
+	made[1].my_pos = Vector3(bench.x + 50.0, 0.0, bench.y)
+	made[0].on_login(false, {})
+	made[2].wear_changed.emit({"wooden_club": 0.013, "wooden_spear": 0.133}, "")
+	# The night before the lull: a walker seen, the club swung (on_finish asks for both).
+	made[2].gloam_changed.emit(_wire([[9, bench.x + 70.0, bench.y]]))
+	made[2].swing_begun.emit(made[1].my_id, "wooden_club", "heavy", 0.9)
+	return made
+
+
+func test_the_spear_is_repaired_at_the_bench_in_the_lull() -> void:
+	var made := _repair_bot()
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	var net: FakeNet = made[2]
+	var bench := Crafting.workbench_xz()
+	# In the wave the bot holds its post: no walk home, no repair.
+	net.world_time.emit(_round_at(3, true))
+	b.on_play(0.1)
+	check(bot.sent.filter(func(x): return x[0] == "c2s_craft").is_empty(), "no repair in the wave")
+	check_eq(float(b.repair.lull_secs), 0.0, "no lull yet")
+	# The lull: even with a walker in view it heads for the bench.
+	net.world_time.emit(_round_at(3, false))
+	net.gloam_changed.emit(_wire([[5, bench.x + 55.0, bench.y]]))
+	bot.elapsed = 40.0
+	b.on_play(0.1)
+	check(bot.move.x < -0.9, "walks back toward the bench: %s" % bot.move)
+	check(float(b.repair.lull_at) == 40.0, "the lull is noted")
+	check(float(b.repair.lull_secs) > 0.0, "lull time counts")
+	# At the bench: one ask, no second while it waits.
+	bot.my_pos = Vector3(bench.x + 2.0, 0.0, bench.y)
+	bot.elapsed = 49.0
+	b.on_play(0.1)
+	bot.elapsed = 52.0
+	b.on_play(0.1)
+	var asks := bot.sent.filter(func(x): return x[0] == "c2s_craft")
+	check_eq(asks.size(), 1, "asks once and waits for the answer")
+	if asks.size() == 1:
+		check_eq(asks[0][1], ["repair_wooden_spear"], "asks to repair the spear")
+	check_eq(float(b.repair.walk_secs), 9.0, "the walk back is timed")
+	# The repair's s2c_wear (no spear left in it) then the yes.
+	net.wear_changed.emit({}, "")
+	net.craft_result.emit("repair_wooden_spear", true, Wear.repair_text("", {}, "wooden_spear"))
+	bot.elapsed = 53.0
+	b.on_play(0.1)
+	check_eq(bot.sent.filter(func(x): return x[0] == "c2s_craft").size(), 1, "mended: no more asks")
+	b.on_finish()
+	var r: Dictionary = b.stats.repair
+	check(bool(r.told_cracked), "the spear was told cracked at login")
+	check_eq(float(r.repaired_at), 52.0, "repaired")
+	check_eq(float(r.left_after), 1.0, "whole again")
+	check(bot.failures.is_empty(), "a clean repair: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_repair_failures_and_the_sack() -> void:
+	var bench := Crafting.workbench_xz()
+	# A yes whose wear still shows the crack fails.
+	var made := _repair_bot()
+	made[2].world_time.emit(_round_at(3, false))
+	made[1].my_pos = Vector3(bench.x + 1.0, 0.0, bench.y)
+	made[0].on_play(0.1)
+	made[2].wear_changed.emit({"wooden_spear": 0.133}, "")
+	made[2].craft_result.emit("repair_wooden_spear", true, "Repaired.")
+	made[0].on_finish()
+	check(made[1].failures.size() == 1 and str(made[1].failures[0]).contains("wear says"), "still cracked fails: %s" % [made[1].failures])
+	# Out of the bench's reach is a retry; short of wood is a bug.
+	var made2 := _repair_bot()
+	made2[2].world_time.emit(_round_at(3, false))
+	made2[1].my_pos = Vector3(bench.x + 1.0, 0.0, bench.y)
+	made2[0].on_play(0.1)
+	made2[2].craft_result.emit("repair_wooden_spear", false, Wear.repair_text("bench", {}, "wooden_spear"))
+	check(made2[1].failures.is_empty(), "the bench just out of reach is fine")
+	made2[1].elapsed = 5.0
+	made2[0].on_play(0.1)
+	check_eq(int(made2[0].repair.asked), 2, "asks again after a refusal")
+	made2[2].craft_result.emit("repair_wooden_spear", false, Wear.repair_text("missing", {}, "wooden_spear"))
+	check(made2[1].failures.size() == 1 and str(made2[1].failures[0]).contains("refused"), "short of wood fails: %s" % [made2[1].failures])
+	# Knocked down before the repair: the sack holds the spear; it stops trying.
+	var made3 := _repair_bot()
+	made3[2].system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
+	made3[2].world_time.emit(_round_at(3, false))
+	made3[1].my_pos = Vector3(bench.x + 1.0, 0.0, bench.y)
+	made3[0].on_play(0.1)
+	check(made3[1].sent.filter(func(x): return x[0] == "c2s_craft").is_empty(), "no repair once the sack has the spear")
+	check(bool(made3[0].repair.lost), "lost to the sack")
+	# A login that doesn't show the spear cracked fails.
+	var made4 := _behaviour({"night-walkers": true, "armed": "wooden_club", "worn": "2", "repair": "wooden_spear"})
+	made4[0].on_login(false, {})
+	made4[2].wear_changed.emit({"wooden_club": 0.013}, "")
+	check(made4[1].failures.size() == 1 and str(made4[1].failures[0]).contains("cracked wooden_spear"), "an uncracked spare fails: %s" % [made4[1].failures])
+	# Without --worn, --repair is ignored.
+	var made5 := _behaviour({"night-walkers": true, "repair": "wooden_spear"})
+	made5[0].on_finish()
+	check(not made5[0].stats.has("repair"), "no repair stat without --worn")
+	_free_fakes()
+
+
+func test_seeded_spare() -> void:
+	var Seed := load("res://tests/bot_test/seed_armed.gd")
+	check_eq(Seed.spare_problem("wooden_club", "", 0), "", "no spare is fine")
+	check_eq(Seed.spare_problem("wooden_club", "wooden_spear", 20), "", "a cracked spear behind a club")
+	check(Seed.spare_problem("wooden_club", "wooden_spear", 40) != "", "not cracked: refused")
+	check(Seed.spare_problem("wooden_club", "wooden_spear", 0) != "", "broken: refused (a broken one can't be repaired)")
+	check(Seed.spare_problem("wooden_club", "wooden_club", 10) != "", "the spare is another thing")
+	check(Seed.spare_problem("wooden_club", "stone_spear", 20) != "", "a stone spear would go in hand first")
+	var inv: Dictionary = Seed.pack_for("wooden_club", "wooden_spear")
+	check_eq(inv, {"wooden_club": 1, "wooden_spear": 1, "pine_wood": 2}, "club, spear and the wood to mend it")
+	check(Wear.repair_missing(inv, "wooden_spear").is_empty(), "nothing short for the repair")
+	check_eq(HandBar.weapon_for(HandBar.from_save("", inv), inv), "wooden_club", "the club is in hand")
+	var w: Dictionary = Seed.wear_for("wooden_club", 2, "wooden_spear", 20)
+	check(Wear.cracked(Wear.left(w, "wooden_spear")) and Wear.cracked(Wear.left(w, "wooden_club")), "both cracked")
+	check_eq(Wear.repair_check(w, inv, "wooden_spear", Crafting.workbench_pos()), "", "repairable at Spawn Meadow's bench")
+	check_eq(Wear.repair_check(w, inv, "wooden_spear", Crafting.workbench_pos() + Vector3(55, 0, 0)), "bench", "not from the post")
 
 
 ## One walker at (x, z) winding up a grab with `left` seconds to go (state "grab").

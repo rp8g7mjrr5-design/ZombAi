@@ -31,6 +31,15 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## break must come as one s2c_wear naming it once its last blow lands, and every swing after the
 ## break must be bare-handed (the bot fights on; a club swing after its break fails). Counted in
 ## the "wear" stat for run_bot_test.py's group check.
+## Repairs in the lull (`--repair=<item>` with `--worn`, gameplay "repair in the night phase":
+## run_bot_test.py also saves that bot's pack with the item cracked and the parts to mend it):
+## the login's s2c_wear must show it cracked too. The bot keeps the world clock from
+## s2c_world_time, as the client does, and once Gloam.night_round says the wave is over (a lull:
+## nothing new rises in the open), it stops hunting, walks back to Spawn Meadow's bench and asks
+## for c2s_craft("repair_<item>"), the way a player mends a cracked spear between waves. The
+## answer must be a yes, and the s2c_wear that came with it must show the item whole again; a
+## refusal for anything but the bench's reach fails. Knocked down first, the sack holds the
+## spear and the parts, so it gives up (reported, not failed). Counted in the "repair" stat.
 ## Holds its ground (Combat 6, the night skirmish): once the let-in grab is over, every
 ## SWINGS_PER_DEFENCE haymakers the bot holds its fist and waits (up to DEFEND_WAIT) for the
 ## walker in front to raise its arms, then meets the grab with the next defence in its own
@@ -66,6 +75,10 @@ const THREAT_RANGE := 2.6 ## a winding-up walker this close may be grabbing us (
 const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_WINDOW is 0.25)
 const DODGE_MIN_WINDUP := 0.12 ## too little windup left for a dodge to clear it: don't try
 const DEFENCE_SETTLE := 0.5 ## past the windup's end before a try with no answer is settled
+## Repair in the lull: stop this close to the bench's centre (Crafting.BENCH_RANGE is 6) and ask.
+const REPAIR_REACH := 3.5
+const REPAIR_RETRY := 1.5 ## seconds before asking again after a refusal or no answer
+const REPAIR_TRIES := 4 ## asks before giving up (each refusal is counted)
 
 var active := false
 var _post := Vector2.ZERO
@@ -108,6 +121,14 @@ var defence := {} ## defence kind -> {tries, parried, blocked, dodged, through, 
 var vs_sprinter := {} ## outcome -> n, against sprinters only
 var block_refusals := {}
 var dodge_refusals := {}
+var repair_item := "" ## --repair: a cracked spare to mend at the bench in the lull, "" for none
+var repair := {"told_cracked": false, "left_at_login": -1.0, "lull_at": -1.0, "set_off_at": -1.0,
+	"asked": 0, "refused": {}, "repaired_at": -1.0, "left_after": -1.0, "lost": false,
+	"walk_secs": -1.0, "lull_secs": 0.0} ## the repair's story, for run_bot_test.py
+var _clock_secs := NAN ## the last s2c_world_time
+var _clock_at := 0 ## and when it came (msec)
+var _repair_waiting := false
+var _repair_next := 0.0
 
 
 func setup(net: Node) -> void:
@@ -116,8 +137,12 @@ func setup(net: Node) -> void:
 		return
 	armed = str(bot.args.get("armed", ""))
 	worn = int(str(bot.args.get("worn", "0"))) if armed != "" else 0
+	repair_item = str(bot.args.get("repair", "")) if worn > 0 else ""
 	if worn > 0:
 		net.wear_changed.connect(_on_wear)
+	if repair_item != "":
+		net.world_time.connect(_on_world_time)
+		net.craft_result.connect(_on_craft_result)
 	net.swing_begun.connect(_on_swing)
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_struck)
@@ -200,9 +225,24 @@ static func yaw_to(from: Vector2, to: Vector2) -> float:
 	return atan2(d.x, d.y)
 
 
+## Whether `world_seconds` is in a night's lull (Gloam.night_round: a round, not its wave).
+static func in_lull(world_seconds: float) -> bool:
+	if not is_finite(world_seconds):
+		return false
+	var r := Gloam.night_round(world_seconds)
+	return int(r.round) > 0 and not bool(r.wave)
+
+
+## Whether a repair refusal is one a player could meet on the way (the bench just out of reach
+## as you walk up); any other reason ("missing", "fine", "none", "unknown") is a bug here.
+static func repair_refusal_ok(reason: String) -> bool:
+	return reason == "bench"
+
+
 func on_login(_reconnect: bool, _character: Dictionary) -> void:
 	if not active:
 		return
+	_repair_waiting = false
 	_post = post_for(str(bot.bot_name))
 	_walkers = []
 	_target = -1
@@ -216,9 +256,11 @@ func on_login(_reconnect: bool, _character: Dictionary) -> void:
 	_try = {}
 
 
-func on_play(_delta: float) -> void:
+func on_play(delta: float) -> void:
 	if not active:
 		return
+	if repair_item != "" and not is_nan(_clock_secs) and in_lull(WorldClock.extrapolate(_clock_secs, _clock_at, Time.get_ticks_msec())):
+		repair.lull_secs = float(repair.lull_secs) + delta # seconds of lull spent playing
 	var me := Vector2(bot.my_pos.x, bot.my_pos.z)
 	if not _try.is_empty():
 		_play_defence()
@@ -228,6 +270,9 @@ func on_play(_delta: float) -> void:
 		if bot.elapsed - _swing_sent_at > SWING_TIMEOUT:
 			fail("a %s swing never landed" % _swing_kind)
 			_swinging = false
+		return
+	if _repair_due():
+		_play_repair(me)
 		return
 	var view: Array = _walkers if bot.elapsed - _walkers_at < STALE_GLOAM else []
 	var w := nearest(view, me, HUNT_RANGE)
@@ -274,6 +319,62 @@ func on_play(_delta: float) -> void:
 		heavies += 1
 		_since_defence += 1
 		_swing("heavy", face)
+
+
+## Whether it is time to go and mend the spare: we carry one, it isn't mended or lost, and the
+## clock we were told says the wave is over.
+func _repair_due() -> bool:
+	if repair_item == "" or float(repair.repaired_at) >= 0.0 or bool(repair.lost):
+		return false
+	if int(repair.asked) >= REPAIR_TRIES and not _repair_waiting:
+		return false
+	if is_nan(_clock_secs):
+		return false
+	if not in_lull(WorldClock.extrapolate(_clock_secs, _clock_at, Time.get_ticks_msec())):
+		return false
+	if float(repair.lull_at) < 0.0:
+		repair.lull_at = bot.elapsed
+	return true
+
+
+## The lull: walk back to Spawn Meadow's bench (walkers don't rise there) and ask for the repair.
+func _play_repair(me: Vector2) -> void:
+	if float(repair.set_off_at) < 0.0:
+		repair.set_off_at = bot.elapsed
+		_target = -1
+	var bench := Crafting.workbench_xz()
+	if me.distance_to(bench) > REPAIR_REACH:
+		bot.move = (bench - me).normalized()
+		bot.yaw = yaw_to(me, bench)
+		return
+	bot.move = Vector2.ZERO
+	if float(repair.walk_secs) < 0.0:
+		repair.walk_secs = snappedf(bot.elapsed - float(repair.set_off_at), 0.1)
+	if _repair_waiting or bot.elapsed < _repair_next:
+		return
+	if bot.send_play("c2s_craft", [Wear.repair_id(repair_item)]):
+		repair.asked = int(repair.asked) + 1
+		_repair_waiting = true
+	_repair_next = bot.elapsed + REPAIR_RETRY
+
+
+func _on_world_time(world_seconds: float) -> void:
+	_clock_secs = world_seconds
+	_clock_at = Time.get_ticks_msec()
+
+
+## s2c_craft_result for our repair: a yes, or a refusal we can explain.
+func _on_craft_result(recipe_id: String, ok: bool, text: String) -> void:
+	if recipe_id != Wear.repair_id(repair_item) or not _repair_waiting:
+		return
+	_repair_waiting = false
+	if ok:
+		repair.repaired_at = bot.elapsed
+		return
+	var reason := "bench" if text == Wear.repair_text("bench", {}, repair_item) else text
+	repair.refused[reason] = int(repair.refused.get(reason, 0)) + 1
+	if not repair_refusal_ok(reason):
+		fail("the bench refused to repair our cracked %s: %s" % [repair_item, text])
 
 
 ## Starts the next defence in our rotation against walker `w` (winding up a grab), facing
@@ -396,6 +497,15 @@ func _on_swing(peer: int, weapon: String, _kind: String, seconds: float) -> void
 ## s2c_wear for the worn bot: the first one (the login's) must show the weapon cracked; a
 ## break names it once, after its last blow.
 func _on_wear(left: Dictionary, broke: String) -> void:
+	if repair_item != "":
+		if float(repair.left_at_login) < 0.0:
+			repair.left_at_login = float(left.get(repair_item, 1.0))
+			repair.told_cracked = Wear.cracked(float(repair.left_at_login))
+			if not repair.told_cracked:
+				fail("seeded a cracked %s to repair, but the login told it at %.3f left" % [repair_item, float(repair.left_at_login)])
+		elif int(repair.asked) > 0:
+			# Every s2c_wear after we asked: the repair's own comes just before its answer.
+			repair.left_after = float(left.get(repair_item, 1.0))
 	if float(wear.left_at_login) < 0.0 and int(wear.broke) == 0:
 		wear.left_at_login = float(left.get(armed, 1.0))
 		wear.told_cracked = Wear.cracked(float(wear.left_at_login))
@@ -499,6 +609,9 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 func _on_system(text: String) -> void:
 	if text == Vitals.KNOCKED_DOWN_TEXT:
 		knockdowns += 1
+		if repair_item != "" and float(repair.repaired_at) < 0.0:
+			repair.lost = true # the sack holds the spare and its parts now
+			_repair_waiting = false
 		_target = -1
 		if not _try.is_empty():
 			_try.hp_lost = true
@@ -525,6 +638,14 @@ func on_finish() -> void:
 		stat("wear", wear)
 		if float(wear.left_at_login) < 0.0:
 			fail("seeded with a worn %s but never told its wear" % armed)
+	if repair_item != "":
+		for k in ["lull_secs", "lull_at", "repaired_at"]:
+			repair[k] = snappedf(float(repair[k]), 0.1)
+		stat("repair", repair)
+		if float(repair.left_at_login) < 0.0:
+			fail("carried a cracked %s to repair but was never told its wear" % repair_item)
+		if float(repair.repaired_at) >= 0.0 and float(repair.left_after) < 1.0:
+			fail("the bench said our %s was repaired, but its wear says %.3f left" % [repair_item, float(repair.left_after)])
 	stat("defence", defence)
 	stat("vs_sprinter", vs_sprinter)
 	stat("block_refusals", block_refusals)
