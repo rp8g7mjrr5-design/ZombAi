@@ -30,6 +30,10 @@ const EDGE_PEAK := 0.24 ## the red edge's strongest opacity (restrained: section
 const EDGE_IN := 0.05 ## seconds to come in
 const EDGE_LEN := 0.5 ## seconds from the grab until it is gone
 const EDGE_COLOR := Palette.SMOULDER
+## A close call (Dodge.CLOSE_CALL): you dodged just as a grab closed, and it closed on air. The
+## camera eases back a hair and settles, slower than a blow's kick: a held breath, not a hit.
+const CLOSE_PITCH := 0.009
+const CLOSE_LEN := 0.34
 
 var _stop_until := -INF
 var _kick_at := -INF
@@ -40,6 +44,7 @@ var _edge_at := -INF
 var _roll_side := 1.0
 var blows := 0 ## blows felt since reset (the bot check counts them)
 var jolts := 0
+var close_calls := 0 ## close calls felt since reset (tests and the bot check)
 
 
 ## How long a connecting blow of `kind` ("light" or "heavy") holds your swing.
@@ -114,6 +119,17 @@ func hurt(lost: int, now: float) -> bool:
 	_edge_at = now
 	jolts += 1
 	return true
+
+
+## A grab closed on air just behind your dodge at `now`: the camera eases back a hair (a held
+## breath) unless a bigger kick is still playing.
+func close_call(now: float) -> void:
+	if _kick_left(now) < CLOSE_PITCH:
+		_kick_at = now
+		_kick_pitch = CLOSE_PITCH
+		_kick_roll = 0.0
+		_kick_len = CLOSE_LEN
+	close_calls += 1
 
 
 ## Whether a connecting blow is holding the swing at `now`.

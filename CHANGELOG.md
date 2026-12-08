@@ -2,9 +2,11 @@
 
 ## Week 02 — Made It to Morning
 
-Live through a night and the morning says so now, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. Late in the night the sprinters come, your tools wear and crack until you mend them at the bench, and your traveller has real detail up close. The game now opens on a proper title screen, Esc brings up a real menu, and the screen you play on is clean. More notes fill in here as the week's updates land.
+Live through a night and the morning says so now, your pack's weight decides how you dodge, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. Late in the night the sprinters come, your tools wear and crack until you mend them at the bench, and your traveller has real detail up close. The game now opens on a proper title screen, Esc brings up a real menu, and the screen you play on is clean. More notes fill in here as the week's updates land.
 
 ### The night and the fight
+- **Your pack decides your dodge.** Travel light and Space is a quick tuck roll that goes further and costs less. Carry a medium load and you dash as before. Haul a pack full of stone and logs home and you get a short, heavy hop that costs more and takes longer to recover. Open your pack (I) to see your load and which dodge it gives you.
+- **Close calls pay.** Dodge in the last instant before a Zombai's hands close and you hear them slap shut on air behind you, and most of the dodge's stamina comes straight back. Panic-rolling early gets you nothing.
 - **Made it to morning?** When dawn breaks on a night you lived through, a quiet line tells you how many days you have survived, and whether you just beat your best. It waits politely until any fight is over.
 - **Dodges land with a scuff.** As your dash ends, both feet catch the turf with a short skid you can hear, and a dodge into marsh water lands with a splash. You hear your friends' landings too, from where they are.
 - **Sprinters join the deep of the night.** From the third wave on, some of what rises is fast and fragile: a lean, long-armed Zombai, a head taller than a walker and hunched low, that runs at you quicker than you can back away, alone or in pairs. You'll know its shape at the treeline before it moves.

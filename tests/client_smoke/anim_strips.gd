@@ -31,9 +31,16 @@ const CLIPS := {
 	"swing_heavy": [1.35, "Heavy swing (haymaker)"],
 	"swing_run": [1.2, "Jab while running"],
 	"jump": [1.45, "Jump"],
-	"dodge_back": [0.9, "Dodge back (Space, no keys)"],
-	"dodge_side": [0.9, "Dodge left (Space + A)"],
+	"dodge_back": [0.9, "Dodge back (Space, no keys), medium load: the dash"],
+	"dodge_side": [0.9, "Dodge left (Space + A), medium load: the dash"],
+	"roll_back": [0.9, "Dodge back, light load: the roll"],
+	"roll_side": [0.9, "Dodge left, light load: the roll"],
+	"roll_fwd": [0.9, "Dodge ahead (Space + W), light load: the roll"],
+	"hop_back": [1.0, "Dodge back, heavy load: the hop"],
+	"hop_side": [1.0, "Dodge left, heavy load: the hop"],
 	"block": [1.6, "Block (right click held), a grab on it"],
+	"draw": [1.0, "Draw (key 2): club off the bar, swapped at the hip"],
+	"draw_walk": [1.2, "Draw while walking: the left arm keeps swinging"],
 	"knockdown": [3.2, "Knocked down, getting up"],
 	"sit": [3.4, "Sit, rest, stand"],
 }
@@ -151,6 +158,8 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 			v = 1.5
 		"run", "swing_run":
 			v = 6.0
+		"draw_walk":
+			v = 1.5
 		"walk_to_run":
 			v = 1.5 if t < 1.0 else (6.0 if t < 2.3 else 0.0)
 		"backpedal": # holding S: the server's cap (Movement.BACK_SPEED)
@@ -159,10 +168,12 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 		"strafe": # holding D
 			v = GameConfig.WALK_SPEED * Movement.SIDE_SPEED
 			dir = Vector3(-1, 0, 0)
-		"dodge_back", "dodge_side": # the dash (Dodge): DISTANCE in DASH_SECONDS from t = 0.1
-			if t >= 0.1 and t < 0.1 + Dodge.DASH_SECONDS:
-				v = Dodge.DISTANCE / Dodge.DASH_SECONDS
-			dir = Vector3(0, 0, -1) if clip == "dodge_back" else Vector3(1, 0, 0)
+		"dodge_back", "dodge_side", "roll_back", "roll_side", "roll_fwd", "hop_back", "hop_side":
+			# the dash (Dodge.KINDS by load): its distance in its dash seconds from t = 0.1
+			var k := Dodge.kind_data(_dodge_kind(clip))
+			if t >= 0.1 and t < 0.1 + float(k.dash):
+				v = float(k.distance) / float(k.dash)
+			dir = Vector3(0, 0, 1) if clip.ends_with("fwd") else (Vector3(0, 0, -1) if clip.ends_with("back") else Vector3(1, 0, 0))
 	var ctx := {}
 	match clip:
 		"chop":
@@ -199,10 +210,18 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 				var g := 15.0
 				ctx.height = maxf(vy0 * ta - 0.5 * g * ta * ta, 0.0)
 				v = 2.0
-		"dodge_back", "dodge_side":
+		"dodge_back", "dodge_side", "roll_back", "roll_side", "roll_fwd", "hop_back", "hop_side":
 			if t >= 0.1 and not state.has("fired"):
-				anim.dodge(PI if clip == "dodge_back" else PI * 0.5)
+				anim.dodge(0.0 if clip.ends_with("fwd") else (PI if clip.ends_with("back") else PI * 0.5), _dodge_kind(clip))
 				state.fired = true
+		"draw", "draw_walk":
+			# The hand starts empty; key 2 puts the club in it, as the client does (_update_hand).
+			if t >= 0.15 and not state.has("drawn"):
+				anim.draw()
+				state.drawn = true
+			var want := "wooden_club" if state.has("drawn") else ""
+			if HeldItems.held(skel) != want and anim.swap_due():
+				HeldItems.attach(skel, want)
 		"block":
 			# Raised at 0.1 s, a walker's grab lands on it at 0.8 s, lowered at 1.2 s.
 			if t >= 0.1 and not state.has("fired"):
@@ -234,13 +253,22 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 	return ctx
 
 
+## The load a dodge clip shows: roll_* light, hop_* heavy, dodge_* medium.
+static func _dodge_kind(clip: String) -> String:
+	if clip.begins_with("roll"):
+		return "light"
+	if clip.begins_with("hop"):
+		return "heavy"
+	return "medium"
+
+
 func _render(clip: String) -> void:
 	anim = AvatarAnimator.new()
 	var seconds: float = CLIPS[clip][0]
 	var dt := 1.0 / float(fps)
 	var state := {}
 	# Moving clips start already up to speed: a second of the same motion, unrendered.
-	if clip in ["walk", "run", "swing_run", "backpedal", "strafe"]:
+	if clip in ["walk", "run", "swing_run", "backpedal", "strafe", "draw_walk"]:
 		var pre := {"fired": true}
 		for i in fps:
 			anim.step(dt, _drive(clip, 0.0, dt, pre))

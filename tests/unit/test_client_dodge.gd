@@ -204,3 +204,103 @@ func test_the_animator_plays_the_dodge_and_cuts_the_swing() -> void:
 	anim.knock_down()
 	anim.dodge(0.0)
 	check(anim.body == "down", "no dodge while knocked down")
+
+
+func test_each_load_has_its_own_body() -> void:
+	for kind in Dodge.KINDS:
+		var length := AvatarClips.dodge_length(kind)
+		check_near(length, float(Dodge.KINDS[kind].dash) + float(Dodge.KINDS[kind].recover), 0.0001, "%s as long as its dash and recovery" % kind)
+		for rel in [0.0, PI, PI * 0.5, -PI * 0.5, 2.3]:
+			var t := 0.0
+			while t <= length:
+				var p := AvatarClips.dodge(t, rel, kind)
+				for k in p:
+					if p[k] is Vector3:
+						check((p[k] as Vector3).is_finite(), "%s finite %s at %.2f" % [kind, k, t])
+				t += 0.02
+			var end := AvatarClips.dodge(length, rel, kind)
+			check(absf(float(end.root_pos.y)) < 0.01, "%s stands again at the end" % kind)
+			check(absf(float(end.get("Hips", Vector3.ZERO).x)) < 0.05 and absf(float(end.get("Hips", Vector3.ZERO).z)) < 0.05, "%s ends upright" % kind)
+	check(AvatarClips.dodge_length("light") < AvatarClips.dodge_length("heavy"), "a roll is over before a hop")
+
+
+func test_the_roll_goes_over_once_and_stays_on_the_turf() -> void:
+	var dash := float(Dodge.KINDS.light.dash)
+	var mid := AvatarClips.dodge(dash * 0.5, 0.0, "light")
+	check(float(mid.Hips.x) > 2.0 and float(mid.Hips.x) < 4.5, "about upside down half way: %.2f" % float(mid.Hips.x))
+	var back := AvatarClips.dodge(dash * 0.5, PI, "light")
+	check(float(back.Hips.x) < -2.0, "going back it rolls over backwards")
+	var side := AvatarClips.dodge(dash * 0.5, PI * 0.5, "light")
+	check(absf(float(side.Hips.z)) > 2.0, "to a side it is a shoulder roll")
+	var t := 0.1
+	while t < dash - 0.02:
+		for rel in [0.0, PI, PI * 0.5]:
+			var low := AvatarClips.lowest_point(AvatarClips.dodge(t, rel, "light"))
+			check(absf(low) < 0.04, "the ball touches the turf, no deeper, no higher, at %.2f: %.3f" % [t, low])
+		t += 0.03
+
+
+func test_the_hop_lands_heavy() -> void:
+	var dash := float(Dodge.KINDS.heavy.dash)
+	var land := AvatarClips.dodge(dash + 0.02, PI * 0.5, "heavy")
+	var dash_catch := AvatarClips.dodge(Dodge.DASH_SECONDS + 0.03, PI * 0.5, "medium")
+	check(float(land.root_pos.y) < float(dash_catch.root_pos.y), "the hop sinks deeper than the dash")
+	check(float(land.LeftUpperArm.z) > 0.6 and float(land.RightUpperArm.z) < -0.6, "arms out for balance")
+
+
+func test_the_animator_plays_each_load() -> void:
+	for kind in ["light", "heavy"]:
+		var anim := AvatarAnimator.new()
+		anim.step(0.016, {"pos": Vector3.ZERO, "yaw": 0.0})
+		anim.dodge(PI, kind)
+		check_eq(anim.dodge_kind, kind)
+		var t := 0.0
+		while t < AvatarClips.dodge_length(kind) - 0.05:
+			anim.step(0.016, {"pos": Vector3.ZERO, "yaw": 0.0})
+			t += 0.016
+		check_eq(anim.body, "dodge", "%s still playing" % kind)
+		for i in 10:
+			anim.step(0.016, {"pos": Vector3.ZERO, "yaw": 0.0})
+		check_eq(anim.body, "move", "%s over" % kind)
+
+
+func test_prediction_dashes_your_loads_distance() -> void:
+	for kind in Dodge.KINDS:
+		var p := Prediction.new()
+		p.place(START)
+		var from := p.position
+		check(p.start_dash(0.0, kind), "dashing %s" % kind)
+		for i in 60:
+			p.advance(i + 1, Vector2.ZERO, 1.0 / 60.0)
+		check_near(Vector2(p.position.x - from.x, p.position.z - from.z).length(), float(Dodge.KINDS[kind].distance), 0.05, kind)
+
+
+func test_the_bar_takes_your_loads_cost() -> void:
+	check_eq(VitalsBar.dodge_points(100, "light"), int(ceilf(Dodge.cost("light"))))
+	check_eq(VitalsBar.dodge_points(100, "heavy"), int(ceilf(Dodge.cost("heavy"))))
+	check_eq(VitalsBar.dodge_points(5, "heavy"), 5, "never more than is left")
+
+
+func test_close_calls_are_read_on_the_press() -> void:
+	var Client := load("res://client/client.gd")
+	var ws := Gloam.windup_seconds("walker")
+	var near := 1.4
+	check(Client.close_call_left("grab", 1.0 - 0.2 / ws, "walker", near) > 0.15, "0.2 s left: a close call")
+	check_near(Client.close_call_left("grab", 1.0 - 0.2 / ws, "walker", near), 0.2, 0.001)
+	check(Client.close_call_left("grab", 0.2, "walker", near) < 0.0, "early in the windup: not yet")
+	check(Client.close_call_left("hunt", 0.95, "walker", near) < 0.0, "arms not up")
+	check(Client.close_call_left("grab", 0.95, "walker", 6.0) < 0.0, "a grab on someone far off")
+	var feel := HitFeel.new()
+	feel.close_call(10.0)
+	check_eq(feel.close_calls, 1)
+	check(feel.camera_tilt(10.05).x > 0.0, "the camera eases back")
+	check_eq(feel.camera_tilt(10.0 + HitFeel.CLOSE_LEN + 0.01), Vector3.ZERO, "and settles")
+	var snd := Sfx.close_call()
+	check(snd.data.size() > 1000, "a sound")
+	var loud := 0
+	for i in range(0, snd.data.size() - 1, 2):
+		var v := snd.data[i] | (snd.data[i + 1] << 8)
+		if v >= 32768:
+			v -= 65536
+		loud = maxi(loud, absi(v))
+	check(loud > 3000 and loud < 32767, "heard, not clipped: %d" % loud)

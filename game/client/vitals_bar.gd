@@ -104,8 +104,8 @@ static func drawn_points(p_stamina: int, p_held: int) -> int:
 
 ## The stamina points a dodge pressed now takes off the bar: Vitals' dodge cost, or what is
 ## left when that is less (a dodge needs only some stamina; the server spends what there is).
-static func dodge_points(p_stamina: int) -> int:
-	return clampi(int(ceilf(float(Vitals.COSTS.dodge))), 0, maxi(p_stamina, 0))
+static func dodge_points(p_stamina: int, kind: String = "medium") -> int:
+	return clampi(int(ceilf(Dodge.cost(kind))), 0, maxi(p_stamina, 0))
 
 
 ## What is left held after the server's stamina fell by `drop` points: the drop answers the

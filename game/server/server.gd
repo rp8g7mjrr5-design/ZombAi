@@ -673,6 +673,8 @@ func _tick_gloam(now: float) -> Dictionary:
 			print("[gloam] a sprinter rose (walker %d)" % int(wid))
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
+	for wid in r.missed:
+		_close_call(int(wid), now)
 	for g in r.grabs:
 		var pid := int(g.player)
 		if not sessions.has(pid) or not sessions[pid].logged_in:
@@ -2166,8 +2168,8 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 ## A dodge (c2s_dodge, protocol v16) heading `yaw`: refused (Dodge.check: "unknown", "busy",
 ## "dead", "winded", "tired") with s2c_dodge(id, yaw, 0, reason) to the dodger alone.
 ## Otherwise it spends Vitals' dodge stamina, cancels your swing (in its windup the blow never
-## lands; in recovery you are free at once) and any gather, and you dash Dodge.DISTANCE over
-## the next Dodge.DASH_SECONDS in _tick; everyone in view, you too, gets s2c_dodge. Your
+## lands; in recovery you are free at once) and any gather, and you roll, dash or hop (Dodge.KINDS,
+## picked by your pack's weight, Burden; it costs that kind's Dodge.cost) in _tick; everyone in view, you too, gets s2c_dodge. Your
 ## facing doesn't change. Returns {ok, reason}.
 func dodge_request(id: int, yaw: float) -> Dictionary:
 	if not sessions.has(id) or not sessions[id].logged_in:
@@ -2175,8 +2177,9 @@ func dodge_request(id: int, yaw: float) -> Dictionary:
 	var s: Dictionary = sessions[id]
 	var now := now_seconds()
 	var why := Dodge.check(s.get("dodge", {}), vitals_of(id), yaw, now)
+	var kind := Burden.class_of(s.character.inventory) # your haul picks the dodge (Burden)
 	if why == "":
-		why = str(Vitals.spend(vitals_of(id), "dodge", now).reason)
+		why = str(Vitals.spend_cost(vitals_of(id), "dodge", Dodge.cost(kind), now).reason)
 	if why != "":
 		_send(id, "s2c_dodge", [id, yaw if is_finite(yaw) else 0.0, 0.0, why])
 		return {"ok": false, "reason": why}
@@ -2185,13 +2188,50 @@ func dodge_request(id: int, yaw: float) -> Dictionary:
 	var cut: bool = not s.get("swing", {}).is_empty() and not bool(s.swing.landed)
 	s.swing = {}
 	_lower_guard(id) # dodging out of a guard drops it
-	s.dodge = Dodge.start(yaw, now)
+	s.dodge = Dodge.start(yaw, now, kind)
+	s.dodge.close = _close_call_walkers(id, now)
 	s.dodges = int(s.get("dodges", 0)) + 1
 	_send_vitals_if_changed(id)
-	print("[combat] %s dodged%s" % [s.character.name, " out of a swing" if cut else ""])
+	print("[combat] %s dodged (%s)%s" % [s.character.name, kind, " out of a swing" if cut else ""])
 	for other in players_in_view(CharacterData.position(s.character)):
-		_send(other, "s2c_dodge", [id, float(s.dodge.yaw), Dodge.DASH_SECONDS, ""])
+		_send(other, "s2c_dodge", [id, float(s.dodge.yaw), Dodge.dash_of(s.dodge), ""])
 	return {"ok": true, "reason": ""}
+
+
+## The walkers whose raised grab on player `id` closes within Dodge.CLOSE_CALL of `now`: a
+## dodge pressed now reads them, and if their grab then closes on air (_tick_gloam's missed)
+## it is a close call and gives stamina back.
+func _close_call_walkers(id: int, now: float) -> Array:
+	var out: Array = []
+	for w in gloam.walkers:
+		if int(w.prey) == id and Dodge.is_close_call(Gloam.windup_left(w, now)):
+			out.append(int(w.id))
+	return out
+
+
+## A grab by walker `walker_id` closed on air at `now`. If its prey dodged it as a close call
+## (Dodge.is_close_call when they pressed), they get Dodge.CLOSE_CALL_REFUND of that dodge's
+## stamina back, at once: the bar fills as the arms close on nothing. Returns whether it was one.
+func _close_call(walker_id: int, now: float) -> bool:
+	var w := Gloam.get_by_id(gloam, walker_id)
+	if w.is_empty():
+		return false
+	var pid := int(w.prey)
+	if not sessions.has(pid) or not sessions[pid].logged_in:
+		return false
+	var s: Dictionary = sessions[pid]
+	var d: Dictionary = s.get("dodge", {})
+	if d.is_empty() or not walker_id in d.get("close", []):
+		return false
+	d.close.erase(walker_id)
+	var v := vitals_of(pid)
+	if v.is_empty() or Vitals.is_dead(v):
+		return false
+	v.stamina = minf(float(v.get("max_stamina", Vitals.MAX_STAMINA)), float(v.stamina) + Dodge.cost(str(d.get("kind", "medium"))) * Dodge.CLOSE_CALL_REFUND)
+	s.close_calls = int(s.get("close_calls", 0)) + 1
+	_send_vitals_if_changed(pid)
+	print("[combat] %s read walker %d's grab: a close call" % [s.character.name, walker_id])
+	return true
 
 
 ## Raise or lower player `id`'s guard (c2s_block, protocol v18; Guard). Lowering always goes.

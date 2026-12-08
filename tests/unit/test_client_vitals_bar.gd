@@ -236,8 +236,8 @@ func test_a_dodge_out_of_a_swing_keeps_both() -> void:
 
 func test_client_spends_a_dodge_on_the_press() -> void:
 	var src := FileAccess.get_file_as_string("res://client/client.gd")
-	var dodge := src.substr(src.find("func _dodge("), 400)
-	check(dodge.contains('vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina), "dodge")'), "a predicted dodge spends its cost")
+	var dodge := src.substr(src.find("func _dodge("), 600)
+	check(dodge.contains('vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina, kind), "dodge")'), "a predicted dodge spends its cost")
 	var dodged := src.substr(src.find("func _on_dodged"), 300)
 	check(dodged.contains('vitals_bar.release("dodge")'), "the server's answer settles it")
 
