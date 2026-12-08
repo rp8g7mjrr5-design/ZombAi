@@ -95,6 +95,14 @@ static func parts(r: Dictionary) -> Array:
 			"wheel": _wheel(out, r, piece)
 			"millstones": _millstones(out, r, piece)
 			"trestle": _trestle(out, r, piece)
+			"boat": _boat(out, r, piece)
+			"rack": _rack(out, r, piece)
+			"tent": _tent(out, r, piece)
+			"firering": _firering(out, r, piece)
+			"tollgate": _tollgate(out, r, piece)
+			"adit": _adit(out, r, piece)
+			"rails": _rails(out, r, piece)
+			"orecart": _orecart(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1271,6 +1279,151 @@ static func _trestle(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		_put(out, r, o, rot, "table_leg", "RuinWood", Vector3(sx, 0.38, 0.0), Vector3(0.08, 0.76, 0.6), OLD_TIMBER)
 	_put(out, r, o, rot, "basin", "RuinRound", Vector3(rng.randf_range(-0.6, 0.0), 0.9, 0.0), Vector3(0.5, 0.14, 0.5), CLAY)
 	_put(out, r, o, rot, "jug", "RuinRound", Vector3(rng.randf_range(0.3, 0.7), 0.97, 0.1), Vector3(0.18, 0.3, 0.18), CLAY.darkened(0.1))
+
+
+## A rowing boat turned over on two trestles, its tarred hull up, a hole stove in one side.
+static func _boat(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var hull := Palette.HULL_WOOD.lerp(Palette.ROCK, 0.15)
+	for x in [-1.2, 1.2]:
+		_put(out, r, o, rot, "boat_trestle", "RuinWood", Vector3(x, 0.35, 0.0), Vector3(0.12, 0.7, 1.3), OLD_TIMBER)
+	_put(out, r, o, rot, "boat_keel", "RuinWood", Vector3(0.0, 1.12, 0.0), Vector3(4.0, 0.14, 0.14), hull.darkened(0.1))
+	var hole := rng.randi_range(0, 5)
+	for side in [-1.0, 1.0]:
+		for k in 3:
+			if k == hole % 3 and side > 0.0 and hole < 3:
+				continue # stove in
+			var z: float = side * (0.18 + 0.2 * float(k))
+			_put(out, r, o, rot, "boat_strake", "RuinWood", Vector3(0.0, 1.05 - 0.13 * float(k), z), Vector3(3.9 - 0.4 * float(k), 0.08, 0.26), hull.darkened(0.03 * float(k)),
+				Basis(Vector3.RIGHT, side * (0.35 + 0.3 * float(k))))
+	for x in [-2.0, 2.0]:
+		_put(out, r, o, rot, "boat_end", "RuinWood", Vector3(x * 0.98, 0.9, 0.0), Vector3(0.1, 0.45, 0.9), hull.darkened(0.06))
+	_put(out, r, o, rot, "oar", "RuinWood", Vector3(rng.randf_range(-0.8, 0.8), 0.04, -1.2), Vector3(2.6, 0.06, 0.12), OLD_PLANK, Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+
+
+## A drying rack: three posts and two rails with a net slung over, sagging, frayed.
+static func _rack(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	for x in [-1.6, 0.0, 1.6]:
+		_put(out, r, o, rot, "rack_post", "RuinWood", Vector3(x, 0.9, 0.0), Vector3(0.1, 1.8, 0.1), Palette.DRIFTWOOD.darkened(0.15),
+			Basis(Vector3.FORWARD, rng.randf_range(-0.06, 0.06)))
+	_put(out, r, o, rot, "rack_rail", "RuinWood", Vector3(0.0, 1.7, 0.0), Vector3(3.4, 0.07, 0.07), Palette.DRIFTWOOD.darkened(0.1))
+	for side in [-1.0, 1.0]:
+		_put(out, r, o, rot, "net", "RuinThatch", Vector3(0.0, 1.15, side * 0.22), Vector3(3.2, 1.1, 0.03), ROPE.darkened(0.2),
+			Basis(Vector3.RIGHT, side * 0.25))
+
+
+## A canvas tent on a ridge pole: an A of grey-buff sailcloth, faded dye on the flap. A fallen
+## one lies flat with its pole snapped.
+static func _tent(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var canvas := Palette.SAILCLOTH.lerp(Palette.CLOTH[int(piece.cloth) % Palette.CLOTH.size()], 0.25).darkened(rng.randf_range(0.04, 0.12))
+	var length := 2.4
+	if piece.fallen:
+		_put(out, r, o, rot, "tent_canvas", "RuinThatch", Vector3(0.0, 0.08, 0.0), Vector3(2.4, 0.08, length + 0.2), canvas,
+			Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)) * Basis(Vector3.FORWARD, rng.randf_range(-0.12, 0.12)))
+		_put(out, r, o, rot, "tent_pole", "RuinWood", Vector3(rng.randf_range(-0.4, 0.4), 0.12, 0.0), Vector3(0.07, 0.07, length), OLD_TIMBER)
+		return
+	var h := 1.5
+	var half := 1.15
+	var slope := sqrt(h * h + half * half)
+	var a := atan2(h, half)
+	for sx in [-1.0, 1.0]:
+		_put(out, r, o, rot, "tent_canvas", "RuinThatch", Vector3(sx * half * 0.5, h * 0.5, 0.0), Vector3(slope, 0.04, length), canvas,
+			Basis(Vector3.BACK, sx * a))
+	_put(out, r, o, rot, "tent_pole", "RuinWood", Vector3(0.0, h, 0.0), Vector3(0.07, 0.07, length + 0.3), OLD_TIMBER)
+	for z in [-length * 0.5 - 0.1, length * 0.5 + 0.1]:
+		_put(out, r, o, rot, "tent_pole", "RuinWood", Vector3(0.0, h * 0.5, z), Vector3(0.07, h, 0.07), OLD_TIMBER)
+	_put(out, r, o, rot, "bedroll", "RuinRound", Vector3(rng.randf_range(-0.3, 0.3), 0.12, length * 0.5 + 0.6), Vector3(0.24, 0.8, 0.24), Palette.BEDROLL.darkened(0.1),
+		Basis(Vector3.FORWARD, PI * 0.5))
+
+
+## A cold fire ring: blackened stones round a bed of ash, two half-burned logs, a tipped pot.
+static func _firering(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	for k in 9:
+		var a := TAU * float(k) / 9.0
+		_put(out, r, o, rot, "fire_stone", "RuinStone", Vector3(cos(a) * 0.8, 0.12, sin(a) * 0.8), Vector3(0.32, 0.26, 0.26),
+			STONE_SOOT.lerp(STONE, rng.randf_range(0.1, 0.5)), Basis(Vector3.UP, -a))
+	_put(out, r, o, rot, "fire_ash", "RuinThatch", Vector3(0.0, 0.03, 0.0), Vector3(1.2, 0.06, 1.2), Palette.FIRE_ASH.darkened(0.12))
+	for i in 2:
+		_put(out, r, o, rot, "fire_log", "RuinRound", Vector3(rng.randf_range(-0.3, 0.3), 0.1, rng.randf_range(-0.3, 0.3)), Vector3(0.16, 0.9, 0.16), CHAR,
+			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5))
+	_put(out, r, o, rot, "pot", "RuinRound", Vector3(1.4, 0.18, rng.randf_range(-0.4, 0.4)), Vector3(0.36, 0.3, 0.36), IRON, Basis(Vector3.FORWARD, PI * 0.5 - 0.2))
+
+
+## The toll gate: two stout posts and a long pole across the road, down or swung up.
+static func _tollgate(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	for x in [-2.6, 2.6]:
+		_put(out, r, o, rot, "gate_post", "RuinWood", Vector3(x, 0.65, 0.0), Vector3(0.28, 1.3, 0.28), OLD_TIMBER)
+	if piece.raised:
+		_put(out, r, o, rot, "gate_pole", "RuinWood", Vector3(-2.6 + 1.7, 1.3 + 1.6, 0.0), Vector3(4.8, 0.16, 0.16), OLD_PLANK.darkened(0.1), Basis(Vector3.BACK, 0.75))
+	else:
+		_put(out, r, o, rot, "gate_pole", "RuinWood", Vector3(0.0, 1.15, 0.0), Vector3(5.8, 0.16, 0.16), OLD_PLANK.darkened(0.1))
+	_put(out, r, o, rot, "gate_weight", "RuinStone", Vector3(-2.6 - 0.4, 0.95, 0.0), Vector3(0.4, 0.4, 0.3), STONE_DARK)
+
+
+## The mine's adit: a knoll of grey rock, a dark mouth framed by props and a lintel beam.
+static func _adit(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	# The knoll: big boulders heaped behind and round the mouth, highest at the back.
+	for i in 18:
+		var a := rng.randf_range(PI * 0.15, PI * 0.85) + PI # behind (-z), spread round
+		var d := rng.randf_range(1.5, 6.5)
+		var sz := rng.randf_range(2.2, 4.2) * (1.0 - d / 10.0)
+		var p := Vector3(cos(a) * d, sz * 0.4, sin(a) * d - 0.5)
+		put.call("knoll", "RuinStone", p, Vector3(sz * 1.3, sz, sz * 1.1), Palette.ROCK.darkened(rng.randf_range(0.02, 0.15)),
+			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.2, 0.2)), true)
+	for sx in [-1.2, 1.2]:
+		put.call("knoll", "RuinStone", Vector3(sx * 1.6, 1.2, -0.2), Vector3(1.6, 2.4, 2.0), Palette.ROCK.darkened(0.08), Basis.IDENTITY, true)
+	put.call("adit_dark", "RuinStone", Vector3(0.0, 1.05, -0.6), Vector3(1.8, 2.1, 0.4), STONE_SOOT)
+	for sx in [-1.0, 1.0]:
+		put.call("adit_prop", "RuinWood", Vector3(sx * 1.0, 1.1, 0.2), Vector3(0.24, 2.2, 0.24), OLD_TIMBER.darkened(0.1), Basis(Vector3.BACK, sx * 0.05))
+	put.call("adit_lintel", "RuinWood", Vector3(0.0, 2.3, 0.2), Vector3(2.6, 0.26, 0.3), OLD_TIMBER.darkened(0.12))
+	put.call("adit_sign", "RuinWood", Vector3(rng.randf_range(-0.4, 0.4), 2.7, 0.35), Vector3(0.9, 0.4, 0.05), OLD_PLANK.darkened(0.15), Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2)))
+
+
+## Rails out of the mine: two iron rails on sleepers, along z.
+static func _rails(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.length
+	for sx in [-0.45, 0.45]:
+		_put(out, r, o, rot, "rail", "RuinWood", Vector3(sx, 0.12, 0.0), Vector3(0.07, 0.08, length), IRON.darkened(0.05))
+	var z := -length * 0.5 + 0.3
+	while z < length * 0.5:
+		if rng.randf() > 0.12:
+			_put(out, r, o, rot, "sleeper", "RuinWood", Vector3(0.0, 0.04, z), Vector3(1.3, 0.08, 0.2), OLD_TIMBER.darkened(0.15), Basis(Vector3.UP, rng.randf_range(-0.08, 0.08)))
+		z += 0.7
+
+
+## The ore cart, off the end of the rails and tipped on its side, its ore spilled.
+static func _orecart(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var tip := Basis(Vector3.FORWARD, 1.3)
+	_put(out, r, o, rot, "orecart", "RuinWood", Vector3(0.0, 0.55, 0.0), Vector3(1.0, 0.8, 1.4), IRON.lerp(OLD_TIMBER, 0.4), tip)
+	for z in [-0.45, 0.45]:
+		_put(out, r, o, rot, "orecart_wheel", "RuinRound", Vector3(0.55, 0.5, z), Vector3(0.45, 0.08, 0.45), IRON, tip)
+	for i in rng.randi_range(5, 8):
+		_put(out, r, o, rot, "ore", "RuinStone", Vector3(-rng.randf_range(0.7, 1.8), 0.12, rng.randf_range(-0.8, 0.8)), Vector3(0.3, 0.22, 0.26),
+			Palette.RICH_STONE.darkened(rng.randf_range(0.0, 0.12)), Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## A burned-out plot between houses: the stone footings, black beams and a heap of ash.

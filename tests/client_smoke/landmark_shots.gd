@@ -47,7 +47,8 @@ func _at(r: Dictionary, local: Vector2, up: float) -> Vector3:
 	return Vector3(g.x, maxf(g.y, 0.0) + up, g.z)
 
 
-const KINDS := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill"]
+const KINDS := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
+	"fishers_hut", "old_meadow", "toll_bridge", "old_mine"]
 
 
 ## One view per kind: the first site of it, from a little past its pad's edge, eye height, on

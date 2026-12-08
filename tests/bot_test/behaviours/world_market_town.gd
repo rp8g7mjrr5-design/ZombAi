@@ -10,12 +10,14 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   - every spot is on the shared ground and inside the town's pad (Ruins.at), so what the
 ##     client draws and what the server lets you search are the same place;
 ##   - its streets keep the grass off (RuinLayout.is_bare at the market place).
-## The same for every wrecked cart, watchtower, fold, barber-surgeon and mill (at least 3 spots).
+## The same for every wrecked cart, watchtower, fold, barber-surgeon, mill, fisher's hut,
+## meadow camp, toll house and mine (at least 3 spots).
 ## Stats: towns, spots, houses, small_landmarks.
 
 const SETTLE := 5.0 ## seconds after the login answer: s2c_world has come by then
 const MIN_SPOTS := 18
-const SMALL := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill"]
+const SMALL := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
+	"fishers_hut", "old_meadow", "toll_bridge", "old_mine"]
 
 var active := false
 var _login_at := -1.0

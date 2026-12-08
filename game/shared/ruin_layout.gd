@@ -9,7 +9,7 @@ class_name RuinLayout
 ## A plan is {pieces: Array, loot: Array}. Positions are local metres on the pad (x, z) before
 ## the site's `rot`; `to_world()` turns them into ground points.
 ##   piece: {piece: "house"|"barn"|"well"|"cart"|"fence"|"rubble"|"shrine"|"bench"|"hut"|"block"|
-##           "logpile"|"stumps"|"cottage"|"chapel"|"townhouse"|"hall"|"stall"|"barricade"|"plot"|"street"|"watchtower"|"fold"|"wheel"|"millstones"|"trestle", pos: Vector2, rot: float,
+##           "logpile"|"stumps"|"cottage"|"chapel"|"townhouse"|"hall"|"stall"|"barricade"|"plot"|"street"|"watchtower"|"fold"|"wheel"|"millstones"|"trestle"|"boat"|"rack"|"tent"|"firering"|"tollgate"|"adit"|"rails"|"orecart", pos: Vector2, rot: float,
 ##           size: Vector2 (house, barn), seed: int, ...piece-specific}
 ##   loot:  {kind: "crate"|"chest"|"sack"|"body", pos: Vector2, rot: float}
 ##
@@ -20,7 +20,8 @@ class_name RuinLayout
 ## Pure and deterministic: safe on the server, in bots and in unit tests.
 
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
-	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill"] ## ruin kinds with a set piece
+	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
+	"fishers_hut", "old_meadow", "toll_bridge", "old_mine"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -34,6 +35,10 @@ const TOWER_YARD := 12.5 ## metres: a watchtower and its yard (pad is 14)
 const FOLD_YARD := 18.5 ## metres: a shepherd's fold, its pen and bothy (pad is 20)
 const SURGEON_YARD := 12.5 ## metres: the barber-surgeon's house and yard (pad is 14)
 const MILL_YARD := 16.5 ## metres: the watermill, its wheel and yard (pad is 18)
+const FISHER_YARD := 8.8 ## metres: a fisher's hut and its yard (pad is 10)
+const MEADOW_YARD := 22.0 ## metres: the camp in the old meadow (pad is 30)
+const TOLL_YARD := 14.5 ## metres: the toll house and its gate (pad is 16)
+const MINE_YARD := 23.5 ## metres: the old mine's hill, spoil and yard (pad is 26)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
 const TOWN_YARD := 63.0 ## metres: everything in a market town stands inside this radius (pad is 70)
 const TOWN_SQUARE := 11.0 ## metres: the market place's radius round its middle
@@ -67,6 +72,14 @@ static func plan(r: Dictionary) -> Dictionary:
 			return fold(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"barber_surgeon":
 			return surgeon(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"fishers_hut":
+			return fisher(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"old_meadow":
+			return meadow_camp(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"toll_bridge":
+			return toll_house(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO), _river_side(r))
+		"old_mine":
+			return mine(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"watermill":
 			return watermill(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO), _river_side(r))
 	return {"pieces": [], "loot": []}
@@ -789,6 +802,128 @@ static func watermill(layout_seed: int, site_pos: Vector3 = Vector3.ZERO, river:
 	loot.append({"kind": "sack", "pos": _hut_at(pos, rot, Vector2(door_x - water_end * 1.6, hz + 1.2)), "rot": rng.randf() * TAU})
 	loot.append({"kind": "sack", "pos": _hut_at(pos, rot, Vector2(door_x - water_end * 1.2, hz + 3.0)), "rot": rng.randf() * TAU})
 	loot.append({"kind": "body", "pos": _hut_at(pos, rot, Vector2(-water_end * (hx + rng.randf_range(1.8, 2.6)), rng.randf_range(-1.0, 1.5))), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## The fisher's hut by the shore (grade 1): a small log hut, a drying rack for nets, a rowing
+## boat turned over on trestles for tarring. Loot: a crate inside, the fisher by his boat, a sack
+## of salt fish by the rack.
+static func fisher(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU
+	var pos := Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.6, 0.6)) + _house_side(Vector2(0.0, -1.6), rot)
+	var size := Vector2(rng.randf_range(3.6, 4.0), rng.randf_range(2.9, 3.2))
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var door_x := rng.randf_range(-0.4, 0.4) * (hx - 1.0)
+	pieces.append({"piece": "hut", "pos": pos, "rot": rot, "size": size, "door_x": door_x,
+		"chimney_end": -1.0 if rng.randf() < 0.5 else 1.0, "caved": rng.randf() < 0.4, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": _hut_at(pos, rot, Vector2(rng.randf_range(-hx + 0.8, hx - 0.8), -hz + 0.6)), "rot": rot + rng.randf_range(-0.25, 0.25)})
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var boat := _hut_at(pos, rot, Vector2(side * rng.randf_range(1.6, 2.4), hz + 3.2))
+	var boat_rot := rot + PI * 0.5 + rng.randf_range(-0.3, 0.3)
+	pieces.append({"piece": "boat", "pos": boat, "rot": boat_rot, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": boat + _house_side(Vector2(0.0, -1.7), boat_rot), "rot": rng.randf() * TAU})
+	var rack := _hut_at(pos, rot, Vector2(-side * (hx + 2.0), rng.randf_range(-0.2, 1.4)))
+	var rack_rot := rot + PI * 0.5 + rng.randf_range(-0.2, 0.2)
+	pieces.append({"piece": "rack", "pos": rack, "rot": rack_rot, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": rack + _house_side(Vector2(rng.randf_range(-0.6, 0.6), 1.3), rack_rot), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## The old meadow (grade 1): where people camped when the dead came, and left in a hurry. Three
+## to five tents round a cold fire ring, some fallen in, bedrolls and a handcart. Loot: a sack in
+## each tent that stands, a crate by the cart, someone by the fire.
+static func meadow_camp(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var fire := Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
+	pieces.append({"piece": "firering", "pos": fire, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var n := rng.randi_range(3, 5)
+	var a0 := rng.randf() * TAU
+	for i in n:
+		var a := a0 + TAU * float(i) / float(n) + rng.randf_range(-0.25, 0.25)
+		var tpos := fire + Vector2.from_angle(a) * rng.randf_range(6.5, 8.5)
+		var trot := _facing(tpos, fire)
+		var fallen := rng.randf() < 0.35
+		pieces.append({"piece": "tent", "pos": tpos, "rot": trot, "fallen": fallen, "cloth": rng.randi() % 8, "seed": rng.randi()})
+		if not fallen:
+			loot.append({"kind": "sack", "pos": _hut_at(tpos, trot, Vector2(rng.randf_range(-0.3, 0.3), -0.2)), "rot": rng.randf() * TAU})
+	if loot.is_empty():
+		var t: Dictionary = pieces[1]
+		t.fallen = false
+		loot.append({"kind": "sack", "pos": _hut_at(t.pos, t.rot, Vector2(0.0, -0.2)), "rot": rng.randf() * TAU})
+	var a_cart := a0 + TAU * (0.5 / float(n)) + rng.randf_range(-0.1, 0.1) # between the first two tents
+	var cart := fire + Vector2.from_angle(a_cart) * rng.randf_range(10.5, 12.0)
+	pieces.append({"piece": "cart", "pos": cart, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": cart + Vector2.from_angle(a_cart) * 2.2, "rot": rng.randf() * TAU})
+	loot.append({"kind": "body", "pos": fire + Vector2.from_angle(a_cart + PI + rng.randf_range(-0.4, 0.4)) * rng.randf_range(2.2, 3.0), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## The toll house by the river road (grade 2): a roofed stone house where the toll keeper lived,
+## a gate pole across the way past it, and the toll box. Loot: the toll chest inside, a crate by
+## the gate, the keeper. `river` (pad direction to the water) puts the gate on that side.
+static func toll_house(layout_seed: int, site_pos: Vector3 = Vector3.ZERO, river: Vector2 = Vector2.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var to_water := river.normalized() if river.length() > 0.01 else Vector2.from_angle(rng.randf() * TAU)
+	var pos := -to_water * 3.0
+	var rot := _facing(pos, pos + to_water) # front to the water and the road
+	var size := Vector2(rng.randf_range(5.6, 6.4), rng.randf_range(4.4, 4.8))
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var door_x := rng.randf_range(-0.4, 0.4) * (hx - 1.2)
+	var ts := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "cottage", "pos": pos, "rot": rot, "size": size, "roof": "whole", "door_x": door_x, "table_side": ts, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": _hut_at(pos, rot, Vector2(-ts * rng.randf_range(0.2, hx - 1.3), -hz + 1.05)), "rot": rot + rng.randf_range(-0.15, 0.15)})
+	var gate := _hut_at(pos, rot, Vector2(0.0, hz + 5.0))
+	pieces.append({"piece": "tollgate", "pos": gate, "rot": rot, "raised": rng.randf() < 0.4, "seed": rng.randi()})
+	var gs := -1.0 if rng.randf() < 0.5 else 1.0
+	loot.append({"kind": "crate", "pos": gate + _house_side(Vector2(gs * 3.4, -0.9), rot), "rot": rot + rng.randf_range(-0.4, 0.4)})
+	loot.append({"kind": "body", "pos": _hut_at(pos, rot, Vector2(door_x + rng.randf_range(-0.5, 0.5), hz + rng.randf_range(1.6, 2.4))), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## The old mine (grade 3, in the stone hills): a timbered adit cut into a rocky knoll, rails
+## running out of it to a tipped ore cart, spoil heaps, a winch hut gone to ruin and the
+## miners' store. Loot: the paymaster's chest in the store, ore crates by the rails, a sack, and
+## two miners who came out of the dark too late.
+static func mine(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU # the adit's mouth faces +z
+	var mouth := _house_side(Vector2(0.0, -4.0), rot) + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+	pieces.append({"piece": "adit", "pos": mouth, "rot": rot, "seed": rng.randi()})
+	var run := rng.randf_range(10.0, 12.0)
+	pieces.append({"piece": "rails", "pos": _hut_at(mouth, rot, Vector2(0.0, 1.0 + run * 0.5)), "rot": rot, "length": run, "seed": rng.randi()})
+	var cart := _hut_at(mouth, rot, Vector2(rng.randf_range(-0.6, 0.6), 1.0 + run + 1.2))
+	pieces.append({"piece": "orecart", "pos": cart, "rot": rot + rng.randf_range(-0.6, 0.6), "seed": rng.randi()})
+	for side in [-1.0, 1.0]:
+		loot.append({"kind": "crate", "pos": _hut_at(mouth, rot, Vector2(side * rng.randf_range(2.0, 2.6), rng.randf_range(3.0, 6.0))), "rot": rot + rng.randf_range(-0.5, 0.5)})
+	# The store and the paymaster's chest, off to one side of the rails.
+	var ss := -1.0 if rng.randf() < 0.5 else 1.0
+	var store := _hut_at(mouth, rot, Vector2(ss * rng.randf_range(9.0, 10.5), rng.randf_range(7.0, 9.0)))
+	var srot := _facing(store, _hut_at(mouth, rot, Vector2(0.0, 7.0)))
+	var size := Vector2(rng.randf_range(4.8, 5.6), rng.randf_range(4.0, 4.4))
+	pieces.append({"piece": "cottage", "pos": store, "rot": srot, "size": size, "roof": "half", "door_x": rng.randf_range(-0.5, 0.5),
+		"table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": _hut_at(store, srot, Vector2(rng.randf_range(-0.8, 0.8), -size.y * 0.5 + 1.05)), "rot": srot + rng.randf_range(-0.2, 0.2)})
+	loot.append({"kind": "sack", "pos": _hut_at(store, srot, Vector2(-size.x * 0.5 - 1.0, size.y * 0.5 + 0.8)), "rot": rng.randf() * TAU})
+	# Two miners: one at the mouth, one along the rails.
+	loot.append({"kind": "body", "pos": _hut_at(mouth, rot, Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(1.8, 2.4))), "rot": rot + rng.randf_range(-0.4, 0.4)})
+	loot.append({"kind": "body", "pos": _hut_at(mouth, rot, Vector2(-ss * rng.randf_range(1.8, 2.4), 1.0 + run * rng.randf_range(0.6, 0.8))), "rot": rng.randf() * TAU})
+	# Spoil heaps tipped out on the far side from the store.
+	var stones: Array = []
+	for i in rng.randi_range(14, 20):
+		var p := _hut_at(mouth, rot, Vector2(-ss * rng.randf_range(5.0, 11.0), rng.randf_range(4.0, 14.0)))
+		stones.append({"pos": p, "size": rng.randf_range(0.5, 1.1), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": mouth, "rot": 0.0, "stones": stones, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
 
 
