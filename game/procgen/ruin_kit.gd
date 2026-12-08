@@ -103,6 +103,9 @@ static func parts(r: Dictionary) -> Array:
 			"adit": _adit(out, r, piece)
 			"rails": _rails(out, r, piece)
 			"orecart": _orecart(out, r, piece)
+			"curtain": _curtain(out, r, piece)
+			"cloister": _cloister(out, r, piece)
+			"graves": _graves(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1143,8 +1146,8 @@ static func _watchtower(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var rot: float = piece.rot
 	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
 		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
-	var w := RuinLayout.TOWER_SIZE
-	var t := 0.7
+	var w: float = piece.get("size", RuinLayout.TOWER_SIZE)
+	var t: float = piece.get("wall", 0.7)
 	var h: float = piece.height
 	var broken: int = piece.broken
 	for f in 4:
@@ -1189,6 +1192,8 @@ static func _watchtower(out: Array, r: Dictionary, piece: Dictionary) -> void:
 				put.call("parapet_post", "RuinWood", Vector3(cx + (px if along_x else n.x * 0.1), h + ph * 0.5, cz + (n.y * 0.1 if along_x else px)),
 					Vector3(0.18, ph, 0.18), CHAR, Basis.IDENTITY, true)
 	put.call("lintel", "RuinWood", Vector3(0.0, 2.25, (w - t) * 0.5), Vector3(1.5, 0.2, t + 0.04), OLD_TIMBER)
+	if not piece.get("ladder", true):
+		return # a wall tower or a keep: no ladder lying out from the door
 	# The ladder he never pulled up, lying out from the door.
 	var lrot := Basis(Vector3.UP, rng.randf_range(-0.4, 0.4))
 	for sx in [-1.0, 1.0]:
@@ -1395,6 +1400,135 @@ static func _adit(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		put.call("adit_prop", "RuinWood", Vector3(sx * 1.0, 1.1, 0.2), Vector3(0.24, 2.2, 0.24), OLD_TIMBER.darkened(0.1), Basis(Vector3.BACK, sx * 0.05))
 	put.call("adit_lintel", "RuinWood", Vector3(0.0, 2.3, 0.2), Vector3(2.6, 0.26, 0.3), OLD_TIMBER.darkened(0.12))
 	put.call("adit_sign", "RuinWood", Vector3(rng.randf_range(-0.4, 0.4), 2.7, 0.35), Vector3(0.9, 0.4, 0.05), OLD_PLANK.darkened(0.15), Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2)))
+
+
+## A curtain wall round a polygon of pad points (`points`, closed): stone in short lengths that
+## each sit on their own ground, `height` high and `wall` thick, battlements along the top when
+## `merlons`, a gate gap `gate_w` wide in the middle of edge `gate`, and `breaches`
+## ([{edge, at (0-1 along it), width}]) where it has come down to a low, ragged stump with its
+## stones spilled both sides. Dressed (paler) stone when `dressed`. Drawn far: the walls are
+## what you see of a fort or castle from across the land.
+static func _curtain(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var pts: Array = piece.points
+	var h: float = piece.height
+	var t: float = piece.get("wall", 1.1)
+	var merlons: bool = piece.get("merlons", true)
+	var gate: int = piece.get("gate", -1)
+	var gate_w: float = piece.get("gate_w", 3.6)
+	var breaches: Array = piece.get("breaches", [])
+	var base: Color = DRESSED if piece.get("dressed", false) else STONE
+	var centre := Vector2.ZERO
+	for p in pts:
+		centre += p
+	centre /= float(pts.size())
+	for e in pts.size():
+		var a: Vector2 = pts[e]
+		var b: Vector2 = pts[(e + 1) % pts.size()]
+		var length := a.distance_to(b)
+		var n := maxi(1, int(ceil(length / 2.4)))
+		var seg := length / float(n)
+		var dir := (b - a) / length
+		var yaw := RuinLayout._facing(Vector2.ZERO, dir.orthogonal()) # x along the edge
+		var mid_e := (a + b) * 0.5
+		var out_z := 1.0 if (mid_e - centre).dot(dir.orthogonal()) > 0.0 else -1.0 # local z out of the bailey
+		for i in n:
+			var s := seg * (float(i) + 0.5)
+			if e == gate and absf(s - length * 0.5) < gate_w * 0.5:
+				continue
+			var p := a + dir * s
+			var down := false
+			for br in breaches:
+				if int(br.edge) == e and absf(s - length * float(br.at)) < float(br.width) * 0.5:
+					down = true
+			var c := base.lerp(MOSS, rng.randf_range(0.0, 0.12)).darkened(rng.randf_range(0.0, 0.1))
+			var top := h - rng.randf_range(0.0, 0.35)
+			if down:
+				top = rng.randf_range(0.5, 1.6)
+			elif rng.randf() < 0.08:
+				top = h * rng.randf_range(0.6, 0.85) # crumbled a little from the top
+			_put(out, r, p, yaw, "curtain_wall", "RuinStone", Vector3(0.0, (top - 0.6) * 0.5, 0.0), Vector3(seg + 0.08, top + 0.6, t), c, Basis.IDENTITY, true)
+			if down:
+				for k in rng.randi_range(2, 3):
+					var side := -1.0 if k % 2 == 0 else 1.0
+					var sz := rng.randf_range(0.5, 1.0)
+					_put(out, r, p, yaw + rng.randf_range(-0.6, 0.6), "rubble", "RuinStone",
+						Vector3(rng.randf_range(-seg * 0.5, seg * 0.5), sz * 0.25, side * (t * 0.5 + rng.randf_range(0.6, 2.2))),
+						Vector3(sz, sz * 0.6, sz * 0.8), STONE.darkened(rng.randf_range(0.0, 0.16)))
+			elif merlons and top > h - 0.5:
+				for k in [-1.0, 1.0]:
+					if rng.randf() < 0.15:
+						continue # a merlon knocked off
+					_put(out, r, p, yaw, "merlon", "RuinStone", Vector3(k * seg * 0.25, top + 0.35, out_z * t * 0.25),
+						Vector3(seg * 0.3, 0.8, t * 0.5), c.darkened(0.04), Basis.IDENTITY, true)
+
+
+## A cloister round a square garth `half` metres to each side: a ring of round stone columns
+## carrying an arcade, a low sill wall between them, a good few fallen in drums on the walk.
+static func _cloister(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var s: float = piece.half
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var per := maxi(3, int(round(2.0 * s / 2.4)))
+	var step := 2.0 * s / float(per)
+	# The ring of columns, corner to corner round the garth, each side's last column the next's first.
+	var ring: Array = [] # [point, stands]
+	for f in 4:
+		var nrm := Vector2.from_angle(float(f) * PI * 0.5)
+		var along := nrm.orthogonal()
+		for i in per:
+			ring.append([nrm * s + along * (-s + step * float(i)), rng.randf() > 0.25])
+	for k in ring.size():
+		var q: Vector2 = ring[k][0]
+		var nxt: Array = ring[(k + 1) % ring.size()]
+		if ring[k][1]:
+			put.call("column", "RuinRound", Vector3(q.x, 1.25, q.y), Vector3(0.42, 2.6, 0.42), DRESSED.darkened(rng.randf_range(0.0, 0.1)))
+		else:
+			put.call("column", "RuinRound", Vector3(q.x, 0.25, q.y), Vector3(0.44, 0.6, 0.44), DRESSED.darkened(0.08))
+			var d := q * (1.0 - rng.randf_range(0.8, 1.4) / s) + Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5))
+			put.call("column_drum", "RuinRound", Vector3(d.x, 0.2, d.y), Vector3(0.4, 0.8, 0.4), DRESSED.darkened(0.1),
+				Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, PI * 0.5))
+		var m: Vector2 = (q + nxt[0]) * 0.5
+		var yaw := Basis(Vector3.UP, -((nxt[0] as Vector2) - q).angle())
+		put.call("cloister_sill", "RuinStone", Vector3(m.x, 0.25, m.y), Vector3(step - 0.42, 0.6, 0.35), DRESSED.darkened(rng.randf_range(0.04, 0.14)), yaw)
+		if ring[k][1] and nxt[1] and rng.randf() > 0.2:
+			put.call("arcade", "RuinStone", Vector3(m.x, 2.75, m.y), Vector3(step + 0.4, 0.45, 0.45), DRESSED.darkened(rng.randf_range(0.0, 0.08)), yaw)
+
+
+## A graveyard of `rows` by `cols` plots: headstones (some leaning, some fallen flat) on low
+## mounds, and graves opened from below: a dark hole and the earth thrown up beside it.
+static func _graves(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var cols: int = piece.cols
+	var rows: int = piece.rows
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var earth := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.2)
+	var opened := 0
+	for i in rows:
+		for j in cols:
+			if rng.randf() < 0.12:
+				continue # an empty plot
+			var x := (float(j) - float(cols - 1) * 0.5) * 1.7 + rng.randf_range(-0.15, 0.15)
+			var z := (float(i) - float(rows - 1) * 0.5) * 2.7 + rng.randf_range(-0.15, 0.15)
+			var stone := STONE.lerp(MOSS, rng.randf_range(0.05, 0.3)).darkened(rng.randf_range(0.0, 0.12))
+			var roll := rng.randf()
+			if roll < 0.25 or (opened == 0 and i == rows - 1 and j == cols - 1):
+				opened += 1
+				put.call("grave_hole", "RuinStone", Vector3(x, 0.02, z + 0.3), Vector3(0.75, 0.06, 1.6), earth.darkened(0.45))
+				put.call("grave_earth", "RuinThatch", Vector3(x + 0.85, 0.15, z + 0.3), Vector3(0.6, 0.4, 1.4), earth, Basis(Vector3.BACK, 0.2))
+				put.call("headstone", "RuinStone", Vector3(x, 0.3, z - 0.7), Vector3(0.5, 0.75, 0.14), stone, Basis(Vector3.RIGHT, rng.randf_range(0.25, 0.5)))
+			elif roll < 0.4:
+				put.call("headstone", "RuinStone", Vector3(x, 0.08, z - 0.2), Vector3(0.5, 0.75, 0.14), stone, Basis(Vector3.RIGHT, PI * 0.5 - 0.05))
+				put.call("grave_mound", "RuinThatch", Vector3(x, 0.06, z + 0.4), Vector3(0.8, 0.2, 1.6), earth.lerp(MOSS, 0.4))
+			else:
+				put.call("headstone", "RuinStone", Vector3(x, 0.38, z - 0.7), Vector3(0.5, 0.85, 0.14), stone, Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15)))
+				put.call("grave_mound", "RuinThatch", Vector3(x, 0.06, z + 0.2), Vector3(0.8, 0.2, 1.6), earth.lerp(MOSS, 0.4))
 
 
 ## Rails out of the mine: two iron rails on sleepers, along z.

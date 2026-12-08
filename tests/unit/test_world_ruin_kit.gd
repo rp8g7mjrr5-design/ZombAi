@@ -38,7 +38,7 @@ func test_same_site_same_layout_new_seed_new_layout() -> void:
 	check_eq(RuinLayout.farmstead(42), a, "deterministic")
 	var b := RuinLayout.farmstead(43)
 	check(str(a) != str(b), "another seed lays it out differently")
-	check_eq(RuinLayout.plan({"kind": "fallen_castle"}), {"pieces": [], "loot": []}, "kinds without a set piece are empty")
+	check_eq(RuinLayout.plan({"kind": "no_such_place"}), {"pieces": [], "loot": []}, "kinds without a set piece are empty")
 
 
 func test_pieces_stand_apart_and_inside_the_yard() -> void:
