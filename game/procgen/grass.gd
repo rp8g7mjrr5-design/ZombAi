@@ -201,6 +201,8 @@ static func growth(x: float, z: float, h: float, slope: float) -> float:
 			return 0.0
 		if WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + ROAD_CLEAR:
 			return 0.0
+		if RuinLayout.is_bare(x, z):
+			return 0.0 # a town's streets, market place and floors
 		return float(BIOME_DENSITY[b]) * steep
 	if h > Flora.FOREST_MAX:
 		return 0.0
