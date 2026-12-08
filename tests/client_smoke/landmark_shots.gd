@@ -48,11 +48,12 @@ func _at(r: Dictionary, local: Vector2, up: float) -> Vector3:
 
 
 const KINDS := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
-	"fishers_hut", "old_meadow", "toll_bridge", "old_mine"]
+	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle"]
+const FAR := {"watchtower": [120.0, 6.0], "fallen_castle": [260.0, 10.0]} ## kind: [metres away, look-at height]
 
 
 ## One view per kind: the first site of it, from a little past its pad's edge, eye height, on
-## the side with the most open ground; the watchtower also from 120 m.
+## the side with the most open ground; the watchtower and the castle also from afar (FAR).
 func _views(_r: Dictionary) -> Dictionary:
 	var v := {}
 	for kind in KINDS:
@@ -72,9 +73,9 @@ func _views(_r: Dictionary) -> Dictionary:
 				best = d
 		var eye := c + best * (float(r.radius) + 7.0)
 		v[kind] = [Vector3(eye.x, Terrain.height(eye.x, eye.y) + 2.2, eye.y), Vector3(c.x, r.pos.y + 1.6, c.y)]
-		if kind == "watchtower":
-			var far := c + best * 120.0
-			v["watchtower-far"] = [Vector3(far.x, Terrain.height(far.x, far.y) + 2.2, far.y), Vector3(c.x, r.pos.y + 6.0, c.y)]
+		if FAR.has(kind):
+			var far := c + best * float(FAR[kind][0])
+			v[kind + "-far"] = [Vector3(far.x, Terrain.height(far.x, far.y) + 2.2, far.y), Vector3(c.x, r.pos.y + float(FAR[kind][1]), c.y)]
 	return v
 
 

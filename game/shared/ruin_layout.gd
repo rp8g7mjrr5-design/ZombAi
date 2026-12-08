@@ -21,7 +21,7 @@ class_name RuinLayout
 
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
-	"fishers_hut", "old_meadow", "toll_bridge", "old_mine"] ## ruin kinds with a set piece
+	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -39,6 +39,9 @@ const FISHER_YARD := 8.8 ## metres: a fisher's hut and its yard (pad is 10)
 const MEADOW_YARD := 22.0 ## metres: the camp in the old meadow (pad is 30)
 const TOLL_YARD := 14.5 ## metres: the toll house and its gate (pad is 16)
 const MINE_YARD := 23.5 ## metres: the old mine's hill, spoil and yard (pad is 26)
+const ABBEY_YARD := 34.0 ## metres: the abbey's precinct wall and all inside it (pad is 38)
+const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground before its gate (pad is 45)
+const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
 const TOWN_YARD := 63.0 ## metres: everything in a market town stands inside this radius (pad is 70)
 const TOWN_SQUARE := 11.0 ## metres: the market place's radius round its middle
@@ -80,6 +83,12 @@ static func plan(r: Dictionary) -> Dictionary:
 			return toll_house(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO), _river_side(r))
 		"old_mine":
 			return mine(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"walled_abbey":
+			return abbey(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"garrison_fort":
+			return fort(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"fallen_castle":
+			return castle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"watermill":
 			return watermill(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO), _river_side(r))
 	return {"pieces": [], "loot": []}
@@ -925,6 +934,246 @@ static func mine(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 		stones.append({"pos": p, "size": rng.randf_range(0.5, 1.1), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": mouth, "rot": 0.0, "stones": stones, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
+
+
+## The walled abbey (grade 3): a precinct wall of dressed stone round the abbey church (a big
+## nave, its bell tower 15-17 m: the far landmark), a cloister of broken arcades round a well,
+## the monks' dormitory, a cart in the gate yard and the graveyard, where some graves were
+## opened from below. The wall has its gate on the precinct's front (+z of the frame) and a
+## stretch or two fallen. Loot: the abbey's chest at the altar and a monk in the aisle, a crate
+## and a sack in the dormitory, one who died in the cloister walk, a crate and a sack by the cart,
+## one more by the open graves. Plan keys besides pieces and loot: `frame` (the precinct's yaw),
+## `half` (its half size).
+static func abbey(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU
+	var half := Vector2(rng.randf_range(19.0, 21.0), rng.randf_range(15.5, 17.0))
+	var at := func(f: Vector2) -> Vector2: return _house_side(f, rot)
+	var corners: Array = []
+	for f in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(half.x, half.y), Vector2(-half.x, half.y)]:
+		corners.append(at.call(f))
+	var breach_edge: int = [0, 1, 3][rng.randi_range(0, 2)]
+	pieces.append({"piece": "curtain", "pos": Vector2.ZERO, "rot": 0.0, "points": corners, "height": rng.randf_range(3.2, 3.8),
+		"wall": 0.9, "merlons": false, "dressed": true, "gate": 2, "gate_w": 3.4,
+		"breaches": [{"edge": breach_edge, "at": rng.randf_range(0.3, 0.7), "width": rng.randf_range(4.0, 6.0)}], "seed": rng.randi()})
+	# The church along the back of the precinct, its door to the gate yard, the tower behind.
+	var cw := rng.randf_range(8.0, 8.6)
+	var cl := rng.randf_range(15.0, 17.0)
+	var tw := rng.randf_range(4.2, 4.6)
+	var church := Vector2(-half.x + 2.2 + cw * 0.5, -half.y + 1.6 + tw + cl * 0.5)
+	var chest_side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "chapel", "pos": at.call(church), "rot": rot, "size": Vector2(cw, cl), "tower": tw,
+		"tower_h": rng.randf_range(15.0, 17.0), "broken": rng.randi_range(0, 3), "chest_side": chest_side, "seed": rng.randi()})
+	var chx := cw * 0.5 - CHAPEL_WALL
+	var chz := cl * 0.5 - CHAPEL_WALL
+	loot.append({"kind": "chest", "pos": at.call(church + Vector2(chest_side * rng.randf_range(1.4, chx - 0.6), -chz + 1.4)), "rot": rot + rng.randf_range(-0.2, 0.2)})
+	loot.append({"kind": "body", "pos": at.call(church + Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, chz - 2.0))), "rot": rot + rng.randf_range(-0.25, 0.25)})
+	# The cloister beside it, back to back with the church's end, the well in its garth.
+	var cs := rng.randf_range(5.6, 6.2)
+	var cloister := Vector2(church.x + cw * 0.5 + 1.2 + cs, church.y - cl * 0.5 + cs)
+	pieces.append({"piece": "cloister", "pos": at.call(cloister), "rot": rot, "half": cs, "seed": rng.randi()})
+	pieces.append({"piece": "well", "pos": at.call(cloister + Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var walk := cs - 1.1 # the walk between the arcade and the garth's edge
+	loot.append({"kind": "body", "pos": at.call(cloister + Vector2(walk * (-1.0 if rng.randf() < 0.5 else 1.0), rng.randf_range(-cs * 0.5, cs * 0.5))), "rot": rng.randf() * TAU})
+	# The dormitory on the cloister's gate side, its roof half gone.
+	var dsize := Vector2(cs * 2.0 + 1.0, rng.randf_range(5.0, 5.6))
+	var dorm := Vector2(cloister.x, cloister.y + cs + 1.4 + dsize.y * 0.5)
+	pieces.append({"piece": "cottage", "pos": at.call(dorm), "rot": rot, "size": dsize, "roof": "half" if rng.randf() < 0.6 else "gone",
+		"door_x": rng.randf_range(-1.5, 1.5), "table_side": 1.0, "seed": rng.randi()})
+	var dx := dsize.x * 0.5 - 1.2
+	var dz := dsize.y * 0.5
+	loot.append({"kind": "crate", "pos": at.call(dorm + Vector2(-dx * rng.randf_range(0.4, 1.0), -dz + 1.05)), "rot": rot + rng.randf_range(-0.3, 0.3)})
+	loot.append({"kind": "sack", "pos": at.call(dorm + Vector2(dx * rng.randf_range(0.4, 1.0), -dz + 1.1)), "rot": rng.randf() * TAU})
+	# The graveyard in the corner behind the cloister: rows of stones, some graves open.
+	var cols := rng.randi_range(4, 5)
+	var rows := rng.randi_range(3, 4)
+	var gsize := Vector2(float(cols) * 1.7, float(rows) * 2.7)
+	var gy := Vector2(half.x - 1.8 - gsize.x * 0.5, -half.y + 1.8 + gsize.y * 0.5)
+	var graves_seed := rng.randi()
+	pieces.append({"piece": "graves", "pos": at.call(gy), "rot": rot, "cols": cols, "rows": rows, "seed": graves_seed})
+	loot.append({"kind": "body", "pos": at.call(gy + Vector2(-gsize.x * 0.5 - 1.4, rng.randf_range(-gsize.y * 0.3, gsize.y * 0.3))), "rot": rng.randf() * TAU})
+	# A cart in the gate yard, its load spilt.
+	var cart := Vector2(rng.randf_range(4.0, 9.0) * (-1.0 if rng.randf() < 0.5 else 1.0), half.y - rng.randf_range(5.0, 6.5))
+	if cart.x < 0.0 and cart.x > -half.x + 2.2 + cw + 1.5:
+		cart.x = -cart.x # keep it off the church's front
+	pieces.append({"piece": "cart", "pos": at.call(cart), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var away := Vector2(signf(cart.x), 0.0)
+	loot.append({"kind": "crate", "pos": at.call(cart + away * 2.2), "rot": rng.randf() * TAU})
+	loot.append({"kind": "sack", "pos": at.call(cart + Vector2(0.0, 2.0)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot, "frame": rot, "half": half}
+
+
+## The garrison fort (grade 3): a square curtain wall about 6 m high with battlements, a tower
+## at each corner and two at the gate, a long barracks along the back wall and a shorter one by
+## a side wall, the armoury under its roof, a well, and inside the gate the barricade the last of
+## the garrison held, and didn't. One stretch of wall has come down. Loot: the armoury chest,
+## a crate in each barracks and a sack in the long one, a crate and two soldiers at the
+## barricade, a sack by the well and one more soldier outside the breach.
+static func fort(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU
+	var half := rng.randf_range(15.0, 17.0)
+	var at := func(f: Vector2) -> Vector2: return _house_side(f, rot)
+	var frame := [Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)]
+	var corners: Array = []
+	for f in frame:
+		corners.append(at.call(f))
+	var h := rng.randf_range(5.5, 6.5)
+	var breach_edge: int = [0, 1, 3][rng.randi_range(0, 2)]
+	var breach_at := rng.randf_range(0.3, 0.7)
+	pieces.append({"piece": "curtain", "pos": Vector2.ZERO, "rot": 0.0, "points": corners, "height": h, "wall": 1.2,
+		"merlons": true, "gate": 2, "gate_w": 3.6,
+		"breaches": [{"edge": breach_edge, "at": breach_at, "width": rng.randf_range(4.5, 6.5)}], "seed": rng.randi()})
+	var ts := 5.0
+	for f in frame:
+		pieces.append({"piece": "watchtower", "pos": at.call(f), "rot": rot + _facing(f, Vector2.ZERO), "size": ts, "wall": 0.9,
+			"height": h + rng.randf_range(2.5, 4.0), "broken": rng.randi_range(0, 3), "ladder": false, "seed": rng.randi()})
+	for side in [-1.0, 1.0]:
+		var g := Vector2(side * (1.8 + ts * 0.5), half)
+		pieces.append({"piece": "watchtower", "pos": at.call(g), "rot": rot + PI, "size": ts - 0.6, "wall": 0.9,
+			"height": h + rng.randf_range(2.0, 3.0), "broken": rng.randi_range(0, 3), "ladder": false, "seed": rng.randi()})
+	# The long barracks against the back wall.
+	var bsize := Vector2(rng.randf_range(12.0, 14.0), rng.randf_range(5.2, 5.8))
+	var barracks := Vector2(rng.randf_range(-1.5, 1.5), -half + 0.6 + 1.0 + bsize.y * 0.5)
+	pieces.append({"piece": "cottage", "pos": at.call(barracks), "rot": rot, "size": bsize, "roof": "half",
+		"door_x": rng.randf_range(-2.0, 2.0), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": at.call(barracks + Vector2(-bsize.x * 0.5 + rng.randf_range(1.4, 3.0), -bsize.y * 0.5 + 1.05)), "rot": rot + rng.randf_range(-0.3, 0.3)})
+	loot.append({"kind": "sack", "pos": at.call(barracks + Vector2(bsize.x * 0.5 - rng.randf_range(1.4, 3.0), -bsize.y * 0.5 + 1.1)), "rot": rng.randf() * TAU})
+	# The armoury and the short barracks against the side walls, facing in.
+	var arm_side := -1.0 if rng.randf() < 0.5 else 1.0
+	var asize := Vector2(rng.randf_range(6.0, 6.8), rng.randf_range(4.6, 5.0))
+	var armoury := Vector2(arm_side * (half - 0.6 - 1.0 - asize.y * 0.5), rng.randf_range(-1.5, 1.5))
+	var arot := rot + _facing(armoury, Vector2(0.0, armoury.y))
+	pieces.append({"piece": "cottage", "pos": at.call(armoury), "rot": arot, "size": asize, "roof": "whole",
+		"door_x": rng.randf_range(-0.6, 0.6), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": at.call(armoury) + _house_side(Vector2(rng.randf_range(-1.2, 1.2), -asize.y * 0.5 + 1.05), arot), "rot": arot + rng.randf_range(-0.15, 0.15)})
+	var ssize := Vector2(rng.randf_range(9.0, 10.0), rng.randf_range(5.0, 5.4))
+	var short := Vector2(-arm_side * (half - 0.6 - 1.0 - ssize.y * 0.5), rng.randf_range(-0.5, 2.0))
+	var srot := rot + _facing(short, Vector2(0.0, short.y))
+	pieces.append({"piece": "cottage", "pos": at.call(short), "rot": srot, "size": ssize, "roof": "gone" if rng.randf() < 0.6 else "half",
+		"door_x": rng.randf_range(-1.0, 1.0), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": at.call(short) + _house_side(Vector2(rng.randf_range(-2.5, 2.5), -ssize.y * 0.5 + 1.05), srot), "rot": srot + rng.randf_range(-0.3, 0.3)})
+	# The well in the yard, and the barricade across the gate passage.
+	var well := Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-1.0, 2.0))
+	pieces.append({"piece": "well", "pos": at.call(well), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": at.call(well + Vector2.from_angle(rng.randf() * TAU) * 2.0), "rot": rng.randf() * TAU})
+	var bar := Vector2(rng.randf_range(-0.8, 0.8), half - rng.randf_range(4.5, 5.5))
+	pieces.append({"piece": "barricade", "pos": at.call(bar), "rot": rot, "width": rng.randf_range(6.5, 7.5), "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": at.call(bar + Vector2(rng.randf_range(-2.0, 2.0), -1.9)), "rot": rot + rng.randf_range(-0.4, 0.4)})
+	loot.append({"kind": "body", "pos": at.call(bar + Vector2(rng.randf_range(-2.5, -0.8), -3.8)), "rot": rng.randf() * TAU})
+	loot.append({"kind": "body", "pos": at.call(bar + Vector2(rng.randf_range(0.8, 2.5), -4.1)), "rot": rng.randf() * TAU})
+	# The breach: a soldier fallen in the stones just outside it.
+	var a: Vector2 = frame[breach_edge]
+	var b: Vector2 = frame[(breach_edge + 1) % 4]
+	var gap := a.lerp(b, breach_at)
+	var inward := -gap.normalized() if gap.length() > 0.1 else Vector2.UP
+	inward = Vector2(signf(inward.x) if absf(inward.x) > absf(inward.y) else 0.0, signf(inward.y) if absf(inward.y) >= absf(inward.x) else 0.0)
+	loot.append({"kind": "body", "pos": at.call(gap - inward * rng.randf_range(2.4, 3.0)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot, "frame": rot, "half": Vector2(half, half)}
+
+
+## The fallen castle (grade 4, the island's heart): a curtain wall of six to eight sides about
+## 7-8 m high, a tower at each corner and a gatehouse of two, a great keep 16-18 m tall (the far
+## landmark, seen across the island) with one face broken open, the great hall with its roof
+## gone, the castle chapel, the stables, a well, and a barricade inside the gate. A long stretch
+## of the curtain has fallen. Loot, the richest on the island: two chests in the keep and a
+## knight at its door, the lord's chest, a crate and a body in the hall, the chapel's chest and
+## its body, a crate and a sack in the stables, a crate and two at the barricade, a sack by the
+## well. Plan keys besides pieces and loot: `frame` (the castle's yaw: the gate on its +z) and
+## `keep` (the keep piece).
+static func castle(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU
+	var at := func(f: Vector2) -> Vector2: return _house_side(f, rot)
+	var n := rng.randi_range(6, 8)
+	var big := rng.randf_range(31.0, 33.0)
+	var frame: Array = []
+	for k in n:
+		var a := PI * 0.5 + TAU * (float(k) + 0.5) / float(n)
+		frame.append(Vector2.from_angle(a) * (big + rng.randf_range(-1.2, 1.2)))
+	var corners: Array = []
+	for f in frame:
+		corners.append(at.call(f))
+	var h := rng.randf_range(7.0, 8.0)
+	var breach_edge := rng.randi_range(1, n - 3) # never the gate's edge or its neighbours
+	pieces.append({"piece": "curtain", "pos": Vector2.ZERO, "rot": 0.0, "points": corners, "height": h, "wall": 1.4,
+		"merlons": true, "gate": n - 1, "gate_w": 4.0,
+		"breaches": [{"edge": breach_edge, "at": rng.randf_range(0.35, 0.65), "width": rng.randf_range(7.0, 10.0)}], "seed": rng.randi()})
+	for f in frame:
+		pieces.append({"piece": "watchtower", "pos": at.call(f), "rot": rot + _facing(f, Vector2.ZERO), "size": 6.0, "wall": 1.0,
+			"height": h + rng.randf_range(3.0, 4.5), "broken": rng.randi_range(0, 3), "ladder": false, "seed": rng.randi()})
+	var gate_mid: Vector2 = (frame[n - 1] + frame[0]) * 0.5
+	var gdir: Vector2 = ((frame[0] as Vector2) - (frame[n - 1] as Vector2)).normalized()
+	for side in [-1.0, 1.0]:
+		var g: Vector2 = gate_mid + gdir * side * (2.0 + 2.8)
+		pieces.append({"piece": "watchtower", "pos": at.call(g), "rot": rot + _facing(g, g - gate_mid.normalized()), "size": 5.4, "wall": 1.0,
+			"height": h + rng.randf_range(4.0, 5.0), "broken": rng.randi_range(0, 3), "ladder": false, "seed": rng.randi()})
+	# The keep, at the back of the bailey, its door to the gate.
+	var ks := rng.randf_range(11.0, 12.0)
+	var kt := 1.3
+	var keep := Vector2(rng.randf_range(-2.0, 2.0), -big * 0.36)
+	var keep_piece := {"piece": "watchtower", "pos": at.call(keep), "rot": rot, "size": ks, "wall": kt,
+		"height": rng.randf_range(16.0, 18.0), "broken": [0, 2, 3][rng.randi_range(0, 2)], "ladder": false, "seed": rng.randi()}
+	pieces.append(keep_piece)
+	var inner := ks * 0.5 - kt
+	loot.append({"kind": "chest", "pos": at.call(keep + Vector2(-rng.randf_range(1.6, inner - 0.8), -inner + 0.6)), "rot": rot + rng.randf_range(-0.15, 0.15)})
+	loot.append({"kind": "chest", "pos": at.call(keep + Vector2(rng.randf_range(1.6, inner - 0.8), -inner + 0.6)), "rot": rot + rng.randf_range(-0.15, 0.15)})
+	loot.append({"kind": "body", "pos": at.call(keep + Vector2(rng.randf_range(-0.6, 0.6), ks * 0.5 + rng.randf_range(1.6, 2.4))), "rot": rot + rng.randf_range(-0.5, 0.5)})
+	# The great hall on one side of the bailey, the chapel on the other, both facing the middle.
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var hsize := Vector2(rng.randf_range(13.0, 15.0), rng.randf_range(7.0, 7.6))
+	var hall := Vector2(side * big * 0.47, rng.randf_range(-3.0, 0.0))
+	var hrot := rot + _facing(hall, Vector2(0.0, hall.y))
+	pieces.append({"piece": "cottage", "pos": at.call(hall), "rot": hrot, "size": hsize, "roof": "gone",
+		"door_x": rng.randf_range(-2.0, 2.0), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": at.call(hall) + _house_side(Vector2(-hsize.x * 0.5 + rng.randf_range(1.5, 3.0), -hsize.y * 0.5 + 1.05), hrot), "rot": hrot + rng.randf_range(-0.15, 0.15)})
+	loot.append({"kind": "crate", "pos": at.call(hall) + _house_side(Vector2(hsize.x * 0.5 - rng.randf_range(1.5, 3.0), -hsize.y * 0.5 + 1.05), hrot), "rot": hrot + rng.randf_range(-0.3, 0.3)})
+	loot.append({"kind": "body", "pos": at.call(hall) + _house_side(Vector2(rng.randf_range(-2.0, 2.0), rng.randf_range(-0.5, 1.0)), hrot), "rot": rng.randf() * TAU})
+	var cw := rng.randf_range(6.0, 6.6)
+	var cl := rng.randf_range(10.0, 11.0)
+	var ctw := rng.randf_range(3.6, 4.0)
+	var chapel := Vector2(-side * big * 0.42, rng.randf_range(1.0, 3.0))
+	var chest_side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "chapel", "pos": at.call(chapel), "rot": rot, "size": Vector2(cw, cl), "tower": ctw,
+		"tower_h": rng.randf_range(12.0, 13.5), "broken": rng.randi_range(0, 3), "chest_side": chest_side, "seed": rng.randi()})
+	var chx := cw * 0.5 - CHAPEL_WALL
+	var chz := cl * 0.5 - CHAPEL_WALL
+	loot.append({"kind": "chest", "pos": at.call(chapel + Vector2(chest_side * rng.randf_range(1.2, chx - 0.6), -chz + 1.4)), "rot": rot + rng.randf_range(-0.2, 0.2)})
+	loot.append({"kind": "body", "pos": at.call(chapel + Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, chz - 1.6))), "rot": rot + rng.randf_range(-0.25, 0.25)})
+	# The stables by the gate on the hall's side.
+	var ssize := Vector2(rng.randf_range(8.5, 9.5), rng.randf_range(4.4, 4.8))
+	var stables := Vector2(side * big * 0.4, big * 0.5)
+	var strot := rot + _facing(stables, Vector2(0.0, stables.y))
+	pieces.append({"piece": "cottage", "pos": at.call(stables), "rot": strot, "size": ssize, "roof": "half",
+		"door_x": rng.randf_range(-1.0, 1.0), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": at.call(stables) + _house_side(Vector2(rng.randf_range(-2.5, -0.8), -ssize.y * 0.5 + 1.05), strot), "rot": strot + rng.randf_range(-0.3, 0.3)})
+	loot.append({"kind": "sack", "pos": at.call(stables) + _house_side(Vector2(rng.randf_range(0.8, 2.5), -ssize.y * 0.5 + 1.1), strot), "rot": rng.randf() * TAU})
+	# The barricade inside the gate passage.
+	var bar := gate_mid * 0.72
+	pieces.append({"piece": "barricade", "pos": at.call(bar), "rot": rot, "width": rng.randf_range(7.0, 8.0), "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": at.call(bar + Vector2(rng.randf_range(-2.2, 2.2), -2.0)), "rot": rot + rng.randf_range(-0.4, 0.4)})
+	loot.append({"kind": "body", "pos": at.call(bar + Vector2(rng.randf_range(-2.8, -1.0), -3.6)), "rot": rng.randf() * TAU})
+	loot.append({"kind": "body", "pos": at.call(bar + Vector2(rng.randf_range(1.0, 2.8), -3.9)), "rot": rng.randf() * TAU})
+	# The well in the bailey.
+	var well := Vector2(rng.randf_range(-4.0, 4.0), rng.randf_range(4.0, 8.0))
+	pieces.append({"piece": "well", "pos": at.call(well), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": at.call(well + Vector2.from_angle(rng.randf() * TAU) * 2.0), "rot": rng.randf() * TAU})
+	# Stones from the fallen stretch, spread into the bailey.
+	var a: Vector2 = frame[breach_edge]
+	var b: Vector2 = frame[(breach_edge + 1) % n]
+	var mid := (a + b) * 0.5
+	var stones: Array = []
+	for i in rng.randi_range(12, 18):
+		var p := mid + (b - a).normalized() * rng.randf_range(-4.0, 4.0) - mid.normalized() * rng.randf_range(1.5, 6.0)
+		stones.append({"pos": at.call(p), "size": rng.randf_range(0.5, 1.2), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": Vector2.ZERO, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot, "frame": rot, "keep": keep_piece}
 
 
 ## For a site by a river: the pad direction (before the site's rot) toward the nearest water,
