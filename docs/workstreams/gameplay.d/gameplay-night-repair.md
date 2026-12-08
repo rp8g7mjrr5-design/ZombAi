@@ -1,4 +1,4 @@
-Done: Repair in the night phase (follow-up from #336; with qa's "the rest of armed nights") (ws/builder/night-repair)
+Done: Repair in the night phase (follow-up from #336; with qa's "the rest of armed nights") (claude/project-thread-cwrgh4)
 The worn night bot also carries a cracked wooden spear and the wood to mend it; when round 3's wave turns to a lull it walks back to Spawn Meadow's bench and repairs it, checked every long CI run.
 
 Follow-ups:
