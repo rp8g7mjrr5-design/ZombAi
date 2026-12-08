@@ -10,6 +10,11 @@ const KINDS := {
 	"shepherds_fold": {"yard": RuinLayout.FOLD_YARD, "loot": ["body", "crate", "sack"]},
 	"barber_surgeon": {"yard": RuinLayout.SURGEON_YARD, "loot": ["body", "chest", "crate", "sack"]},
 	"watermill": {"yard": RuinLayout.MILL_YARD, "loot": ["body", "crate", "sack", "sack"]},
+	"fishers_hut": {"yard": RuinLayout.FISHER_YARD, "loot": ["body", "crate", "sack"]},
+	"toll_bridge": {"yard": RuinLayout.TOLL_YARD, "loot": ["body", "chest", "crate"]},
+	"old_mine": {"yard": RuinLayout.MINE_YARD, "loot": ["body", "body", "chest", "crate", "crate", "sack"]},
+	# The meadow camp's sacks lie in its standing tents, so their count varies.
+	"old_meadow": {"yard": RuinLayout.MEADOW_YARD, "loot": []},
 }
 
 
@@ -28,7 +33,11 @@ func test_every_kind_has_a_set_piece_and_its_loot_on_the_live_islands() -> void:
 				var spots := RuinLayout.loot_spots(r)
 				var kinds := spots.map(func(l): return l.kind)
 				kinds.sort()
-				check_eq(kinds, spec.loot, "%s's loot" % r.kind)
+				if spec.loot.is_empty():
+					check(kinds.count("body") == 1 and kinds.count("crate") == 1 and kinds.count("sack") >= 1 \
+						and kinds.size() == kinds.count("sack") + 2, "%s's loot %s" % [r.kind, kinds])
+				else:
+					check_eq(kinds, spec.loot, "%s's loot" % r.kind)
 				for l in spots:
 					var flat := Vector2(l.pos.x - r.pos.x, l.pos.z - r.pos.z).length()
 					check(flat < float(spec.yard), "%s's %s inside its yard (%.1f m)" % [r.kind, l.kind, flat])
@@ -55,10 +64,12 @@ func test_every_kind_has_a_set_piece_and_its_loot_on_the_live_islands() -> void:
 
 
 func test_same_seed_same_layout() -> void:
-	for f in [RuinLayout.wrecked_cart, RuinLayout.watchtower, RuinLayout.fold, RuinLayout.surgeon]:
+	for f in [RuinLayout.wrecked_cart, RuinLayout.watchtower, RuinLayout.fold, RuinLayout.surgeon, \
+			RuinLayout.fisher, RuinLayout.meadow_camp, RuinLayout.mine]:
 		check_eq(f.call(42), f.call(42), "deterministic")
 		check(str(f.call(42)) != str(f.call(43)), "another seed lays it out differently")
 	check_eq(RuinLayout.watermill(42, Vector3.ZERO, Vector2(1, 0)), RuinLayout.watermill(42, Vector3.ZERO, Vector2(1, 0)), "deterministic")
+	check_eq(RuinLayout.toll_house(42, Vector3.ZERO, Vector2(1, 0)), RuinLayout.toll_house(42, Vector3.ZERO, Vector2(1, 0)), "deterministic")
 
 
 func test_the_watchtower_stands_tall_and_far() -> void:
