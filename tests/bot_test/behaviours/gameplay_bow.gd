@@ -3,7 +3,12 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## named *_2, in long runs only), once, after the reconnect, between two of gameplay_gather_v3's
 ## gathers, borrows itself (bot meta "wildlife_stalking"), stands still and:
 ##   1. "/archery": a bow in hand and Server.ARCHERY_ARROWS arrows ("A short bow in hand ...");
-##   2. "/gloam": a walker bound to us rises a few metres off ("A Zombai rises ...");
+##   2. the ambush (Gloam.AMBUSH): "/gloam far" raises an unbound walker Gloam.SUMMON_FAR off,
+##      past its sight, wandering unaware; we shoot it with full draws, and an arrow that
+##      strikes it while the wire still shows it unaware (Gloam.UNAWARE) puts it down alone
+##      (22 x 2 against 30); if it is still up after FAR_SHOTS, "/gloam rest";
+##   2b. "/gloam": a walker bound to us rises a few metres off ("A Zombai rises ..."), already
+##      hunting us;
 ##   3. shoots it with full draws (heavy) aimed where the wire shows it, from where we stand:
 ##      every shot that leaves the bow (s2c_swing with "short_bow") spends exactly one arrow
 ##      (s2c_inventory), and shots land on our walker (s2c_gloam_hits names it) from where we
@@ -22,8 +27,9 @@ const ANSWER_TIMEOUT := 4.0
 const SHOT_TIMEOUT := 3.0
 const SHOTS_TO_DOWN := 2 ## 30 hp, a full draw is 22
 const MAX_SHOTS := 5 ## a walker that closes may slip a shot: a few spares, then give up
+const FAR_SHOTS := 3 ## a wandering walker 16 m off is a small mark: a few tries
 
-enum Step { WAIT, ARM, SUMMON, SHOOT, DISARM, REST, DONE }
+enum Step { WAIT, ARM, SUMMON, SHOOT, REST_FAR, DISARM, REST, DONE }
 
 var _me := false
 var _step := Step.WAIT
@@ -36,6 +42,10 @@ var _arrows := -1
 var _shooting := false
 var _shot_at := 0.0
 var _down := false
+var _far := false ## shooting the "/gloam far" walker (the ambush)
+var _seen_state := ""
+var _round_hits := 0
+var _near_ambushed := false ## the bound walker's first arrow found it still unaware (rare)
 var _drops_before := -1
 var armed := 0
 var summoned := 0
@@ -49,6 +59,10 @@ var arrows_on_ground := 0
 var handed_back := 0
 var rested := 0
 var refusals := {}
+var far_summoned := 0
+var far_hits := 0
+var far_unaware_hits := 0
+var ambush_downs := 0
 var skipped := 0
 
 
@@ -126,8 +140,8 @@ func on_play(_delta: float) -> void:
 					fail("a bow shot never left the bow")
 					_finish()
 				return
-			if _down or shots >= MAX_SHOTS:
-				_finish()
+			if _down or shots >= (FAR_SHOTS if _far else MAX_SHOTS):
+				_round_over()
 				return
 			if bot.elapsed < _next_at:
 				return
@@ -140,7 +154,7 @@ func on_play(_delta: float) -> void:
 			_shot_at = bot.elapsed
 			shots += 1
 			bot.send_play("c2s_attack", ["heavy", _face])
-		Step.SUMMON, Step.DISARM, Step.REST:
+		Step.SUMMON, Step.REST_FAR, Step.DISARM, Step.REST:
 			if _timed_out():
 				fail("no answer in step %s" % Step.keys()[_step])
 				_release(Step.DONE)
@@ -161,6 +175,32 @@ func _finish() -> void:
 	_send("/archery done")
 
 
+## A round of shooting is over: after the ambush round, on to the hunting walker; after that,
+## hand the bow back.
+func _round_over() -> void:
+	_shooting = false
+	if not _far:
+		_finish()
+		return
+	_far = false
+	if _down:
+		_summon()
+	else:
+		_step = Step.REST_FAR
+		_send("/gloam rest")
+
+
+func _summon() -> void:
+	_step = Step.SUMMON
+	_walker = -1
+	_down = false
+	_seen = Vector2.INF
+	_seen_state = ""
+	_round_hits = 0
+	shots = 0
+	_send("/gloam far" if _far else "/gloam")
+
+
 func _on_system(text: String) -> void:
 	if _sent_at < 0.0 or _sent_at > bot.elapsed:
 		return
@@ -168,8 +208,8 @@ func _on_system(text: String) -> void:
 		Step.ARM:
 			if text.begins_with("A short bow in hand"):
 				armed += 1
-				_step = Step.SUMMON
-				_send("/gloam")
+				_far = true
+				_summon()
 			elif text.begins_with("You already") or text.begins_with("No room"):
 				fail("/archery: %s" % text)
 				_release(Step.DONE)
@@ -177,10 +217,16 @@ func _on_system(text: String) -> void:
 			if text.begins_with("A Zombai rises"):
 				var at := text.rfind("walker ")
 				_walker = int(text.substr(at + 7).trim_suffix(")."))
-				summoned += 1
+				if _far:
+					far_summoned += 1
+				else:
+					summoned += 1
 				_sent_at = -1.0
 				_step = Step.SHOOT
 				_next_at = bot.elapsed + 0.4
+		Step.REST_FAR:
+			if text.contains("crumbles") or text.begins_with("Your walker") or text.begins_with("No walker"):
+				_summon()
 		Step.DISARM:
 			if text.begins_with("You hand back the bow"):
 				handed_back += 1
@@ -201,6 +247,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 	for w in Gloam.from_wire(entries):
 		if int(w.id) == _walker:
 			_seen = Vector2(float(w.x), float(w.z))
+			_seen_state = str(w.state)
 
 
 func _on_swing(peer: int, weapon: String, _kind: String, _seconds: float) -> void:
@@ -229,12 +276,28 @@ func _on_refused(_kind: String, reason: String) -> void:
 
 
 func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
-	if peer != bot.my_id or _walker < 0 or not _step in [Step.SHOOT, Step.DISARM]:
+	if peer != bot.my_id or _walker < 0 or not _step in [Step.SHOOT, Step.REST_FAR, Step.SUMMON, Step.DISARM]:
 		return
-	if ids.has(_walker):
-		hits += 1
-		if _seen.is_finite():
-			longest_hit_m = maxf(longest_hit_m, _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)))
+	if not ids.has(_walker):
+		return
+	_round_hits += 1
+	if _seen.is_finite():
+		longest_hit_m = maxf(longest_hit_m, _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)))
+	if _far:
+		far_hits += 1
+		var unaware := _round_hits == 1 and _seen_state in Gloam.UNAWARE
+		if unaware:
+			far_unaware_hits += 1
+		if downs.has(_walker):
+			_down = true
+			if _round_hits == 1:
+				ambush_downs += 1
+		elif unaware:
+			fail("an arrow struck walker %d unaware (%s) but didn't put it down" % [_walker, _seen_state])
+		return
+	hits += 1
+	if _round_hits == 1 and _seen_state in Gloam.UNAWARE:
+		_near_ambushed = true
 	if downs.has(_walker):
 		downed += 1
 		_down = true
@@ -244,7 +307,7 @@ func _on_inventory(items: Dictionary) -> void:
 	var now := Inventory.count(items, Weapons.ARROW)
 	# The last shot's s2c_inventory can trail into DISARM, but always before "/archery done"
 	# is answered (the hand-back's own s2c_inventory follows the reply).
-	if _arrows >= 0 and now < _arrows and _step in [Step.SHOOT, Step.DISARM]:
+	if _arrows >= 0 and now < _arrows and _step in [Step.SHOOT, Step.REST_FAR, Step.SUMMON, Step.DISARM]:
 		arrows_spent += _arrows - now
 	_arrows = now
 
@@ -273,6 +336,10 @@ func on_finish() -> void:
 	stat("handed_back", handed_back)
 	stat("rested", rested)
 	stat("refusals", refusals)
+	stat("far_summoned", far_summoned)
+	stat("far_hits", far_hits)
+	stat("far_unaware_hits", far_unaware_hits)
+	stat("ambush_downs", ambush_downs)
 	stat("skipped", skipped)
 	if armed == 0 or skipped > 0:
 		return
@@ -282,7 +349,7 @@ func on_finish() -> void:
 		fail("no arrow ever struck our walker in %d shots" % shots_seen)
 	elif downed == 0:
 		fail("%d arrows struck our walker but it never went down" % hits)
-	elif hits < SHOTS_TO_DOWN:
+	elif hits < SHOTS_TO_DOWN and not _near_ambushed:
 		fail("the walker went down after %d arrows, not %d" % [hits, SHOTS_TO_DOWN])
 	if arrows_spent != shots_seen:
 		fail("%d shots left the bow but %d arrows left the pack" % [shots_seen, arrows_spent])

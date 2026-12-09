@@ -118,3 +118,16 @@ func test_a_parry_shoves_the_forearms_out() -> void:
 	check(most > 0.9, "it goes all the way out (%.2f)" % most)
 	check(at < 0.12, "out fast: %.2f s" % at)
 	check(a.shove() == 0.0, "and back to the guard by %.2f s" % AvatarAnimator.SHOVE_SECONDS)
+
+
+func test_a_spear_comes_off_the_back() -> void:
+	# long weapons are drawn over the shoulder: the hand goes up behind it instead of to the hip
+	check(HeldItems.drawn_from_back("stone_spear") and HeldItems.drawn_from_back("wooden_spear"), "spears ride on the back")
+	check(not HeldItems.drawn_from_back("wooden_club") and not HeldItems.drawn_from_back(""), "the rest at the hip")
+	var hip := AvatarClips.draw(AvatarClips.DRAW_SWAP)
+	var back := AvatarClips.draw(AvatarClips.DRAW_SWAP, true)
+	check((back.RightUpperArm as Vector3).x < -1.5 and (hip.RightUpperArm as Vector3).x > 0.0, "up over the shoulder, not down to the hip")
+	check(AvatarClips.draw(AvatarClips.DRAW, true) == AvatarClips.draw(AvatarClips.DRAW), "both end carrying it the same way")
+	var a := AvatarAnimator.new()
+	check(a.draw(true), "the animator plays it")
+	check(bool(a.action_args.back), "from the back")
