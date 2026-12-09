@@ -177,7 +177,9 @@ func test_the_breaking_look_and_the_mend_prompt() -> void:
 	check_eq(BuiltPieces.damaged_colour(c, 1.0), c, "whole: as built")
 	check(BuiltPieces.damaged_colour(c, 0.1).get_luminance() < BuiltPieces.damaged_colour(c, 0.6).get_luminance(), "darker the nearer it gives")
 	check_eq(BuildMode.mend_text({}), "", "nothing aimed at")
-	check_eq(BuildMode.mend_text({"kind": "wall"}), "", "a whole wall: no prompt")
+	check_eq(BuildMode.mend_text({"kind": "wall"}), "[R] Build the wall up in stone (8 stone)", "a whole timber wall: build it up")
+	check_eq(BuildMode.mend_text({"kind": "wall", "tier": 1}), "", "a whole stone wall: nothing")
+	check_eq(BuildMode.mend_text({"kind": "door"}), "", "a whole door: nothing")
 	check_eq(BuildMode.mend_text({"kind": "wall", "hp": 120.0}), "[R] Mend the wall (2 pine wood)", "a battered one")
 	# The wire carries the share and the client's own state keeps it, so the prompt shows.
 	var st := BuildPieces.new_state()
