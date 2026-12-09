@@ -74,7 +74,7 @@ func test_veins_are_deterministic() -> void:
 func test_nodes_and_flora_use_emberlight() -> void:
 	for l in NodeProps.LAYERS:
 		check(Emberlight.is_emberlight(NodeProps.layer_material(l)), "node layer %s is on Emberlight" % l)
-	for l in Flora.LAYERS:
+	for l in FloraParts.LAYERS:
 		check(Emberlight.is_emberlight(Flora.layer_material(l)), "flora layer %s is on Emberlight" % l)
 	check_eq(NodeProps.layer_material(NodeProps.VEIN_LAYER), Emberlight.material("glow"), "veins on the shared glow material")
 	check_eq(NodeProps.layer_material("NodeTrunks"), WorldBuilder.scatter_material("Trunks"), "node bark shares the forest's painted bark")
@@ -85,7 +85,7 @@ func test_nodes_and_flora_use_emberlight() -> void:
 	var mats := {}
 	for l in NodeProps.LAYERS:
 		mats[NodeProps.layer_material(l).get_instance_id()] = true
-	for l in Flora.LAYERS:
+	for l in FloraParts.LAYERS:
 		mats[Flora.layer_material(l).get_instance_id()] = true
 	check(mats.size() <= 9, "the node and flora layers on at most nine materials (the reeds sway on their own two) (%d)" % mats.size())
 	check(Emberlight.count() <= 24, "within the art bible's 24-material budget (%d)" % Emberlight.count())

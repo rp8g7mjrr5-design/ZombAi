@@ -204,9 +204,9 @@ static func growth(x: float, z: float, h: float, slope: float) -> float:
 		if RuinLayout.is_bare(x, z):
 			return 0.0 # a town's streets, market place and floors
 		return float(BIOME_DENSITY[b]) * steep
-	if h > Flora.FOREST_MAX:
+	if h > FloraParts.FOREST_MAX:
 		return 0.0
-	var forest := smoothstep(Flora.FOREST_MIN - 1.0, Flora.FOREST_MIN + 1.0, h)
+	var forest := smoothstep(FloraParts.FOREST_MIN - 1.0, FloraParts.FOREST_MIN + 1.0, h)
 	return lerpf(1.0, 0.45, forest) * steep
 
 

@@ -6,16 +6,16 @@ extends TestCase
 
 
 func _flowers() -> Array:
-	return Flora.spots().filter(func(s): return s.kind == "flowers")
+	return FloraParts.spots().filter(func(s): return s.kind == "flowers")
 
 
 func test_rank_is_stable_and_spread() -> void:
 	var low := 0
 	var flowers := _flowers()
 	for s in flowers:
-		var r := Flora.rank(s)
+		var r := FloraParts.rank(s)
 		check(r >= 0.0 and r < 1.0, "rank in 0..1")
-		check_eq(Flora.rank(s), r, "same rank every time")
+		check_eq(FloraParts.rank(s), r, "same rank every time")
 		if r < 0.5:
 			low += 1
 	var share := float(low) / flowers.size()
@@ -24,16 +24,16 @@ func test_rank_is_stable_and_spread() -> void:
 
 func test_shown_count() -> void:
 	var ranks := PackedFloat32Array([0.1, 0.2, 0.2, 0.6, 0.9])
-	check_eq(Flora.shown_count(ranks, 1.0), 5, "density 1 shows everything")
-	check_eq(Flora.shown_count(ranks, 0.5), 3, "density 0.5 shows ranks under 0.5")
-	check_eq(Flora.shown_count(ranks, 0.0), 0, "density 0 shows nothing")
-	check_eq(Flora.shown_count(PackedFloat32Array(), 0.5), 0, "empty chunk")
+	check_eq(FloraParts.shown_count(ranks, 1.0), 5, "density 1 shows everything")
+	check_eq(FloraParts.shown_count(ranks, 0.5), 3, "density 0.5 shows ranks under 0.5")
+	check_eq(FloraParts.shown_count(ranks, 0.0), 0, "density 0 shows nothing")
+	check_eq(FloraParts.shown_count(PackedFloat32Array(), 0.5), 0, "empty chunk")
 
 
 func test_ranked_layout_keeps_every_flower() -> void:
-	var ranked := Flora.ranked_layout(Flora.spots())
-	var lay := Flora.layout(Flora.spots())
-	for l in Flora.THINNED:
+	var ranked := FloraParts.ranked_layout(FloraParts.spots())
+	var lay := FloraParts.layout(FloraParts.spots())
+	for l in FloraParts.THINNED:
 		check_eq(ranked[l].size(), lay[l].size(), "%s: same number of parts, only reordered" % l)
 		var prev := -1.0
 		var sorted := true
@@ -41,7 +41,7 @@ func test_ranked_layout_keeps_every_flower() -> void:
 			sorted = sorted and inst[2] >= prev
 			prev = inst[2]
 		check(sorted, "%s in rank order" % l)
-	check(not Flora.THINNED.has("BirchBark") and not Flora.THINNED.has("MossRocks"), "landmarks with camera solids never thin")
+	check(not FloraParts.THINNED.has("BirchBark") and not FloraParts.THINNED.has("MossRocks"), "landmarks with camera solids never thin")
 
 
 func test_low_draws_half_the_patches_whole() -> void:
@@ -50,11 +50,11 @@ func test_low_draws_half_the_patches_whole() -> void:
 	check(flora.get_node_or_null("QualityWatch") != null, "follows the Graphics setting live")
 	var want := 0
 	for s in _flowers():
-		if Flora.rank(s) < Quality.flora_density(Quality.LOW):
+		if FloraParts.rank(s) < Quality.flora_density(Quality.LOW):
 			want += 1
 	Flora.apply_density(flora, Quality.flora_density(Quality.LOW))
 	var shown := {}
-	for l in Flora.THINNED:
+	for l in FloraParts.THINNED:
 		var n := 0
 		var total := 0
 		for c in flora.get_node(l).get_children():
@@ -63,7 +63,7 @@ func test_low_draws_half_the_patches_whole() -> void:
 			n += mm.instance_count if mm.visible_instance_count < 0 else mm.visible_instance_count
 		shown[l] = n
 		check(n < total * 0.65 and n > total * 0.35, "%s: Low draws about half (%d of %d)" % [l, n, total])
-	check_eq(shown["FlowerStems"], want * Flora.FLOWERS_PER_PATCH, "whole patches: every stem of a shown patch")
+	check_eq(shown["FlowerStems"], want * FloraParts.FLOWERS_PER_PATCH, "whole patches: every stem of a shown patch")
 	check_eq(shown["FlowerBlooms"], shown["FlowerStems"], "never a stem without its bloom")
 	for c in flora.get_node("BirchBark").get_children():
 		check_eq((c as MultiMeshInstance3D).multimesh.visible_instance_count, -1, "birches stay whole on Low")

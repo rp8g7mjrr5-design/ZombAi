@@ -1,0 +1,1 @@
+- [x] Narrow what churns the island cache key (follow-up from #326): GameConfig was already out; Flora's roll is now `FloraParts`, so drawing code (Chunks, Emberlight, RuinKit, Sfx and the rest) no longer rolls islands fresh. Follow-up, only if Palette churn matters: take colours out of the cached layouts (tint at draw time) so `Palette` can leave the key too.

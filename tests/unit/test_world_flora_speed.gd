@@ -2,7 +2,7 @@ extends TestCase
 ## World stream, basics 3 (fast to load): Flora's scatter runs its cheap looks first (the
 ## ground's height and biome before the roads, the ruins and the beach ring), so an island's
 ## flora grows in under half the time. The order must never change what grows: this test
-## holds Flora.generate() to a copy of the old scatter, spot for spot, on Ashgrove, a kingdom
+## holds FloraParts.generate() to a copy of the old scatter, spot for spot, on Ashgrove, a kingdom
 ## and an island, and Props.on_pad to Props._on_ruin. Its beach ring is the frozen one in
 ## test_world_props_speed.gd, so the open-sea skip and the reused slope reads are held too.
 
@@ -55,7 +55,7 @@ func test_on_pad_answers_like_on_ruin() -> void:
 
 
 func _check_same(what: String) -> void:
-	var now := Flora.generate()
+	var now := FloraParts.generate()
 	var old := _old_generate()
 	check_eq(now.size(), old.size(), "%s: as many flora spots as the old order" % what)
 	var differ := 0
@@ -70,36 +70,36 @@ func _check_same(what: String) -> void:
 # The old scatter, frozen (Flora before the reorder). Only the order of its tests moved.
 
 func _old_generate() -> Array:
-	var blockers := Flora._Grid.new(Flora.TREE_CLEARANCE)
+	var blockers := FloraParts._Grid.new(FloraParts.TREE_CLEARANCE)
 	for it in Props.scatter():
 		blockers.add(it.pos)
 	var out: Array = []
 	var k := WorldGen.is_kingdom()
-	var n := Flora.scale_for_world()
-	_old_scatter(out, "birch", int(Flora.BIRCHES * sqrt(n)), Flora.SEED_OFFSET, blockers, Flora._is_shore)
-	_old_scatter(out, "boulder", int(Flora.BOULDERS * n), Flora.SEED_OFFSET + 1, blockers, _old_forest_floor if k else Flora._is_forest_floor)
+	var n := FloraParts.scale_for_world()
+	_old_scatter(out, "birch", int(FloraParts.BIRCHES * sqrt(n)), FloraParts.SEED_OFFSET, blockers, FloraParts._is_shore)
+	_old_scatter(out, "boulder", int(FloraParts.BOULDERS * n), FloraParts.SEED_OFFSET + 1, blockers, _old_forest_floor if k else FloraParts._is_forest_floor)
 	var mask := FastNoiseLite.new()
-	mask.seed = Flora._world_seed() + Flora.SEED_OFFSET + 3
+	mask.seed = FloraParts._world_seed() + FloraParts.SEED_OFFSET + 3
 	mask.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	mask.frequency = 0.018
-	var grass := _old_grassland if k else Flora._is_grassland
-	_old_scatter(out, "flowers", int(Flora.FLOWER_PATCHES * n), Flora.SEED_OFFSET + 2, blockers,
+	var grass := _old_grassland if k else FloraParts._is_grassland
+	_old_scatter(out, "flowers", int(FloraParts.FLOWER_PATCHES * n), FloraParts.SEED_OFFSET + 2, blockers,
 		func(x: float, z: float, y: float, slope: float) -> bool: return grass.call(x, z, y, slope) and mask.get_noise_2d(x, z) > 0.15)
 	if WorldGen.is_island():
-		Flora._place_palms(out, blockers)
+		FloraParts._place_palms(out, blockers)
 	return out
 
 
 func _old_scatter(out: Array, kind: String, count: int, seed_offset: int, blockers, fits: Callable) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = Flora._world_seed() + seed_offset
+	rng.seed = FloraParts._world_seed() + seed_offset
 	var h := WorldGen.half_size() - 4.0
 	var sp := WorldGen.spawn_point()
 	var k := WorldGen.is_kingdom()
 	var ruins := WorldGen.ruin_sites()
 	var placed := 0
 	var tries := 0
-	var max_tries := count * (Flora.KINGDOM_TRIES if k else 60)
+	var max_tries := count * (FloraParts.KINGDOM_TRIES if k else 60)
 	while placed < count and tries < max_tries:
 		tries += 1
 		var x := rng.randf_range(-h, h)
@@ -107,8 +107,8 @@ func _old_scatter(out: Array, kind: String, count: int, seed_offset: int, blocke
 		var rot := rng.randf() * TAU
 		var s := rng.randf_range(0.75, 1.3)
 		var tone := rng.randf()
-		var bloom := rng.randi_range(0, Flora.BLOOMS.size() - 1)
-		if Vector2(x - sp.x, z - sp.z).length() < Flora.SPAWN_CLEAR:
+		var bloom := rng.randi_range(0, FloraParts.BLOOMS.size() - 1)
+		if Vector2(x - sp.x, z - sp.z).length() < FloraParts.SPAWN_CLEAR:
 			continue
 		if k and (WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or Props._on_ruin(x, z, ruins)):
 			continue
@@ -119,7 +119,7 @@ func _old_scatter(out: Array, kind: String, count: int, seed_offset: int, blocke
 		if k and preload("res://tests/unit/test_world_props_speed.gd")._old_near_sand(x, z, WorldGen.SAND_CLEAR):
 			continue
 		var p := Vector3(x, y, z)
-		if not ResourceNodes.near(p, Flora.NODE_CLEARANCE).is_empty() or blockers.hit(p):
+		if not ResourceNodes.near(p, FloraParts.NODE_CLEARANCE).is_empty() or blockers.hit(p):
 			continue
 		blockers.add(p)
 		out.append({"kind": kind, "pos": p, "rot": rot, "scale": s, "tone": tone, "bloom": bloom})
