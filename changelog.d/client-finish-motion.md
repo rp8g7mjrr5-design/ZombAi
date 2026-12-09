@@ -1,0 +1,1 @@
+- **Chop them down where they lie.** A heavy blow aimed at a Zombai on the ground, a crawler or one you just tripped, is now an overhead chop that comes straight down as you drop your weight onto it, instead of a haymaker swinging over its back. You see it on other travellers too.
