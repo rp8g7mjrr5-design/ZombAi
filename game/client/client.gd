@@ -213,6 +213,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.benches_changed.connect(_on_benches)
 	net.sack_changed.connect(_on_sack)
 	net.drops_changed.connect(func(entries: PackedFloat32Array): ground_drops.sync(entries))
+	net.held_changed.connect(_on_held)
 	net.hands_changed.connect(_on_hands)
 	net.wear_changed.connect(_on_wear)
 	net.roster_changed.connect(_on_roster)
@@ -1540,6 +1541,39 @@ func _on_wear(left: Dictionary, broke: String) -> void:
 		sfx_snap.play()
 	elif not cracks.is_empty():
 		sfx_crack.play()
+
+
+## s2c_held (v23): another traveller's rest hand changed. They draw it (AvatarClips.draw, the
+## same hip draw as yours) and the new item comes out at the hip; one that broke snaps where
+## they stand. No words: you see the spear come out and hear the club go.
+func _on_held(peer_id: int, item: String, how: String) -> void:
+	if peer_id == my_id:
+		return
+	var changed := hand_kit.held(peer_id, item)
+	if not avatars.has(peer_id):
+		return
+	if how == "broke":
+		_play_at(peer_id, "Snap", sfx_snap)
+	elif changed:
+		(avatars[peer_id].anim as AvatarAnimator).draw()
+
+
+## Plays `own`'s sound from where traveller `peer_id` stands (a 3D player named `player_name` on
+## their avatar, made the first time).
+func _play_at(peer_id: int, player_name: String, own: AudioStreamPlayer) -> void:
+	var node: Node3D = avatars[peer_id].node
+	if node == null or not is_instance_valid(node):
+		return
+	var p := node.get_node_or_null(player_name) as AudioStreamPlayer3D
+	if p == null:
+		p = AudioStreamPlayer3D.new()
+		p.name = player_name
+		p.unit_size = 3.0
+		p.max_distance = Footsteps.HEAR_RANGE
+		p.volume_db = -4.0
+		node.add_child(p)
+	p.stream = own.stream
+	p.play()
 
 
 ## Keys 1 to 4: the item comes into your hand on the press (HandBar.select on our copy; the body
