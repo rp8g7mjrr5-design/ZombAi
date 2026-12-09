@@ -163,6 +163,9 @@ var _sack_next := 0.0 ## not before this (bot.elapsed): the settle after a fall,
 var _sack_pack_before := 0
 var _sack_grow_at := -1.0 ## when to check the pack grew after a take-back; -1 = nothing to check
 var _sack_fetched := false ## took back what fit since the last fall (anything left waits for a later trip)
+var _repair_best := INF ## our nearest approach to the bench on this walk
+var _repair_best_at := 0.0 ## when it last got nearer
+var _repair_side_until := -1.0 ## sidestepping something in the way until then
 
 
 func setup(net: Node) -> void:
@@ -393,8 +396,17 @@ func _play_repair(me: Vector2) -> void:
 		repair.set_off_at = bot.elapsed
 		_target = -1
 	var bench := Crafting.workbench_xz()
-	if me.distance_to(bench) > REPAIR_REACH:
-		bot.move = (bench - me).normalized()
+	var gap := me.distance_to(bench)
+	if gap > REPAIR_REACH:
+		if gap < _repair_best - 0.3:
+			_repair_best = gap
+			_repair_best_at = bot.elapsed
+		elif bot.elapsed - _repair_best_at > 2.0 and bot.elapsed > _repair_side_until:
+			# No nearer for 2 s: a prop or a body is in the way. Sidestep round it for a beat.
+			_repair_side_until = bot.elapsed + 1.2
+			_repair_best_at = bot.elapsed
+		var to := (bench - me).normalized()
+		bot.move = Vector2(to.y, -to.x) if bot.elapsed < _repair_side_until else to
 		bot.yaw = yaw_to(me, bench)
 		return
 	bot.move = Vector2.ZERO

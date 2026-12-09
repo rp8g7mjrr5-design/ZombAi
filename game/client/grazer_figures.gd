@@ -52,6 +52,9 @@ var drawn := 0 ## grazers drawn last sync (tests and the F3 panel)
 var bodies := {}
 ## id -> the pose last drawn (tests check the blend).
 var poses := {}
+## id -> engine time a struck grazer is held still until: your blow's hit-stop (HitFeel), so
+## the animal catches with your swing instead of carrying on through it.
+var held := {}
 
 
 ## Builds the four MultiMeshes and the snort voices. Call once.
@@ -174,6 +177,11 @@ func sync(herd: HerdView, now: float, delta: float) -> void:
 		if id < 0 or id >= count:
 			continue
 		live[id] = true
+		if held.has(id):
+			if now < float(held[id]) and bodies.has(id):
+				drawn += 1 # caught in the blow: last frame's transforms stay as they are
+				continue
+			held.erase(id)
 		var pos := herd.position(id, now)
 		var state_name := herd.state(id)
 		var g: Dictionary = _gait.get(id, {})
@@ -192,14 +200,20 @@ func sync(herd: HerdView, now: float, delta: float) -> void:
 	for id in _gait.keys():
 		if not live.has(id):
 			_gait.erase(id)
+			held.erase(id)
 			_hide(id)
 	_step_dust(now)
 
 
-## A bolt: dust clods kick up behind it and (a few per wave) it snorts.
-func bolt(id: int, herd: HerdView, now: float, snort: bool = true) -> void:
+## A bolt: dust clods kick up behind it and (a few per wave) it snorts. `hold` > 0 (your own
+## connecting blow, HitFeel.stop_seconds) keeps the grazer still for that long first, the same
+## hit-stop your swing holds, and the dust kicks off when it ends.
+func bolt(id: int, herd: HerdView, now: float, snort: bool = true, hold: float = 0.0) -> void:
 	if not herd.has(id):
 		return
+	var after := now + maxf(hold, 0.0)
+	if hold > 0.0:
+		held[id] = maxf(float(held.get(id, -INF)), after)
 	var pos := herd.position(id, now)
 	var yaw := herd.facing(id, now)
 	var back := -Vector3(sin(yaw), 0.0, cos(yaw))
@@ -210,7 +224,7 @@ func bolt(id: int, herd: HerdView, now: float, snort: bool = true) -> void:
 		var slot := _next_puff
 		_next_puff = (_next_puff + 1) % DUST_POOL
 		_puffs = _puffs.filter(func(p): return int(p.slot) != slot)
-		_puffs.append({"slot": slot, "origin": origin, "vel": vel, "born": now})
+		_puffs.append({"slot": slot, "origin": origin, "vel": vel, "born": after})
 	if snort and not _voices.is_empty() and is_inside_tree():
 		var v: AudioStreamPlayer3D = _voices[_next_voice]
 		_next_voice = (_next_voice + 1) % _voices.size()

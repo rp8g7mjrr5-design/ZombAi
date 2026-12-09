@@ -50,6 +50,7 @@ static func style(look: Dictionary, appearance_seed: int) -> Dictionary:
 		"trousers": Palette.TROUSER_DYES[int(lk.trousers)],
 		"hood_col": Palette.WOOL.darkened(0.18),
 		"leather_tint": leather_tint(appearance_seed),
+		"mantle": wears_mantle(appearance_seed),
 		"zombai": false,
 	}
 
@@ -58,6 +59,13 @@ static func style(look: Dictionary, appearance_seed: int) -> Dictionary:
 ## the jerkin, bracers, belt, boots and pack differ from one traveller to the next.
 static func leather_tint(appearance_seed: int) -> Color:
 	return Palette.LEATHER_TINTS[posmod(hash(appearance_seed * 7919 + 131), Palette.LEATHER_TINTS.size())]
+
+
+## Whether a traveller wears a wool mantle over their shoulders (one in MANTLE_ONE_IN; a hood
+## has its own cowl, so RealBody.shape_of drops it under one), from their appearance seed.
+const MANTLE_ONE_IN := 3
+static func wears_mantle(appearance_seed: int) -> bool:
+	return posmod(hash(appearance_seed * 104729 + 17), MANTLE_ONE_IN) == 0
 
 
 ## A Zombai walker's style, `variant` 0..ZOMBAI_VARIANTS-1: a traveller, dead. Ash-grey flesh,
@@ -162,6 +170,8 @@ static func parts(st: Dictionary) -> Array:
 	if not hood and not z:
 		_cyl(out, "Chest", W.Chest + Vector3(0, 0.02, 0.004), 0.19 * B, 0.175 * B, 0.3, leather.darkened(0.05), 7, Vector3.ZERO, 0.72) # jerkin
 		_box(out, "Chest", W.Chest + Vector3(0, 0.03, 0.128 * B), Vector3(0.028, 0.26, 0.01), tunic) # its lacing gap
+	if bool(st.get("mantle", false)) and not hood and not z:
+		_cyl(out, "Chest", W.Neck + Vector3(0, -0.08, -0.008), 0.09, 0.215 * B, 0.13, RealBody.MANTLE_WOOL, 7, Vector3.ZERO, 0.78) # mantle
 	_cyl(out, "Hips", hip + Vector3(0, 0.03, 0), 0.162 * B, 0.162 * B, 0.045, dark.darkened(0.1), 7, Vector3.ZERO, 0.74) # belt
 	_box(out, "Hips", hip + Vector3(0, 0.03, 0.12 * B), Vector3(0.04, 0.035, 0.012), Palette.IRON) # buckle
 	if not z:
