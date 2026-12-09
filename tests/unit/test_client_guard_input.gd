@@ -92,3 +92,29 @@ func test_block_clip_and_knock_sound() -> void:
 	check(peak > 1000, "audible")
 	check(peak < 32767 * 0.45, "restrained: under 0.45 full scale")
 	check(w.data != Sfx.thwack().data, "not the same as landing a blow")
+
+
+func test_a_parry_shoves_the_forearms_out() -> void:
+	# a parry throws the crossed forearms out from the face (elbows open) and brings them back
+	var b := AvatarClips.block()
+	var s := AvatarClips.block(0.0, 1.0)
+	check((s.LeftLowerArm as Vector3).length() < (b.LeftLowerArm as Vector3).length() - 0.3, "the left elbow opens")
+	check((s.RightLowerArm as Vector3).length() < (b.RightLowerArm as Vector3).length() - 0.3, "and the right")
+	check((s.Chest as Vector3).x > (b.Chest as Vector3).x, "the chest drives in behind them")
+	var a := AvatarAnimator.new()
+	a.parry()
+	check(a.shove() == 0.0, "no shove without a raised guard")
+	a.block(true)
+	a.parry()
+	var most := 0.0
+	var at := 0.0
+	var t := 0.0
+	while t < 0.6:
+		a.step(1.0 / 60.0, {"pos": Vector3.ZERO, "yaw": 0.0})
+		t += 1.0 / 60.0
+		if a.shove() > most:
+			most = a.shove()
+			at = t
+	check(most > 0.9, "it goes all the way out (%.2f)" % most)
+	check(at < 0.12, "out fast: %.2f s" % at)
+	check(a.shove() == 0.0, "and back to the guard by %.2f s" % AvatarAnimator.SHOVE_SECONDS)

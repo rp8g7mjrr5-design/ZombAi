@@ -2801,6 +2801,7 @@ func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> vo
 		return
 	if reason == "parry":
 		_guard_sound(peer_id, sfx_parry, "ParryCrack")
+		(avatars[peer_id].anim as AvatarAnimator).parry() # the forearms shove the grab off
 		if peer_id == my_id:
 			_feel_blow("heavy")
 		return
