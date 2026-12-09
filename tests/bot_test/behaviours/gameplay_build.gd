@@ -12,6 +12,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      on and starts again from 1); the bot keeps its yaw while it builds;
 ##   3. /raise wall, /raise doorway, /raise floor: a hut's first cell, each answered "You raise";
 ##      the s2c_pieces after the floor holds at least four pieces marked its own;
+##   3b. /raise shelter: the server's reading of the shelter it stands in (Shelter) agrees with
+##      its own from the pieces it was sent (roofed or not);
 ##   4. /raise door hangs a door in the doorway; the bot walks up to it, outside (a walk that runs out of
 ##      time is counted, not failed), opens and shuts it (/place door), then faces it and takes
 ##      it down (/place unbuild): everything back, it was built a moment ago;
@@ -50,7 +52,7 @@ const SIEGE_LIMIT := 30.0 ## seconds the breach may take (three blows and a shor
 const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the server with the next inputs
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
-const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown",
+const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "shelter", "door", "walk", "open", "shut", "takedown",
 	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "siege", "breach"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
@@ -91,6 +93,7 @@ var mend_missed := 0
 var takedown_missed := 0
 var _takedown_tries := 0
 var _mend_tries := 0
+var shelter_checks := 0
 var _stone_tries := 0
 var claim_refused := 0
 var palisaded := 0
@@ -305,6 +308,20 @@ func _on_system(text: String) -> void:
 			if text == Benches.refusal_text(key):
 				_walk_on(text)
 				return
+		return
+	if step == "shelter":
+		_sent_at = -1.0
+		if not text.begins_with("Shelter here: "):
+			fail("/raise shelter: %s" % text)
+			_release(STEPS.size())
+			return
+		var theirs := int(text.trim_prefix("Shelter here: ")) > Shelter.NONE
+		if theirs != Shelter.roofed(bot.my_pos):
+			fail("the server says roofed=%s here, the pieces it sent say %s" % [theirs, not theirs])
+			_release(STEPS.size())
+			return
+		shelter_checks += 1
+		_step += 1
 		return
 	if step == "batter":
 		_sent_at = -1.0
@@ -529,6 +546,7 @@ func on_finish() -> void:
 	stat("stone_missed", stone_missed)
 	stat("mend_missed", mend_missed)
 	stat("takedown_missed", takedown_missed)
+	stat("shelter_checks", shelter_checks)
 	stat("claim_refused", claim_refused)
 	stat("palisaded", palisaded)
 	stat("palisade_refused", palisade_refused)
