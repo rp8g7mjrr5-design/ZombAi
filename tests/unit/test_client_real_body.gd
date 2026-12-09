@@ -211,3 +211,39 @@ func test_materials_catch_light_their_own_way() -> void:
 	check(code.contains("global uniform float ember_night"), "the night edge follows the world's night")
 	check(not code.contains("RIM_TINT"), "no engine rim: it lights the shadowed side and speckles on rough cloth")
 	RealBody.forget()
+
+
+func test_living_faces_blink_out_of_step() -> void:
+	# a blink every few seconds, quick (shut well under a fifth of a second), never on a beat
+	var blinks := 0
+	var shut_time := 0.0
+	var was := false
+	var dt := 0.01
+	var t := 0.0
+	var starts := []
+	while t < 120.0:
+		var s := RealBody.blink_at(t)
+		var now := s > 0.5
+		if now and not was:
+			blinks += 1
+			starts.append(t)
+		if now:
+			shut_time += dt
+		was = now
+		t += dt
+	check(blinks >= 20 and blinks <= 40, "about one blink every %.0f s: %d in two minutes" % [RealBody.BLINK_GAP, blinks])
+	check(shut_time / blinks < 0.15, "a blink is quick: %.3f s shut" % (shut_time / blinks))
+	var gaps := {}
+	for i in range(1, starts.size()):
+		gaps[snappedf(starts[i] - starts[i - 1], 0.25)] = true
+	check(gaps.size() >= 5, "the gaps vary (%d distinct)" % gaps.size())
+	var seeds := {}
+	for i in 20:
+		seeds[RealBody.blink_seed("look %d" % i)] = true
+	check(seeds.size() >= 18, "looks blink out of step with each other")
+	for v in seeds:
+		check(v >= 0.0 and v < 1.0, "seed in 0..1")
+	RealBody.forget()
+	var code: String = (RealBody.material().shader as Shader).code
+	check(code.contains("UV.y > 0.5 ? 0.0 : blink("), "the dead never blink")
+	RealBody.forget()
