@@ -73,7 +73,7 @@ func _on_fires(entries: PackedFloat32Array) -> void:
 		var id := int(entries[i])
 		if id <= 0:
 			fail("s2c_campfires has fire id %d" % id)
-		if entries[i + 4] < 0.0 or entries[i + 4] > Campfires.burn_seconds() + 0.5:
+		if entries[i + 4] < 0.0 or entries[i + 4] > maxf(Campfires.burn_seconds(), BuildPieces.BRAZIER_MAX) + 0.5: # a brazier burns up to BRAZIER_MAX
 			fail("fire %d has %.1f s left" % [id, entries[i + 4]])
 		_fires_seen[id] = true
 

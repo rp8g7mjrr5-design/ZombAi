@@ -548,6 +548,8 @@ func place_request(id: int, item: String) -> Dictionary:
 		return bench_request(id)
 	if word == "door":
 		return door_request(id)
+	if word == "feed":
+		return feed_request(id)
 	if word == "unbuild":
 		return unbuild_request(id)
 	if word == "repair":
@@ -826,6 +828,14 @@ func raise_command(id: int, word: String) -> String:
 	var k := word.strip_edges().to_lower()
 	if k == "":
 		k = "foundation"
+	if k == "feed": # feeds your newest brazier wherever you stand, with lent pine wood
+		for item in BuildPieces.BRAZIER_FEED:
+			give_item(id, item, int(BuildPieces.BRAZIER_FEED[item]))
+		var fed := feed_request(id, true)
+		if not fed.ok:
+			for item in BuildPieces.BRAZIER_FEED:
+				take_item(id, item, int(BuildPieces.BRAZIER_FEED[item]))
+		return str(fed.text)
 	if k == "shelter": # what shelter you stand in (the bot checks its own reading against it)
 		return "Shelter here: %d" % shelter_of(id)
 	if k == "batter":
@@ -864,6 +874,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
 		elif k == "palisade": # a run of stakes behind the boundary stone, along the hut's back
 			ahead += ax1 * 5.6 - BuildPieces.axes(float(base.turn))[0] * 1.0
+		elif k == "brazier": # on the ground beside the boundary stone, towards you
+			ahead += ax1 * 3.4 - BuildPieces.axes(float(base.turn))[0] * 1.6
 	if k == "gate": # on from the end of your newest run nearer you, the way that run goes
 		var run := {}
 		for pid in pieces.pieces:
@@ -900,6 +912,55 @@ func door_request(id: int) -> Dictionary:
 	_pieces_changed()
 	var what := "gate" if str(d.kind) == "gate" else "door"
 	return {"ok": true, "reason": "open" if d.open else "shut", "text": ("You open the %s." if d.open else "You shut the %s.") % what, "fire_id": -1}
+
+
+## Milestone 2: player `id` feeds their brazier nearest them (BuildPieces.brazier_near, or the
+## newest anywhere when `anywhere`: the bot's /raise feed) BRAZIER_FEED pine wood. Its fire
+## (a campfire entry with "brazier": its piece id, at the top of the basin) catches or burns
+## BRAZIER_BURN longer, at most BRAZIER_MAX ahead. c2s_place("feed").
+func feed_request(id: int, anywhere: bool = false) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var name := str(s.character.name)
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down"), "fire_id": -1}
+	var b := BuildPieces.brazier_near(pieces, name, CharacterData.position(s.character))
+	if anywhere:
+		for pid in pieces.pieces:
+			var p: Dictionary = pieces.pieces[pid]
+			if str(p.owner) == name.to_lower() and str(p.kind) == "brazier" and (b.is_empty() or int(p.id) > int(b.id)):
+				b = p
+	if b.is_empty():
+		return {"ok": false, "reason": "no_brazier", "text": BuildPieces.refusal_text("no_brazier"), "fire_id": -1}
+	for item in BuildPieces.BRAZIER_FEED:
+		if Inventory.count(s.character.inventory, item) < int(BuildPieces.BRAZIER_FEED[item]):
+			return {"ok": false, "reason": "feed_cost", "text": BuildPieces.refusal_text("feed_cost"), "fire_id": -1}
+	var now := now_seconds()
+	var fire := brazier_fire_of(int(b.id))
+	if not fire.is_empty() and float(fire.out_at) - now > BuildPieces.BRAZIER_MAX - BuildPieces.BRAZIER_BURN:
+		return {"ok": false, "reason": "burning", "text": BuildPieces.refusal_text("burning"), "fire_id": -1}
+	if fire.is_empty():
+		if Campfires.count(campfires) >= Campfires.MAX_FIRES:
+			return {"ok": false, "reason": "fires", "text": BuildPieces.refusal_text("fires"), "fire_id": -1}
+		var fid := int(campfires.next_id)
+		campfires.next_id = fid + 1
+		fire = {"id": fid, "pos": BuildPieces.brazier_fire(b), "owner": name.to_lower(), "lit_at": now, "out_at": now,
+			"brazier": int(b.id)}
+		campfires.fires[fid] = fire
+	fire.out_at = minf(maxf(float(fire.out_at), now) + BuildPieces.BRAZIER_BURN, now + BuildPieces.BRAZIER_MAX)
+	for item in BuildPieces.BRAZIER_FEED:
+		take_item(id, item, int(BuildPieces.BRAZIER_FEED[item]))
+	print("[build] %s fed their brazier (piece %d): %d s left" % [name, int(b.id), roundi(float(fire.out_at) - now)])
+	_broadcast_campfires()
+	var minutes := maxi(1, roundi((float(fire.out_at) - now) / 60.0))
+	return {"ok": true, "reason": "", "text": "You feed the brazier: it will burn for about %d minutes." % minutes, "fire_id": int(fire.id)}
+
+
+## The fire burning in brazier piece `pid`, or {}.
+func brazier_fire_of(pid: int) -> Dictionary:
+	for fid in campfires.fires:
+		if int(campfires.fires[fid].get("brazier", -1)) == pid:
+			return campfires.fires[fid]
+	return {}
 
 
 ## Building 4: player `id` takes down their piece they look at (BuildPieces.target along the
@@ -1230,6 +1291,14 @@ func _save_chest(c: Dictionary) -> void:
 func _pieces_changed() -> void:
 	BuildPieces.publish(BuildPieces.list(pieces))
 	_pieces_tick = tick
+	var doused := false # a brazier taken down or broken takes its fire with it
+	for fid in campfires.fires.keys():
+		var bid := int(campfires.fires[fid].get("brazier", -1))
+		if bid >= 0 and not pieces.pieces.has(bid):
+			campfires.fires.erase(fid)
+			doused = true
+	if doused:
+		_broadcast_campfires()
 	for pid in sessions:
 		if sessions[pid].logged_in:
 			_send(pid, "s2c_pieces", [BuildPieces.to_wire(pieces, str(sessions[pid].character.name))])
@@ -1275,12 +1344,13 @@ func _tick_campfires(now: float) -> Array:
 		for pid in sessions:
 			var s: Dictionary = sessions[pid]
 			if s.logged_in and str(s.character.name).to_lower() == str(f.owner):
-				_send(pid, "s2c_system", [BURNED_DOWN_TEXT])
+				_send(pid, "s2c_system", [BRAZIER_OUT_TEXT if f.has("brazier") else BURNED_DOWN_TEXT])
 	_broadcast_campfires()
 	return out
 
 
 const BURNED_DOWN_TEXT := "Your campfire has burned down to ash."
+const BRAZIER_OUT_TEXT := "Your brazier has burned out."
 
 
 ## s2c_campfires(entries) to every logged-in player: the whole list (Campfires.to_wire),
@@ -1317,7 +1387,7 @@ func _tick_gloam(now: float) -> Dictionary:
 		_hp_saved_at = now
 	for wid in r.missed:
 		if _close_call(int(wid), now) and Gloam.overreach(gloam, int(wid), now):
-			print("[gloam] walker %d overreached and stumbles" % int(wid))
+			print("[gloam] walker %d overreached and %s" % [int(wid), "buries its fists" if Gloam.steady(_walker_kind(int(wid))) else "stumbles"])
 	for g in r.grabs:
 		var pid := int(g.player)
 		if not sessions.has(pid) or not sessions[pid].logged_in:
@@ -1761,7 +1831,7 @@ func _on_place(id: int, item: String) -> void:
 			word = "drink"
 		elif word in [Benches.ITEM, "bench", "work_bench"]:
 			word = Benches.ITEM
-		elif word in ["door", "unbuild", "repair", "upgrade"]:
+		elif word in ["door", "unbuild", "repair", "upgrade", "feed"]:
 			pass
 		elif word != "cook":
 			word = Campfires.ITEM

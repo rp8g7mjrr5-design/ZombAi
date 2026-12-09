@@ -113,6 +113,22 @@ static func parts(p: Dictionary) -> Array:
 				put.call(Vector3(x, t, 0), Vector3(0.18, 0.18, w - 0.07), BOARD, Basis(Vector3.BACK, PI * 0.25))
 			for y in [float(p.get("legs", 0.0)) + 0.5, top - 0.5]:
 				put.call(Vector3(0, y, 0.17), Vector3(BuildPieces.PALISADE_HALF.x * 2.0, 0.1, 0.08), BEAM.darkened(0.12))
+		"brazier":
+			# A brazier (milestone 2): a squat plinth of dressed grey stone, two courses a
+			# shade apart, a slab cap with a lip, the fire basin on top (the fire itself is a
+			# campfire drawn there: CampfireProps), and four timber corner braces.
+			var hx := BuildPieces.BRAZIER_HALF.x
+			var h := BuildPieces.BRAZIER_H
+			var foot := -0.2
+			put.call(Vector3(0, (foot + h * 0.45) * 0.5, 0), Vector3(hx * 1.7, h * 0.45 - foot, hx * 1.7), Palette.ROCK.darkened(0.06))
+			put.call(Vector3(0.02, h * 0.45 + h * 0.2, -0.01), Vector3(hx * 1.55, h * 0.4, hx * 1.55), Palette.ROCK.lightened(0.04))
+			put.call(Vector3(0, h - 0.06, 0), Vector3(hx * 2.0, 0.12, hx * 2.0), Palette.ROCK.darkened(0.12))
+			for x in [-1.0, 1.0]:
+				put.call(Vector3(x * hx * 0.9, h - 0.02, 0), Vector3(0.12, 0.14, hx * 2.0), Palette.ROCK.darkened(0.2))
+				put.call(Vector3(0, h - 0.02, x * hx * 0.9), Vector3(hx * 2.0, 0.14, 0.12), Palette.ROCK.darkened(0.2))
+			for x in [-1.0, 1.0]:
+				for z in [-1.0, 1.0]:
+					put.call(Vector3(x * hx * 0.82, h * 0.35, z * hx * 0.82), Vector3(0.12, h * 0.7, 0.12), BEAM)
 		"gate":
 			# A palisade gate: two stakes either side, like the run's, a taller post at each
 			# side of the opening, and a gate of five stakes cut level, held by two rails and a

@@ -130,7 +130,12 @@ static func parts(fire: Dictionary, st: String = "lit") -> Array:
 	rng.seed = hash(int(fire.id) * 7919 + 17)
 	var turn := rng.randf() * TAU
 	var spin := Basis(Vector3.UP, turn)
+	# A fire well above the ground burns in a brazier's basin (BuildPieces): its ring sits on
+	# the basin, not on the ground under it.
+	var raised := origin.y - Terrain.height(origin.x, origin.z) > 0.5
 	var ground := func(local: Vector3) -> float:
+		if raised:
+			return origin.y
 		var w := origin + spin * local
 		return Terrain.height(w.x, w.z)
 	var add := func(layer: String, kind: String, xform: Transform3D, color: Color) -> void:
