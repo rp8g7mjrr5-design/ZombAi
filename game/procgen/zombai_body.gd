@@ -14,6 +14,8 @@ class_name ZombaiBody
 ## - grab(k): the telegraph, `k` 0..1 through the windup. Both arms come up and forward to
 ##   reach for you, the body leans in; at the very end it lunges. This is the cue to step back
 ##   or hit first, so it reads from behind the player's shoulder at 15 m.
+## - slam(k): the brute's blow, `k` 0..1 through its long windup: both arms high overhead,
+##   then driven down into the ground as it pitches forward.
 ## - stagger(t): a heavy blow rocks it back on its heels and it sags forward again.
 ## - stumble(t): its feet go from under it and it catches itself: a lurch forward, arms flung
 ##   out, a hop on the bad leg, and it shambles on (Gloam.STUMBLE_SECONDS).
@@ -151,6 +153,31 @@ static func grab(k: float, sd: float = 1.0) -> Dictionary:
 		"legRight": {"x": 0.12, "knee": 0.2, "flat": true},
 	})
 	return p
+
+
+## The brute's slam (Gloam.KINDS.brute), `k` 0..1 through its long windup: both arms climb
+## high over its head as it rears back (SLAM_RAISE of the windup: the tell you read from across
+## the clearing), hang there a beat, then come down together as it pitches forward over its
+## front foot and drives them into the ground at the very end (SLAM_DROP on). slam(1.0) is
+## where it ends, bent double: the long recovery you punish.
+const SLAM_RAISE := 0.7
+const SLAM_DROP := 0.86
+static func slam(k: float, sd: float = 1.0) -> Dictionary:
+	var up := smoothstep(0.0, SLAM_RAISE, k)
+	var down := smoothstep(SLAM_DROP, 1.0, k)
+	var rear := up * (1.0 - down)
+	return AvatarClips.make({
+		"root": Vector3(0.0, -0.06 - 0.16 * down, -0.06 * rear + 0.3 * down),
+		"Hips": Vector3(0.06 - 0.12 * rear + 0.3 * down, 0.0, 0.0),
+		"Spine": Vector3(HUNCH * 0.4 - 0.22 * rear + 0.42 * down, 0.0, -0.03 * sd),
+		"Chest": Vector3(HUNCH * 0.3 - 0.14 * rear + 0.3 * down, 0.0, 0.0),
+		"Neck": Vector3(-0.2 * rear + 0.1 * down, 0.0, 0.0),
+		"Head": Vector3(-0.25 * rear - 0.1 * down, 0.04 * sd, LOLL * sd * (1.0 - 0.8 * up)),
+		"arms": {"x": lerpf(lerpf(-0.35, -2.75, up), -0.55, down), "z": lerpf(0.1, 0.2, up) - 0.12 * down,
+			"elbow": lerpf(lerpf(-0.35, -0.75, up), -0.12, down), "hand": -0.25 * up},
+		"legLeft": {"x": -0.3 - 0.25 * down, "knee": 0.35 + 0.3 * down, "flat": true},
+		"legRight": {"x": 0.18 + 0.08 * down, "knee": 0.25 + 0.1 * down, "flat": true},
+	})
 
 
 ## Rocked back by a heavy blow, `t` seconds in (STAGGER long), then sagging back into the hunch.

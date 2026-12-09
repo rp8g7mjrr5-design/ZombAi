@@ -127,7 +127,8 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 		var c: Dictionary = walkers[id]
 		c.flinch_at = after
 		c.held_until = after
-		if kind == "heavy" and not str(c.state) in ["grab", "stumble", "trip"]: # (the server says when one goes over)
+		# (The server says when one goes over; a brute never rocks back: Gloam.steady.)
+		if kind == "heavy" and not str(c.state) in ["grab", "stumble", "trip"] and not Gloam.steady(str(c.get("kind", "walker"))):
 			c.state = "stagger"
 			c.stagger_at = after
 		events.append({"id": id, "event": "struck"})
@@ -219,7 +220,7 @@ func windup(id: int, now: float) -> float:
 	return clampf(1.0 - left / Gloam.windup_seconds(kind(id)), 0.0, 1.0)
 
 
-## Walker `id`'s kind ("walker", "sprinter": protocol v21), "walker" if unknown.
+## Walker `id`'s kind ("walker", "sprinter": protocol v21; "brute"), "walker" if unknown.
 func kind(id: int) -> String:
 	return str(walkers.get(id, {}).get("kind", "walker"))
 

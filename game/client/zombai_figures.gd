@@ -13,6 +13,11 @@ extends Node3D
 ## rasp as its arms come up (the grab you can hear coming); a dull thud as a body hits the
 ## ground.
 ##
+## A brute (Gloam's heavy kind) is a walker's body built broad and tall (BRUTE_SCALE). Its blow
+## is the slam (`ZombaiBody.slam`: arms high overhead through its long windup, then driven into
+## the ground), its voice is the walker's pitched low, and the slam lands with a heavy thump.
+## A blow never rocks it back (ZombaiView.struck leaves it be).
+##
 ## A sprinter (protocol v21's kind, gameplay's Combat 5) wears SprinterBody's stretched, hunched
 ## figure and lopes on it (`SprinterBody.lope`, the traveller's run in the legs, feet planted);
 ## its blow is a short swipe tell (`SprinterBody.swipe`, an arm cocked back then raked across)
@@ -33,6 +38,11 @@ const HEAR_RANGE := 45.0
 const KEEN_HUNT := Vector2(2.0, 3.5) ## seconds between a sprinter's cries once it's after someone
 const KEEN_IDLE := Vector2(6.0, 11.0) ## ... and while it wanders
 const SPRINTER_RASP_PITCH := 1.35 ## its rasp, quicker and higher: over well inside its short windup
+## The brute (Gloam.KINDS.brute): the walker's body built bigger and heavier, a deep voice, a
+## slow rasp as its arms climb, and a heavy thump when the slam hits the ground.
+const BRUTE_SCALE := Vector3(1.3, 1.16, 1.3) ## broad and tall, a big man gone to rot, not a giant
+const BRUTE_PITCH := 0.72 ## its groans and rasp, lower
+const BRUTE_HEAR := 55.0
 
 var _meshes: Array = [] ## ArrayMesh per ZombaiBody variant
 var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
@@ -69,16 +79,18 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 		since_flinch: float, since_down: float, sd: float, kind: String = "walker", since_trip: float = 0.0, prone_body: bool = false) -> Dictionary:
 	var p: Dictionary
 	var sprinter := kind == "sprinter"
+	var brute := kind == "brute"
 	var pace := clip_pace(kind)
 	match st:
 		"down":
 			# Put down where it lay after a trip: it stays face down and goes still.
 			return ZombaiBody.prone(0.0, sd) if prone_body else ZombaiBody.fall(since_down * pace)
 		"grab":
-			p = SprinterBody.swipe(k, sd) if sprinter else ZombaiBody.grab(k, sd)
+			p = SprinterBody.swipe(k, sd) if sprinter else (ZombaiBody.slam(k, sd) if brute else ZombaiBody.grab(k, sd))
 		"recover":
-			# It hangs there a beat, arms out (the sprinter: arm through), then sags (the blend).
-			p = SprinterBody.swipe(1.0, sd) if sprinter else ZombaiBody.grab(1.0, sd)
+			# It hangs there a beat, arms out (the sprinter: arm through; the brute: bent double
+			# over its fists in the dirt), then sags (the blend).
+			p = SprinterBody.swipe(1.0, sd) if sprinter else (ZombaiBody.slam(1.0, sd) if brute else ZombaiBody.grab(1.0, sd))
 		"stagger":
 			p = ZombaiBody.stagger(minf(since_stagger * pace, ZombaiBody.STAGGER), sd)
 		"stumble":
@@ -141,6 +153,8 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		AvatarAnimator.apply_pose(f.sk, f.pose)
 		if st != str(f.get("st", st)):
 			f.thudded = false # a new fall gets its own thud
+			if f.kind == "brute" and st == "recover" and str(f.get("st", "")) == "grab":
+				_say(f, _thud, 0.45, 2.0) # the slam hits the ground
 		f.st = st
 		if st == "down" and not bool(f.thudded) and view.since_down(id, now) * clip_pace(str(f.kind)) >= AvatarClips.KNOCKDOWN * 0.7:
 			f.thudded = true
@@ -169,6 +183,8 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 			"windup":
 				if f.kind == "sprinter":
 					_say(f, _rasp, SPRINTER_RASP_PITCH, 1.0)
+				elif f.kind == "brute":
+					_say(f, _rasp, BRUTE_PITCH * 0.9, 3.0)
 				else:
 					_say(f, _rasp, 1.0, 0.0)
 				n += 1
@@ -177,13 +193,13 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 				if f.kind == "sprinter":
 					_say(f, _keens[posmod(int(e.id) + 1, _keens.size())], 1.2, -4.0)
 				else:
-					_say(f, _groans[posmod(int(e.id) + 1, _groans.size())], 1.3, -4.0)
+					_say(f, _groans[posmod(int(e.id) + 1, _groans.size())], 1.3 * voice_pitch(str(f.kind)), -4.0)
 				n += 1
 			"hunt":
 				if f.kind == "sprinter":
 					_say(f, _keens[posmod(int(e.id), _keens.size())], 1.04, 0.0)
 				else:
-					_say(f, _groans[posmod(int(e.id), _groans.size())], 1.05, -1.0)
+					_say(f, _groans[posmod(int(e.id), _groans.size())], 1.05 * voice_pitch(str(f.kind)), -1.0)
 				f.groan_at = now + _next_groan(int(e.id), "hunt", f.t, str(f.kind))
 				n += 1
 	return n
@@ -196,9 +212,20 @@ static func _next_groan(id: int, st: String, t: float, kind: String = "walker") 
 	return lerpf(r.x, r.y, fposmod(float(id) * 0.6180339 + t * 0.137, 1.0))
 
 
-## How far kind's voice carries: a sprinter's cry reaches well past where you can see it.
+## How far kind's voice carries: a sprinter's cry reaches well past where you can see it, and
+## a brute's deep groan further than a walker's.
 static func hear_range(kind: String) -> float:
-	return SprinterBody.SWIPE_HEAR if kind == "sprinter" else HEAR_RANGE
+	match kind:
+		"sprinter":
+			return SprinterBody.SWIPE_HEAR
+		"brute":
+			return BRUTE_HEAR
+	return HEAR_RANGE
+
+
+## How a walker-voiced kind's groans are pitched against a walker's (a brute's lower).
+static func voice_pitch(kind: String) -> float:
+	return BRUTE_PITCH if kind == "brute" else 1.0
 
 
 ## The groan (a sprinter: the keen) that comes round now and then.
@@ -206,7 +233,7 @@ func _cry(f: Dictionary, id: int, st: String, now: float) -> void:
 	if f.kind == "sprinter":
 		_say(f, _keens[posmod(id + int(f.t), _keens.size())], 0.95 + 0.1 * fposmod(float(id) * 0.37, 1.0), -2.0)
 	else:
-		_say(f, _groans[posmod(id + int(f.t), _groans.size())], 0.92 + 0.16 * fposmod(float(id) * 0.37, 1.0), -3.0)
+		_say(f, _groans[posmod(id + int(f.t), _groans.size())], (0.92 + 0.16 * fposmod(float(id) * 0.37, 1.0)) * voice_pitch(str(f.kind)), -3.0)
 	f.groan_at = now + _next_groan(id, st, f.t, str(f.kind))
 
 
@@ -214,6 +241,8 @@ func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 	var node := Node3D.new()
 	node.name = "Walker%d" % id
 	node.scale = Vector3.ONE * ZombaiBody.size_of(id) # always even: the sprinter is stretched in its rest
+	if kind == "brute":
+		node.scale = BRUTE_SCALE
 	var sk: Skeleton3D
 	if kind == "sprinter":
 		sk = SprinterBody.rig(SprinterBody.variant_of(id))
@@ -223,7 +252,7 @@ func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 	node.add_child(sk)
 	var voice := AudioStreamPlayer3D.new()
 	voice.name = "Voice"
-	voice.unit_size = 7.0 if kind == "sprinter" else 5.0
+	voice.unit_size = 7.0 if kind in ["sprinter", "brute"] else 5.0
 	voice.max_distance = hear_range(kind)
 	voice.position = Vector3(0.0, 1.5, 0.0)
 	node.add_child(voice)
