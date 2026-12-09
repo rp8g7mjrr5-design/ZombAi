@@ -1,0 +1,1 @@
+- **Your kit looks the part.** Axes, picks, clubs, mauls, spears and torches in hand now show real wood grain running along the haft, a grip darkened and polished by the hand, speckled knapped stone with pale flake scars, twisted fibre lashing and a hide-wrapped grip. They match the people holding them instead of looking carved from a block.

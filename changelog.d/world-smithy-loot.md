@@ -1,0 +1,1 @@
+- **The smith left his stock.** Wayside smithies turn up stone pickaxes, axes and mauls more often than anywhere else. If you need a better tool, follow the road.

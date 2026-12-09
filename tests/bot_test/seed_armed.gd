@@ -11,21 +11,33 @@ extends SceneTree
 ## item, saved cracked N landed uses from breaking, and exactly the parts Wear.repair_cost asks
 ## to mend it (gameplay "repair in the night phase": the bot repairs it at Spawn Meadow's bench
 ## in the lull). The weapon stays the one in hand (HandBar.default_for puts a club before a
-## wooden spear); the seed checks that too.
+## wooden spear); the seed checks that too. With --carry=<item>:<n>,... the pack also holds those
+## things (the night phase's fallen bot: wood and stone a knock-down can drop in its sack, basics 2
+## "the walk back at night"); with --weapon=fists and --carry the bot is bare-handed.
 ##
-## Usage: godot --headless --path game -s tests/bot_test/seed_armed.gd -- --name=x --password=y [--weapon=wooden_club] [--worn-left=2] [--spare=wooden_spear --spare-left=20]
+## Usage: godot --headless --path game -s tests/bot_test/seed_armed.gd -- --name=x --password=y [--weapon=wooden_club] [--worn-left=2] [--spare=wooden_spear --spare-left=20] [--carry=ash_wood:8,stone:6]
 
 
 func _init() -> void:
 	var args := CliArgs.parse(OS.get_cmdline_user_args())
 	var name := str(args.get("name", ""))
 	var weapon := str(args.get("weapon", "wooden_club"))
-	if name == "" or weapon == Weapons.FISTS or not Weapons.exists(weapon):
+	var carry := carry_from(str(args.get("carry", "")))
+	if carry.has("?"):
+		printerr("seed: --carry must be <item>:<n>,... of things that can drop in a sack (got %s)" % args.get("carry", ""))
+		quit(1)
+		return
+	if name == "" or (weapon == Weapons.FISTS and carry.is_empty()) or (weapon != Weapons.FISTS and not Weapons.exists(weapon)):
 		printerr("seed: need --name and a real --weapon (got %s)" % weapon)
 		quit(1)
 		return
 	var worn_left := int(str(args.get("worn-left", "0")))
-	if worn_left < 0 or worn_left >= Wear.life(weapon):
+	if weapon == Weapons.FISTS:
+		if worn_left != 0:
+			printerr("seed: bare hands don't wear (got --worn-left=%d)" % worn_left)
+			quit(1)
+			return
+	elif worn_left < 0 or worn_left >= Wear.life(weapon):
 		printerr("seed: --worn-left must be 1 to %d (got %d)" % [Wear.life(weapon) - 1, worn_left])
 		quit(1)
 		return
@@ -58,7 +70,7 @@ func _init() -> void:
 		store.close()
 		quit(1)
 		return
-	ch.inventory = pack_for(weapon, spare)
+	ch.inventory = Sacks.merge(pack_for(weapon, spare), carry)
 	ch.hands = ""
 	ch.wear = Wear.to_save(wear_for(weapon, worn_left, spare, spare_left))
 	if not store.save_character(ch):
@@ -88,7 +100,13 @@ func _init() -> void:
 			quit(1)
 			return
 		spare_note = ", a cracked %s (%d uses left) and %s to mend it" % [spare, spare_left, Crafting.needs_text(Wear.repair_cost(spare))]
-	print("seed: armed %s with a %s in hand%s%s" % [name, weapon, " (cracked, %d blows left)" % worn_left if worn_left > 0 else "", spare_note])
+	for item in carry:
+		if Inventory.count(inv, item) != int(carry[item]):
+			printerr("seed: %s's pack came back without %d %s: %s" % [name, carry[item], item, inv])
+			quit(1)
+			return
+	var carry_note := (", carrying %s" % carry) if not carry.is_empty() else ""
+	print("seed: armed %s with a %s in hand%s%s%s" % [name, weapon, " (cracked, %d blows left)" % worn_left if worn_left > 0 else "", spare_note, carry_note])
 	quit(0)
 
 
@@ -108,9 +126,21 @@ static func spare_problem(weapon: String, spare: String, spare_left: int) -> Str
 	return ""
 
 
+## --carry's things: {item: n}, {} for "", or {"?": 1} for anything that isn't <item>:<n>,...
+## of real things that can drop in a sack (Sacks.droppable) in a positive number.
+static func carry_from(text: String) -> Dictionary:
+	var out := {}
+	for part in text.split(",", false):
+		var kv := part.strip_edges().split(":")
+		if kv.size() != 2 or not kv[1].is_valid_int() or int(kv[1]) <= 0 or not Sacks.droppable(kv[0]):
+			return {"?": 1}
+		out[kv[0]] = int(kv[1])
+	return out
+
+
 ## The seeded pack: the weapon, and the spare with its repair's parts when there is one.
 static func pack_for(weapon: String, spare: String) -> Dictionary:
-	var inv := {weapon: 1}
+	var inv := {weapon: 1} if weapon != Weapons.FISTS else {}
 	if spare != "":
 		inv[spare] = 1
 		var cost := Wear.repair_cost(spare)

@@ -42,6 +42,9 @@ class FakeNet:
 	signal wear_changed(left: Dictionary, broke: String)
 	signal world_time(world_seconds: float)
 	signal craft_result(recipe_id: String, ok: bool, text: String)
+	signal sack_changed(entries: PackedFloat32Array)
+	signal place_result(item: String, ok: bool, reason: String, text: String)
+	signal inventory_changed(items: Dictionary)
 
 
 var _made: Array = []
@@ -314,6 +317,141 @@ func test_repair_failures_and_the_sack() -> void:
 	made5[0].on_finish()
 	check(not made5[0].stats.has("repair"), "no repair stat without --worn")
 	_free_fakes()
+
+
+## The fallen bot (basics 2, the walk back at night): it takes the grabs without fighting back,
+## falls, fights on through the wave, and in the lull walks back to its sack and opens it.
+func test_the_fallen_bot_walks_back_for_its_sack() -> void:
+	var made := _behaviour({"night-walkers": true, "fall": true, "single-login": true})
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	var net: FakeNet = made[2]
+	bot.my_pos = Vector3(55, 0, 0)
+	b.on_login(false, {"inventory": {"ash_wood": 8, "stone": 6}})
+	net.world_time.emit(_round_at(3, true))
+	bot.elapsed = 2.0
+	net.gloam_changed.emit(_wire([[5, 56.2, 0.0]]))
+	net.vitals_changed.emit(100, 100, 10, 10)
+	for hp in [85, 70, 55]:
+		net.vitals_changed.emit(hp, 100, 10, 10)
+		bot.elapsed += 2.1
+		b.on_play(0.1)
+	check(bot.sent.is_empty(), "takes the grabs without a swing: %s" % [bot.sent])
+	# Down: the sack lies where it fell; it comes to in Spawn Meadow.
+	net.system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
+	net.sack_changed.emit(Sacks.to_wire({"pos": Vector3(55, 0, 0), "items": {"ash_wood": 4, "stone": 3}}))
+	net.inventory_changed.emit({"ash_wood": 4, "stone": 3})
+	bot.my_pos = Vector3(2, 0, 0)
+	check_eq(int(b.sack.dropped), 1, "the fall is counted")
+	# Still the wave: no walk back yet, and now it fights like the rest.
+	bot.elapsed = 12.0
+	net.gloam_changed.emit(_wire([[6, 3.2, 0.0]]))
+	b.on_play(0.1)
+	b.on_play(0.1)
+	check(bot.sent.filter(func(x): return x[0] == "c2s_place").is_empty(), "no walk back in the wave")
+	check(bot.sent.filter(func(x): return x[0] == "c2s_attack").size() > 0 or b._let_grab, "fights after its fall")
+	b._swinging = false
+	# The lull: it heads for the sack, even with a walker in view.
+	net.world_time.emit(_round_at(3, false))
+	bot.elapsed = 40.0
+	b.on_play(0.5)
+	check(bot.move.x > 0.9, "walks back toward the sack: %s" % bot.move)
+	check(float(b.sack.lull_secs) > 0.0, "lull time with the sack out counts")
+	bot.my_pos = Vector3(54.5, 0, 0)
+	bot.elapsed = 50.0
+	b.on_play(0.1)
+	b.on_play(0.1)
+	var opens := bot.sent.filter(func(x): return x[0] == "c2s_place")
+	check_eq(opens.size(), 1, "opens it once and waits")
+	if opens.size() == 1:
+		check_eq(opens[0][1], ["search"], "a search, like a ruin crate")
+	check_eq(float(b.sack.walk_secs), 10.0, "the walk back is timed")
+	net.sack_changed.emit(PackedFloat32Array())
+	net.place_result.emit("search", true, "", "You take back 4 ash wood and 3 stone.")
+	net.inventory_changed.emit({"ash_wood": 8, "stone": 6})
+	bot.elapsed = 51.0
+	b.on_play(0.1)
+	check_eq(int(b.sack.grew), 1, "the pack grew")
+	bot.elapsed = 52.0
+	b.on_play(0.1)
+	check_eq(bot.sent.filter(func(x): return x[0] == "c2s_place").size(), 1, "fetched: no more opens")
+	b.on_finish()
+	var sk: Dictionary = b.stats.sack
+	check_eq(int(sk.fetched), 1, "took it back")
+	check_eq(float(sk.fetched_at), 50.0)
+	check(bot.failures.is_empty(), "a clean walk back: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_sack_failures() -> void:
+	# Knocked down with things that can drop, and no s2c_sack: a failure.
+	var made := _behaviour({"night-walkers": true})
+	made[0].on_login(false, {"inventory": {"ash_wood": 8}})
+	made[2].system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
+	made[1].elapsed = 7.0
+	made[0].on_play(0.1)
+	check(made[1].failures.size() == 1 and str(made[1].failures[0]).contains("no s2c_sack"), "no sack heard: %s" % [made[1].failures])
+	# Nothing that can drop (a club only): no sack is right, and a bot that never fell reports none.
+	var made2 := _behaviour({"night-walkers": true, "armed": "wooden_club"})
+	made2[0].on_login(false, {"inventory": {"wooden_club": 1}})
+	made2[2].system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
+	made2[2].sack_changed.emit(PackedFloat32Array())
+	made2[1].elapsed = 7.0
+	made2[0].on_play(0.1)
+	made2[0].on_finish()
+	check(not made2[0].stats.has("sack"), "no sack story for a bot that dropped none")
+	check(made2[1].failures.filter(func(f): return str(f).contains("sack")).is_empty(), "a club never drops: %s" % [made2[1].failures])
+	# At the sack: nudged off is a retry, any other refusal fails.
+	var made3 := _behaviour({"night-walkers": true})
+	var bot3: FakeBot = made3[1]
+	made3[0].on_login(false, {"inventory": {"ash_wood": 8}})
+	made3[2].system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
+	made3[2].sack_changed.emit(Sacks.to_wire({"pos": Vector3(55, 0, 0), "items": {"ash_wood": 4}}))
+	made3[2].world_time.emit(_round_at(3, false))
+	bot3.my_pos = Vector3(55, 0, 0.5)
+	made3[0].on_play(0.1)
+	check_eq(int(made3[0].sack.opened), 0, "lets the come-to settle first")
+	bot3.elapsed = 3.0
+	made3[0].on_play(0.1)
+	check_eq(int(made3[0].sack.opened), 1, "then opens it")
+	made3[2].place_result.emit("search", false, "moved", "You moved.")
+	check(bot3.failures.is_empty(), "nudged off: try again")
+	bot3.elapsed = 3.5
+	made3[0].on_play(0.1)
+	check_eq(int(made3[0].sack.opened), 1, "not too soon: the server drops a second ask")
+	bot3.elapsed = 5.0
+	made3[0].on_play(0.1)
+	check_eq(int(made3[0].sack.opened), 2, "opens again")
+	made3[2].place_result.emit("search", false, "busy", "No.")
+	check(bot3.failures.size() == 1 and str(bot3.failures[0]).contains("refused"), "a refusal fails: %s" % [bot3.failures])
+	# A take-back that doesn't grow the pack fails.
+	var made4 := _behaviour({"night-walkers": true})
+	var bot4: FakeBot = made4[1]
+	made4[0].on_login(false, {"inventory": {"ash_wood": 8}})
+	made4[2].system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
+	made4[2].sack_changed.emit(Sacks.to_wire({"pos": Vector3(55, 0, 0), "items": {"ash_wood": 4}}))
+	made4[2].inventory_changed.emit({"ash_wood": 4})
+	made4[2].world_time.emit(_round_at(3, false))
+	bot4.my_pos = Vector3(55, 0, 0.5)
+	bot4.elapsed = 3.0
+	made4[0].on_play(0.1)
+	made4[2].place_result.emit("search", true, "", "You take back 4 ash wood.")
+	bot4.elapsed = 4.0
+	made4[0].on_play(0.1)
+	check(bot4.failures.size() == 1 and str(bot4.failures[0]).contains("didn't grow"), "the pack must grow: %s" % [bot4.failures])
+	_free_fakes()
+
+
+func test_seeded_carry() -> void:
+	var Seed := load("res://tests/bot_test/seed_armed.gd")
+	check_eq(Seed.carry_from(""), {}, "nothing to carry")
+	check_eq(Seed.carry_from("ash_wood:8,stone:6"), {"ash_wood": 8, "stone": 6})
+	for bad in ["ash_wood", "ash_wood:0", "ash_wood:x", "wooden_club:1", "nope:2"]:
+		check(Seed.carry_from(bad).has("?"), "%s is refused" % bad)
+	var inv: Dictionary = Sacks.merge(Seed.pack_for(Weapons.FISTS, ""), Seed.carry_from("ash_wood:8,stone:6"))
+	check_eq(inv, {"ash_wood": 8, "stone": 6}, "bare-handed with wood and stone")
+	check_eq(HandBar.weapon_for(HandBar.from_save("", inv), inv), Weapons.FISTS, "nothing in hand")
+	check(not Sacks.pick(inv).is_empty(), "a fall drops some of it")
 
 
 func test_seeded_spare() -> void:

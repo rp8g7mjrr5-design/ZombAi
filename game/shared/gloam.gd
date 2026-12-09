@@ -184,6 +184,10 @@ const STAGGER_SECONDS := 0.7 ## a heavy blow staggers it (and breaks a grab in i
 ## (_place). A brute doesn't rock back (steady), so it isn't shoved either.
 const STAGGER_SHOVE := 0.8
 const SHOVE_SECONDS := 0.25
+## Knocked into (2026-12-09): a walker driven back by the shove into another of the dead on its
+## feet knocks it off balance: that one stumbles (stumble, as on a body underfoot). Swing into
+## the front of a pack and the ones behind it falter. Each shove knocks each walker once.
+const PAIR_GAP := 1.1 ## "/gloam pair": the second rises this far straight behind the first
 ## A grab parried (Guard.parries) staggers it this long: longer than a grab's own GRAB_RECOVER,
 ## so the parry buys you a free swing (a fist haymaker lands in about 0.6 s).
 const PARRY_STAGGER := 1.6
@@ -587,6 +591,7 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 			packs_busy[int(w.get("pack", -1))] = true # the rest of the pack waits its turn
 		_move(w, fires, dt, night, now)
 	state.walkers = keep
+	_knock_into(state, now)
 	_crowd(state, now, dt)
 	return out
 
@@ -870,6 +875,28 @@ static func _place(w: Dictionary, at: Vector2) -> void:
 	out.x = clampf(out.x, -lim, lim)
 	out.z = clampf(out.z, -lim, lim)
 	w.pos = out
+
+
+## Every walker being shoved (STAGGER_SHOVE) that has come up against another walker on its feet
+## knocks that one into a stumble, once per shove. Returns the ids knocked.
+static func _knock_into(state: Dictionary, now: float) -> Array:
+	var knocked: Array = []
+	for w in state.walkers:
+		if str(w.state) != "stagger" or now >= float(w.get("shove_until", -INF)):
+			continue
+		var done: Array = w.get("knocked", [])
+		for o in state.walkers:
+			if o == w or done.has(int(o.id)):
+				continue
+			var reach := radius(str(w.kind)) + radius(str(o.kind)) + 0.05
+			if _flat(w.pos).distance_to(_flat(o.pos)) > reach:
+				continue
+			done.append(int(o.id))
+			if stumble(state, o, now, false):
+				knocked.append(int(o.id))
+				state.knocks = int(state.get("knocks", 0)) + 1
+		w.knocked = done
+	return knocked
 
 
 ## --- Clumsy dead ---

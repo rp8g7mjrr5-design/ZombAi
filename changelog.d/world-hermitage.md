@@ -1,0 +1,1 @@
+- **Hermitages in the high country.** Up in the pine hills and on the moor, well away from the roads, you can find where a hermit lived apart: a small stone cell, the wayside cross they knelt at, the graves of those before them and a little garden. The climb has something at the top. They show on the map.
