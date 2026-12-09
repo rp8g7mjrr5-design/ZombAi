@@ -87,7 +87,7 @@ func test_nodes_and_flora_use_emberlight() -> void:
 		mats[NodeProps.layer_material(l).get_instance_id()] = true
 	for l in Flora.LAYERS:
 		mats[Flora.layer_material(l).get_instance_id()] = true
-	check(mats.size() <= 8, "eight node layers and seven flora layers on at most eight materials (%d)" % mats.size())
+	check(mats.size() <= 9, "the node and flora layers on at most nine materials (the reeds sway on their own two) (%d)" % mats.size())
 	check(Emberlight.count() <= 24, "within the art bible's 24-material budget (%d)" % Emberlight.count())
 
 
