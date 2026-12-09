@@ -12,7 +12,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   - its streets keep the grass off (RuinLayout.is_bare at the market place).
 ## The same for every wrecked cart, watchtower, fold, barber-surgeon, mill, fisher's hut,
 ## meadow camp, toll house, mine, abbey, fort and castle (at least 3 spots).
-## Stats: towns, spots, houses, small_landmarks.
+## And every small find on a version 4 island (two spots each).
+## Stats: towns, spots, houses, small_landmarks, finds.
 
 const SETTLE := 5.0 ## seconds after the login answer: s2c_world has come by then
 const MIN_SPOTS := 18
@@ -82,3 +83,21 @@ func on_play(_delta: float) -> void:
 			if absf(l.pos.y - Terrain.height(l.pos.x, l.pos.z)) > 0.01 or int(Ruins.at(l.pos).get("id", -1)) != int(r.id):
 				fail("%s %d: a %s is off its pad or the ground at %s" % [r.kind, r.id, l.kind, l.pos])
 	stat("small_landmarks", small)
+	# Generator v4's small finds (IslandGen.FINDS): two spots each, in the server's list, on
+	# their pads, and none on the map.
+	var finds := 0
+	for r in Ruins.all():
+		if not Ruins.is_find(str(r.kind)):
+			continue
+		finds += 1
+		var two := RuinLayout.loot_spots(r)
+		if two.size() != 2:
+			fail("%s %d has %d loot spots, not 2" % [r.kind, r.id, two.size()])
+		if all.filter(func(l): return l.get("ruin_id", -1) == r.id).size() != two.size():
+			fail("the server's loot list doesn't hold %s %d's spots" % [r.kind, r.id])
+		for l in two:
+			if absf(l.pos.y - Terrain.height(l.pos.x, l.pos.z)) > 0.01 or int(Ruins.at(l.pos).get("id", -1)) != int(r.id):
+				fail("%s %d: a %s is off its pad or the ground at %s" % [r.kind, r.id, l.kind, l.pos])
+	if WorldGen.gen_version() >= WorldGen.ISLAND_FINDS and finds == 0:
+		fail("a version 4 island without small finds")
+	stat("finds", finds)

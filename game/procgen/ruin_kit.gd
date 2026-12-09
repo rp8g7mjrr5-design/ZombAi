@@ -106,6 +106,9 @@ static func parts(r: Dictionary) -> Array:
 			"curtain": _curtain(out, r, piece)
 			"cloister": _cloister(out, r, piece)
 			"graves": _graves(out, r, piece)
+			"bedroll": _bedroll(out, r, piece)
+			"spade": _spade(out, r, piece)
+			"cairn": _cairn(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1512,13 +1515,13 @@ static func _graves(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var opened := 0
 	for i in rows:
 		for j in cols:
-			if rng.randf() < 0.12:
+			if rng.randf() < 0.12 and not piece.get("full", false):
 				continue # an empty plot
 			var x := (float(j) - float(cols - 1) * 0.5) * 1.7 + rng.randf_range(-0.15, 0.15)
 			var z := (float(i) - float(rows - 1) * 0.5) * 2.7 + rng.randf_range(-0.15, 0.15)
 			var stone := STONE.lerp(MOSS, rng.randf_range(0.05, 0.3)).darkened(rng.randf_range(0.0, 0.12))
 			var roll := rng.randf()
-			if roll < 0.25 or (opened == 0 and i == rows - 1 and j == cols - 1):
+			if roll < 0.25 or piece.get("open", false) or (opened == 0 and i == rows - 1 and j == cols - 1):
 				opened += 1
 				put.call("grave_hole", "RuinStone", Vector3(x, 0.02, z + 0.3), Vector3(0.75, 0.06, 1.6), earth.darkened(0.45))
 				put.call("grave_earth", "RuinThatch", Vector3(x + 0.85, 0.15, z + 0.3), Vector3(0.6, 0.4, 1.4), earth, Basis(Vector3.BACK, 0.2))
@@ -1529,6 +1532,46 @@ static func _graves(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			else:
 				put.call("headstone", "RuinStone", Vector3(x, 0.38, z - 0.7), Vector3(0.5, 0.85, 0.14), stone, Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15)))
 				put.call("grave_mound", "RuinThatch", Vector3(x, 0.06, z + 0.2), Vector3(0.8, 0.2, 1.6), earth.lerp(MOSS, 0.4))
+
+
+## A bedroll: a blanket rolled out flat and the roll of it at the head end.
+static func _bedroll(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var wool := Palette.BEDROLL.lerp(Palette.ROCK, 0.25).darkened(rng.randf_range(0.05, 0.15))
+	_put(out, r, o, rot, "bedroll", "RuinThatch", Vector3(0.0, 0.04, 0.0), Vector3(1.8, 0.08, 0.75), wool, Basis(Vector3.UP, rng.randf_range(-0.1, 0.1)))
+	_put(out, r, o, rot, "bedroll_roll", "RuinRound", Vector3(0.95, 0.14, 0.0), Vector3(0.28, 0.75, 0.28), wool.darkened(0.08), Basis(Vector3.RIGHT, PI * 0.5))
+
+
+## A spade stuck in the earth, leaning.
+static func _spade(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var lean := Basis(Vector3.BACK, rng.randf_range(-0.35, 0.35)) * Basis(Vector3.RIGHT, rng.randf_range(-0.2, 0.2))
+	_put(out, r, piece.pos, piece.rot, "spade_haft", "RuinWood", Vector3(0.0, 0.7, 0.0), Vector3(0.06, 1.2, 0.06), OLD_TIMBER, lean)
+	_put(out, r, piece.pos, piece.rot, "spade_blade", "RuinWood", Vector3(0.0, 0.08, 0.0), Vector3(0.24, 0.3, 0.03), IRON, lean)
+
+
+## A cairn: field stones heaped in courses, each smaller than the one under it, moss on the
+## lower stones, a long stone stood on top.
+static func _cairn(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var h: float = piece.height
+	var y := 0.0
+	var radius := 0.85
+	while y < h - 0.3:
+		var n := maxi(1, int(round(radius * 5.0)))
+		var sz := clampf(radius * 0.7, 0.28, 0.6)
+		for k in n:
+			var a := TAU * (float(k) + rng.randf_range(-0.2, 0.2)) / float(n)
+			var d := radius * 0.55 if n > 1 else 0.0
+			_put(out, r, o, rot, "cairn_stone", "RuinStone", Vector3(cos(a) * d, y + sz * 0.35, sin(a) * d), Vector3(sz, sz * 0.7, sz * 0.85),
+				STONE.lerp(MOSS, clampf(0.3 - y * 0.2, 0.0, 0.3)).darkened(rng.randf_range(0.0, 0.14)), Basis(Vector3.UP, rng.randf() * TAU))
+		y += sz * 0.6
+		radius *= 0.72
+	_put(out, r, o, rot, "cairn_top", "RuinStone", Vector3(0.0, y + 0.3, 0.0), Vector3(0.22, 0.6, 0.18), STONE.darkened(0.05), Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
 
 
 ## Rails out of the mine: two iron rails on sleepers, along z.

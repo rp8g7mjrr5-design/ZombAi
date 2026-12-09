@@ -34,7 +34,13 @@ const ISLAND := 2 ## the island (IslandGen), owner 2026-11-26
 ## flat ... We need to have different types of biomes"): pine hills, marsh, flatter meadows,
 ## taller highlands. A live island moves onto it at its next wipe (WorldWipe.roll).
 const ISLAND_HILLS := 3
-const LATEST := ISLAND_HILLS
+## Version 3's land with small finds between the places (IslandGen.FINDS, owner thread
+## 2026-12-08: "keep going", after every location got its set piece): a traveller's last camp,
+## a lone grave, a cairn with something tucked behind it. Live from the 7 January wipe; until
+## that wipe rolls an island on it, v4 is still open for the other v4 items (deer on the hills,
+## dune relief), and freezes the moment it goes live.
+const ISLAND_FINDS := 4
+const LATEST := ISLAND_FINDS
 
 const ASHGROVE_SIZE := 512.0
 const KINGDOM_SIZE_MIN := 800.0
