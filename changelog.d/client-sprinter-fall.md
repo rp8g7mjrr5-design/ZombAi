@@ -1,0 +1,1 @@
+- **Sprinters go down like the fragile things they are.** A heavy blow jolts a sprinter back in a snap, and one you put down drops fast and hits the dirt, instead of sagging over as slowly as a walker.

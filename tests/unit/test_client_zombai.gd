@@ -328,3 +328,15 @@ func test_a_held_walker_keeps_its_pose_on_screen() -> void:
 	check(figs.poses[5] != before, "after it, the reel plays")
 	figs.clear()
 	figs.free()
+
+
+func test_a_sprinter_reels_and_goes_over_quicker() -> void:
+	var t := ZombaiBody.FALL / SprinterBody.QUICK + 0.01
+	var spr := ZombaiFigures.pose_for("down", 0.0, 0.0, 1.0, 0.0, INF, INF, t, 1.0, "sprinter")
+	var wal := ZombaiFigures.pose_for("down", 0.0, 0.0, 1.0, 0.0, INF, INF, t, 1.0)
+	check_eq(spr, ZombaiBody.fall(ZombaiBody.FALL + 1.0), "the sprinter already lies still")
+	check(wal != spr, "the walker is still going over")
+	check_eq(ZombaiFigures.clip_pace("walker"), 1.0, "a walker keeps its pace")
+	var s_half := ZombaiFigures.pose_for("stagger", 0.0, 0.0, 1.0, 0.0, 0.2, INF, 0.0, 1.0, "sprinter")
+	var w_same := ZombaiFigures.pose_for("stagger", 0.0, 0.0, 1.0, 0.0, 0.2 * SprinterBody.QUICK, INF, 0.0, 1.0)
+	check_eq(s_half, w_same, "its stagger is the walker's, played quicker")
