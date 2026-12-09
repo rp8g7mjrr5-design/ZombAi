@@ -19,17 +19,17 @@ const BY_BIOME := {
 	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.5], ["skeps", 1.0], ["broken_fence", 2.0], ["wayside_cross", 0.7], ["dead_tree", 0.6]],
 	"moor": [["standing_stone", 3.0], ["barrow", 2.0], ["stone_circle", 0.7], ["boulders", 1.5], ["wayside_cross", 0.5], ["dead_tree", 2.0], ["peat_cuttings", 1.0]],
 	"forest": [["fallen_log", 3.0], ["stumps", 2.0], ["dead_tree", 1.0], ["lean_to", 1.2], ["feeding_ground", 1.0]],
-	"pine_hills": [["fallen_log", 2.0], ["stumps", 1.5], ["boulders", 1.0], ["standing_stone", 1.0], ["dead_tree", 1.0], ["lean_to", 0.8]],
-	"stone_hills": [["boulders", 2.5], ["standing_stone", 1.5], ["dead_tree", 1.0]],
+	"pine_hills": [["fallen_log", 2.0], ["stumps", 1.5], ["boulders", 1.0], ["standing_stone", 1.0], ["dead_tree", 1.0], ["lean_to", 0.8], ["rock_shelter", 0.6]],
+	"stone_hills": [["boulders", 2.5], ["standing_stone", 1.5], ["dead_tree", 1.0], ["rock_shelter", 2.0], ["scree", 1.5]],
 	"marsh": [["dead_tree", 2.0], ["fallen_log", 1.0], ["peat_cuttings", 2.5], ["sunk_cart", 1.0]],
 }
 const KINDS := ["haycocks", "scarecrow", "plough", "skeps", "standing_stone", "barrow", "stone_circle", "dead_tree", "fallen_log",
-	"broken_fence", "stumps", "boulders", "wayside_cross", "peat_cuttings", "sunk_cart", "lean_to", "feeding_ground"]
+	"broken_fence", "stumps", "boulders", "wayside_cross", "peat_cuttings", "sunk_cart", "lean_to", "feeding_ground", "rock_shelter", "scree"]
 ## How far each kind reaches from its spot (metres), for the clearances.
 const REACH := {"haycocks": 4.0, "scarecrow": 1.0, "plough": 2.0, "skeps": 1.5, "standing_stone": 1.5,
 	"barrow": 6.0, "stone_circle": 9.0, "dead_tree": 2.5, "fallen_log": 4.0,
 	"broken_fence": 3.8, "stumps": 4.0, "boulders": 4.0, "wayside_cross": 1.0,
-	"peat_cuttings": 4.5, "sunk_cart": 3.0, "lean_to": 3.0, "feeding_ground": 3.5}
+	"peat_cuttings": 4.5, "sunk_cart": 3.0, "lean_to": 3.0, "feeding_ground": 3.5, "rock_shelter": 3.5, "scree": 4.5}
 
 static var _cache: Array = []
 static var _cache_key := ""
@@ -77,9 +77,21 @@ static func _make_spots() -> Array:
 			if table.is_empty():
 				continue
 			var kind := _pick(table, roll)
+			if kind == "scree":
+				yaw = _downhill_yaw(p, yaw) # the fan spills down the slope (+z downhill)
 			if _ok(p, float(REACH[kind]), sites, sp, walls):
 				out.append({"kind": kind, "pos": p, "yaw": yaw, "seed": seed})
 	return out
+
+
+## The yaw that points a piece's +z down the slope at p; `fallback` where the ground is flat.
+static func _downhill_yaw(p: Vector2, fallback: float) -> float:
+	var gx := WorldGen.height(p.x + 2.0, p.y) - WorldGen.height(p.x - 2.0, p.y)
+	var gz := WorldGen.height(p.x, p.y + 2.0) - WorldGen.height(p.x, p.y - 2.0)
+	var down := -Vector2(gx, gz)
+	if down.length() < 0.05:
+		return fallback
+	return atan2(down.x, down.y) # +z of Basis(UP, yaw) is (sin yaw, cos yaw)
 
 
 static func _pick(table: Array, roll: float) -> String:
@@ -369,6 +381,41 @@ static func dress(out: Array, s: Dictionary) -> void:
 				var a := TAU * float(k) / 6.0
 				put.call("lean_ring", "RuinStone", Vector3(cos(a) * 0.45, 0.08, 1.4 + sin(a) * 0.45), Vector3(0.22, 0.16, 0.2), stone, Basis(Vector3.UP, a))
 			put.call("lean_ash", "RuinStone", Vector3(0.0, 0.02, 1.4), Vector3(0.6, 0.03, 0.6), RuinKit.STONE_SOOT)
+		"rock_shelter":
+			# A slab fallen across two boulders makes a low roof; someone wintered under it: the
+			# ground beneath scuffed bare, the back blackened by their fire, a ring of stones, a
+			# few bones of what they ate, a pile of kindling never burned.
+			var rock := Palette.ROCK.lerp(RuinKit.MOSS, rng.randf_range(0.05, 0.2)).darkened(rng.randf_range(0.02, 0.12))
+			for x in [-1.25, 1.25]:
+				put.call("shelter_rock", "RuinStone", Vector3(x, 0.55, 0.0), Vector3(rng.randf_range(1.0, 1.3), 1.2, rng.randf_range(1.6, 2.0)), rock.darkened(rng.randf_range(0.0, 0.06)),
+					Basis(Vector3.UP, rng.randf_range(-0.25, 0.25)))
+			put.call("shelter_slab", "RuinStone", Vector3(0.0, 1.3, -0.1), Vector3(3.4, 0.4, 2.2), rock.lightened(0.03), Basis(Vector3.BACK, rng.randf_range(-0.08, 0.08)) * Basis(Vector3.RIGHT, rng.randf_range(0.05, 0.14)))
+			put.call("shelter_soot", "RuinStone", Vector3(0.0, 1.08, -0.1), Vector3(1.6, 0.04, 1.4), RuinKit.STONE_SOOT)
+			put.call("shelter_floor", "RuinThatch", Vector3(0.0, 0.015, 0.1), Vector3(1.6, 0.02, 2.0), Palette.BARE_EARTH.lerp(Palette.ROCK, 0.5).darkened(0.3))
+			for k in 5: # the fire ring under the lip, long cold
+				var a := TAU * float(k) / 5.0
+				put.call("shelter_ring", "RuinStone", Vector3(cos(a) * 0.35, 0.07, 0.6 + sin(a) * 0.35), Vector3(0.18, 0.14, 0.16), stone, Basis(Vector3.UP, a))
+			put.call("shelter_ash", "RuinStone", Vector3(0.0, 0.02, 0.6), Vector3(0.45, 0.03, 0.45), RuinKit.STONE_SOOT)
+			var bone := Palette.LINEN.lerp(Palette.ROCK, 0.5).darkened(0.2)
+			for k in 3:
+				put.call("shelter_bone", "RuinRound", Vector3(rng.randf_range(-0.6, 0.6), 0.03, rng.randf_range(-0.6, -0.1)), Vector3(0.04, 0.3, 0.04), bone,
+					Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, PI * 0.5))
+			for k in 4: # kindling stacked against one rock
+				put.call("shelter_kindling", "RuinWood", Vector3(-0.55, 0.3, -0.5 + float(k) * 0.08), Vector3(0.05, 0.6, 0.05), bark, Basis(Vector3.BACK, 0.35 + float(k) * 0.05))
+		"scree":
+			# A spill of broken stone down the hill: a fan of rubble widening downslope, a few
+			# big blocks that rolled furthest, lichen on the old ones.
+			var rock := Palette.ROCK.darkened(rng.randf_range(0.0, 0.1))
+			for k in rng.randi_range(14, 20):
+				var t := rng.randf()
+				var at := Vector3(rng.randf_range(-0.6, 0.6) * (0.6 + t * 2.4), 0.0, -2.5 + t * 5.0)
+				var sz := rng.randf_range(0.2, 0.45) * (1.0 + t * 0.8)
+				put.call("scree_stone", "RuinStone", at + Vector3(0.0, sz * 0.3, 0.0), Vector3(sz, sz * 0.6, sz * 0.85),
+					rock.lerp(RuinKit.MOSS, rng.randf_range(0.0, 0.25)).darkened(rng.randf_range(0.0, 0.08)), Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3)))
+			for k in 2:
+				var s2 := rng.randf_range(0.5, 0.7)
+				put.call("scree_block", "RuinStone", Vector3(rng.randf_range(-1.5, 1.5), s2 * 0.2, rng.randf_range(2.6, 3.6)), Vector3(s2, s2 * 0.6, s2 * 0.85),
+					rock.lerp(RuinKit.MOSS, 0.15), Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, rng.randf_range(-0.35, 0.35)) * Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3)))
 		"feeding_ground":
 			# Where the dead fed: a deer pulled down and stripped, its ribs up out of the grass,
 			# the long bones dragged about, the grass trampled flat and dark. A warning, not loot.
