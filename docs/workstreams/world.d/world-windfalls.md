@@ -1,0 +1,2 @@
+- [x] Windfall apples under the old orchards' live trees (v4): a hand-gathered food node and the apples item.
+- [ ] Follow-up: the orchard's sack rolls apples; a few apples in the live crowns.

@@ -96,6 +96,8 @@ const SOLID_COLUMNS := {
 	"beach_stones": [[0.95, 0.0, 0.45]],
 	"kelp": [[1.25, 0.0, 0.42]],
 	"wreck_crate": [[1.05, 0.0, 1.0]],
+	# The old orchards' windfalls (v4): apples in the grass.
+	"windfall": [[0.9, 0.0, 0.25]],
 }
 
 ## A collapsed basis hides a MultiMesh instance without resizing the MultiMesh.
@@ -197,6 +199,8 @@ static func parts(node: Dictionary, depleted: bool = false) -> Array:
 				var b := turn * local_basis * Basis.from_scale(size * s)
 				out.append({"layer": layer, "xform": Transform3D(b, origin + turn * (local_pos * s)), "color": color})
 			_beach_pickings(put, put_any, put_detail, rng, str(node.kind), depleted)
+		"windfall":
+			_windfalls(put, put_detail, rng, depleted)
 	match "" if look_tier >= 2 else node.kind:
 		"ash", "pine":
 			var bark: Color = Palette.TRUNK if node.kind == "ash" else Palette.TRUNK.darkened(0.2)
@@ -286,6 +290,30 @@ static func _beach_pickings(put: Callable, put_b: Callable, put_detail: Callable
 				put_detail.call(Basis(Vector3.UP, tilt), Vector3(0.5, 0.4, 0.38), Vector3(0.04, 0.6, 0.04), Palette.IRON_RUST)
 				# A tail of rope out of the broken lid.
 				put_detail.call(Basis(Vector3.UP, 0.6) * Basis(Vector3.FORWARD, 0.5), Vector3(-0.25, 0.82, -0.1), Vector3(0.5, 0.05, 0.05), Palette.ROPE)
+
+
+## The windfalls under an old orchard tree: a scatter of small apples in the grass, russet and
+## yellowing green, one or two bruised dark, with a few fallen leaves. Picked over: a couple of
+## brown cores left to rot.
+static func _windfalls(put: Callable, put_detail: Callable, rng: RandomNumberGenerator, depleted: bool) -> void:
+	if depleted:
+		for i in 2:
+			var a := rng.randf() * TAU
+			var r := rng.randf_range(0.1, 0.5)
+			put.call("NodeStones", Vector3(cos(a) * r, 0.03, sin(a) * r), Vector3(0.07, 0.06, 0.06), Palette.APPLE.darkened(0.5), a)
+		return
+	for i in 10:
+		var a := TAU * i / 10.0 + rng.randf_range(-0.4, 0.4)
+		var r := rng.randf_range(0.05, 0.7)
+		var w := rng.randf_range(0.12, 0.16) # a touch big, so they read above the grass
+		var col: Color = Palette.APPLE if i % 3 != 1 else Palette.APPLE_GREEN
+		if i == 5:
+			col = Palette.APPLE.darkened(0.4) # bruised and going soft
+		put.call("NodeStones", Vector3(cos(a) * r, w * 0.42, sin(a) * r), Vector3(w, w * 0.88, w), col.lightened(rng.randf() * 0.06), rng.randf() * TAU)
+	for i in 4:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(0.2, 0.8)
+		put_detail.call(Basis(Vector3.UP, a), Vector3(cos(a) * r, 0.012, sin(a) * r), Vector3(0.09, 0.012, 0.05), Palette.SCRUB_LEAF.darkened(0.15 + rng.randf() * 0.1))
 
 
 ## A node's tier: 1 unless its data says more. Only ash and stone have a tier-2 look so far

@@ -25,7 +25,7 @@ const CLASSES := ["light", "medium", "heavy"]
 ## things you carry. An item not listed weighs DEFAULT_KG.
 const KG := {
 	"ash_wood": 0.6, "pine_wood": 0.6, "stone": 0.8, "plant_fibre": 0.05, "hide": 1.0,
-	"raw_meat": 0.4, "cooked_meat": 0.3, "berries": 0.02,
+	"raw_meat": 0.4, "cooked_meat": 0.3, "berries": 0.02, "apples": 0.03,
 	"wooden_axe": 1.5, "wooden_pickaxe": 1.8, "stone_axe": 2.2, "stone_pickaxe": 2.6,
 	"wooden_club": 1.8, "wooden_spear": 1.5, "stone_maul": 5.0, "stone_spear": 2.0,
 	"bandage": 0.05, "cloth": 0.1, "cloth_bandage": 0.08, "torch": 0.5, "campfire": 4.0,
