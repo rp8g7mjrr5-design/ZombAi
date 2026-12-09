@@ -3059,15 +3059,24 @@ func gloam_command(id: int, arg: String) -> String:
 	var word := arg.strip_edges().to_lower()
 	var kind := word if word in ["sprinter", "brute", "hound"] else "walker"
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
-	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test.
-	var far := word == "far"
-	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind,
-		Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if far:
+	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
+	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
+	# well within its sight but out of its view (Gloam.FRONT_HALF); by night, when the dead
+	# sense all round, it is "/gloam far".
+	var yaw := float(s.get("yaw", 0.0))
+	var back := word == "behind" and not WorldClock.is_night(world_seconds())
+	var far := word == "far" or (word == "behind" and not back)
+	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
+	var w := Gloam.summon(gloam, id, pos, yaw, now_seconds(), kind, dist)
+	if far or back:
 		w.bound = -1
+	if back:
+		w.yaw = yaw
+		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
+		w.until = now_seconds() + Gloam.BEHIND_LINGER
 	s.gloam_summoned = int(w.id)
-	return "A %s rises %d m in front of you (walker %d)." % [kind if kind != "walker" else "Zombai",
-		roundi(Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE), int(w.id)]
+	return "A %s rises %d m in front of you%s (walker %d)." % [kind if kind != "walker" else "Zombai",
+		roundi(dist), ", its back to you" if back else "", int(w.id)]
 
 
 ## The hidden dev commands /hurt N (1 to 1000 damage, default 10) and /vitals. Returns the
