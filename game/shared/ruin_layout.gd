@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "old_battlefield"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -97,6 +97,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return lone_grave(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"cairn_cache":
 			return cairn_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"deserters_camp":
+			return deserters_camp(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"quarry":
 			return quarry(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_battlefield":
@@ -1283,6 +1285,43 @@ static func orchard(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dicti
 	if under.distance_to(ladder_tree) < 3.0:
 		under = _house_side(Vector2(-gap * 1.5, gap * 0.5), rot)
 	loot.append({"kind": "sack", "pos": under + Vector2.from_angle(rng.randf() * TAU) * 1.4, "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A deserters' camp (grade 2, v4), hidden in the woods away from the roads: a ring of
+## sharpened stakes with a gap for a gate and a few stakes down, a lookout platform inside the
+## gate, three tents round a cold fire, a rack of spears, and the plunder piled by the biggest
+## tent. Loot: the plunder (a chest, a crate and a sack), the lookout at the foot of his ladder,
+## and one of them by the fire.
+static func deserters_camp(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var gate := rng.randf() * TAU # pad direction of the gap in the stakes
+	var ring := rng.randf_range(10.5, 11.5)
+	var pieces: Array = [{"piece": "palisade", "pos": Vector2.ZERO, "rot": 0.0, "radius": ring, "gate": gate, "seed": rng.randi()}]
+	pieces.append({"piece": "firering", "pos": Vector2.ZERO, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	# The lookout just inside the gate, its ladder toward the fire.
+	var look := Vector2.from_angle(gate + rng.randf_range(0.35, 0.55)) * (ring - 2.6)
+	var look_rot := _facing(look, Vector2.ZERO) + PI
+	pieces.append({"piece": "blind", "pos": look, "rot": look_rot, "height": rng.randf_range(2.6, 3.0), "seed": rng.randi()})
+	var tents: Array = []
+	for k in 3:
+		var a := gate + PI + (float(k) - 1.0) * rng.randf_range(0.85, 1.05)
+		var tp := Vector2.from_angle(a) * rng.randf_range(5.2, 6.2)
+		tents.append(tp)
+		pieces.append({"piece": "tent", "pos": tp, "rot": _facing(tp, Vector2.ZERO) + PI * 0.5, "fallen": k == 2 and rng.randf() < 0.4,
+			"cloth": rng.randi() % 8, "seed": rng.randi()})
+	var rack := Vector2.from_angle(gate - rng.randf_range(0.5, 0.8)) * rng.randf_range(4.0, 5.0)
+	pieces.append({"piece": "spear_rack", "pos": rack, "rot": _facing(rack, Vector2.ZERO), "seed": rng.randi()})
+	# The plunder by the middle tent, on the far side from the fire.
+	var hoard: Vector2 = (tents[1] as Vector2) * 1.45
+	var across := (tents[1] as Vector2).normalized().orthogonal()
+	var loot: Array = [
+		{"kind": "chest", "pos": hoard, "rot": _facing(hoard, Vector2.ZERO) + rng.randf_range(-0.2, 0.2)},
+		{"kind": "crate", "pos": hoard + across * 1.3, "rot": rng.randf() * TAU},
+		{"kind": "sack", "pos": hoard - across * 1.2, "rot": rng.randf() * TAU},
+		{"kind": "body", "pos": look + Vector2.from_angle(look_rot - PI * 0.5).rotated(rng.randf_range(-0.4, 0.4)) * 2.3, "rot": rng.randf() * TAU},
+		{"kind": "body", "pos": Vector2.from_angle(gate + rng.randf_range(-0.6, 0.6)) * rng.randf_range(2.0, 2.6), "rot": rng.randf() * TAU},
+	]
 	return {"pieces": pieces, "loot": loot}
 
 

@@ -135,6 +135,11 @@ const QUARRY_LOOK := 14
 const BATTLEFIELD := {"kind": "old_battlefield", "grade": 2, "radius": 26.0, "band": [0.2, 0.75], "ground": ["farmland", "moor"], "count": 1.0}
 const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
 const QUARRY_BACK := 42.0 ## metres out where the hill behind the face is measured
+## Version 4: deserters' camps, where soldiers who threw down the king's colours when the
+## kingdom fell dug in: a ring of sharpened stakes, a lookout, tents round a cold fire, and
+## what they plundered. Grade 2, on the map. Hidden: only where the nearest road is out of
+## sight (the road raster's cap). Placed after the quarries with their own rng.
+const DESERTERS := {"kind": "deserters_camp", "grade": 2, "radius": 16.0, "band": [0.25, 0.85], "ground": ["forest", "pine_hills"], "count": 2.0}
 ## Placed after the roads, on them.
 const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
 ## Version 4: small finds in the open land between the places, so a walk across the island
@@ -186,6 +191,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_beacons(L, seed, size)
 		_place_orchards(L, seed, size)
 		_place_quarries(L, seed, size)
+		_place_deserters(L, seed, size)
 		_place_battlefields(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -966,6 +972,32 @@ static func _place_quarries(L: Dictionary, seed: int, size: float) -> void:
 		_add_site(L, {"id": id, "kind": QUARRY.kind, "grade": int(QUARRY.grade), "pos": best, "radius": r,
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - best_up.angle()})
 		id += 1
+
+
+static func _place_deserters(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 1847 + 71
+	var want := maxi(1, int(round(float(DESERTERS.count) * size * size / REF_AREA)))
+	var r: float = DESERTERS.radius
+	var band: Array = DESERTERS.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 400:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 200.0:
+			continue
+		if WorldGen._sample(L.road_d, p.x, p.y) < WorldGen.ROAD_CAP - 0.5:
+			continue # within sight of a road: they would have been found
+		if not _site_ok(L, p, r, 2, "", DESERTERS.ground, spacing):
+			continue
+		_add_site(L, {"id": id, "kind": DESERTERS.kind, "grade": int(DESERTERS.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+		placed += 1
 
 
 static func _place_battlefields(L: Dictionary, seed: int, size: float) -> void:
