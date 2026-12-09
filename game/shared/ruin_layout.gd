@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -43,6 +43,7 @@ const MINE_YARD := 23.5 ## metres: the old mine's hill, spoil and yard (pad is 2
 const ABBEY_YARD := 34.0 ## metres: the abbey's precinct wall and all inside it (pad is 38)
 const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground before its gate (pad is 45)
 const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
+const INN_YARD := 20.0 ## metres: everything at a coaching inn stands inside this radius (pad is 22)
 const FISHING_YARD := 21.5 ## metres: everything in a fishing village stands inside this radius (pad is 24)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
@@ -108,6 +109,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return fishing_village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"manor_house":
 			return manor(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"coaching_inn":
+			return coaching_inn(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_battlefield":
 			return battlefield(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_orchard":
@@ -1689,4 +1692,53 @@ static func manor(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Diction
 	pieces.append({"piece": "cart", "pos": at.call(cart), "rot": cart_rot, "seed": rng.randi()})
 	loot.append({"kind": "sack", "pos": at.call(cart) + Vector2(0.0, -2.2).rotated(-cart_rot), "rot": rng.randf() * TAU})
 	loot.append({"kind": "body", "pos": at.call(Vector2(rng.randf_range(-1.0, 1.0), half.y + rng.randf_range(1.5, 2.5))), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A coaching inn (grade 2, v4): a hamlet on the king's road, which runs along local x through
+## the middle. On one side (-z) the inn, a two-storey townhouse with its door to the road, and
+## its stable; on the other (+z) the smithy with the smith's bench out front, and a cottage;
+## the well at one end and a cart left on the verge. Loot: the innkeeper's chest and the inn's
+## last guest at its door, a sack in the stable, a crate in the smithy and in the cottage, a
+## sack in the cart and someone who fell on the road.
+static func coaching_inn(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var flip := -1.0 if rng.randf() < 0.5 else 1.0 # which way along the road the inn sits
+	# The inn, back from the road, its door to it.
+	var isize := Vector2(rng.randf_range(11.5, 12.5), rng.randf_range(6.8, 7.4))
+	var inn := Vector2(-4.0 * flip, -6.6 - isize.y * 0.5)
+	var ihx := isize.x * 0.5
+	var ihz := isize.y * 0.5
+	var door_x := rng.randf_range(-0.2, 0.2) * ihx
+	var ts := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "townhouse", "pos": inn, "rot": 0.0, "size": isize, "roof": "whole" if rng.randf() < 0.7 else "half",
+		"door_x": door_x, "table_side": ts, "chimney_end": -ts, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": _hut_at(inn, 0.0, Vector2(-ts * rng.randf_range(1.5, ihx - 1.4), -ihz + 1.05)), "rot": rng.randf_range(-0.15, 0.15)})
+	loot.append({"kind": "body", "pos": _hut_at(inn, 0.0, Vector2(door_x + rng.randf_range(-0.5, 0.5), ihz + rng.randf_range(1.2, 1.6))), "rot": rng.randf() * TAU})
+	# Its stable alongside.
+	var ssize := Vector2(rng.randf_range(8.5, 9.5), rng.randf_range(4.6, 5.0))
+	var stable := Vector2(8.5 * flip, -6.6 - ssize.y * 0.5)
+	pieces.append({"piece": "barn", "pos": stable, "rot": 0.0, "size": ssize, "standing": rng.randi_range(1, 2), "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": stable + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-0.8, 0.6)), "rot": rng.randf() * TAU})
+	# Across the road: the smithy with its bench out front, and a cottage.
+	var msize := Vector2(rng.randf_range(4.2, 4.6), rng.randf_range(3.2, 3.5))
+	var smithy := Vector2(-9.0 * flip, 6.6 + msize.y * 0.5)
+	pieces.append({"piece": "hut", "pos": smithy, "rot": PI, "size": msize, "door_x": rng.randf_range(-0.4, 0.4),
+		"chimney_end": -1.0 if rng.randf() < 0.5 else 1.0, "caved": rng.randf() < 0.3, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": _hut_at(smithy, PI, Vector2(rng.randf_range(-0.9, 0.9), -msize.y * 0.5 + 0.6)), "rot": PI + rng.randf_range(-0.25, 0.25)})
+	pieces.append({"piece": "trestle", "pos": smithy + Vector2(rng.randf_range(-0.6, 0.6) + 3.0 * flip, -msize.y * 0.5 - 0.4), "rot": rng.randf_range(-0.2, 0.2), "seed": rng.randi()})
+	var csize := Vector2(rng.randf_range(5.6, 6.2), rng.randf_range(4.2, 4.5))
+	var cottage := Vector2(3.0 * flip, 6.6 + csize.y * 0.5)
+	pieces.append({"piece": "cottage", "pos": cottage, "rot": PI, "size": csize, "roof": "half" if rng.randf() < 0.5 else "gone",
+		"door_x": rng.randf_range(-0.4, 0.4), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": _hut_at(cottage, PI, Vector2(rng.randf_range(-1.0, 1.0), -csize.y * 0.5 + 1.05)), "rot": PI + rng.randf_range(-0.3, 0.3)})
+	pieces.append({"piece": "well", "pos": Vector2(12.5 * flip, rng.randf_range(6.0, 7.5)), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	# A cart left on the verge, and someone who fell on the road.
+	var cart := Vector2(-15.0 * flip + rng.randf_range(-1.0, 1.0), -4.6)
+	var cart_rot := PI * 0.5 + rng.randf_range(-0.2, 0.2)
+	pieces.append({"piece": "cart", "pos": cart, "rot": cart_rot, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": cart + Vector2(rng.randf_range(-0.5, 0.5), 2.0), "rot": rng.randf() * TAU})
+	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-1.2, 1.2)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
