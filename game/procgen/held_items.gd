@@ -459,6 +459,51 @@ static func attach(skeleton: Skeleton3D, id: String) -> BoneAttachment3D:
 	return ba
 
 
+## Your own torch lights the ground round you: a warm, flickering, unshadowed light at its
+## flame, faint by day and full at night, so the dark pulls back as far as you can throw it
+## (art bible section 7: every light but the sun unshadowed, and few of them, so only your own
+## torch carries one; everyone else's glows by its flame alone).
+const TORCH_LIGHT := "TorchLight"
+const TORCH_FLAME_AT := Vector3(0.0, 0.58, 0.0) ## item space, in the flame
+const TORCH_DAY := 0.25
+const TORCH_NIGHT := 1.9
+const TORCH_RANGE := 8.5
+const TORCH_ATTENUATION := 1.6
+const TORCH_FLICKER := 2.2 ## a torch gutters deeper than a lantern (Lamps.flicker's depth times this)
+const TORCH_INDEX := 97 ## Lamps.flicker offset: clear of the lanterns, bench, seeps and fires
+
+
+## Lights or puts out the torch light on `skeleton`'s held item: on only when `lit` and it holds
+## the torch. `glow` is Lamps.night_glow (0 day, 1 night), `seconds` the world clock for the
+## flicker. Call it every frame; returns the light, or null when there is none.
+static func light_torch(skeleton: Skeleton3D, lit: bool, seconds: float, glow: float) -> OmniLight3D:
+	var ba := skeleton.get_node_or_null(NODE_NAME) as BoneAttachment3D
+	var mi: Node3D = null if ba == null or ba.get_child_count() == 0 else ba.get_child(0) as Node3D
+	var omni: OmniLight3D = null if mi == null else mi.get_node_or_null(TORCH_LIGHT) as OmniLight3D
+	if not (lit and held(skeleton) == "torch" and mi != null):
+		if omni != null:
+			omni.queue_free()
+			omni.name = TORCH_LIGHT + "Out"
+		return null
+	if omni == null:
+		omni = OmniLight3D.new()
+		omni.name = TORCH_LIGHT
+		omni.position = TORCH_FLAME_AT
+		omni.light_color = Lamps.FLAME
+		omni.omni_range = TORCH_RANGE
+		omni.omni_attenuation = TORCH_ATTENUATION
+		omni.shadow_enabled = false
+		mi.add_child(omni)
+	omni.light_energy = torch_energy(seconds, glow)
+	return omni
+
+
+## The torch light's energy now (pure, for tests).
+static func torch_energy(seconds: float, glow: float) -> float:
+	var f := 1.0 + (Lamps.flicker(seconds, TORCH_INDEX) - 1.0) * TORCH_FLICKER
+	return lerpf(TORCH_DAY, TORCH_NIGHT, clampf(glow, 0.0, 1.0)) * maxf(f, 0.2)
+
+
 ## Which item `skeleton` holds now ("" for an empty hand).
 static func held(skeleton: Skeleton3D) -> String:
 	var ba := skeleton.get_node_or_null(NODE_NAME)
