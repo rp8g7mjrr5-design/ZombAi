@@ -307,6 +307,10 @@ const HOUND_COWED := 3.0
 ## it away, the bite off, for HOUND_SWAT before it heads back out to its ring. A light jab (0.12 s
 ## to land) beats the bite's 0.4 s windup: the quick answer to the quick dead.
 const HOUND_SWAT := 0.5
+## Kicked (2026-12-09): a light blow on a crawler at your feet (not once its claw is winding up)
+## knocks it back CRAWLER_KICK and holds it reeling CRAWLER_KICK_SECONDS: jab, step, finish.
+const CRAWLER_KICK := 0.7
+const CRAWLER_KICK_SECONDS := 0.4
 ## The broken pack (2026-12-09): drop two of a pack and the last one standing bolts: it runs
 ## HOUND_BOLT_DIST straight away from where its packmate fell, noticing no one, and is gone into
 ## the dark HOUND_BOLT_SECONDS later. Thin a pack and the fight is won.
@@ -1254,6 +1258,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte}
 	var broke := false
 	var swat := false
+	var kick := false
 	var was_after := int(w.get("prey", -1))
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
@@ -1289,10 +1294,19 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.ringed = false
 		w.dart_at = now + HOUND_SWAT + _dart_gap(w, now)
 		state.swats = int(state.get("swats", 0)) + 1
+	elif str(w.kind) == "crawler" and not str(w.state) in ["grab", "recover", "stagger"]:
+		# Kicked (2026-12-09): a jab knocks a crawler back off your ankles (its claw, once
+		# raised, still comes: kick it before that).
+		kick = true
+		w.state = "stagger"
+		w.until = now + CRAWLER_KICK_SECONDS
+		w.target = from
+		_shove(w, from, now, CRAWLER_KICK)
+		state.kicks = int(state.get("kicks", 0)) + 1
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"] and now >= float(w.get("bolting_until", -INF)):
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
