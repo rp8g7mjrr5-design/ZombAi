@@ -423,9 +423,10 @@ func c2s_build(kind: String, x: float, z: float, yaw: float) -> void:
 	_net().build_requested.emit(_sender(), kind, x, z, yaw)
 
 
-## Every built piece (BuildPieces.to_wire): [id, kind index, x, y, z, turn, legs, mine] per piece,
-## kind index into BuildPieces.KINDS. Sent at login when any stand, and to everyone whenever
-## one goes up. A piece missing from the list is gone.
+## Every built piece (BuildPieces.to_wire): [id, kind index, x, y, z, turn, legs, mine, hp] per
+## piece (protocol v26: hp, the share of whole, joined), kind index into BuildPieces.KINDS. Sent
+## at login when any stand, and to everyone whenever one goes up, takes a blow or is mended. A
+## piece missing from the list is gone.
 @rpc("authority", "call_remote", "reliable")
 func s2c_pieces(entries: PackedFloat32Array) -> void:
 	_net().pieces_changed.emit(entries)
