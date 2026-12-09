@@ -90,3 +90,25 @@ func test_walkers_stand_on_a_hillside() -> void:
 	var sprinter_sink := (lope.get("root_pos", Vector3.ZERO) as Vector3).y - (sp_out.root_pos as Vector3).y
 	check(sprinter_sink < walker_sink + 0.05, "its longer legs reach with less sink (%.3f against %.3f)" % [sprinter_sink, walker_sink])
 	figs.free()
+
+
+func test_the_dead_lean_into_a_bend_too() -> void:
+	for dir: float in [1.0, -1.0]:
+		var g := ZombaiGear.new()
+		var v := 7.0
+		var w: float = 1.4 * dir
+		var t := 0.0
+		var pose := {}
+		while t < 1.5:
+			var pos := Vector3(v / w * (1.0 - cos(w * t)), 0.0, v / w * sin(w * t))
+			pose = g.step(pos, w * t, {}, 1.0 / 60.0)
+			t += 1.0 / 60.0
+		check(g.momentum.y * dir > 0.05, "a sprinter banks into its bend (%.3f)" % g.momentum.y)
+		check((pose.Root as Vector3).z * dir < -0.05, "the whole body tilts about its feet (%s)" % pose.Root)
+		check(absf((pose.Neck as Vector3).z) < absf((pose.Root as Vector3).z), "the head kept level-ish")
+	var h := ZombaiGear.new()
+	var t2 := 0.0
+	while t2 < 1.0:
+		h.step(Vector3(0, 0, 0.5 * 14.0 * t2 * t2), 0.0, {}, 1.0 / 60.0, false)
+		t2 += 1.0 / 60.0
+	check(h.momentum == Vector2.ZERO, "no lean while it staggers, trips or grabs")
