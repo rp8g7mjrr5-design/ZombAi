@@ -138,7 +138,7 @@ static func tint(item: String) -> Color:
 			return SAP
 		"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear":
 			return STONE.lightened(0.2)
-		"wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear":
+		"wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "short_bow", "arrow":
 			return Palette.WORKED_WOOD.lightened(0.2)
 		"bandage", "cloth_bandage":
 			return Palette.LINEN
@@ -637,6 +637,31 @@ static func _recipe(item: String) -> Array:
 				_box(Vector2(0.55, 0.23), Vector2(0.06, 0.04), 0.3, STONE, {"shade": 0.3, "round": 0.01}),
 				_circle(Vector2(0.72, 0.29), 0.035, STONE_DARK, {"shade": 0.3}),
 				_circle(Vector2(0.80, 0.30), 0.025, STONE, {"shade": 0.3}),
+			]
+		"short_bow":
+			# A bent ash stave, thick at the grip and thinner to the tips, strung with
+			# twisted fibre; a strip of hide where the hand goes.
+			return [
+				_capsule(Vector2(0.30, 0.12), Vector2(0.30, 0.88), 0.008, Palette.FIBRE.lightened(0.2), {"shade": 0.0}),
+				_capsule(Vector2(0.30, 0.12), Vector2(0.45, 0.25), 0.018, HANDLE),
+				_capsule(Vector2(0.45, 0.25), Vector2(0.56, 0.37), 0.018, HANDLE),
+				_capsule(Vector2(0.56, 0.37), Vector2(0.60, 0.50), 0.022, HANDLE),
+				_capsule(Vector2(0.60, 0.50), Vector2(0.56, 0.63), 0.022, HANDLE),
+				_capsule(Vector2(0.56, 0.63), Vector2(0.45, 0.75), 0.018, HANDLE),
+				_capsule(Vector2(0.45, 0.75), Vector2(0.30, 0.88), 0.018, HANDLE),
+				_box(Vector2(0.60, 0.50), Vector2(0.035, 0.07), 0.0, LASHING, {"outline": false, "round": 0.01}),
+			]
+		"arrow":
+			# Three ash shafts in a bundle, fire-hardened points up and fibre fletching down.
+			return [
+				_capsule(Vector2(0.24, 0.80), Vector2(0.64, 0.22), 0.016, HANDLE),
+				_capsule(Vector2(0.31, 0.83), Vector2(0.71, 0.25), 0.016, HANDLE.darkened(0.06)),
+				_capsule(Vector2(0.38, 0.85), Vector2(0.77, 0.30), 0.016, HANDLE),
+				_poly([Vector2(0.61, 0.23), Vector2(0.69, 0.13), Vector2(0.67, 0.27)], Palette.FIRE_LOG, {"shade": 0.2}),
+				_poly([Vector2(0.68, 0.26), Vector2(0.76, 0.16), Vector2(0.74, 0.30)], Palette.FIRE_LOG, {"shade": 0.2}),
+				_poly([Vector2(0.74, 0.31), Vector2(0.83, 0.21), Vector2(0.80, 0.35)], Palette.FIRE_LOG, {"shade": 0.2}),
+				_poly([Vector2(0.21, 0.76), Vector2(0.22, 0.86), Vector2(0.31, 0.80), Vector2(0.28, 0.73)], Palette.LINEN.darkened(0.1), {"shade": 0.1}),
+				_poly([Vector2(0.35, 0.81), Vector2(0.38, 0.89), Vector2(0.45, 0.83), Vector2(0.42, 0.77)], Palette.LINEN.darkened(0.2), {"shade": 0.1}),
 			]
 		"hammer":
 			# A builder's hammer: a short ash handle, a squared stone head lashed across its

@@ -59,12 +59,17 @@ const RECIPES := {
 	# Base building (BuildPieces, Building 3): the hammer puts up foundations, walls, doorways,
 	# floors and roofs near your workbench. Made in your hands, so the first hut is close.
 	"hammer": {"label": "hammer", "needs": {"ash_wood": 2, "stone": 1, "plant_fibre": 2}, "makes": 1, "bench": false, "tool": true},
+	# The short bow (combat plan milestone 2, "Bring a bow"): a bent ash stave strung with
+	# twisted fibre, at the bench. Arrows are ash shafts with fire-hardened points and fibre
+	# fletching, a handful at a time in your hands, so you can make more where you shoot.
+	"short_bow": {"label": "short bow", "needs": {"ash_wood": 3, "plant_fibre": 4}, "makes": 1, "bench": true, "tool": true},
+	"arrow": {"label": "arrow", "needs": {"ash_wood": 1, "plant_fibre": 1}, "makes": 4, "bench": false, "tool": false},
 }
 ## Things one recipe makes and another uses up, because they also come from the world (cloth:
 ## off the walkers you put down, or woven at a bench). Every other part of a recipe is raw.
 const INTERMEDIATES := ["cloth"]
 const RECIPE_ORDER := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "bandage", "cloth_bandage", "torch",
-	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "cloth", "campfire", "waterskin", "workbench", "hammer"]
+	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "cloth", "campfire", "waterskin", "workbench", "hammer", "short_bow", "arrow"]
 
 ## Plain words players type, to recipe ids. A bare "axe" or "pickaxe" means the wooden one.
 const WORDS := {
@@ -76,6 +81,7 @@ const WORDS := {
 	"spear": "wooden_spear", "wooden_spear": "wooden_spear",
 	"maul": "stone_maul", "stone_maul": "stone_maul",
 	"hammer": "hammer", "mallet": "hammer",
+	"bow": "short_bow", "short_bow": "short_bow", "arrow": "arrow", "arrows": "arrow",
 	"stone_spear": "stone_spear",
 	"bandage": "bandage", "bandages": "bandage",
 	"cloth": "cloth", "weave": "cloth",
@@ -230,11 +236,16 @@ static func refusal(reason: String, inv: Dictionary, id: String, pos: Vector3) -
 	return "Craft what? %s" % recipes_text(inv)
 
 
+## More than one of `label`: "torches", "arrows".
+static func plural(label: String) -> String:
+	return label + ("es" if label.ends_with("ch") or label.ends_with("s") else "s")
+
+
 ## "You craft a stone axe. Wood comes faster with it in your pack."
 static func success(id: String, made: int, inv: Dictionary) -> String:
 	var r: Dictionary = RECIPES[id]
 	if made > 1:
-		return "You craft %d %ses (%d in your pack)." % [made, r.label, Inventory.count(inv, id)]
+		return "You craft %d %s (%d in your pack)." % [made, plural(str(r.label)), Inventory.count(inv, id)]
 	match id:
 		"wooden_axe":
 			return "You craft a wooden axe. Ash and pine come quicker with it in your pack."
@@ -252,6 +263,8 @@ static func success(id: String, made: int, inv: Dictionary) -> String:
 			return "You weight your club with stone: a stone maul. Slow, wide and heavy."
 		"stone_spear":
 			return "You knap a stone point onto your spear: a stone spear."
+		"short_bow":
+			return "You bend an ash stave and string it with twisted fibre: a short bow. Each shot spends an arrow; go and pick it back up."
 		"hammer":
 			return "You lash a stone to a short ash handle: a hammer. Press B near your workbench to build."
 		"workbench":
@@ -277,6 +290,6 @@ static func recipes_text(inv: Dictionary) -> String:
 			ready = " (have it)"
 		elif missing(inv, id).is_empty():
 			ready = " (ready)"
-		var what := str(r.label) if int(r.makes) == 1 else "%d %ses" % [int(r.makes), r.label]
+		var what := str(r.label) if int(r.makes) == 1 else "%d %s" % [int(r.makes), plural(str(r.label))]
 		parts.append("%s: %s%s%s" % [what, needs_text(r.needs), where, ready])
 	return "Recipes: %s." % "; ".join(parts)

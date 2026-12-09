@@ -34,6 +34,10 @@ const VITALS_NAMES := ["vitals", "hp", "health"]
 ## Hidden bot command for the first hunt: /lure lays the nearest grazer down in front of you
 ## (Server.lure_command, Wildlife.lure).
 const LURE_NAMES := ["lure"]
+## Hidden bot command for the short bow: /archery lends you a bow in hand and a quiver of
+## arrows, /archery done takes back what is left and puts your hand bar back
+## (Server.archery_command).
+const ARCHERY_NAMES := ["archery"]
 ## Hidden bot command for the Gloam walker: /gloam raises one bound to you, /gloam status
 ## (Server.gloam_command).
 const GLOAM_NAMES := ["gloam"]
@@ -133,6 +137,11 @@ static func is_bench(text: String) -> bool:
 ## True for the hidden /raise bot command.
 static func is_raise(text: String) -> bool:
 	return is_command(text) and name_of(text) in RAISE_NAMES
+
+
+## True for the hidden /archery bot command.
+static func is_archery(text: String) -> bool:
+	return is_command(text) and name_of(text) in ARCHERY_NAMES
 
 
 ## True for the hidden /lure bot command.

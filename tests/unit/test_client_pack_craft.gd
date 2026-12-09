@@ -20,9 +20,9 @@ func test_hand_recipes_come_first() -> void:
 
 func test_ready_count_and_hints() -> void:
 	var inv := {"ash_wood": 3, "plant_fibre": 3}
-	# wooden axe, wooden club (3 ash each) and a bandage; nothing at the bench this far out.
-	check_eq(CraftPanel.ready_count(inv, FAR), 3)
-	check_eq(CraftPanel.head_text(inv, FAR, true), "3 ready")
+	# wooden axe, wooden club (3 ash each), a bandage and arrows; nothing at the bench this far out.
+	check_eq(CraftPanel.ready_count(inv, FAR), 4)
+	check_eq(CraftPanel.head_text(inv, FAR, true), "4 ready")
 	check_eq(CraftPanel.head_text({}, FAR, true), "")
 	check_eq(CraftPanel.head_text(inv, FAR, false), "", "nothing said before the pack arrives")
 	check_eq(CraftPanel.short_hint("bench"), "At a workbench")
