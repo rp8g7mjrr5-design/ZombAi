@@ -1,0 +1,1 @@
+- [x] Walking round: walkers step round solids they cannot bash instead of standing stuck (2026-12-09).
