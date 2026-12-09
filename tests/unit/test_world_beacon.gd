@@ -26,8 +26,20 @@ func test_version_four_puts_a_beacon_over_the_cliffs() -> void:
 			check_eq(int(b.grade), 2, "a beacon tower is grade 2")
 			var p := Vector2(b.pos.x, b.pos.z)
 			var sh := IslandGen.shape(L, p.x, p.y)
-			check(sh >= 0.86 and sh <= 0.95, "seed %d: it stands near the coast (shape %.3f)" % [s, sh])
+			check(sh >= 0.93 and sh <= 0.975, "seed %d: it stands near the coast (shape %.3f)" % [s, sh])
 			check(IslandGen.cliff(L, p.x, p.y) >= 0.55, "seed %d: on a cliff coast, not a beach" % s)
+			# It stands on a knoll over the shore: well above the land round its foot, the sea close.
+			var out := (p - (L.center as Vector2)).normalized()
+			var foot := p + out * 45.0
+			check(float(b.pos.y) - Terrain.height(foot.x, foot.y) > 5.0, "seed %d: on a knoll (%.1f m over its foot)" % [s, float(b.pos.y) - Terrain.height(foot.x, foot.y)])
+			check(absf(Terrain.height(p.x, p.y) - float(b.pos.y)) < 0.3, "seed %d: the tower's pad is the knoll's top" % s)
+			var sea := INF
+			for k in 40:
+				var q := p + out * float(k * 5)
+				if Terrain.height(q.x, q.y) < WorldGen.KINGDOM_WATER:
+					sea = k * 5.0
+					break
+			check(sea < 130.0, "seed %d: the sea is close below (%.0f m)" % [s, sea])
 			# The door (the pad's +z) points inland.
 			var door := Vector2(sin(float(b.rot)), cos(float(b.rot)))
 			check(door.dot(((L.center as Vector2) - p).normalized()) > 0.99, "seed %d: its door faces inland" % s)
