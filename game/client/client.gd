@@ -725,7 +725,7 @@ func _process(delta: float) -> void:
 		else:
 			camera.transform = HitFeel.kicked(xf, hit_feel.camera_tilt(_now()))
 		if compass.due(delta):
-			compass.feed(cam.yaw, me.position, other_positions())
+			compass.feed(cam.yaw, me.position, other_positions(), herd_positions())
 		if map_window.visible:
 			map_window.feed(me.position, CompassStrip.heading(cam.yaw))
 		_update_gather(delta, me.position, xf.origin, -xf.basis.z)
@@ -972,6 +972,15 @@ func other_positions() -> Array:
 			out.append(n.position)
 	return out
 
+
+
+## Every grazer in view where it is drawn, for the compass strip's herd marks.
+func herd_positions() -> Array:
+	var now := _now()
+	var out: Array = []
+	for id in herd.ids():
+		out.append(herd.position(id, now))
+	return out
 
 ## Fades the chat panel (and the time dial's readout, keeping its disk) when chat is quiet.
 func _update_chat_fade(delta: float) -> void:
