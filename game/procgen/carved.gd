@@ -94,6 +94,15 @@ static func zombai_style(variant: int) -> Dictionary:
 	return st
 
 
+## A brute (Gloam's heavy kind): the walker `variant`'s face and rags on the broadest build, so
+## its chest, arms and legs carry the bulk while the head stays a man's (ZombaiFigures scales the
+## figure up, BRUTE_SCALE, and its head bone back down, BRUTE_HEAD).
+static func brute_style(variant: int) -> Dictionary:
+	var st := zombai_style(variant)
+	st.bulk = BUILDS[BUILDS.size() - 1]
+	return st
+
+
 # ------------------------------------------------------------------ parts
 # A part: [bone, arrays (PrimitiveMesh.get_mesh_arrays), colour, Transform3D at rest].
 
@@ -387,3 +396,8 @@ static func build(display_name: String, appearance_seed: int, is_self: bool, loo
 ## Walker body `variant` (ZombaiFigures builds each once and shares it).
 static func zombai_mesh(variant: int) -> ArrayMesh:
 	return mesh_from(geometry(zombai_style(variant)))
+
+
+## The brute's far figure: its own broad build (brute_style), not a walker blown up.
+static func brute_mesh(variant: int) -> ArrayMesh:
+	return mesh_from(geometry(brute_style(variant)))
