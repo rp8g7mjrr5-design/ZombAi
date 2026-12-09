@@ -1,0 +1,1 @@
+- **Torches gutter.** The flame on a torch in anyone's hand now leaps, shrinks and leans in the draught instead of standing still like a carved cone.

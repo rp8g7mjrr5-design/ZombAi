@@ -2020,6 +2020,7 @@ func _update_hand(id: int, a: Dictionary) -> void:
 		HeldItems.attach(skel, want)
 	var t := DayNight.now_world_seconds()
 	HeldItems.light_torch(skel, id == my_id, t, Lamps.night_glow(DayNight.now_fraction()))
+	HeldItems.animate_flame(skel, t)
 
 
 ## Redraws avatar `id` in `look` (Appearance; {} = their seed look) where it stands, keeping
