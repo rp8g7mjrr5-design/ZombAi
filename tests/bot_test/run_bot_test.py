@@ -114,6 +114,9 @@ import perf_report  # noqa: E402
 MAX_PROBE_WAIT = 150.0
 # Probe run length past its node's due time: respawn slack, walk, gather, reconnect.
 PROBE_PLAY = 36.0
+# Seconds the pair, gate and haul bots take to launch before the probe starts (the pair a
+# second apart, the gate bots half a second apart, the crafter at once), with slack.
+PROBE_LAUNCH = gather_report.GROUP_SIZE * 1.0 + 1.0 + 3.0
 # Pair bots' run length: pick, walk ~35 m, wait for each other, gather, reconnect.
 PAIR_PLAY = 50.0
 # Tool-gate bots' run length (cut short by qa_tool_gate once both checks are done): walk
@@ -849,7 +852,10 @@ def main() -> int:
     problems += [f"gathering: {g}" for g in gather_report.check(rows, a.duration, a.bots)]
     pair_bots = []
     if a.duration >= gather_report.LONG_RUN and server.poll() is None and rows:
-        pick = gather_report.pick_probe(rows, time.time())
+        # Picked as of when the probe will actually start: the pair, gate and haul bots below are
+        # launched first (a second apart, about 5 s in all), and a pick made as of now could be
+        # only a few seconds from respawning by then, back before the probe has logged in.
+        pick = gather_report.pick_probe(rows, time.time() + PROBE_LAUNCH)
         # The pair goes first and never touches the probe's node; it plays while the probe waits.
         avoid = [f"--pair-avoid={pick[0]}"] if pick else []
         lead = f"bot{run_tag}_pairA"
