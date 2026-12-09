@@ -450,6 +450,34 @@ func test_a_parry_nobody_tried_fails() -> void:
 	_free_fakes()
 
 
+func test_a_late_parry_still_counts_as_a_parry() -> void:
+	# On a busy server the parry's answer can land after the try settled; it is still ours.
+	var made := _defender("botx_night4")
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	var net: FakeNet = made[2]
+	net.gloam_changed.emit(_windup(5, 56.2, 0.0, 0.6))
+	b.on_play(0.1)
+	bot.elapsed += 0.5
+	b.on_play(0.1)
+	check_eq(_sent(bot, "c2s_block").size(), 1, "the guard went up for the parry")
+	bot.elapsed += 0.1 + NightBehaviour.DEFENCE_SETTLE + 0.05
+	b.on_play(0.1)
+	check_eq(_sent(bot, "c2s_block").size(), 2, "no answer yet: the try settled and the guard came down")
+	bot.elapsed += 0.3
+	net.block_changed.emit(bot.my_id, true, Gloam.grab_damage("walker"), "parry")
+	check(bot.failures.is_empty(), "a late parry is not a failure: %s" % [bot.failures])
+	b.on_finish()
+	check_eq(int(b.stats.defence.parry.parried), 1, "it counts as the parry it was")
+	check_eq(int(b.stats.defence.parry.tries), 1, "still one try")
+	check_eq(int(b.stats.get("late_parries", 0)), 1, "and is reported as late")
+	# Long after, with no try, a parry is still wrong.
+	bot.elapsed += NightBehaviour.LATE_ANSWER + 1.0
+	net.block_changed.emit(bot.my_id, true, 15.0, "parry")
+	check_eq(bot.failures.size(), 1, "a parry long after any try still fails")
+	_free_fakes()
+
+
 func test_phase_clock_matches_world_clock() -> void:
 	var text := FileAccess.get_file_as_string("res://tests/bot_test/run_bot_test.py")
 	check(text != "", "run_bot_test.py is readable")
