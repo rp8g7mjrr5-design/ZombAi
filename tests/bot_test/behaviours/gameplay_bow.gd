@@ -18,6 +18,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   4. "/archery done" hands back the bow and what is left of the arrows ("You hand back the
 ##      bow ..."), and the bar goes back to what it was;
 ##   5. if the walker still stands, "/gloam rest".
+## The shove (Gloam.STAGGER_SHOVE): the first full draw that strikes our hunting walker without
+## putting it down staggers it, and the wire must show it driven back from us (shoved_m).
+## Every arrow that strikes our walker must have flown no further than ArrowPath.stop allows
+## from where we stand (arrows stop at walls and built pieces): one through a wall fails.
 ## A login too short to finish is counted, not failed. Arrows that came to rest on the ground
 ## (s2c_drops) are counted too: whether one survives is a roll.
 
@@ -69,6 +73,11 @@ var backs_turned := 0
 var unseen_behind := 0
 var ambush_downs := 0
 var skipped := 0
+var shoved_m := 0.0 ## how far the wire showed our walker driven back by the first staggering arrow
+var _shove_from := Vector2.INF ## where it stood (on the wire) when that arrow struck
+var _shove_until := -1.0
+var _shove_seen_stagger := false
+var walled_shots := 0 ## shots whose flight a solid cut short (ArrowPath.stop under the bow's reach)
 
 
 func setup(net: Node) -> void:
@@ -158,11 +167,18 @@ func on_play(_delta: float) -> void:
 			_shooting = true
 			_shot_at = bot.elapsed
 			shots += 1
+			if _flight() < Weapons.reach(Weapons.RANGED[0], "heavy") - 0.01:
+				walled_shots += 1
 			bot.send_play("c2s_attack", ["heavy", _face])
 		Step.SUMMON, Step.REST_FAR, Step.DISARM, Step.REST:
 			if _timed_out():
 				fail("no answer in step %s" % Step.keys()[_step])
 				_release(Step.DONE)
+
+
+## How far a full draw from where we stand, the way we face, flies before a solid stops it.
+func _flight() -> float:
+	return ArrowPath.stop(bot.my_pos, _face, Weapons.reach(Weapons.RANGED[0], "heavy"))
 
 
 func _timed_out() -> bool:
@@ -257,6 +273,10 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if int(w.id) == _walker:
 			_seen = Vector2(float(w.x), float(w.z))
 			_seen_state = str(w.state)
+			if _shove_from.is_finite() and bot.elapsed <= _shove_until and _seen_state == "stagger":
+				_shove_seen_stagger = true
+				var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+				shoved_m = maxf(shoved_m, _seen.distance_to(me) - _shove_from.distance_to(me))
 
 
 func _on_swing(peer: int, weapon: String, _kind: String, _seconds: float) -> void:
@@ -291,7 +311,10 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 		return
 	_round_hits += 1
 	if _seen.is_finite():
-		longest_hit_m = maxf(longest_hit_m, _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)))
+		var d := _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z))
+		longest_hit_m = maxf(longest_hit_m, d)
+		if d > _flight() + 1.5: # the walker moves on between the wire and the blow
+			fail("an arrow struck walker %d %.1f m off, past the wall that stops it at %.1f m" % [_walker, d, _flight()])
 	if _far:
 		far_hits += 1
 		var unaware := _round_hits == 1 and _seen_state in Gloam.UNAWARE
@@ -312,6 +335,9 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 	hits += 1
 	if _round_hits == 1 and _seen_state in Gloam.UNAWARE:
 		_near_ambushed = true
+	if _round_hits == 1 and not downs.has(_walker) and _seen.is_finite():
+		_shove_from = _seen
+		_shove_until = bot.elapsed + Gloam.STAGGER_SECONDS
 	if downs.has(_walker):
 		downed += 1
 		_down = true
@@ -357,6 +383,8 @@ func on_finish() -> void:
 	stat("backs_turned", backs_turned)
 	stat("unseen_behind", unseen_behind)
 	stat("skipped", skipped)
+	stat("walled_shots", walled_shots)
+	stat("shoved_m", snappedf(shoved_m, 0.01))
 	if armed == 0 or skipped > 0:
 		return
 	if summoned == 0:
@@ -369,5 +397,7 @@ func on_finish() -> void:
 		fail("the walker went down after %d arrows, not %d" % [hits, SHOTS_TO_DOWN])
 	if arrows_spent != shots_seen:
 		fail("%d shots left the bow but %d arrows left the pack" % [shots_seen, arrows_spent])
+	if _shove_seen_stagger and shoved_m < Gloam.STAGGER_SHOVE * 0.12: # the wire before the hit trails it by a step toward us: driven back at all is the point
+		fail("our walker staggered under a full draw but was only driven back %.2f m" % shoved_m)
 	if handed_back == 0:
 		fail("never handed the bow back")

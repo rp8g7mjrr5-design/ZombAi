@@ -162,6 +162,10 @@ const BUILD_BEAM := Color(0.50, 0.38, 0.27)
 const BUILD_ROOF := Color(0.47, 0.40, 0.33)
 const LEATHER := Color(0.40, 0.29, 0.20) ## packs, pouches, bracers: oiled brown leather
 const LEATHER_DARK := Color(0.22, 0.17, 0.14) ## belts, straps, boots: old, dark leather
+## How each traveller's leathers were tanned (multipliers on the leather's own colour, picked by
+## the appearance seed, Carved.style): oak-tanned brown (none), pale undyed, smoke-blackened,
+## a madder-stained red-brown, and a tawny, oil-tanned hide. All stay earthy and muted.
+const LEATHER_TINTS := [Color(1, 1, 1), Color(1.5, 1.35, 1.12), Color(0.45, 0.42, 0.4), Color(1.2, 0.78, 0.66), Color(1.3, 1.08, 0.78)]
 const WOOL := Color(0.47, 0.43, 0.37) ## undyed wool: mantles and hoods
 const TROUSERS := Color(0.27, 0.25, 0.22) ## heavy wool trousers, faded charcoal-brown
 const BEDROLL := Color(0.58, 0.52, 0.42) ## a rolled canvas blanket

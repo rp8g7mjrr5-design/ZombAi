@@ -528,6 +528,34 @@ static func thwack() -> AudioStreamWAV:
 	return wav
 
 
+## An arrow driving into timber (ArrowFlight, a shot a wall stopped): a short, hard wooden
+## "tock" at the point, then the shaft's buzz as it quivers, a low hum that dies in a quarter of
+## a second. About 0.3 s, peak about 0.3 full scale: a solid stop, quieter than a blow landing.
+const THUNK_LENGTH := 0.3
+
+
+static func thunk() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9150
+	var data := PackedByteArray()
+	var lp := 0.0
+	var phase := 0.0
+	var buzz := 0.0
+	for i in int(RATE * THUNK_LENGTH):
+		var t := float(i) / RATE
+		phase += TAU * (420.0 + 200.0 * exp(-t * 90.0)) / RATE
+		var tock := sin(phase) * minf(1.0, t * 3000.0) * exp(-t * 70.0)
+		lp += 0.45 * (rng.randf_range(-1.0, 1.0) - lp)
+		var splinter := lp * exp(-t * 160.0)
+		buzz += TAU * 95.0 / RATE
+		var quiver := sin(buzz) * (0.5 + 0.5 * sin(TAU * 18.0 * t)) * minf(1.0, t * 200.0) * exp(-t * 14.0) * 0.35
+		var fade := clampf((THUNK_LENGTH - t) / 0.02, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf((tock * 0.6 + splinter * 0.8 + quiver) * fade * 0.35, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## A blow landing on a raised guard (protocol v18): a dull, low knock on braced forearms with
 ## a short scuff of cloth, about 0.16 s. Lower and rounder than thwack() and without hurt()'s
 ## sting, so taking a grab on the guard sounds like holding, not like being hit. Peak about

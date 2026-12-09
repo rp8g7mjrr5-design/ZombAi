@@ -1,0 +1,1 @@
+- **No two travellers tanned alike.** Each traveller's jerkin, bracers, belt, boots and pack now come in one of five tannings: oak brown, pale undyed, smoke-blackened, madder red-brown or tawny oil-tanned. You can tell a friend from across the field by their leathers.

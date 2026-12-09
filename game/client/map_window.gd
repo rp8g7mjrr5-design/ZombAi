@@ -8,6 +8,10 @@ extends Control
 ## Hover a mark for its name; zoom in (wheel) and every place is named. Drag to move around,
 ## right-click to see the whole island again.
 ##
+## Claimed land (milestone 2): every boundary stone you know of (BuildPieces.placed, the last
+## s2c_pieces) is drawn as the ring of ground it claims, yours in your ember with a faint wash,
+## anyone else's in dark ink, so you see where you may build and where you may not.
+##
 ## The island is new each monthly wipe, so the sheet is painted from WorldGen when the world
 ## arrives, on a worker thread (a few seconds at 768 px for a 3 km island) a few seconds after
 ## you wash ashore, so it never stalls joining or the M key. Ashgrove gets its map too.
@@ -49,6 +53,10 @@ const HEAD_H := 34.0 ## title row
 const FOOT_H := 30.0 ## legend row
 const RUIN_R := [3.5, 4.0, 5.0, 6.0] ## mark radius by grade at zoom 1
 const ARROW_LEN := 20.0
+const LAND_MINE := HudStyle.EMBER ## your claimed land's ring
+const LAND_THEIRS := Palette.MAP_INK ## anyone else's
+const LAND_WASH := 0.14 ## the ring's fill
+const LAND_LINE := 1.5
 # -------------------------------------------------------------------------------------------
 
 var zoom := 1.0
@@ -67,6 +75,17 @@ var _paint_in := -1.0 ## countdown to painting; < 0 when nothing is waiting
 var _title: Label
 var _mouse := Vector2(-1, -1)
 var _dragging := false
+
+
+## Every claim in `pieces` (BuildPieces.placed: from_wire or list form) as the map draws it:
+## [{uv: Vector2 (the stone), r_uv: float (CLAIM_RADIUS on the sheet), mine: bool}].
+static func claims(pieces: Array) -> Array:
+	var out: Array = []
+	for p in pieces:
+		if str(p.get("kind", "")) == "claim":
+			out.append({"uv": uv_of(p.pos), "r_uv": BuildPieces.CLAIM_RADIUS / WorldGen.size_m(),
+				"mine": bool(p.get("mine", false))})
+	return out
 
 
 ## Where a world position sits on the sheet, 0..1 each way (x east, y south: north is up).
@@ -369,6 +388,16 @@ func _draw() -> void:
 	var view := view_rect(zoom, center)
 	var px := float(_tex.get_width())
 	draw_texture_rect_region(_tex, sheet, Rect2(view.position * px, view.size * px))
+	# Claimed land under everything else.
+	for c in claims(BuildPieces.placed):
+		var cp := to_screen(c.uv, view, sheet)
+		var r := to_screen(c.uv + Vector2(float(c.r_uv), 0.0), view, sheet).x - cp.x
+		if not sheet.grow(r).has_point(cp):
+			continue
+		var tint: Color = LAND_MINE if bool(c.mine) else LAND_THEIRS
+		draw_circle(cp, r, Color(tint, LAND_WASH))
+		draw_arc(cp, r, 0.0, TAU, 48, Color(tint, 0.85), LAND_LINE, true)
+		draw_circle(cp, 2.5, tint)
 	# Marks, then you, then names (so a name is never hidden under your arrow).
 	var grow := sqrt(zoom)
 	var hover := -1
@@ -463,10 +492,16 @@ func _draw_scale(font: Font, sheet: Rect2, view: Rect2) -> void:
 	draw_string(font, a + Vector2(0, -7), label, HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE, CHART_TEXT)
 
 
-## The key under the sheet: the four grades, the coast landmarks, and you.
+## The key under the sheet: the four grades, the coast landmarks, and you (and your land,
+## once you have claimed some).
 func _draw_legend(font: Font, _panel: Rect2, sheet: Rect2) -> void:
 	var y := sheet.end.y + FOOT_H * 0.5 + 4.0
 	var x := sheet.position.x + 6.0
+	if claims(BuildPieces.placed).any(func(c): return bool(c.mine)):
+		draw_circle(Vector2(x, y), 6.5, Color(LAND_MINE, LAND_WASH * 2.0))
+		draw_arc(Vector2(x, y), 6.5, 0.0, TAU, 24, LAND_MINE, LAND_LINE, true)
+		draw_string(font, Vector2(x + 11.0, y + 5.0), "Your land", HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE, TEXT_DIM)
+		x += 30.0 + font.get_string_size("Your land", HORIZONTAL_ALIGNMENT_LEFT, -1, SMALL_SIZE).x
 	if not WorldGen.is_kingdom():
 		draw_circle(Vector2(x, y), 6.5, INK)
 		draw_circle(Vector2(x, y), 5.0, HOME)

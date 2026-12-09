@@ -49,8 +49,15 @@ static func style(look: Dictionary, appearance_seed: int) -> Dictionary:
 		"skin": Palette.skin_tone(int(lk.skin)), "hair_col": Palette.HAIR[int(lk.hair_colour)],
 		"trousers": Palette.TROUSER_DYES[int(lk.trousers)],
 		"hood_col": Palette.WOOL.darkened(0.18),
+		"leather_tint": leather_tint(appearance_seed),
 		"zombai": false,
 	}
+
+
+## How a traveller's leathers were tanned (Palette.LEATHER_TINTS), from their appearance seed:
+## the jerkin, bracers, belt, boots and pack differ from one traveller to the next.
+static func leather_tint(appearance_seed: int) -> Color:
+	return Palette.LEATHER_TINTS[posmod(hash(appearance_seed * 7919 + 131), Palette.LEATHER_TINTS.size())]
 
 
 ## A Zombai walker's style, `variant` 0..ZOMBAI_VARIANTS-1: a traveller, dead. Ash-grey flesh,
@@ -144,8 +151,9 @@ static func parts(st: Dictionary) -> Array:
 	var hood := int(st.headwear) == 1
 	var hip: Vector3 = W.Hips
 	var sleeve := tunic.darkened(0.06)
-	var leather := Palette.LEATHER
-	var dark := Palette.LEATHER_DARK
+	var lt: Color = st.get("leather_tint", Palette.LEATHER_TINTS[0])
+	var leather := Color(Palette.LEATHER.r * lt.r, Palette.LEATHER.g * lt.g, Palette.LEATHER.b * lt.b)
+	var dark := Color(Palette.LEATHER_DARK.r * lt.r, Palette.LEATHER_DARK.g * lt.g, Palette.LEATHER_DARK.b * lt.b)
 	# --- torso: a broad chest over a narrower waist, flatter front to back ---
 	_cyl(out, "Hips", hip + Vector3(0, -0.02, 0), 0.15 * B, 0.16 * B, 0.16, trousers, 7, Vector3.ZERO, 0.72) # pelvis
 	_cyl(out, "Spine", hip + Vector3(0, 0.15, 0), 0.168 * B, 0.152 * B, 0.22, tunic, 7, Vector3.ZERO, 0.7)

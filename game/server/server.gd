@@ -599,6 +599,10 @@ func bench_request(id: int) -> Dictionary:
 		why = "no_item"
 	if why != "":
 		return {"ok": false, "reason": why, "text": Benches.refusal_text(why), "fire_id": -1}
+	var spot := Benches.spot_in_front(CharacterData.position(s.character), float(s.get("yaw", 0.0)))
+	var holder := BuildPieces.claim_owner_at(pieces, Vector2(spot.x, spot.z))
+	if holder != "" and holder != str(s.character.name).to_lower():
+		return {"ok": false, "reason": "claimed", "text": BuildPieces.refusal_text("claimed"), "fire_id": -1}
 	var old_sid := int(Benches.owned_by(benches, str(s.character.name)).get("sid", -1))
 	var r := Benches.place(benches, str(s.character.name), CharacterData.position(s.character), float(s.get("yaw", 0.0)),
 		Campfires.positions(campfires))
@@ -843,6 +847,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead -= ax1 * BuildPieces.CELL * 0.45
 		elif k == "chest": # on the ground outside, beside the doorway
 			ahead += -ax1 * 2.7 - BuildPieces.axes(float(base.turn))[0] * 1.4
+		elif k == "claim": # the boundary stone on the ground behind the hut
+			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
 	var r := build_request(id, k, ahead.x, ahead.y, yaw)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
 	if int(lent[BuildPieces.HAMMER]) > 0:
@@ -2934,7 +2940,14 @@ func _tick_swings(now: float) -> void:
 func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var s: Dictionary = sessions[id]
 	var pos := CharacterData.position(s.character)
-	var all_hits := Weapons.targets_hit(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), Wildlife.targets(wildlife) + Gloam.targets(gloam))
+	var bow := Weapons.ranged(str(sw.weapon))
+	var targets: Array = Wildlife.targets(wildlife) + Gloam.targets(gloam)
+	var flight := Weapons.reach(str(sw.weapon), str(sw.kind))
+	if bow:
+		# Arrows stop at walls (ArrowPath): nothing behind the first solid in the way is struck.
+		flight = ArrowPath.stop(pos, float(sw.yaw), flight)
+		targets = targets.filter(func(t): return ArrowPath.reaches(pos, t.pos, flight))
+	var all_hits := Weapons.targets_hit(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), targets)
 	var damage := Weapons.damage(str(sw.weapon), str(sw.kind))
 	# Grazers keep their int ids (s2c_swing_hits names only them, as since v7); walkers are
 	# "w<id>" here and go out by their int id in s2c_gloam_hits (v10).
@@ -2972,9 +2985,8 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	# Striking a walker ends your safe first minute ashore: you picked the fight.
 	if not walkers.is_empty():
 		end_ashore_grace(id)
-	var bow := Weapons.ranged(str(sw.weapon))
 	if bow:
-		_loose_arrow(id, pos, float(sw.yaw), str(sw.kind), all_hits)
+		_loose_arrow(id, pos, float(sw.yaw), str(sw.kind), all_hits, flight)
 	# Fighting is loud: every swing draws the Gloam, hit or miss (not in your first minute ashore).
 	# A bow's twang is quieter than a blow: the one way to start a fight from far off.
 	if not in_ashore_grace(id, now):
@@ -2991,7 +3003,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 ## leaves the pack. It lies where it ended (in what it hit, or at the end of its flight on the
 ## ground) for anyone to pick up (GroundDrops, E), unless it splintered (Weapons.ARROW_KEPT_*).
 ## Returns the drop's id, or -1 when it broke.
-func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> int:
+func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight: float = INF) -> int:
 	if not take_item(id, Weapons.ARROW, 1):
 		return -1
 	var s: Dictionary = sessions[id]
@@ -2999,7 +3011,7 @@ func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Arr
 	var kept := Weapons.ARROW_KEPT_HIT if not hit_keys.is_empty() else Weapons.ARROW_KEPT_MISS
 	if loot_rng.randf() >= kept:
 		return -1
-	var at := arrow_rest(pos, yaw, kind, hit_keys)
+	var at := arrow_rest(pos, yaw, kind, hit_keys, flight)
 	var drop_id := GroundDrops.add(drops, Weapons.ARROW, 1, at, now_seconds())
 	if drop_id >= 0:
 		_drops_changed()
@@ -3007,8 +3019,9 @@ func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Arr
 
 
 ## Where a loosed arrow comes to rest: under the first thing it hit, else at the end of its
-## flight (Weapons.reach) on the ground, kept inside the world.
-func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> Vector3:
+## flight (Weapons.reach, or `flight` metres when a wall stopped it: ArrowPath) on the ground,
+## kept inside the world.
+func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight: float = INF) -> Vector3:
 	var at := Vector3.INF
 	if not hit_keys.is_empty():
 		var key = hit_keys[0]
@@ -3020,7 +3033,10 @@ func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> Vect
 				at = c.pos
 	if not at.is_finite():
 		var far := Weapons.reach(Weapons.RANGED[0], kind)
-		at = Vector3(pos.x + sin(yaw) * far, 0.0, pos.z + cos(yaw) * far)
+		if flight < far:
+			at = ArrowPath.rest_point(pos, yaw, flight) # at the foot of the wall that stopped it
+		else:
+			at = Vector3(pos.x + sin(yaw) * far, 0.0, pos.z + cos(yaw) * far)
 	at = Terrain.clamp_to_world(at)
 	return Vector3(at.x, Terrain.height(at.x, at.z), at.z)
 

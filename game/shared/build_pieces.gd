@@ -65,7 +65,7 @@ const WIRE_STRIDE := 9 ## floats per piece in s2c_pieces (protocol v26: hp joine
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -74,8 +74,19 @@ const COST := {
 	"roof": {"pine_wood": 3, "plant_fibre": 2},
 	"door": {"ash_wood": 2, "plant_fibre": 2},
 	"chest": {"ash_wood": 4},
+	"claim": {"stone": 6, "pine_wood": 2, "plant_fibre": 2},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone"}
+## Claimed land (milestone 2, "Stake your land"; vision "Claimed land"): a boundary stone you set
+## down near your workbench claims the ground within CLAIM_RADIUS of it. You build anywhere on
+## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
+## workbench down on it. One each; never within CLAIM_GAP of another's stone, nor over anyone
+## else's building, a ruin's pad, a king's road or Spawn Meadow.
+const CLAIM_RADIUS := 30.0
+const CLAIM_GAP := 70.0 ## metres between two boundary stones: two claims and a strip between
+const CLAIM_SPAWN := 32.0 ## metres a boundary stone keeps from the spawn point: no claim covers it
+const CLAIM_HALF := Vector2(0.45, 0.25) ## the stone and its post, seen from above
+const CLAIM_H := 1.3 ## the stone's height (the post with its strip of cloth stands taller)
 const CHEST_HALF := Vector2(0.5, 0.32) ## a chest's footprint, half length and half depth
 const CHEST_H := 0.62
 const CHEST_SLOTS := 20 ## stacks (PackGrid.stack_size each) a chest holds
@@ -116,6 +127,11 @@ const REFUSALS := {
 	"keep": "Tools and weapons stay in your pack.",
 	"chests": "You have as many chests as you can keep.",
 	"whole": "It needs no mending.",
+	"claimed": "This land is claimed by someone else.",
+	"claims": "You already have a claim: take its boundary stone down to move it.",
+	"claim_near": "Too close to someone else's land.",
+	"road": "Not on the king's road.",
+	"spawn": "Too close to Spawn Meadow.",
 	"mend_cost": "You don't have the materials to mend it.",
 }
 
@@ -144,7 +160,7 @@ static func is_lid(kind: String) -> bool:
 
 ## Set down freely, off the grid (a chest).
 static func is_free(kind: String) -> bool:
-	return kind == "chest"
+	return kind == "chest" or kind == "claim"
 
 
 # ------------------------------------------------------------------ the grid
@@ -214,6 +230,8 @@ static func side_for_yaw(base: Dictionary, yaw: float) -> int:
 
 ## The key a piece holds its place by: one piece per spot.
 static func key_of(kind: String, cell: Vector2i, side: int) -> String:
+	if is_free(kind):
+		return "free:" + kind # off the grid: never in a grid piece's way (a chest or a stone at cell 0)
 	if kind == "door":
 		var d := canonical_edge(cell, side)
 		var dc: Vector2i = d[0]
@@ -239,6 +257,11 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		return _no("kind")
 	if own_bench.is_empty():
 		return _no("no_bench")
+	var other := claim_owner_at(state, aim)
+	if other != "" and other != who:
+		return _no("claimed")
+	if kind == "claim":
+		return _plan_claim(state, who, aim, yaw, own_bench, benches)
 	if is_free(kind):
 		return _plan_chest(state, who, aim, yaw, own_bench, feet_y)
 	var base := base_of(state, who)
@@ -255,7 +278,7 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		piece.cell = cell_at(base, aim)
 		piece.side = side_for_yaw(base, yaw) if kind == "roof" else 0
 	var at := centre(base, piece)
-	if at.distance_to(_flat((own_bench.pos as Vector3))) > BUILD_RANGE:
+	if not in_reach(state, who, at, own_bench):
 		return _no("far")
 	if count_of(state, who) >= MAX_PIECES:
 		return _no("full")
@@ -279,7 +302,7 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 ## A chest at `aim`, turned to face whoever set it down: on the highest of the ground and your
 ## floors under it that feet at `feet_y` reach (the ground when NAN).
 static func _plan_chest(state: Dictionary, who: String, aim: Vector2, yaw: float, own_bench: Dictionary, feet_y: float) -> Dictionary:
-	if aim.distance_to(_flat((own_bench.pos as Vector3))) > BUILD_RANGE:
+	if not in_reach(state, who, aim, own_bench):
 		return _no("far")
 	var mine := 0
 	for id in state.pieces:
@@ -302,6 +325,99 @@ static func _plan_chest(state: Dictionary, who: String, aim: Vector2, yaw: float
 	if MoveSolids.push_out(at, CHEST_HALF.x).distance_to(at) > 0.01:
 		return _no("taken") # in a wall, a bench or another chest
 	var piece := {"owner": who, "kind": "chest", "cell": Vector2i.ZERO, "side": 0, "y": y, "legs": 0.0,
+		"at": aim, "rot": wrapf(yaw, -PI, PI), "items": {}}
+	return {"ok": true, "reason": "", "piece": piece, "base": {}}
+
+
+## Whether `who` may build at the flat point `at`: within BUILD_RANGE of their workbench, or on
+## their own claimed land.
+static func in_reach(state: Dictionary, who: String, at: Vector2, own_bench: Dictionary) -> bool:
+	if not own_bench.is_empty() and at.distance_to(_flat((own_bench.pos as Vector3))) <= BUILD_RANGE:
+		return true
+	var mine := claim_of(state, who)
+	return not mine.is_empty() and at.distance_to(mine.at as Vector2) <= CLAIM_RADIUS
+
+
+## `owner`'s boundary stone, or {}.
+static func claim_of(state: Dictionary, owner: String) -> Dictionary:
+	var who := owner.to_lower()
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.kind) == "claim" and str(p.owner) == who:
+			return p
+	return {}
+
+
+## Whose claimed land the flat point `at` is on ("" for nobody's).
+static func claim_owner_at(state: Dictionary, at: Vector2) -> String:
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.kind) == "claim" and (p.at as Vector2).distance_to(at) <= CLAIM_RADIUS:
+			return str(p.owner)
+	return ""
+
+
+## Whose claimed land the flat point `at` is on, from a `placed` list (the client's and the
+## server's published list: [{kind, pos, owner}]); "" for nobody's. The client has no owners
+## but its own ("mine"), so there it says "me" or "other".
+static func claim_owner_in(list_form: Array, at: Vector2) -> String:
+	for p in list_form:
+		if str(p.kind) == "claim" and Vector2((p.pos as Vector3).x, (p.pos as Vector3).z).distance_to(at) <= CLAIM_RADIUS:
+			if p.has("owner"):
+				return str(p.owner)
+			return "me" if bool(p.get("mine", false)) else "other"
+	return ""
+
+
+## What the client's ghost can tell from the whole list (from_wire form) that its own state
+## (mine_state) can't: someone else's claimed land under `aim`, and for a boundary stone,
+## someone else's stone or building too near. "" when nothing; the server still decides.
+static func others_refusal(list_form: Array, kind: String, aim: Vector2) -> String:
+	if claim_owner_in(list_form, aim) == "other":
+		return "claimed"
+	if kind != "claim":
+		return ""
+	for p in list_form:
+		if bool(p.get("mine", false)):
+			continue
+		var d := Vector2((p.pos as Vector3).x, (p.pos as Vector3).z).distance_to(aim)
+		if d <= CLAIM_RADIUS or (str(p.kind) == "claim" and d < CLAIM_GAP):
+			return "claim_near"
+	return ""
+
+
+static func _plan_claim(state: Dictionary, who: String, aim: Vector2, yaw: float, own_bench: Dictionary, benches: Array) -> Dictionary:
+	if aim.distance_to(_flat((own_bench.pos as Vector3))) > BUILD_RANGE:
+		return _no("far")
+	if not claim_of(state, who).is_empty():
+		return _no("claims")
+	if aim.distance_to(_flat(WorldGen.spawn_point())) < CLAIM_SPAWN:
+		return _no("spawn")
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.owner) == who:
+			continue
+		var at: Vector2 = p.at if is_free(str(p.kind)) else centre(base_of(state, str(p.owner)), p)
+		if str(p.kind) == "claim" and at.distance_to(aim) < CLAIM_GAP:
+			return _no("claim_near")
+		if at.distance_to(aim) <= CLAIM_RADIUS:
+			return _no("claim_near") # over someone else's building
+	for b in benches: # someone else's workbench (yours is the one you build from)
+		var mine_bench := str(b.get("owner", "")) == who or _flat(b.pos).distance_to(_flat(own_bench.pos as Vector3)) < 0.01
+		if not mine_bench and aim.distance_to(_flat(b.pos)) <= CLAIM_RADIUS:
+			return _no("claim_near")
+	if WorldGen.is_kingdom() and WorldGen.road_distance(aim.x, aim.y) < WorldGen.ROAD_HALF_WIDTH + 1.0:
+		return _no("road")
+	for r in Ruins.all():
+		if aim.distance_to(_flat(r.pos)) < float(r.radius) + 2.0:
+			return _no("ruin")
+	var y := Terrain.height(aim.x, aim.y)
+	if y < Terrain.water_level() + DRY_ABOVE_WATER:
+		return _no("water")
+	var at3 := Vector3(aim.x, y + 0.05, aim.y)
+	if MoveSolids.push_out(at3, CLAIM_HALF.x).distance_to(at3) > 0.01:
+		return _no("taken")
+	var piece := {"owner": who, "kind": "claim", "cell": Vector2i.ZERO, "side": 0, "y": y, "legs": 0.0,
 		"at": aim, "rot": wrapf(yaw, -PI, PI), "items": {}}
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
 
@@ -372,6 +488,8 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += DOOR_H * 0.5
 		"chest":
 			y += CHEST_H * 0.5
+		"claim":
+			y += CLAIM_H * 0.5
 	return Vector3(c.x, y, c.y)
 
 
@@ -807,6 +925,8 @@ static func boxes(p: Dictionary) -> Array:
 			return [_box(c, ax, Vector2(CELL, CELL) * 0.5, y - LID_T, y, true)]
 		"chest":
 			return [_box(c, ax, CHEST_HALF, y, y + CHEST_H, true)]
+		"claim":
+			return [_box(c, ax, CLAIM_HALF, y, y + CLAIM_H, false)]
 		"door":
 			if not bool(p.get("open", false)):
 				return [_box(c, ax, Vector2(DOOR_W * 0.5, DOOR_T * 0.5), y, y + DOOR_H, false)]
