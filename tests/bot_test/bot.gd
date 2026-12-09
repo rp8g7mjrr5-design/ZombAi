@@ -15,6 +15,10 @@ const BotBehaviour := preload("res://tests/bot_test/bot_behaviour.gd")
 ## Slash commands go out one at a time, at least this far apart, so behaviours never trip the
 ## server's shared per-player command cooldown (GameConfig.CHAT_COOLDOWN) on each other.
 const COMMAND_GAP := GameConfig.CHAT_COOLDOWN + 0.15
+## Net/Play requests the server rate-limits per player and drops without an answer when they
+## come too close (Server.PLAY_REQUEST_GAP, 0.1 s): send_play spaces these out by SPACED_GAP.
+const SPACED_PLAY := {"c2s_craft": true, "c2s_place": true}
+const SPACED_GAP := 0.15
 const MAX_QUEUED_COMMANDS := 16
 ## --retry-when-full: seconds between login attempts while the world is full.
 const FULL_RETRY := 2.0
@@ -73,6 +77,8 @@ var stats := {
 var _pos_at_disconnect := Vector3.ZERO
 var _others := {}
 var _phase_started := 0.0
+var _spaced_last := {} ## method -> elapsed when one last went out (SPACED_PLAY)
+var _spaced_queue: Array = [] ## [method, args] held for SPACED_GAP
 var _commands: Array = [] ## [text, on_sent: Callable, queued_at] waiting for the command gap
 var _last_command_at := -INF
 var _connect_at := 0.0 ## when the last connect began: stats.login_waits times each login from it
@@ -222,6 +228,7 @@ func _on_server_disconnected() -> void:
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	_flush_spaced()
 	if phase == "done":
 		return
 	if elapsed > duration + 60.0:
@@ -311,10 +318,40 @@ func send_command(text: String, on_sent: Callable = Callable()) -> void:
 func send_play(method: String, call_args: Array = []) -> bool:
 	if net == null or net.play == null or not is_inside_tree() or multiplayer.multiplayer_peer == null:
 		return false
+	if SPACED_PLAY.has(method) and (elapsed - float(_spaced_last.get(method, -INF)) < SPACED_GAP \
+			or _spaced_queue.any(func(q): return q[0] == method)):
+		# The server drops a second c2s_craft or c2s_place from one player inside
+		# Server.PLAY_REQUEST_GAP without a word, and several behaviours on one bot send them
+		# (CI 2026-12-09: "no s2c_craft_result for repair_stone_maul", "craft torch was never
+		# answered", both on *_4): hold it until the gap has passed, then send it.
+		_spaced_queue.append([method, call_args])
+		return true
+	return _send_play_now(method, call_args)
+
+
+func _send_play_now(method: String, call_args: Array) -> bool:
+	if SPACED_PLAY.has(method):
+		_spaced_last[method] = elapsed
 	stats.play_sent += 1
 	play_sent.emit(method, call_args)
 	net.play.callv("rpc_id", [1, method] + call_args)
 	return true
+
+
+## Sends the oldest held spaced request whose gap has passed (send_play); drops them all while
+## disconnected (the behaviour that sent one hears nothing and times out as it would have).
+func _flush_spaced() -> void:
+	if _spaced_queue.is_empty():
+		return
+	if net == null or net.play == null or not is_inside_tree() or multiplayer.multiplayer_peer == null:
+		_spaced_queue.clear()
+		return
+	for i in _spaced_queue.size():
+		var q: Array = _spaced_queue[i]
+		if elapsed - float(_spaced_last.get(q[0], -INF)) >= SPACED_GAP:
+			_spaced_queue.remove_at(i)
+			_send_play_now(str(q[0]), q[1])
+			return
 
 
 func _pump_commands() -> void:
