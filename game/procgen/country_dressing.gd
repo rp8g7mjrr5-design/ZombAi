@@ -16,7 +16,7 @@ const SITE_CLEAR := 8.0 ## metres past a site's pad
 const WALL_CLEAR := 4.0 ## metres from a field wall or hedge
 ## What stands where, with weights, by biome. A biome not listed gets nothing.
 const BY_BIOME := {
-	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.5], ["skeps", 1.0], ["broken_fence", 2.0], ["wayside_cross", 0.7], ["dead_tree", 0.6]],
+	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.0], ["skeps", 0.6], ["broken_fence", 1.5], ["wayside_cross", 1.2], ["dead_tree", 1.4]], # the tall ones read over the grass
 	"moor": [["standing_stone", 3.0], ["barrow", 2.0], ["stone_circle", 0.7], ["boulders", 1.5], ["wayside_cross", 0.5], ["dead_tree", 2.0], ["peat_cuttings", 1.0]],
 	"forest": [["fallen_log", 3.0], ["stumps", 2.0], ["dead_tree", 1.0], ["lean_to", 1.2], ["feeding_ground", 1.0]],
 	"pine_hills": [["fallen_log", 2.0], ["stumps", 1.5], ["boulders", 1.0], ["standing_stone", 1.0], ["dead_tree", 1.0], ["lean_to", 0.8], ["rock_shelter", 0.6]],
