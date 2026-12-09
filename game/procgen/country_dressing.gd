@@ -16,17 +16,19 @@ const SITE_CLEAR := 8.0 ## metres past a site's pad
 const WALL_CLEAR := 4.0 ## metres from a field wall or hedge
 ## What stands where, with weights, by biome. A biome not listed gets nothing.
 const BY_BIOME := {
-	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.5], ["skeps", 1.0], ["dead_tree", 0.6]],
-	"moor": [["standing_stone", 3.0], ["barrow", 2.0], ["stone_circle", 0.7], ["dead_tree", 2.0]],
-	"forest": [["fallen_log", 3.0], ["dead_tree", 1.0]],
-	"pine_hills": [["fallen_log", 2.0], ["standing_stone", 1.0], ["dead_tree", 1.0]],
-	"stone_hills": [["standing_stone", 1.5], ["dead_tree", 1.0]],
+	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.5], ["skeps", 1.0], ["broken_fence", 2.0], ["wayside_cross", 0.7], ["dead_tree", 0.6]],
+	"moor": [["standing_stone", 3.0], ["barrow", 2.0], ["stone_circle", 0.7], ["boulders", 1.5], ["wayside_cross", 0.5], ["dead_tree", 2.0]],
+	"forest": [["fallen_log", 3.0], ["stumps", 2.0], ["dead_tree", 1.0]],
+	"pine_hills": [["fallen_log", 2.0], ["stumps", 1.5], ["boulders", 1.0], ["standing_stone", 1.0], ["dead_tree", 1.0]],
+	"stone_hills": [["boulders", 2.5], ["standing_stone", 1.5], ["dead_tree", 1.0]],
 	"marsh": [["dead_tree", 2.0], ["fallen_log", 1.0]],
 }
-const KINDS := ["haycocks", "scarecrow", "plough", "skeps", "standing_stone", "barrow", "stone_circle", "dead_tree", "fallen_log"]
+const KINDS := ["haycocks", "scarecrow", "plough", "skeps", "standing_stone", "barrow", "stone_circle", "dead_tree", "fallen_log",
+	"broken_fence", "stumps", "boulders", "wayside_cross"]
 ## How far each kind reaches from its spot (metres), for the clearances.
 const REACH := {"haycocks": 4.0, "scarecrow": 1.0, "plough": 2.0, "skeps": 1.5, "standing_stone": 1.5,
-	"barrow": 6.0, "stone_circle": 9.0, "dead_tree": 2.5, "fallen_log": 4.0}
+	"barrow": 6.0, "stone_circle": 9.0, "dead_tree": 2.5, "fallen_log": 4.0,
+	"broken_fence": 3.8, "stumps": 4.0, "boulders": 4.0, "wayside_cross": 1.0}
 
 static var _cache: Array = []
 static var _cache_key := ""
@@ -252,6 +254,65 @@ static func dress(out: Array, s: Dictionary) -> void:
 			put.call("log_moss", "RuinRound", Vector3(rng.randf_range(-1.0, 1.0), 0.62, 0.0), Vector3(0.5, length * 0.45, 0.5), RuinKit.MOSS, Basis(Vector3.BACK, PI * 0.5))
 			put.call("log_branch", "RuinRound", Vector3(length * 0.3, 0.6, 0.6), Vector3(0.14, 1.6, 0.14), bark, Basis(Vector3.RIGHT, 0.9))
 
+		"broken_fence":
+			# What's left of a post-and-rail fence round a field nobody works: a crooked run of
+			# posts, some rails still up, some down in the grass, a gap where the gate was.
+			var posts := rng.randi_range(4, 5)
+			var gap := rng.randi_range(1, posts - 2)
+			var wood := RuinKit.OLD_TIMBER.lerp(Palette.ROCK, rng.randf_range(0.15, 0.35))
+			var prev := Vector3.INF
+			for k in posts:
+				var at := Vector3((float(k) - float(posts - 1) * 0.5) * 1.8, 0.0, rng.randf_range(-0.15, 0.15))
+				if rng.randf() < 0.15 and k != gap:
+					put.call("fence_post_down", "RuinWood", at + Vector3(0.4, 0.06, 0.3), Vector3(0.12, 1.2, 0.12), wood.darkened(0.08), Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, PI * 0.5))
+					prev = Vector3.INF
+					continue
+				var lean := Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2)) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12))
+				put.call("fence_post", "RuinWood", at + lean * Vector3(0.0, 0.55, 0.0), Vector3(0.13, 1.15, 0.13), wood, lean)
+				var top := at + lean * Vector3(0.0, 0.95, 0.0)
+				if prev != Vector3.INF and k != gap + 1:
+					if rng.randf() < 0.6:
+						beam.call("fence_rail", prev, top, 0.08, wood.lightened(0.04))
+					else:
+						var mid := (prev + top) * 0.5
+						put.call("fence_rail_down", "RuinWood", Vector3(mid.x, 0.05, mid.z + rng.randf_range(0.2, 0.5)), Vector3(0.08, 2.0, 0.08), wood.darkened(0.05), Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)) * Basis(Vector3.BACK, PI * 0.5))
+				prev = top
+		"stumps":
+			# Where the woodcutters were working when they stopped: stumps, a pile of cut logs.
+			for k in rng.randi_range(4, 6):
+				var a := rng.randf() * TAU
+				var d := rng.randf_range(0.8, 3.4)
+				var tall := rng.randf_range(0.3, 0.7)
+				put.call("stump", "RuinRound", Vector3(cos(a) * d, tall * 0.5, sin(a) * d), Vector3(rng.randf_range(0.5, 0.75), tall, rng.randf_range(0.5, 0.75)), Palette.TRUNK.lerp(Palette.ROCK, rng.randf_range(0.2, 0.4)))
+				put.call("stump_top", "RuinRound", Vector3(cos(a) * d, tall + 0.01, sin(a) * d), Vector3(0.45, 0.03, 0.45), RuinKit.OLD_PLANK.darkened(0.12))
+			for k in 3:
+				var row := 2 - k # a little stack of cut lengths: 3, 2, 1
+				for j in row + 1:
+					var y := 0.2 + float(k) * 0.34
+					put.call("cut_log", "RuinRound", Vector3(1.0 + float(j) * 0.38 - float(row) * 0.19, y, 2.6), Vector3(0.34, 1.4, 0.34), Palette.TRUNK.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.RIGHT, PI * 0.5))
+		"boulders":
+			# Glacial boulders dropped on the hillside: two to four big grey stones, half sunk.
+			for k in rng.randi_range(2, 4):
+				var a := rng.randf() * TAU
+				var d := 0.0 if k == 0 else rng.randf_range(1.6, 3.2)
+				var sz := Vector3(rng.randf_range(1.2, 2.4), rng.randf_range(0.9, 1.8), rng.randf_range(1.1, 2.2)) * (1.0 if k == 0 else 0.7)
+				var c := Palette.ROCK.lerp(RuinKit.MOSS, rng.randf_range(0.0, 0.2)).darkened(rng.randf_range(0.02, 0.12))
+				var spin := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2))
+				var at := Vector3(cos(a) * d, sz.y * 0.32, sin(a) * d)
+				# Two boxes crossed at 45 degrees and a smaller cap knock the corners off.
+				put.call("boulder", "RuinStone", at, sz, c, spin)
+				put.call("boulder", "RuinStone", at, Vector3(sz.x * 0.82, sz.y * 0.9, sz.z * 0.82), c.lightened(0.02), spin * Basis(Vector3.UP, PI * 0.25))
+				put.call("boulder", "RuinStone", at + Vector3(0.0, sz.y * 0.3, 0.0), Vector3(sz.x * 0.7, sz.y * 0.5, sz.z * 0.7), c.lightened(0.04), spin * Basis(Vector3.UP, PI * 0.125))
+		"wayside_cross":
+			# A worn stone cross on a stepped base where a path once met the field.
+			var lean := Basis(Vector3.BACK, rng.randf_range(-0.06, 0.06))
+			put.call("cross_step", "RuinStone", Vector3(0.0, 0.15, 0.0), Vector3(1.3, 0.3, 1.3), stone.darkened(0.06))
+			put.call("cross_step", "RuinStone", Vector3(0.0, 0.42, 0.0), Vector3(0.8, 0.25, 0.8), stone.darkened(0.03))
+			put.call("cross_shaft", "RuinStone", Vector3(0.0, 0.55, 0.0) + lean * Vector3(0.0, 0.9, 0.0), Vector3(0.24, 1.8, 0.2), stone, lean)
+			if rng.randf() < 0.7:
+				put.call("cross_arm", "RuinStone", Vector3(0.0, 0.55, 0.0) + lean * Vector3(0.0, 1.4, 0.0), Vector3(0.8, 0.22, 0.2), stone, lean)
+			else: # the arms broken off, lying at the foot
+				put.call("cross_arm_fallen", "RuinStone", Vector3(0.9, 0.1, 0.3), Vector3(0.8, 0.2, 0.22), stone.darkened(0.08), Basis(Vector3.UP, rng.randf() * TAU))
 
 ## A stook's cone: wide at the foot, near a point at the top, baked darker toward the ground.
 static func cone_mesh() -> Mesh:
