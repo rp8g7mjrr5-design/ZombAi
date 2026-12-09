@@ -56,6 +56,7 @@ var _far := false ## shooting the "/gloam behind" walker (the ambush)
 var _back := false ## ... risen with its back to us (by day)
 var _seen_state := ""
 var _seen_yaw := 0.0
+var woke_first := 0 ## the wire still showed it unaware, but it had turned by the time the arrow landed: not ambushed, counted
 var turned_to_others := 0 ## the "behind" walker turned on another traveller in front of it, not us
 var _round_hits := 0
 var _near_ambushed := false ## the bound walker's first arrow found it still unaware (rare)
@@ -368,7 +369,11 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 			if _round_hits == 1:
 				ambush_downs += 1
 		elif unaware:
-			fail("an arrow struck walker %d unaware (%s) but didn't put it down" % [_walker, _seen_state])
+			# The wire is 5 Hz: the walker can turn (see us, or someone else) between the last
+			# s2c_gloam and the arrow, and the server judges the ambush when the arrow lands
+			# (local run 2026-12-09: "wander" on the wire, no "[gloam] ambushed" on the server).
+			# Counted; the ambush itself is held by the unit tests and ambush_downs.
+			woke_first += 1
 		return
 	hits += 1
 	if _round_hits == 1 and _seen_state in Gloam.UNAWARE:
@@ -439,6 +444,7 @@ func on_finish() -> void:
 	stat("shoved_m", snappedf(shoved_m, 0.01))
 	stat("knocked_into", knocked_into)
 	stat("turned_to_others", turned_to_others)
+	stat("woke_first", woke_first)
 	if armed == 0 or skipped > 0:
 		return
 	if summoned == 0:

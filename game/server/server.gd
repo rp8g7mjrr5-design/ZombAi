@@ -102,12 +102,16 @@ const SWING_NOISE := Gloam.NOISE_RADIUS
 const RESCUE_RIG_DISTANCE := 1.3
 const RESCUE_RIG_WINDUP := 3.0
 const RESCUE_RIG_PREY := 0
+## "/gloam swat" (bots, dev servers): a hound rises this close with its bite already winding
+## up on you, slower than a real one so a bot's jab over the wire lands in time (Gloam.HOUND_SWAT).
+const SWAT_RIG_WINDUP := 1.5
 const BOW_NOISE_SHARE := 0.4 ## a bow shot draws the Gloam from this share of a blow's radius
 const GATHER_NOISE := Gloam.NOISE_RADIUS
 
 
 func start(p_net: Node, args: Dictionary) -> void:
 	net = p_net
+	BuildPieces.guard_offline = true # a base is only attacked while its owner is online
 	use_world(WorldGen.parse(CliArgs.setting(args, "world", "AIMMO_WORLD", "")))
 	transport = CliArgs.setting(args, "transport", "AIMMO_TRANSPORT", "enet")
 	port = CliArgs.setting(args, "port", "AIMMO_PORT", OS.get_environment("PORT") if OS.get_environment("PORT") != "" else str(GameConfig.DEFAULT_PORT)).to_int()
@@ -955,6 +959,15 @@ func feed_request(id: int, anywhere: bool = false) -> Dictionary:
 	return {"ok": true, "reason": "", "text": "You feed the brazier: it will burn for about %d minutes." % minutes, "fire_id": int(fire.id)}
 
 
+## Who is online, for BuildPieces.asleep: a base is only attacked while its owner is here.
+func _wake_owners() -> void:
+	var on := {}
+	for id in sessions:
+		if sessions[id].logged_in:
+			on[str(sessions[id].character.name).to_lower()] = true
+	BuildPieces.awake = on
+
+
 ## The fire burning in brazier piece `pid`, or {}.
 func brazier_fire_of(pid: int) -> Dictionary:
 	for fid in campfires.fires:
@@ -1366,6 +1379,7 @@ func _broadcast_campfires() -> void:
 ## A grab hurts its player through Vitals (hurt), which can knock them down. Returns
 ## Gloam.step's result plus "risen".
 func _tick_gloam(now: float) -> Dictionary:
+	_wake_owners()
 	var players := gloam_players()
 	var night := WorldClock.is_night(world_seconds())
 	var rounds := Gloam.night_round(world_seconds())
@@ -3133,6 +3147,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if bool(r.get("riposte", false)):
 			s.ripostes = int(s.get("ripostes", 0)) + 1
 			print("[gloam] %s's riposte struck walker %d (x%.1f)" % [s.character.name, int(wid), Gloam.RIPOSTE])
+		if bool(r.get("swatted", false)):
+			s.swats = int(s.get("swats", 0)) + 1
+			print("[gloam] %s swatted hound %d away" % [s.character.name, int(wid)])
 		if bool(r.get("ambush", false)):
 			s.ambushes = int(s.get("ambushes", 0)) + 1
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
@@ -3359,7 +3376,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute", "hound"] else "walker"
+	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else "walker")
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
 	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
 	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
@@ -3369,7 +3386,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word == "rescue":
+	if word == "rescue" or word == "swat":
 		dist = RESCUE_RIG_DISTANCE
 	if word == "pack":
 		# "/gloam pack" (bots, dev servers): a pack of Gloam.HOUND_PACK hounds bound to you rises
@@ -3396,6 +3413,13 @@ func gloam_command(id: int, arg: String) -> String:
 		w.prey = RESCUE_RIG_PREY
 		w.grab_at = now_seconds() + RESCUE_RIG_WINDUP
 		return "A Zombai rises %d m in front of you, reaching for someone else (walker %d)." % [roundi(dist), int(w.id)]
+	if word == "swat":
+		# "/gloam swat" (bots, dev servers): a hound rises in reach with its bite on you already
+		# winding up (SWAT_RIG_WINDUP), so a bot's light jab can turn it away (Gloam.strike's swat).
+		w.state = "grab"
+		w.prey = id
+		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
+		return "A hound rises %.1f m in front of you, its bite winding up (walker %d)." % [dist, int(w.id)]
 	if word == "pair":
 		# "/gloam pair" (bots, dev servers): a second walker bound to you rises Gloam.PAIR_GAP
 		# straight behind the first, so a heavy blow's shove drives the first into it (Gloam.KNOCK).
