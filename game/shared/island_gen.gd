@@ -177,6 +177,10 @@ const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land roun
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
 const REFUGE := {"kind": "mountain_refuge", "grade": 1, "radius": 8.0, "ground": ["stone_hills", "pine_hills"], "count": 1.0}
 const REFUGE_LOOK := 24 ## good spots weighed; the highest wins, the last shelter below the snow
+const LANDING := {"kind": "lake_landing", "grade": 1, "radius": 9.0, "count": 1.0}
+const LANDING_LOOK := 12 ## tries per landing round the lakes' shores
+const LANDING_SPACING := 0.5 ## of SPACING: a landing is small, and a lake's shore draws its neighbours close
+const LANDING_SHORE := 6.0 ## metres from the landing's pad edge to the water; its blend stops 2 m short
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -261,6 +265,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_tithe_barns(L, seed, size)
 		_place_mottes(L, seed, size)
 		_place_refuges(L, seed, size)
+		_place_landings_v4(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -731,7 +736,9 @@ static func _site_ok(L: Dictionary, p: Vector2, r: float, grade: int, near: Stri
 	if not ground.is_empty() and not ground.has(biome_for(L, p.x, p.y, h)):
 		return false
 	var gap := WorldGen._water_gap(p)
-	if near == "river":
+	if near == "lake":
+		pass # the caller measured the real shore (_place_landings_v4)
+	elif near == "river":
 		if gap < r + 4.0 or WorldGen._sample(L.river_d, p.x, p.y) > r + 45.0:
 			return false
 	elif gap < r + 8.0:
@@ -1285,6 +1292,48 @@ static func _downhill(L: Dictionary, p: Vector2) -> float:
 	var gz := land(L, p.x, p.y + e) - land(L, p.x, p.y - e)
 	var g := Vector2(-gx, -gz)
 	return g.angle() if g.length() > 0.001 else 0.0
+
+
+## Lake landings: a fisher's boathouse on a lake's shore, its jetty (the pad's +z) running out
+## over the water. A spot is found by walking out from a lake's heart to where the land comes
+## up out of the water, then LANDING_SHORE metres on past the pad's edge; the jetty points back
+## along that line, so it always reaches the water. The pad's blend stops short of the shore.
+static func _place_landings_v4(L: Dictionary, seed: int, size: float) -> void:
+	if L.lakes.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5653 + 181
+	var want := mini(L.lakes.size(), maxi(1, int(round(float(LANDING.count) * size * size / REF_AREA))))
+	var r: float = LANDING.radius
+	var spacing := LANDING_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var water := WorldGen.water_level()
+	var placed := 0
+	for attempt in LANDING_LOOK * 8:
+		if placed >= want:
+			break
+		var lake: Dictionary = L.lakes[rng.randi() % L.lakes.size()]
+		var out := Vector2.from_angle(rng.randf() * TAU)
+		var c: Vector2 = lake.center
+		var shore := -1.0
+		var d := float(lake.radius) * 0.4
+		while d < float(lake.radius) * LAKE_REACH + 6.0:
+			if land(L, c.x + out.x * d, c.y + out.y * d) > water + 0.2:
+				shore = d
+				break
+			d += 1.0
+		if shore < 0.0:
+			continue
+		var p := c + out * (shore + r + LANDING_SHORE)
+		if p.distance_to(L.spawn) < 150.0 or WorldGen._sample(L.road_d, p.x, p.y) < r + 4.0:
+			continue
+		if WorldGen._sample(L.river_d, p.x, p.y) < r + 20.0:
+			continue
+		if not _site_ok(L, p, r, 1, "lake", [], spacing):
+			continue
+		_add_site(L, {"id": L.ruins.size(), "kind": LANDING.kind, "grade": int(LANDING.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - (-out).angle()})
+		(L.pads[-1] as Dictionary).blend = LANDING_SHORE - 2.0
+		placed += 1
 
 
 static func _place_gallows(L: Dictionary, seed: int, size: float) -> void:

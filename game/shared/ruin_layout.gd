@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "lake_landing"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -133,6 +133,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return motte(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
 			return refuge(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"lake_landing":
+			return lake_landing(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"shipwreck":
 			return shipwreck(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"tithe_barn":
@@ -695,6 +697,7 @@ static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 
 ## Pieces with walls round a floor: grass doesn't grow inside them (is_bare).
 const MOTTE_RING := 11.0 ## metres: the stakes round the motte's top, inside its 13 m pad
+const JETTY_LENGTH := 32.0 ## metres: the landing's jetty runs this far along +z from its foot on the shore
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
 
@@ -2089,6 +2092,38 @@ static func refuge(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictio
 		var local := Vector2(rng.randf_range(-hx, hx), -(hz + rng.randf_range(0.4, 1.0)))
 		stones.append({"pos": _hut_at(hut, hut_rot, local), "size": rng.randf_range(0.3, 0.5), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": hut, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A lake landing (grade 1, v4): where a fisher kept a boat on one of the island's lakes. A log
+## boathouse on the shore, the jetty from its front (+z) out over the water, an upturned boat
+## on trestles being tarred, a net rack. Loot: stores in the boathouse, the fisher at the jetty's
+## foot, a sack of salt fish by the rack.
+static func lake_landing(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var size := Vector2(rng.randf_range(3.8, 4.2), rng.randf_range(3.0, 3.4))
+	var hut := Vector2(-side * rng.randf_range(2.6, 3.2), -rng.randf_range(2.6, 3.2))
+	var hut_rot := rng.randf_range(-0.15, 0.15)
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var door_x := rng.randf_range(-0.4, 0.4) * (hx - 1.0)
+	pieces.append({"piece": "hut", "pos": hut, "rot": hut_rot, "size": size, "door_x": door_x,
+		"chimney_end": -side, "caved": rng.randf() < 0.35, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": _hut_at(hut, hut_rot, Vector2(rng.randf_range(-hx + 0.8, hx - 0.8), -hz + 0.6)), "rot": hut_rot + rng.randf_range(-0.25, 0.25)})
+	# The jetty from the shore straight out toward the lake.
+	var foot := Vector2(side * rng.randf_range(0.8, 1.6), rng.randf_range(2.0, 3.0))
+	pieces.append({"piece": "jetty", "pos": foot, "rot": rng.randf_range(-0.08, 0.08), "length": JETTY_LENGTH, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": foot + Vector2(-side * 1.4, rng.randf_range(0.6, 1.6)), "rot": rng.randf() * TAU})
+	# The boat on its trestles and the net rack, on the far side of the jetty from the boathouse.
+	var boat := Vector2(side * rng.randf_range(4.6, 5.4), rng.randf_range(-1.0, 0.6))
+	pieces.append({"piece": "boat", "pos": boat, "rot": rng.randf_range(-0.3, 0.3), "seed": rng.randi()})
+	var rack := Vector2(side * rng.randf_range(3.6, 4.6), -rng.randf_range(3.6, 4.6))
+	var rack_rot := PI * 0.5 + rng.randf_range(-0.2, 0.2)
+	pieces.append({"piece": "rack", "pos": rack, "rot": rack_rot, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": rack + Vector2(-side * 1.3, rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
 
 
