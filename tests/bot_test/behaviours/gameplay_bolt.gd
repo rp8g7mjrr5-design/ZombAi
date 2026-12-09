@@ -8,6 +8,7 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   3. the wire must then show the last hound never come in to bite (closer than its bite's
 ##      start) and be gone from the wire within Gloam.HOUND_BOLT_SECONDS plus slack, and we must
 ##      lose no health after the bolt;
+##      and the client's ZombaiView (fed the same wire) must hear it turn tail ("bolt");
 ##   4. "/gloam rest": "The pack crumbles".
 ## A pack that rose short of three (no bolt to see), or a login too short, is counted, not failed.
 
@@ -33,8 +34,11 @@ var _fallen: Array = []
 var _risen_at := -1.0
 var _watch_from := -1.0
 var _last := {} ## hound id -> {pos, state} on the last wire
+var _seen_watching := 0 ## wires that showed the bolter after the bolt
 var _last_seen_at := -1.0 ## when the wire last showed the bolter
+var _view := ZombaiView.new() ## the client's read of the wire: it must hear the last one turn tail
 var summoned := 0
+var whined := 0
 var bolted := 0
 var gone := 0
 var farthest := 0.0
@@ -114,6 +118,8 @@ func on_play(_delta: float) -> void:
 			var bolter := _bolter()
 			if _last_seen_at >= 0.0 and bot.elapsed - _last_seen_at > 1.0:
 				gone += 1 # off the wire for a second: gone into the dark
+				if whined == 0 and _seen_watching >= 2:
+					fail("the last hound %d bolted but the client's view never heard it turn tail" % bolter)
 				_rest()
 			elif bot.elapsed - _watch_from > Gloam.HOUND_BOLT_SECONDS + GONE_SLACK:
 				fail("the last hound %d bolted but was still on the wire %.1f s later" % [bolter, bot.elapsed - _watch_from])
@@ -213,6 +219,10 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 func _on_gloam(entries: PackedFloat32Array) -> void:
 	if _pack.is_empty() or not _step in [Step.RING, Step.FELL1, Step.FELL2, Step.WATCH]:
 		return
+	# (The wire can show the turn before /gloam fell's reply comes: count it in any step.)
+	for e in _view.feed(entries, bot.elapsed):
+		if str(e.event) == "bolt" and _pack.has(int(e.id)) and not _fallen.has(int(e.id)):
+			whined += 1
 	var me := Vector2(bot.my_pos.x, bot.my_pos.z)
 	var bolter := _bolter()
 	for w in Gloam.from_wire(entries):
@@ -223,6 +233,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		_last[hid] = {"pos": at, "state": str(w.state)}
 		if _step == Step.WATCH and hid == bolter:
 			_last_seen_at = bot.elapsed
+			_seen_watching += 1
 			var d := at.distance_to(me)
 			farthest = maxf(farthest, d)
 			if bot.elapsed - _watch_from > 0.4:
@@ -237,6 +248,7 @@ func on_finish() -> void:
 	stat("summoned", summoned)
 	stat("bolted", bolted)
 	stat("gone", gone)
+	stat("whined", whined)
 	stat("farthest", snappedf(farthest, 0.1))
 	stat("closest", snappedf(closest, 0.1) if is_finite(closest) else -1.0)
 	stat("bitten", bitten)
