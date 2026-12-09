@@ -1,0 +1,1 @@
+- [x] A base is only attacked while its owner is online (vision, "Surviving"): `BuildPieces.asleep`, `bash_damage` 0 for an absent owner; walkers stand at the wall. Follow-ups: faction owners; the bot test's offline half.

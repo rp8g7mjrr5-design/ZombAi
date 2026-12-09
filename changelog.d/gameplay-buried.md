@@ -1,0 +1,1 @@
+- **Bury the brute's fists.** Dodge a brute's slam at the very last instant and its fists drive deep into the earth. It's stuck there a good second longer than usual, so get your hits in.
