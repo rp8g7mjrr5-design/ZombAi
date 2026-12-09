@@ -778,6 +778,7 @@ static func _chapel(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		block.call("chapel_front", side * (door + fw) * 0.5, fz, fw, true, 0.0, wall_h)
 	block.call("chapel_front", 0.0, fz, door + 0.2, true, 2.9, wall_h)
+	_chapel_front_dress(out, r, piece, fz, door, wall_h)
 	# Eight thin courses so it reads as a gable, not a stepped heap; its top course or two fell.
 	var pitch := 0.7
 	var rise := hx * tan(pitch)
@@ -1715,6 +1716,59 @@ static func _clamp(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var a := TAU * float(i) / float(n)
 		_put(out, r, o, rot, "clamp_sod", "RuinThatch", Vector3(cos(a) * (radius + 0.3), 0.1, sin(a) * (radius + 0.3)), Vector3(0.5, 0.2, 0.3),
 			earth.lerp(MOSS, rng.randf_range(0.3, 0.6)), Basis(Vector3.UP, -a + PI * 0.5))
+
+
+## The chapel's front, dressed so it reads as laid stone, not one slab each side of the door:
+## a plinth course along its foot, quoins up both corners, a jamb either side of the door and
+## a proud lintel over it, and a few darker courses across the wall. All a hand's width proud
+## of the wall's face. Its own rng (the piece's seed + 1), so the rest of the chapel is drawn
+## exactly as before.
+static func _chapel_front_dress(out: Array, r: Dictionary, piece: Dictionary, fz: float, door: float, wall_h: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(piece.get("seed", 0)) + 1
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var t := RuinLayout.CHAPEL_WALL
+	var face := fz + t * 0.5 # the front face, outward is +z
+	var proud := 0.07
+	var put := func(n: String, local: Vector3, sz: Vector3, c: Color) -> void:
+		_put(out, r, o, rot, n, "RuinStone", local, sz, c, Basis.IDENTITY, false)
+	# The plinth, either side of the door.
+	var fw := (size.x - door) * 0.5
+	for side in [-1.0, 1.0]:
+		put.call("chapel_plinth", Vector3(side * (door + fw) * 0.5, 0.2, face + proud * 0.5), Vector3(fw, 0.45, proud * 2.0), DRESSED.lerp(MOSS, 0.25).darkened(0.12))
+	# Quoins: long and short stones turn by turn up each corner.
+	for side in [-1.0, 1.0]:
+		var y := 0.45
+		var k := 0
+		while y < wall_h - 0.3:
+			var hgt := rng.randf_range(0.42, 0.55)
+			var long := 0.75 if k % 2 == 0 else 0.45
+			put.call("chapel_quoin", Vector3(side * (hx - long * 0.5), y + hgt * 0.5, face + proud * 0.5), Vector3(long, hgt - 0.03, proud * 2.0),
+				DRESSED.lightened(0.04).darkened(rng.randf_range(0.0, 0.1)))
+			y += hgt
+			k += 1
+	# The door: a jamb of dressed blocks either side and a proud lintel over.
+	for side in [-1.0, 1.0]:
+		var y := 0.0
+		while y < 2.8:
+			var hgt := minf(rng.randf_range(0.5, 0.7), 2.9 - y)
+			put.call("chapel_jamb", Vector3(side * (door * 0.5 + 0.14), y + hgt * 0.5, face + proud * 0.5), Vector3(0.3, hgt - 0.03, proud * 2.0 + 0.04),
+				DRESSED.lightened(0.06).darkened(rng.randf_range(0.0, 0.08)))
+			y += hgt
+	put.call("chapel_door_lintel", Vector3(0.0, 3.08, face + proud * 0.5), Vector3(door + 0.8, 0.36, proud * 2.0 + 0.06), DRESSED.lightened(0.05))
+	# A few courses across the wall, a shade darker, broken off where the stones are gone.
+	for side in [-1.0, 1.0]:
+		var y := rng.randf_range(0.9, 1.2)
+		while y < wall_h - 0.6:
+			if rng.randf() > 0.25:
+				var w := maxf(0.6, (fw - 1.0) * rng.randf_range(0.5, 0.95))
+				var start := door * 0.5 + 0.35 + rng.randf_range(0.0, maxf(0.0, fw - 1.0 - w))
+				var cx: float = side * (start + w * 0.5)
+				put.call("chapel_course", Vector3(cx, y, face + 0.02), Vector3(w, 0.07, 0.06), DRESSED.darkened(0.22))
+			y += rng.randf_range(0.8, 1.1)
 
 
 ## Rails out of the mine: two iron rails on sleepers, along z.
