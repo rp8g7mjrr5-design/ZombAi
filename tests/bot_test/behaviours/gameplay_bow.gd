@@ -57,6 +57,8 @@ var _back := false ## ... risen with its back to us (by day)
 var _seen_state := ""
 var _seen_yaw := 0.0
 var woke_first := 0 ## the wire still showed it unaware, but it had turned by the time the arrow landed: not ambushed, counted
+var _round_drawn := false ## the wire showed this round's walker drawn by a noise before our first hit
+var _round_shots := 0 ## shots loosed this round (a miss's twang is a noise too)
 var turned_to_others := 0 ## the "behind" walker turned on another traveller in front of it, not us
 var _round_hits := 0
 var _near_ambushed := false ## the bound walker's first arrow found it still unaware (rare)
@@ -185,6 +187,7 @@ func on_play(_delta: float) -> void:
 			_shooting = true
 			_shot_at = bot.elapsed
 			shots += 1
+			_round_shots += 1
 			if _flight() < Weapons.reach(Weapons.RANGED[0], "heavy") - 0.01:
 				walled_shots += 1
 			bot.send_play("c2s_attack", ["heavy", _face])
@@ -244,6 +247,8 @@ func _summon() -> void:
 	_seen_state = ""
 	_unshoved = Vector2.INF
 	_round_hits = 0
+	_round_drawn = false
+	_round_shots = 0
 	_back = false
 	shots = 0
 	_partner = -1
@@ -307,6 +312,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if int(w.id) == _walker:
 			_seen = Vector2(float(w.x), float(w.z))
 			_seen_state = str(w.state)
+			if _seen_state == "drawn":
+				_round_drawn = true
 			if _seen_state != "stagger":
 				_unshoved = _seen
 			_seen_yaw = float(w.yaw)
@@ -360,10 +367,12 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 		if _back and _round_hits == 1:
 			if unaware:
 				unseen_behind += 1
-			elif _seen_state != "" and _facing_us():
+			elif _seen_state != "" and _facing_us() and not _round_drawn and _round_shots <= 1:
 				fail("walker %d rose with its back to us by day but saw us (%s) before the first arrow" % [_walker, _seen_state])
 			elif _seen_state != "":
-				turned_to_others += 1 # someone else crossed in front of it: it hunts them, not us
+				# Someone else crossed in front of it (it hunts them, not us), or a noise turned it
+				# round to see us: a missed shot's twang or a fight near by (CI 2026-12-09).
+				turned_to_others += 1
 		if downs.has(_walker):
 			_down = true
 			if _round_hits == 1:

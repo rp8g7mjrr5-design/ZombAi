@@ -5,7 +5,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## away, stands still and:
 ##   1. "/gloam swat": a hound rises in reach with its bite on us already winding up
 ##      (Server.SWAT_RIG_WINDUP, slower than a real bite so a jab over the wire is in time);
-##   2. one bare-handed light jab at it: s2c_gloam_hits must name it;
+##   2. one bare-handed light jab at it: s2c_gloam_hits must name it, and the client's
+##      ZombaiView (fed the same wire) must read it as "swatted" if it showed the bite winding up;
 ##   3. for the rest of the windup and HOUND_SWAT past it we must lose no health (the bite is
 ##      off), and the wire must show it back out past its bite's reach;
 ##   4. "/gloam rest".
@@ -30,7 +31,9 @@ var _hp := -1
 var _jab_at := -1.0
 var _held := -1 ## the hand bar slot in hand (s2c_hands), -1 bare
 var _put_away := -1
+var _view := ZombaiView.new() ## the client's read of the wire: it must break the bite off on our jab
 var summoned := 0
+var client_swats := 0
 var jabs := 0
 var struck := 0
 var bitten := 0
@@ -176,6 +179,12 @@ func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> vo
 	if peer != bot.my_id or _step != Step.JAB or kind != "light" or not walker_ids.has(_walker):
 		return
 	struck += 1
+	if _view.state(_walker) == "grab":
+		var events := _view.struck(kind, walker_ids, downed, bot.elapsed)
+		if events.any(func(e): return int(e.id) == _walker and str(e.event) == "swatted"):
+			client_swats += 1
+		else:
+			fail("the client read our jab on hound %d's bite as %s, not a swat" % [_walker, events])
 	if downed.has(_walker):
 		fail("a bare-handed jab put hound %d down" % _walker)
 		_rest()
@@ -200,7 +209,10 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 
 
 func _on_gloam(entries: PackedFloat32Array) -> void:
-	if _walker < 0 or _step != Step.WATCH:
+	if _walker < 0 or not _step in [Step.JAB, Step.WATCH]:
+		return
+	_view.feed(entries, bot.elapsed)
+	if _step != Step.WATCH:
 		return
 	var me := Vector2(bot.my_pos.x, bot.my_pos.z)
 	for w in Gloam.from_wire(entries):
@@ -212,6 +224,7 @@ func on_finish() -> void:
 	stat("summoned", summoned)
 	stat("jabs", jabs)
 	stat("struck", struck)
+	stat("client_swats", client_swats)
 	stat("bitten", bitten)
 	stat("backed_out", backed_out)
 	stat("farthest", snappedf(farthest, 0.1))

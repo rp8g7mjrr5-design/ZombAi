@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -158,6 +158,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"cordon": _cordon(out, r, piece)
 			"warning_post": _warning_post(out, r, piece)
 			"door_boards": _door_boards(out, r, piece)
+			"wellhead": _wellhead(out, r, piece)
+			"rag_tree": _rag_tree(out, r, piece)
 			"great_barn": _great_barn(out, r, piece)
 			"wreck_hull": _wreck_hull(out, r, piece)
 			"wreck_mast": _wreck_mast(out, r, piece)
@@ -2225,6 +2227,106 @@ static func _great_barn(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		put.call("fallen_rafter", "RuinWood", Vector3(x, 0.5, rng.randf_range(-2.0, 2.0)), Vector3(0.22, 0.22, slope),
 			OLD_TIMBER.darkened(0.1), Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)) * Basis(Vector3.RIGHT, rng.randf_range(0.2, 0.5)))
 
+
+## The holy well's head: a low dressed-stone ring over dark water on a flagged apron, under a
+## little shingled roof on four posts (whole, slumped onto one side, or gone to its stumps).
+## The ridge and posts are drawn far, so the roof marks the spring from the road.
+static func _wellhead(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var roof: String = piece.get("roof", "whole")
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	# The apron: worn flags in two rings, a few lifted or gone.
+	for ring in [[1.55, 10], [2.0, 13]]:
+		var d: float = ring[0]
+		var n: int = ring[1]
+		for i in n:
+			if rng.randf() < 0.12:
+				continue
+			var a := TAU * (float(i) + rng.randf_range(-0.15, 0.15)) / float(n)
+			put.call("well_flag", "RuinStone", Vector3(cos(a) * d, 0.03, sin(a) * d), Vector3(0.62, 0.06, 0.46),
+				DRESSED.darkened(rng.randf_range(0.04, 0.16)), Basis(Vector3.UP, -a) * Basis(Vector3.RIGHT, rng.randf_range(-0.04, 0.04)))
+	# The ring: dressed stones, a little taller than a farm well's, mossed at the foot.
+	var ring_n := 11
+	for i in ring_n:
+		var a := TAU * float(i) / float(ring_n)
+		var h := 0.7 if rng.randf() > 0.12 else 0.45
+		put.call("well_stone", "RuinStone", Vector3(cos(a) * 0.95, h * 0.5, sin(a) * 0.95), Vector3(0.6, h, 0.32),
+			DRESSED.darkened(rng.randf_range(0.0, 0.12)), Basis(Vector3.UP, -a + PI * 0.5))
+		put.call("well_moss", "RuinStone", Vector3(cos(a) * 1.0, 0.06, sin(a) * 1.0), Vector3(0.62, 0.12, 0.36),
+			MOSS.darkened(rng.randf_range(0.1, 0.25)), Basis(Vector3.UP, -a + PI * 0.5))
+	put.call("well_dark", "RuinStone", Vector3(0.0, 0.04, 0.0), Vector3(1.5, 0.04, 1.5), STONE_SOOT.darkened(0.25))
+	# The roof's posts at the corners; the slumped roof lost the two on -x.
+	var hx := 1.25
+	var hz := 1.05
+	var post_h := 2.2
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var h := post_h
+			if roof == "gone" or (roof == "slumped" and sx < 0.0):
+				h = rng.randf_range(0.4, 0.9)
+			put.call("well_post", "RuinWood", Vector3(sx * hx, h * 0.5, sz * hz), Vector3(0.16, h, 0.16), OLD_TIMBER, Basis.IDENTITY, h > 1.5)
+	if roof == "gone":
+		# The roof's boards in the grass behind.
+		for i in 3:
+			put.call("well_board", "RuinWood", Vector3(rng.randf_range(-1.5, 1.5), 0.05, -rng.randf_range(2.4, 3.2)),
+				Vector3(1.6, 0.05, 0.28), OLD_PLANK.darkened(rng.randf_range(0.05, 0.15)), Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)))
+		return
+	# A gable roof, its ridge along x; slumped, the whole roof drops onto the -x posts' stumps.
+	var drop := Basis.IDENTITY
+	var piv := Vector3(hx, post_h, 0.0) # it falls about the standing posts' tops
+	if roof == "slumped":
+		drop = Basis(Vector3.BACK, 0.55)
+	var pitch := 0.55
+	var slope := hz / cos(pitch) + 0.35
+	var ridge_y := post_h + hz * tan(pitch)
+	put.call("well_ridge", "RuinWood", piv + drop * (Vector3(0.0, ridge_y, 0.0) - piv), Vector3(hx * 2.0 + 0.5, 0.14, 0.14),
+		OLD_TIMBER.darkened(0.06), drop, true)
+	for sz in [-1.0, 1.0]:
+		var c := Vector3(0.0, post_h + hz * 0.5 * tan(pitch), sz * hz * 0.5)
+		put.call("well_roof", "RuinWood", piv + drop * (c - piv), Vector3(hx * 2.0 + 0.6, 0.08, slope),
+			OLD_PLANK.darkened(rng.randf_range(0.08, 0.16)), drop * Basis(Vector3.RIGHT, sz * pitch), true)
+	if roof == "whole":
+		put.call("rope", "RuinWood", Vector3(0.15, post_h - 0.3, 0.0), Vector3(0.03, 1.2, 0.03), ROPE)
+		put.call("bucket", "RuinRound", Vector3(0.15, post_h - 1.05, 0.0), Vector3(0.32, 0.3, 0.32), OLD_PLANK.darkened(0.1))
+
+
+## The rag tree: an old, crooked thorn, long dead, its low limbs hung with the faded strips of
+## cloth pilgrims tied on for the sick, each hanging down from where it was knotted.
+static func _rag_tree(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var bark := Palette.OLD_ASH_BARK.lerp(Palette.TRUNK, rng.randf_range(0.1, 0.4)).darkened(0.08)
+	var lean := Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2)) * Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15))
+	var trunk_h := 1.6
+	_put(out, r, o, rot, "tree_trunk", "RuinRound", lean * Vector3(0.0, trunk_h * 0.5, 0.0), Vector3(0.36, trunk_h, 0.36), bark, lean, true)
+	var fork := lean * Vector3(0.0, trunk_h, 0.0)
+	var limbs: Array = [] # [base, dir, length]
+	for i in 5:
+		var a := TAU * (float(i) + rng.randf_range(-0.2, 0.2)) / 5.0
+		var out_dir := Vector3(cos(a), 0.0, sin(a))
+		var limb_len := rng.randf_range(1.4, 2.0)
+		var up := rng.randf_range(0.15, 0.4) # a thorn spreads low
+		var dir := (out_dir * (1.0 - up) + Vector3.UP * up).normalized()
+		var tilt := Basis(Vector3.UP, -a) * Basis(Vector3.BACK, -acos(clampf(dir.y, -1.0, 1.0)))
+		_put(out, r, o, rot, "tree_limb", "RuinRound", fork + dir * limb_len * 0.5, Vector3(0.16, limb_len, 0.16), bark.darkened(0.04), tilt, true)
+		limbs.append([fork, dir, limb_len])
+		var tip := fork + dir * limb_len
+		_put(out, r, o, rot, "tree_twig", "RuinRound", tip + Vector3(0.0, 0.3, 0.0), Vector3(0.07, 0.7, 0.07), bark,
+			Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
+	# The rags: knotted along the limbs, hanging straight down, faded.
+	for i in int(piece.get("rags", 10)):
+		var limb: Array = limbs[i % limbs.size()]
+		var at: Vector3 = limb[0] + limb[1] * limb[2] * rng.randf_range(0.35, 0.95)
+		var hang := rng.randf_range(0.45, 0.75)
+		var dye: Color = Palette.CLOTH[rng.randi() % Palette.CLOTH.size()]
+		var faded := dye.lerp(Palette.LINEN, rng.randf_range(0.15, 0.45)).darkened(rng.randf_range(0.0, 0.12))
+		faded.s = minf(faded.s, 0.4) # sun-faded, never a bright flag
+		_put(out, r, o, rot, "rag", "RuinWood", at - Vector3(0.0, hang * 0.5 + 0.06, 0.0), Vector3(0.16, hang, 0.03), faded,
+			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
 static func _bedroll(out: Array, r: Dictionary, piece: Dictionary) -> void:

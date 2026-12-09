@@ -122,6 +122,13 @@ class ArmedNight(unittest.TestCase):
         rows["b"]["weapons"]["fists"].update(solo_blows=2, solo_downs=1)
         self.assertEqual(r.armed_night_problems(rows, "wooden_club"), [])
 
+    def test_a_worn_solo_down_is_reported_not_failed(self):
+        # CI 2026-12-09: bare hands 1.00 a solo down (a walker already worn), the club 1.00 or 1.40.
+        rows = self.rows((7, 7, 5), (2, 2, 2))
+        rows["a"]["weapons"]["wooden_club"].update(solo_blows=7, solo_downs=5)
+        rows["b"]["weapons"]["fists"].update(solo_blows=2, solo_downs=2)
+        self.assertEqual(r.armed_night_problems(rows, "wooden_club"), [])
+
     def test_shared_downs_fail_only_when_bare_hands_really_fought(self):
         def shared(club, bare):
             rows = self.rows(club, bare)

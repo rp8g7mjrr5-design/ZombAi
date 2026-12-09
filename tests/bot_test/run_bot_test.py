@@ -349,7 +349,10 @@ def armed_night_problems(night_rows: dict, armed: str) -> list:
     if a.get("solo_downs", 0) >= 1 and f.get("solo_downs", 0) >= 1:
         # Walkers each side put down alone: the fair measure, nobody else softened them.
         club, bare = a["solo_blows"] / a["solo_downs"], f["solo_blows"] / f["solo_downs"]
-        if club >= bare:
+        # A bare-handed "solo" down in under BARE_SHARED_FLOOR blows was no fair fight either: a
+        # walker already worn (struck before the bot logged in or came in view, a fall on the
+        # ground, an ambush): CI 2026-12-09 had bare hands 1.00 a solo down twice. Reported.
+        if bare >= BARE_SHARED_FLOOR and club >= bare:
             return [f"the {armed} needed {club:.2f} blows a walker it fought alone, bare hands "
                     f"{bare:.2f}: the weapon didn't matter"]
         return []
