@@ -5,7 +5,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## - for its own gathers, the tool read from the gather's length (what everyone else sees in
 ##   your hand) is the tool the server really used (Gathering.tool_for on your pack);
 ## - for anyone's gather, the tool read is "" or one that works that node kind;
-## - every frame, your own hand holds "" or something HeldItems can draw.
+## - every frame, your own hand holds "" or something HeldItems can draw;
+## - every blow someone else lands on a walker or a grazer (s2c_gloam_hits, s2c_swing_hits)
+##   has a smack to play on their body (HandKit.weapon_of): bare hands or a weapon the game
+##   knows, never one we never saw them swing.
 
 var _kit := HandKit.new()
 var _pack := {}
@@ -13,6 +16,7 @@ var own_gathers := 0
 var others_gathers := 0
 var swings_seen := 0
 var tools_in_hand := 0
+var others_blows_heard := 0
 
 
 func setup(net: Node) -> void:
@@ -23,6 +27,8 @@ func setup(net: Node) -> void:
 		if reason == "" and seconds > 0.0:
 			_kit.swing_cut(peer))
 	net.inventory_changed.connect(func(items: Dictionary) -> void: _pack = items)
+	net.gloam_struck.connect(func(peer: int, _kind: String, ids: Array, _downed: Array) -> void: _others_blow(peer, ids))
+	net.swing_landed.connect(func(peer: int, _kind: String, ids: Array) -> void: _others_blow(peer, ids))
 
 
 func on_login(_reconnect: bool, character: Dictionary) -> void:
@@ -62,7 +68,20 @@ func on_play(_delta: float) -> void:
 		fail("my hand would hold %s, which can't be drawn" % held)
 
 
+## Someone else's blow landed on `ids`: client.gd plays that weapon's smack on their body
+## (by HandKit.weapon_of). Here, art-free: the weapon is bare hands or one the
+## game knows (Weapons), never one we never saw them swing.
+func _others_blow(peer: int, ids: Array) -> void:
+	if peer == bot.my_id or ids.is_empty():
+		return
+	var weapon := _kit.weapon_of(peer)
+	if weapon != "" and not Weapons.WEAPONS.has(weapon):
+		fail("peer %d's blow would play the smack of %s, a weapon the game doesn't know" % [peer, weapon])
+	others_blows_heard += 1
+
+
 func on_finish() -> void:
+	stat("others_blows_heard", others_blows_heard)
 	stat("own_gathers", own_gathers)
 	stat("others_gathers", others_gathers)
 	stat("swings_seen", swings_seen)

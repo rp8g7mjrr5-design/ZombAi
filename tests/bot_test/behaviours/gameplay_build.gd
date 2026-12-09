@@ -1,18 +1,21 @@
 extends "res://tests/bot_test/bot_behaviour.gd"
-## Bot behaviour (gameplay): Building 3, base building (BuildPieces, protocol v24).
+## Bot behaviour (gameplay): base building, Buildings 3 and 4 (BuildPieces; protocol v24).
 ##
 ## Every bot keeps BuildPieces.placed in step with s2c_pieces (what the client's BuiltPieces
-## does), so gameplay_move_solids' "never inside a solid" check covers built walls too, and
-## checks that no piece in a list is marked as its own unless it built it.
+## does), so gameplay_move_solids' "never inside a solid" check covers built walls and doors,
+## and checks that no piece in a list is marked as its own unless it built it.
 ##
 ## One bot per run (the one named *_6), once, FIRST_DELAY seconds into its first login, borrows
 ## itself (bot meta "wildlife_stalking", as gameplay_benches does), stands still and:
 ##   1. /bench: sets its own workbench down in front of it (a refusal about the spot walks on);
-##   2. /raise foundation: a foundation two cells ahead (a refusal about the ground walks on
-##      and starts again from 1);
+##   2. /raise foundation: a foundation two cells to its right (a refusal about the ground walks
+##      on and starts again from 1); the bot keeps its yaw while it builds;
 ##   3. /raise wall, /raise doorway, /raise floor: a hut's first cell, each answered "You raise";
-##   4. the s2c_pieces after the floor holds at least four pieces marked its own;
-##   5. after its next reconnect, the login's s2c_pieces still holds them.
+##      the s2c_pieces after the floor holds at least four pieces marked its own;
+##   4. /raise door hangs a door in the doorway; the bot walks up to it (a walk that runs out of
+##      time is counted, not failed), opens and shuts it (/place door), then faces it and takes
+##      it down (/place unbuild): everything back, it was built a moment ago;
+##   5. after its next reconnect, the login's s2c_pieces still holds what stands.
 ## A login too short to finish is counted, not failed.
 
 const MY_SUFFIX := "_6"
@@ -20,10 +23,14 @@ const FIRST_DELAY := 35.0
 const QUIET_BEFORE := 25.0
 const ANSWER_TIMEOUT := 4.0
 const WALK_ON := 3.0
+const WALK_LIMIT := 12.0
+const AT_DOOR := 1.3 ## metres from the door's middle the walk stops at
 const MAX_TRIES := 8
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
-const STEPS := ["bench", "foundation", "wall", "doorway", "floor"]
+const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown"]
+const LINES := {"open": "You open the door.", "shut": "You shut the door.",
+	"takedown": "You take down the door: 2 ash wood, 2 plant fibre back."}
 const GROUND := ["water", "steep", "node", "ruin", "bench", "far", "taken", "edge", "crowded", "fire"]
 
 var _me := false
@@ -33,11 +40,17 @@ var _sent_at := -1.0
 var _holding := false
 var _tries := 0
 var _mine := 0
+var _list: Array = []
 var _built := 0
+var _walk_until := 0.0
+var _yaw := 0.0 ## held while building, so the bench, the hut and the bot stay where /raise put them
 var _await_relogin := false
 var _relogin_at := 0.0
 var raised := 0
 var hut_seen := 0
+var door_swung := 0
+var taken_down := 0
+var walk_timeouts := 0
 var back_after_login := 0
 var spot_refusals := 0
 var lists := 0
@@ -53,7 +66,7 @@ func on_login(reconnect: bool, _character: Dictionary) -> void:
 	if _step >= 0 and _step < STEPS.size():
 		skipped += 1
 		_release(STEPS.size())
-	if reconnect and _built >= 4 and back_after_login == 0:
+	if reconnect and _built > 0 and back_after_login == 0:
 		_await_relogin = true
 		_relogin_at = bot.elapsed
 	if not reconnect:
@@ -63,15 +76,22 @@ func on_login(reconnect: bool, _character: Dictionary) -> void:
 
 
 func _on_pieces(entries: PackedFloat32Array) -> void:
-	var list := BuildPieces.from_wire(entries)
-	BuildPieces.publish(list) # what the client's BuiltPieces does, so MoveSolids sees the walls
+	_list = BuildPieces.from_wire(entries)
+	BuildPieces.publish(_list) # what the client's BuiltPieces does, so MoveSolids sees the walls
 	lists += 1
-	_mine = list.filter(func(p): return bool(p.mine)).size()
+	_mine = _list.filter(func(p): return bool(p.mine)).size()
 	if _mine > 0 and not _me:
 		fail("s2c_pieces marked %d pieces as this bot's own; it built none" % _mine)
 	if _await_relogin and _mine >= _built:
 		back_after_login += 1
 		_await_relogin = false
+
+
+func _my_door() -> Dictionary:
+	for p in _list:
+		if bool(p.mine) and str(p.kind) == "door":
+			return p
+	return {}
 
 
 func _lend_ok() -> bool:
@@ -89,6 +109,7 @@ func _release(next: int) -> void:
 	if _holding:
 		bot.set_meta("wildlife_stalking", false)
 	_holding = false
+	bot.move = Vector2.ZERO
 
 
 func on_play(_delta: float) -> void:
@@ -96,11 +117,14 @@ func on_play(_delta: float) -> void:
 		return
 	if _holding and bot.elapsed >= _next_at:
 		bot.move = Vector2.ZERO
+	if _holding and STEPS[_step] not in ["walk", "open", "shut", "takedown"]:
+		bot.yaw = _yaw
 	if bot.elapsed < _next_at:
 		return
 	if _sent_at >= 0.0:
+		_face_door()
 		if _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
-			fail("no answer to /%s" % STEPS[_step])
+			fail("no answer to the %s step" % STEPS[_step])
 			_release(STEPS.size())
 		return
 	if not _holding:
@@ -114,7 +138,53 @@ func on_play(_delta: float) -> void:
 		bot.set_meta("wildlife_stalking", true)
 		_holding = true
 		bot.move = Vector2.ZERO
-	var line := "/bench" if _step == 0 else "/raise %s" % STEPS[_step]
+		_yaw = bot.yaw
+	match STEPS[_step]:
+		"bench":
+			_send("/bench")
+		"walk":
+			_walk()
+		"open", "shut":
+			_send("/place door")
+		"takedown":
+			_face_door()
+			_send("/place unbuild")
+		_:
+			_send("/raise %s" % STEPS[_step])
+
+
+## Walks straight at the door until AT_DOOR from its middle.
+func _walk() -> void:
+	var d := _my_door()
+	if d.is_empty():
+		fail("raised a door but s2c_pieces holds none of its own")
+		_release(STEPS.size())
+		return
+	if _walk_until <= 0.0:
+		_walk_until = bot.elapsed + WALK_LIMIT
+	var to := Vector2(d.pos.x - bot.my_pos.x, d.pos.z - bot.my_pos.z)
+	if to.length() <= AT_DOOR:
+		bot.move = Vector2.ZERO
+		_step += 1
+		return
+	if bot.elapsed > _walk_until:
+		walk_timeouts += 1
+		_release(STEPS.size())
+		return
+	bot.move = to.normalized()
+	bot.yaw = atan2(to.x, to.y)
+
+
+## Keeps the bot facing its door (taking down aims the way you face).
+func _face_door() -> void:
+	if STEPS[_step] != "takedown":
+		return
+	var d := _my_door()
+	if not d.is_empty():
+		bot.yaw = atan2(d.pos.x - bot.my_pos.x, d.pos.z - bot.my_pos.z)
+
+
+func _send(line: String) -> void:
 	_sent_at = bot.elapsed + 30.0
 	bot.send_command(line, func(): _sent_at = bot.elapsed)
 
@@ -122,7 +192,8 @@ func on_play(_delta: float) -> void:
 func _on_system(text: String) -> void:
 	if _step < 0 or _step >= STEPS.size() or _sent_at < 0.0 or _sent_at > bot.elapsed:
 		return
-	if _step == 0:
+	var step: String = STEPS[_step]
+	if step == "bench":
 		if text.begins_with(BENCH_OK):
 			_sent_at = -1.0
 			_step = 1
@@ -132,14 +203,27 @@ func _on_system(text: String) -> void:
 				_walk_on(text)
 				return
 		return
-	if text.begins_with(RAISED + STEPS[_step]):
+	if LINES.has(step):
+		_sent_at = -1.0
+		if text != LINES[step]:
+			fail("%s: expected \"%s\", got \"%s\"" % [step, LINES[step], text])
+			_release(STEPS.size())
+			return
+		if step == "shut":
+			door_swung += 1
+		_step += 1
+		if step == "takedown":
+			taken_down += 1
+			_built = _mine
+			_release(STEPS.size())
+		return
+	if text.begins_with(RAISED + step):
 		raised += 1
 		_sent_at = -1.0
 		_step += 1
-		if _step == STEPS.size():
-			_built = 4
-			_release(STEPS.size())
+		if step == "floor":
 			# The list that went out before this line holds the hut.
+			_built = _mine
 			if _mine >= 4:
 				hut_seen += 1
 			else:
@@ -147,15 +231,15 @@ func _on_system(text: String) -> void:
 		return
 	for key in GROUND:
 		if text == BuildPieces.refusal_text(key):
-			if _step == 1:
+			if step == "foundation":
 				_walk_on(text)
 			else:
-				fail("/raise %s refused on its own foundation: %s" % [STEPS[_step], text])
+				fail("/raise %s refused on its own foundation: %s" % [step, text])
 				_release(STEPS.size())
 			return
 
 
-## The spot won't do: walk a few seconds the way the bot was going and start again from the bench.
+## The spot won't do: walk a few seconds and start again from the bench.
 func _walk_on(text: String) -> void:
 	spot_refusals += 1
 	_sent_at = -1.0
@@ -172,6 +256,9 @@ func _walk_on(text: String) -> void:
 func on_finish() -> void:
 	stat("raised", raised)
 	stat("hut_seen", hut_seen)
+	stat("door_swung", door_swung)
+	stat("taken_down", taken_down)
+	stat("walk_timeouts", walk_timeouts)
 	stat("back_after_login", back_after_login)
 	stat("spot_refusals", spot_refusals)
 	stat("lists", lists)

@@ -77,6 +77,12 @@ func swung(id: int, weapon: String, now: float, seconds: float) -> void:
 	p.last = p.weapon
 
 
+## The weapon `id` last swung (s2c_swing), "" for bare hands or before any swing: what their
+## landed blow sounds like (HitSound.key).
+func weapon_of(id: int) -> String:
+	return str(_peers.get(id, {}).get("weapon", ""))
+
+
 ## A dodge cut the swing short: back to the rest hand at once.
 func swing_cut(id: int) -> void:
 	if _peers.has(id):
