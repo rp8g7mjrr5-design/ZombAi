@@ -149,6 +149,12 @@ const SMITHY := {"kind": "wayside_smithy", "grade": 2, "radius": 13.0, "band": [
 const SMITHY_SPACING := 0.5 ## of SPACING: how close a smithy may stand to other sites
 const SMITHY_ROAD := 10.5 ## metres from the smithy site's centre to the road its forge opens onto (its +z)
 const BURNING := {"kind": "burning_ground", "grade": 2, "radius": 18.0, "band": [0.2, 0.85], "ground": ["moor", "farmland", "forest"], "count": 1.0}
+## Version 4: a hermitage, where a holy man or woman lived apart in the high country: a small
+## stone cell, a wayside cross they prayed at, a little walled garden and the graves of the
+## ones who came before. Grade 1, on the map, up in the hills or on the moor, away from the
+## roads, so the climb has something at the top. Placed after the burning grounds with its own rng.
+const HERMITAGE := {"kind": "hermitage", "grade": 1, "radius": 11.0, "band": [0.4, 0.95], "ground": ["pine_hills", "moor"], "count": 1.5}
+const HERMITAGE_ROAD := 30.0 ## metres: the nearest road is at least this far from a hermitage (road_d caps at 40)
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -227,6 +233,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_plague_hamlets(L, seed, size)
 		_place_smithies(L, seed, size)
 		_place_burning_grounds(L, seed, size)
+		_place_hermitages(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1291,6 +1298,35 @@ static func _place_burning_grounds(L: Dictionary, seed: int, size: float) -> voi
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 		id += 1
 		placed += 1
+
+
+static func _place_hermitages(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5153 + 149
+	var want := maxi(1, int(round(float(HERMITAGE.count) * size * size / REF_AREA)))
+	var r: float = HERMITAGE.radius
+	var band: Array = HERMITAGE.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for pass_i in 2:
+		# Away from the roads first; on a small island with roads everywhere, anywhere high.
+		var road_min := HERMITAGE_ROAD if pass_i == 0 else 0.0
+		for attempt in want * 800:
+			if placed >= want:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 200.0:
+				continue
+			if road_min > 0.0 and WorldGen._sample(L.road_d, p.x, p.y) < road_min:
+				continue
+			if not _site_ok(L, p, r, 1, "", HERMITAGE.ground, spacing):
+				continue
+			_add_site(L, {"id": id, "kind": HERMITAGE.kind, "grade": int(HERMITAGE.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			id += 1
+			placed += 1
 
 
 static func _place_inns(L: Dictionary, seed: int, size: float) -> void:
