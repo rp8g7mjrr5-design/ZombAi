@@ -1,0 +1,1 @@
+- **Gear that catches the light.** Leather has a waxed gloss that's brighter where it's rubbed, iron is worn bright on its edges and dull in the hollows, and wool and linen pick up a soft sheen at the edges. After dark, a faint moonlit edge outlines every figure, travellers and Zombai alike, so you can make out who's coming against the night.

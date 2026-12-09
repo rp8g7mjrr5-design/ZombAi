@@ -197,3 +197,18 @@ func test_hanging_gear_rides_its_own_bones() -> void:
 	var hood := RealBody.part_arrays("hood:0", 1)
 	var face: Array = share.call(hood, idx.Hood, func(v: Vector3) -> bool: return v.z > 0.04 and v.y > 1.55)
 	check_eq(face[0], 0, "the hood round the face stays on the head")
+
+
+func test_materials_catch_light_their_own_way() -> void:
+	# The owner's polish list (2026-12-05): leather, wool and iron catch light differently, and
+	# a restrained rim light at night so a figure reads against the dark.
+	var code := RealBody.material().shader.code
+	check(code.contains("global uniform float ember_night"), "the shader reads the night from Emberlight")
+	check(not code.contains("%RIM_"), "the night rim's colour is filled in")
+	check(code.contains("CLEARCOAT = 0.18 + 0.22 * rub"), "leather has a waxed gloss that rubs higher")
+	check(code.contains("RIM = 0.08"), "wool and linen catch the light at their edges")
+	check(code.contains("rough = 0.3 + 0.28 * vn("), "iron is worn bright in places and dull in others")
+	check(code.contains("EMISSION = NIGHT_RIM * pow(1.0 - facing, 3.0) * ember_night"), "the moonlit edge only shows at night")
+	var rim := RealBody.NIGHT_RIM
+	check(maxf(rim.r, maxf(rim.g, rim.b)) <= 0.22, "restrained: a faint edge, not a glow (%s)" % rim)
+	check(rim.b > rim.r and rim.b > rim.g, "the moonlight's blue, not ember")

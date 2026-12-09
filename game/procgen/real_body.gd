@@ -34,6 +34,10 @@ const FINE_SCALE := 1.25 ## the fine parts, against the cells written in part() 
 ## and a hood's thin cowl keep the cell written there)
 const FAR_INSET := 0.006 ## metres the far body sits inside the near one (it casts both shadows)
 const CLOTHES_SCALE := 1.8 ## everything else, coarser (folds read at a 3 cm cell; seams and stitches are painted)
+## The moonlit edge every figure gets at full night (linear, added as emission at grazing
+## angles, so it shows against the dark without lighting the figure up): the moonlight's blue,
+## at a fifth of its strength (art bible 0: restrained).
+const NIGHT_RIM := Palette.MOONLIGHT * 0.2
 
 ## What a vertex is made of (the shader's UV.x): decides its dye, roughness and grain.
 enum { SKIN, HAIR, TUNIC, TROUSERS, LEATHER, METAL, EYE, CLOTH, ZSKIN }
@@ -1401,6 +1405,8 @@ uniform vec4 dead_eye : source_color;
 uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
 uniform float rag_bleach = 0.0;
+global uniform float ember_night; // 0 by day, 1 at full night (Emberlight.set_night)
+const vec3 NIGHT_RIM = vec3(%RIM_R%, %RIM_G%, %RIM_B%); // the moonlight's blue, faint (RealBody.NIGHT_RIM)
 const float RAG_LIFT = %RAG_LIFT%;
 const float RAG_GREY = %RAG_GREY%;
 varying vec3 lp;
@@ -1587,8 +1593,17 @@ void fragment() {
 	}
 	else if (k == 2) { c = tunic_dye.rgb * pat * 2.0; rough = 0.95; amp = 0.00024; }
 	else if (k == 3) { c = trousers_dye.rgb * pat * 2.0; rough = 0.97; spec = 0.25; amp = 0.00018; }
-	else if (k == 4) { c = pow(pat, vec3(2.2)); rough = 0.55; spec = 0.4; amp = 0.0003; }
-	else if (k == 5) { c = pow(pat, vec3(2.2)); rough = 0.38; metal = 1.0; amp = 0.0002; }
+	else if (k == 4) {
+		// waxed hide: a soft gloss that rubs higher where hands and straps wear it
+		c = pow(pat, vec3(2.2)); rough = 0.55; spec = 0.4; amp = 0.0003;
+		float rub = vn(lp * 11.0 + vec3(5.3));
+		CLEARCOAT = 0.18 + 0.22 * rub; CLEARCOAT_ROUGHNESS = 0.55 - 0.2 * rub;
+	}
+	else if (k == 5) {
+		// iron: worn bright on the edges and high spots, dull and pitted in the hollows
+		c = pow(pat, vec3(2.2)); metal = 1.0; amp = 0.0002;
+		rough = 0.3 + 0.28 * vn(lp * 40.0 + vec3(2.7));
+	}
 	else if (k == 6) {
 		float a = UV2.x; float ang = UV2.y;
 		float ir = 0.5; float pr = 0.2;
@@ -1675,9 +1690,16 @@ void fragment() {
 		vec3 nv = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(nb, 0.0))).xyz);
 		NORMAL = nv;
 	}
+	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	if (k == 2 || k == 3 || k == 7) {
-		float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+		float f = pow(1.0 - facing, 4.0);
 		ROUGHNESS = mix(ROUGHNESS, 1.0, f * 0.7); // the soft sheen of wool and linen
+		RIM = 0.08; RIM_TINT = 0.9; // fibres catch the light at the edges, in the cloth's own colour
+	}
+	// A faint moonlit edge after dark, so a figure reads against the night (owner's polish
+	// list: "a restrained rim light at night"). Off by day; never on the eyes.
+	if (k != 6) {
+		EMISSION = NIGHT_RIM * pow(1.0 - facing, 3.0) * ember_night;
 	}
 }
 """
@@ -1697,8 +1719,10 @@ static func forget() -> void:
 ## The base material: every look's material is a copy with its dyes (look_material).
 static func material() -> ShaderMaterial:
 	if _material == null:
+		Emberlight.ensure_globals() # the shader reads ember_night
 		var sh := Shader.new()
-		sh.code = SHADER.replace("%RAG_LIFT%", "%.4f" % RAG_LIFT).replace("%RAG_GREY%", "%.4f" % RAG_GREY)
+		sh.code = SHADER.replace("%RAG_LIFT%", "%.4f" % RAG_LIFT).replace("%RAG_GREY%", "%.4f" % RAG_GREY) \
+			.replace("%RIM_R%", "%.4f" % NIGHT_RIM.r).replace("%RIM_G%", "%.4f" % NIGHT_RIM.g).replace("%RIM_B%", "%.4f" % NIGHT_RIM.b)
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)
