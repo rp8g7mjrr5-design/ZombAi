@@ -221,3 +221,30 @@ func test_the_chapel_moved_no_spot_the_village_had() -> void:
 		for l in _house_loot(RuinLayout.village(s)):
 			now.append("%s@%.2f,%.2f" % [l.kind, l.pos.x, l.pos.y])
 		check_eq("|".join(now), before[s], "village %d's spots before the chapel are unchanged" % s)
+
+
+## The chapel's front is dressed (plinth, quoins, jambs, lintel, courses) on its own rng, so the
+## rest of the chapel is drawn exactly as before, and every dressing stone sits on the front
+## face, a hand's width proud, never across the doorway.
+func test_the_chapel_front_is_dressed_stone() -> void:
+	for seed in SEEDS:
+		WorldGen.configure(seed, 3000.0, WorldGen.ISLAND_HILLS)
+		var v: Dictionary = _villages()[0]
+		var c: Dictionary = _by_piece(RuinLayout.plan(v), "chapel")[0]
+		var hz: float = (c.size as Vector2).y * 0.5
+		var names := {}
+		for p in RuinKit.parts(v):
+			if not str(p.name) in ["chapel_plinth", "chapel_quoin", "chapel_jamb", "chapel_door_lintel", "chapel_course"]:
+				continue
+			names[str(p.name)] = int(names.get(str(p.name), 0)) + 1
+			var o: Vector3 = p.xform.origin
+			var local := (Vector2(o.x, o.z) - Vector2(v.pos.x, v.pos.z)).rotated(float(v.rot))
+			local = (local - (c.pos as Vector2)).rotated(float(c.rot))
+			check(local.y > hz - 0.05 and local.y < hz + 0.2, "the %s sits on the front face (%.2f m out)" % [p.name, local.y - hz])
+			check(p.color.s < 0.45 and p.color.v > 0.12, "the %s is muted stone" % p.name)
+			if str(p.name) == "chapel_course":
+				check(absf(local.x) > 0.8, "a course never crosses the doorway")
+		for want in ["chapel_plinth", "chapel_quoin", "chapel_jamb", "chapel_door_lintel"]:
+			check(names.has(want), "seed %d: the front has its %s" % [seed, want])
+		check(int(names.get("chapel_quoin", 0)) >= 10, "quoins up both corners")
+	WorldGen.reset()

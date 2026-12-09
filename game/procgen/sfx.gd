@@ -968,6 +968,54 @@ static func rising() -> AudioStreamWAV:
 	return _wav(data)
 
 
+## A derelict windmill's sails creaking round (MillSails): the dry stick-slip of an old wooden
+## windshaft turning in its bearing. A train of tiny friction catches, their rate sagging and
+## catching up again (about 30 to 55 a second), each one ringing a hollow wooden body (a damped
+## resonance near 380 Hz, a little lower each variant) over a low timber groan. About 1.1 s,
+## swelling in and dying away. Quiet and dull on purpose: weather in the distance, heard when
+## you are near the mill, never a door-in-a-horror-film squeal (art bible section 11).
+const CREAK_VARIANTS := 2
+const CREAK_LENGTH := 1.1
+
+
+static func mill_creak(variant: int) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700 + variant
+	var length := CREAK_LENGTH - 0.12 * float(variant)
+	var body_hz := 380.0 - 45.0 * float(variant)
+	var w := TAU * body_hz / RATE
+	var rr := 0.993 # the resonance's decay per sample: a hollow knock, not a bell
+	var c1 := 2.0 * rr * cos(w)
+	var c2 := -rr * rr
+	var y1 := 0.0
+	var y2 := 0.0
+	var catch_ph := 0.0
+	var groan_ph := 0.0
+	var lp := 0.0
+	var data := PackedByteArray()
+	for i in int(RATE * length):
+		var t := float(i) / RATE
+		var k := t / length
+		var env := smoothstep(0.0, 0.18, k) * (1.0 - smoothstep(0.62, 1.0, k))
+		# Stick-slip: the catches come faster as the shaft frees itself, then drag again.
+		var rate := 30.0 + 25.0 * sin(PI * k) + 6.0 * sin(TAU * 2.3 * t + float(variant))
+		catch_ph += rate / RATE
+		var x := 0.0
+		if catch_ph >= 1.0:
+			catch_ph -= 1.0
+			x = rng.randf_range(0.5, 1.0)
+		var y := c1 * y1 + c2 * y2 + x * 0.08
+		y2 = y1
+		y1 = y
+		groan_ph += (88.0 - 10.0 * float(variant) + 6.0 * sin(TAU * 0.9 * t)) / RATE
+		var groan_v := (fposmod(groan_ph, 1.0) * 2.0 - 1.0) * 0.18
+		lp += (y + groan_v - lp) * 0.35 # dull it: old wood, a little way off
+		var s16 := int(clampf(lp * env * 0.5, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 static func _wav(data: PackedByteArray) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS

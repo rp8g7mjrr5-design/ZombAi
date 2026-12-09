@@ -80,6 +80,17 @@ func _views(_r: Dictionary) -> Dictionary:
 		if FAR.has(kind):
 			var far := c + best * float(FAR[kind][0])
 			v[kind + "-far"] = [Vector3(far.x, Terrain.height(far.x, far.y) + 2.2, far.y), Vector3(c.x, r.pos.y + float(FAR[kind][1]), c.y)]
+	# The village chapel's front, from the path to its door (the dressed doorway).
+	var villages := Ruins.all().filter(func(x): return x.kind == "abandoned_village")
+	if not villages.is_empty():
+		var vr: Dictionary = villages[0]
+		for piece in RuinLayout.plan(vr).pieces:
+			if str(piece.piece) != "chapel":
+				continue
+			var hz: float = (piece.size as Vector2).y * 0.5
+			var at := RuinLayout.to_world(vr, (piece.pos as Vector2) + Vector2(0.0, hz + 7.0).rotated(-float(piece.rot)))
+			var door := RuinLayout.to_world(vr, (piece.pos as Vector2) + Vector2(0.0, hz).rotated(-float(piece.rot)))
+			v["chapel-door"] = [at + Vector3(0.0, 1.8, 0.0), door + Vector3(0.0, 2.6, 0.0)]
 	return v
 
 

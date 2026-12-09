@@ -1,0 +1,1 @@
+- **The village chapels look built, not poured.** The front of every abandoned village's chapel now shows its stonework: a plinth along the foot, corner stones climbing both edges, a dressed doorway with a heavy lintel, and courses across the wall. You'll see it on the island you're on now, no wipe needed.
