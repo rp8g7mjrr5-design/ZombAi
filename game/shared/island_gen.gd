@@ -56,6 +56,13 @@ const SPACING_HIGH := 300.0 ## between two grade 3 or 4 locations
 ## Version 3's land (owner 2026-11-28). Heights in metres.
 const V3_BASE_RISE := 8.0 ## how much the land rises from the shore to the heart
 const V3_SWELL := Vector2(1.2, 9.0) ## broad swells: this high by the sea, this high at the heart
+## Version 4: a low ridge of dunes along the back of the sand ("dune relief", follow-up from
+## #253), so a beach has a back edge you climb over. Centred this far out on the outline (the
+## beach band runs 0.93 to 0.99), this wide either side, this high at most; broken into
+## humps and gaps by L.dunes, and never on cliffs or roads.
+const V4_DUNE_AT := 0.947
+const V4_DUNE_HALF := 0.018
+const V4_DUNE_H := 2.6
 const V3_HILL_FLOOR := 9.0 ## a pine-hill patch's lowest hill
 const V3_HILL_PEAK := 30.0 ## and how much more its tallest crests add
 const V3_MOUNT := Vector2(16.0, 46.0) ## the heart: its base lift, and its crags on top
@@ -136,6 +143,9 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 	_place_carts(L, rng, size)
 	if int(L.get("v", 2)) >= 4:
 		_place_finds(L, seed, size)
+		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
+		# that reaches the ridge flattens it as it flattens everything.
+		L.dunes = WorldGen._noise(25, 1.0 / 90.0, 2) ## where the dune ridge stands tall, low or breaks
 	WorldGen._index_pads(L)
 
 
@@ -197,6 +207,11 @@ static func land(L: Dictionary, x: float, z: float) -> float:
 	var c := cliff(L, x, z)
 	var beach := smoothstep(0.93, 0.99, s) * (1.0 - c)
 	h = lerpf(h, BEACH_H, beach)
+	if L.has("dunes"):
+		var ridge := 1.0 - absf(s - V4_DUNE_AT) / V4_DUNE_HALF
+		if ridge > 0.0:
+			var tall := clampf((L.dunes as FastNoiseLite).get_noise_2d(x, z) * 1.6 + 0.55, 0.0, 1.0)
+			h += V4_DUNE_H * smoothstep(0.0, 1.0, ridge) * tall * (1.0 - c) * soft
 	var sea := smoothstep(0.995, 1.08 - 0.05 * c, s)
 	h = lerpf(h, SEA_DEPTH, sea)
 	for l in L.lakes:
@@ -325,6 +340,11 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 	var c := cliff(L, x, z)
 	var beach := smoothstep(0.93, 0.99, s) * (1.0 - c)
 	h = lerpf(h, BEACH_H, beach)
+	if L.has("dunes"):
+		var ridge := 1.0 - absf(s - V4_DUNE_AT) / V4_DUNE_HALF
+		if ridge > 0.0:
+			var tall := clampf((L.dunes as FastNoiseLite).get_noise_2d(x, z) * 1.6 + 0.55, 0.0, 1.0)
+			h += V4_DUNE_H * smoothstep(0.0, 1.0, ridge) * tall * (1.0 - c) * soft
 	var sea := smoothstep(0.995, 1.08 - 0.05 * c, s)
 	h = lerpf(h, SEA_DEPTH, sea)
 	for l in L.lakes:

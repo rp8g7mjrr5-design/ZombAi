@@ -14,3 +14,17 @@ within VIEW_RANGE of each player, so the wire doesn't grow.
 
 **Note:** the landing herds on v4 also use the higher limit, so a v4 landing herd may now settle
 a little higher than its v3 twin would; v4 isn't live yet, so nothing moves under anyone.
+
+## 2026-12-09 — v4: dune relief
+
+**What:** `IslandGen._land3` raises a ridge along the back of the sand on v4 (`V4_DUNE_AT`
+0.947 on the outline, ±0.018, about ±24 m, up to `V4_DUNE_H` 2.6 m), shaped by a 90 m noise
+(`L.dunes`, offset 25) into humps and gaps, never on cliffs and softened on roads. `L.dunes` is
+made only after every site, road and find is placed, so v4's sites stand exactly where v3's do
+and a pad on the ridge flattens it. On 1126 about a fifth of the band stands over a metre higher;
+the wet sand and the sea are v3's (`test_world_dunes`).
+
+**Tried:** 1.8 m high and ±0.016 wide first: in shots from the landings it barely read, so 2.6 m.
+The ridge often falls where the noise keeps it low near landings, so the landing shots
+(`beach_shots.gd --gen=4 --view=inland`) still show little of it; a shot aimed at a tall stretch
+is a follow-up if it needs judging by eye.

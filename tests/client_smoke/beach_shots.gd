@@ -4,7 +4,7 @@ extends SceneTree
 ## the action camera's height at noon, golden hour and night:
 ##
 ##   xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-driver opengl3 --path game \
-##     -s tests/client_smoke/beach_shots.gd -- --out=/abs/dir [--seed=7] [--landing=0] [--tag=after]
+##     -s tests/client_smoke/beach_shots.gd -- --out=/abs/dir [--seed=7] [--gen=2] [--landing=0] [--tag=after]
 ##
 ## Writes <tag>-<view>-<time>.png for each view (wide: the beach from just inland; close:
 ## over a survivor's shoulder at the waterline) and time (noon 0.5, golden 0.74, night 0.0).
@@ -15,6 +15,7 @@ const TIMES := {"noon": 0.5, "golden": 0.74, "night": 0.0}
 
 var out := ""
 var seed_v := 7
+var gen_v := WorldGen.ISLAND ## --gen=: 4 shows the dunes at the back of the sand
 var landing := 0
 var tag := "shot"
 var only_view := ""
@@ -24,6 +25,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.substr(6)
+		elif a.begins_with("--gen="):
+			gen_v = a.substr(6).to_int()
 		elif a.begins_with("--seed="):
 			seed_v = a.substr(7).to_int()
 		elif a.begins_with("--landing="):
@@ -49,7 +52,7 @@ func _figure(s: int) -> Node3D:
 
 
 func _run() -> void:
-	WorldGen.configure(seed_v, 3000.0, WorldGen.ISLAND)
+	WorldGen.configure(seed_v, 3000.0, gen_v)
 	ResourceNodes.reset()
 	DayNight.pinned_fraction = 0.5
 	var world := WorldBuilder.build()
@@ -80,6 +83,7 @@ func _run() -> void:
 	var views := {
 		"wide": [lp - sea * 16.0 + side * 6.0, 4.2, lp + sea * 30.0 - side * 4.0, 1.0],
 		"close": [lp + sea * 1.0 + side * 2.6, 2.1, lp + sea * 16.0 - side * 1.0, 1.0],
+		"inland": [lp + sea * 12.0 + side * 3.0, 2.2, lp - sea * 45.0, 1.5], # from the waterline up the sand: v4's dunes
 		"along": [lp + sea * 8.0 + side * 26.0, 2.6, lp + sea * 6.0 - side * 10.0, 0.8],
 	}
 	# One view per landmark: from the landward side, a little above head height.
