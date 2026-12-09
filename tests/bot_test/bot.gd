@@ -191,7 +191,7 @@ func _on_snapshot(t: int, entries: Array) -> void:
 			_fail("non-finite position for peer %d" % id)
 		elif absf(p.x) > WorldGen.half_size() + 0.01 or absf(p.z) > WorldGen.half_size() + 0.01:
 			_fail("peer %d outside world: %s" % [id, p])
-		elif absf(p.y - Terrain.height(p.x, p.z)) > 0.01:
+		elif absf(MoveSolids.off_ground(p)) > 0.01: # the ground, or a built floor (BuildPieces)
 			_fail("desync: peer %d at height %.3f but terrain says %.3f" % [id, p.y, Terrain.height(p.x, p.z)])
 		if id == my_id:
 			if have_pos:
