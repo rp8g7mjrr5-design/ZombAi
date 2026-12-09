@@ -108,6 +108,7 @@ const GATHER_NOISE := Gloam.NOISE_RADIUS
 
 func start(p_net: Node, args: Dictionary) -> void:
 	net = p_net
+	BuildPieces.guard_offline = true # a base is only attacked while its owner is online
 	use_world(WorldGen.parse(CliArgs.setting(args, "world", "AIMMO_WORLD", "")))
 	transport = CliArgs.setting(args, "transport", "AIMMO_TRANSPORT", "enet")
 	port = CliArgs.setting(args, "port", "AIMMO_PORT", OS.get_environment("PORT") if OS.get_environment("PORT") != "" else str(GameConfig.DEFAULT_PORT)).to_int()
@@ -955,6 +956,15 @@ func feed_request(id: int, anywhere: bool = false) -> Dictionary:
 	return {"ok": true, "reason": "", "text": "You feed the brazier: it will burn for about %d minutes." % minutes, "fire_id": int(fire.id)}
 
 
+## Who is online, for BuildPieces.asleep: a base is only attacked while its owner is here.
+func _wake_owners() -> void:
+	var on := {}
+	for id in sessions:
+		if sessions[id].logged_in:
+			on[str(sessions[id].character.name).to_lower()] = true
+	BuildPieces.awake = on
+
+
 ## The fire burning in brazier piece `pid`, or {}.
 func brazier_fire_of(pid: int) -> Dictionary:
 	for fid in campfires.fires:
@@ -1366,6 +1376,7 @@ func _broadcast_campfires() -> void:
 ## A grab hurts its player through Vitals (hurt), which can knock them down. Returns
 ## Gloam.step's result plus "risen".
 func _tick_gloam(now: float) -> Dictionary:
+	_wake_owners()
 	var players := gloam_players()
 	var night := WorldClock.is_night(world_seconds())
 	var rounds := Gloam.night_round(world_seconds())
