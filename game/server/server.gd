@@ -818,6 +818,7 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 			push_error("[server] failed to record %s's %s in the world: %s" % [name, k, store.last_error])
 	if gloam_on:
 		Gloam.noise(gloam, pos, now_seconds(), BUILD_NOISE)
+	BuildPieces.hammered(name, now_seconds())
 	print("[build] %s built a %s (piece %d) at (%.1f, %.1f), %d standing" % [name, k, int(p.id), pos.x, pos.z, pieces.pieces.size()])
 	_pieces_changed()
 	return {"ok": true, "reason": "", "text": ""}
@@ -846,7 +847,7 @@ func raise_command(id: int, word: String) -> String:
 	if k == "tolling": # the bell tolls for your camp tonight (dev servers and the bot test)
 		return toll_for(id, false) # (the reply is the line)
 	if k == "threat": # how much your camp draws the dead, and how many more a wave sends
-		var score := BuildPieces.threat(pieces, str(s.character.name), lit_braziers())
+		var score := BuildPieces.threat(pieces, str(s.character.name), lit_braziers(), now_seconds())
 		return "Threat: %d (%d more a wave)" % [score, BuildPieces.threat_tier(score)]
 	if k == "ward": # whether a lit brazier wards where you stand (the bot checks it after feeding)
 		var me := CharacterData.position(s.character)
@@ -1018,7 +1019,7 @@ func _threat_rise(rounds: Dictionary, now: float, players: Array) -> Array:
 		var me := CharacterData.position(s.character)
 		if Vector2(me.x, me.z).distance_to(stone) > THREAT_HOME:
 			continue
-		var want := BuildPieces.threat_tier(BuildPieces.threat(pieces, name, lit))
+		var want := BuildPieces.threat_tier(BuildPieces.threat(pieces, name, lit, now_seconds()))
 		var toll: Dictionary = _tolling.get(name.to_lower(), {})
 		if not toll.is_empty():
 			want = BuildPieces.tolling_tier(want)
@@ -1041,7 +1042,7 @@ func _threat_rise(rounds: Dictionary, now: float, players: Array) -> Array:
 			came += 1
 		if came > 0:
 			_send(id, "s2c_system", [THREAT_TEXT if toll.is_empty() else TOLLING_COME_TEXT % str(toll.side)])
-			print("[gloam] %d Zombai drawn to %s's camp (threat %d)" % [came, name, BuildPieces.threat(pieces, name, lit)])
+			print("[gloam] %d Zombai drawn to %s's camp (threat %d)" % [came, name, BuildPieces.threat(pieces, name, lit, now_seconds())])
 	return out
 
 
@@ -1070,7 +1071,7 @@ func _tolling_check(ws: float) -> void:
 		var name := str(s.character.name)
 		if _at_home(id).is_empty():
 			continue
-		if BuildPieces.tolls(BuildPieces.threat(pieces, name, lit), loot_rng.randf()):
+		if BuildPieces.tolls(BuildPieces.threat(pieces, name, lit, now_seconds()), loot_rng.randf()):
 			toll_for(id)
 
 
@@ -1287,6 +1288,7 @@ func mend_request(id: int) -> Dictionary:
 	_save_piece_hp()
 	if gloam_on:
 		Gloam.noise(gloam, BuildPieces.middle(pieces, p), now_seconds(), BUILD_NOISE)
+	BuildPieces.hammered(name, now_seconds())
 	print("[build] %s mended their %s (piece %d)" % [name, p.kind, int(p.id)])
 	_pieces_changed()
 	return {"ok": true, "reason": "", "text": "You mend the %s." % BuildPieces.LABELS.get(str(p.kind), str(p.kind)), "fire_id": -1}
@@ -1323,6 +1325,7 @@ func upgrade_request(id: int) -> Dictionary:
 		push_error("[server] failed to save %s's stone %s: %s" % [name, p.kind, store.last_error])
 	if gloam_on:
 		Gloam.noise(gloam, BuildPieces.middle(pieces, p), now_seconds(), BUILD_NOISE)
+	BuildPieces.hammered(name, now_seconds())
 	print("[build] %s built their %s (piece %d) up in stone" % [name, p.kind, int(p.id)])
 	_pieces_changed()
 	return {"ok": true, "reason": "", "text": "You build the %s up in stone." % BuildPieces.LABELS.get(str(p.kind), str(p.kind)), "fire_id": -1}

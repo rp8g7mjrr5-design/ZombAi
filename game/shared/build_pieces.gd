@@ -713,9 +713,35 @@ static func spring_pits(state: Dictionary, gloam: Dictionary, now: float, busy: 
 ## Base threat (vision, "Base threat (size, noise, light, stored wealth)"; the plan's "threat and
 ## night rounds at your walls"): how much `owner`'s camp draws the dead. A point a standing
 ## piece, THREAT_LIGHT a lit brazier of theirs (`lit`: lit brazier ids), a point for every
-## THREAT_WEALTH items in their chests.
+## THREAT_WEALTH items in their chests, and a point for each hammer blow (building, mending,
+## building up in stone) in the last THREAT_NOISE_SECONDS, up to THREAT_NOISE_CAP: hammer on
+## your walls at dusk and the dead hear it.
 const THREAT_LIGHT := 6
 const THREAT_WEALTH := 10
+const THREAT_NOISE_SECONDS := 120.0
+const THREAT_NOISE_CAP := 10
+## Recent hammer blows by owner (lower case) -> their times in seconds; the server fills it.
+static var din := {}
+
+
+## Note a hammer blow on `owner`'s camp at `now` seconds, dropping blows too old to count.
+static func hammered(owner: String, now: float) -> void:
+	var who := owner.to_lower()
+	var kept: Array = []
+	for t in din.get(who, []):
+		if now - float(t) <= THREAT_NOISE_SECONDS:
+			kept.append(t)
+	kept.append(now)
+	din[who] = kept
+
+
+## How many threat points `owner`'s recent hammering is worth at `now` seconds.
+static func din_points(owner: String, now: float) -> int:
+	var n := 0
+	for t in din.get(owner.to_lower(), []):
+		if now - float(t) <= THREAT_NOISE_SECONDS and now >= float(t):
+			n += 1
+	return mini(n, THREAT_NOISE_CAP)
 ## The scores at which a wave sends one, two, three more Zombai at your walls.
 const THREAT_STEPS := [12, 30, 60]
 
@@ -738,9 +764,9 @@ static func tolling_tier(tier: int) -> int:
 	return tier * 2 + 1
 
 
-static func threat(state: Dictionary, owner: String, lit: Array = []) -> int:
+static func threat(state: Dictionary, owner: String, lit: Array = [], now: float = -1.0) -> int:
 	var who := owner.to_lower()
-	var score := 0
+	var score := din_points(who, now) if now >= 0.0 else 0
 	var stored := 0
 	for id in state.pieces:
 		var p: Dictionary = state.pieces[id]
