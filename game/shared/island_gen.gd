@@ -175,6 +175,9 @@ const WRECK := {"kind": "shipwreck", "grade": 2, "radius": 16.0, "band": [0.0, 0
 const WRECK_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand (past WRECK_WET) wins
 const WRECK_WET := 4.0 ## metres past the pad's edge the wet sand must stay, for the blend
 const TITHE_BARN := {"kind": "tithe_barn", "grade": 2, "radius": 20.0, "band": [0.12, 0.85], "count": 1.5}
+const TANNERY := {"kind": "tannery", "grade": 1, "radius": 11.0, "band": [0.12, 0.8], "count": 1.0}
+const TANNERY_RIVER := 48.0 ## metres: at most this far from the river's middle to the site's centre (the pits want water)
+const TANNERY_SPACING := 0.6 ## of SPACING: a tannery is small, and the riverbanks are where everyone built
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -265,6 +268,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_mottes(L, seed, size)
 		_place_refuges(L, seed, size)
 		_place_holy_wells(L, seed, size)
+		_place_tanneries(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1594,6 +1598,42 @@ static func _place_wrecks(L: Dictionary, seed: int, size: float) -> void:
 		var pad: Dictionary = L.pads[L.pads.size() - 1]
 		pad.blend = clampf(best_wet - r - 1.0, 2.0, float(pad.blend))
 		id += 1
+
+
+## Tanneries: a tanner's shed and pits beside a river, downstream of anyone who had a choice.
+## The yard faces the water (+z), so the pits are nearest it.
+static func _place_tanneries(L: Dictionary, seed: int, size: float) -> void:
+	if L.rivers.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5711 + 191
+	var want := maxi(1, int(round(float(TANNERY.count) * size * size / REF_AREA)))
+	var r: float = TANNERY.radius
+	var band: Array = TANNERY.band
+	var spacing := TANNERY_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for attempt in want * 40000:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var rd := WorldGen._sample(L.river_d, p.x, p.y)
+		if rd > TANNERY_RIVER:
+			continue
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+			continue
+		if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+			continue
+		if not _site_ok(L, p, r, int(TANNERY.grade), "river", [], spacing):
+			continue
+		# Toward the river: the way its distance falls fastest.
+		var e := 2.0
+		var g := Vector2(WorldGen._sample(L.river_d, p.x + e, p.y) - WorldGen._sample(L.river_d, p.x - e, p.y),
+			WorldGen._sample(L.river_d, p.x, p.y + e) - WorldGen._sample(L.river_d, p.x, p.y - e))
+		var toward := (-g).angle() if g.length() > 0.001 else rng.randf() * TAU
+		_add_site(L, {"id": L.ruins.size(), "kind": TANNERY.kind, "grade": int(TANNERY.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - toward})
+		placed += 1
 
 
 static func _place_tithe_barns(L: Dictionary, seed: int, size: float) -> void:
