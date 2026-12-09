@@ -1,0 +1,1 @@
+- **Your torch lights the dark.** Hold a torch at night and it throws a warm, guttering light on the grass, the trees and your own face around you. Other travellers' torches still glow, so you can spot them across the field.

@@ -158,6 +158,12 @@ const WANDER_RADIUS := 8.0
 ## Building 5: a walker heading on that gains less than this share of its stride is held up,
 ## and beats on the built piece in front of it (BuildPieces.blocking).
 const BASH_STUCK := 0.4
+## Walking round (2026-12-09): stuck against something it can't beat down (a workbench, a
+## stone wall, a chest), a walker turns DETOUR_TURN off its line for DETOUR_SECONDS and walks
+## along it, then heads in again. No pathfinding: enough to round a bench or a hut's corner, so
+## nobody is safe just standing behind a bench.
+const DETOUR_TURN := PI * 0.5
+const DETOUR_SECONDS := 1.4
 
 ## Senses, metres.
 const NOISE_RADIUS := 25.0
@@ -861,6 +867,8 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 	var dir := to.normalized() if to.length() > 0.01 else Vector2.ZERO
 	if st in ["hunt", "drawn"] and dir != Vector2.ZERO:
 		dir = dir.rotated(-weave(w, now, to.length())) # (yaw = atan2(x, y): +yaw turns the other way round)
+		if now < float(w.get("detour_until", -INF)):
+			dir = dir.rotated(float(w.get("detour_side", 1.0)) * DETOUR_TURN) # stepping round what's in the way
 	# Ember keeps them wary: inside a fire's ring, walk straight out of it; heading into one,
 	# stop at its edge.
 	for f in fires:
@@ -892,6 +900,25 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 		var pid := BuildPieces.blocking(w.pos, dir, MoveSolids.WALKER_RADIUS)
 		if pid >= 0 and BuildPieces.bash_damage(str(w.kind), BuildPieces.placed_piece(pid)) > 0.0:
 			_start_bash(w, pid, now) # (stone holds against all but a brute)
+		else:
+			_detour(w, now)
+
+
+## Walker `w` is walking into something it can't beat down (a workbench, stone, a chest) and getting
+## nowhere: it steps round it, turning DETOUR_TURN to one side for DETOUR_SECONDS. Its own side
+## first (by id), then the other side if it is still stuck after a detour.
+static func _detour(w: Dictionary, now: float) -> void:
+	if now < float(w.get("detour_until", -INF)):
+		if now - float(w.get("detour_from", now)) > DETOUR_SECONDS * 0.5:
+			w.detour_side = -float(w.get("detour_side", 1.0)) # that side is blocked too: try the other
+			w.detour_from = now
+			w.detour_until = now + DETOUR_SECONDS
+		return
+	if not w.has("detour_side"):
+		w.detour_side = 1.0 if int(w.id) % 2 == 0 else -1.0
+	w.detour_from = now
+	w.detour_until = now + DETOUR_SECONDS
+	w.detours = int(w.get("detours", 0)) + 1
 
 
 ## Walker `w` raises its arms at piece `pid` (BuildPieces), the grab's windup and state, so the
