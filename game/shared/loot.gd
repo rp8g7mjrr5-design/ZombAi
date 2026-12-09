@@ -108,6 +108,7 @@ const PLACES := {
 	"old_gallows": [["plant_fibre", 2, 3, 12], ["cloth", 1, 1, 8], ["wooden_club", 1, 1, 4]],
 	"burning_ground": [["torch", 1, 2, 14], ["cloth", 1, 3, 12], ["bandage", 1, 2, 8], ["waterskin", 1, 1, 4]],
 	"hermitage": [["berries", 2, 4, 12], ["plant_fibre", 2, 3, 10], ["bandage", 1, 2, 8], ["cloth", 1, 1, 6]],
+	"stone_circle": [["torch", 1, 2, 12], ["cloth", 1, 2, 10], ["stone_maul", 1, 1, 6], ["berries", 1, 3, 6]],
 	"plague_hamlet": [["bandage", 2, 3, 16], ["cloth_bandage", 1, 2, 12], ["cloth", 1, 3, 10], ["cooked_meat", 1, 2, 6]],
 	"wayside_smithy": [["stone_pickaxe", 1, 1, 10], ["stone_axe", 1, 1, 10], ["stone_maul", 1, 1, 6], ["stone_spear", 1, 1, 6], ["torch", 1, 1, 6]],
 	"drowned_chapel": [["bandage", 1, 2, 12], ["cloth", 1, 2, 10], ["torch", 1, 2, 10], ["waterskin", 1, 1, 4]],
