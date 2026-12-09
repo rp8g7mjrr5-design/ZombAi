@@ -2722,7 +2722,8 @@ func _loose(peer_id: int, weapon: String, kind: String, token: int) -> void:
 	flight.name = "Arrow"
 	if node.get_parent() != null:
 		node.get_parent().add_child(flight)
-	flight.launch(node.position, float(avatars[peer_id].get("yaw", node.rotation.y)), Weapons.reach(weapon, kind))
+	var yaw := float(avatars[peer_id].get("yaw", node.rotation.y))
+	flight.launch(node.position, yaw, ArrowPath.stop(node.position, yaw, Weapons.reach(weapon, kind))) # stops at a wall
 	arrows_in_flight[peer_id] = flight
 	arrows_loosed += 1
 
