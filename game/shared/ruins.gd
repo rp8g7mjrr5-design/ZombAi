@@ -53,6 +53,7 @@ const LABELS := {
 	"hermitage": "Hermitage",
 	"stone_circle": "Stone Circle",
 	"shipwreck": "Shipwreck",
+	"holy_well": "Holy Well",
 }
 ## Small finds between the places (IslandGen.FINDS, generator v4): sites like any other, with
 ## loot and a guard, but never marked on the map. You stumble on them.

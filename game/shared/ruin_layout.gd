@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "holy_well"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -128,6 +128,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return hermitage(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"stone_circle":
 			return stone_circle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"holy_well":
+			return holy_well(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"shipwreck":
 			return shipwreck(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"drowned_chapel":
@@ -687,6 +689,7 @@ static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 
 
 ## Pieces with walls round a floor: grass doesn't grow inside them (is_bare).
+const HOLY_WELL_APRON := 2.1 ## metres: half the flagged apron round the holy well, kept bare
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
 
@@ -2019,6 +2022,54 @@ static func hermitage(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 	pieces.append({"piece": "rubble", "pos": cell, "rot": 0.0, "stones": stones, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
 
+
+## A holy well (grade 1, v4): a spring under a little roof where pilgrims came off the road for
+## water and a blessing. A rag tree beside it, hung with the strips they tied on for the sick;
+## a wayside shrine behind; the last pilgrim lies by the wellhead. The flagged apron stays bare.
+static func holy_well(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+
+	# The wellhead at the heart, its roof's ridge across the path in (+z).
+	var well := Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.6, 0.0))
+	var well_rot := rng.randf_range(-0.2, 0.2)
+	var roll := rng.randf()
+	var roof := "whole" if roll < 0.35 else ("slumped" if roll < 0.75 else "gone")
+	pieces.append({"piece": "wellhead", "pos": well, "rot": well_rot, "roof": roof, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": well + _house_side(Vector2(rng.randf_range(-0.6, 0.6), 2.0), well_rot),
+		"rot": rng.randf() * TAU})
+
+	# The rag tree to one side, a little back.
+	var tree := Vector2(side * rng.randf_range(3.6, 4.4), rng.randf_range(-2.8, -1.6))
+	pieces.append({"piece": "rag_tree", "pos": tree, "rot": rng.randf() * TAU, "rags": rng.randi_range(12, 18),
+		"seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": tree + Vector2(-side * 1.1, rng.randf_range(0.9, 1.5)), "rot": rng.randf() * TAU})
+
+	# The shrine on the other side, facing the path in; the alms box at its foot.
+	var shrine := Vector2(-side * rng.randf_range(3.4, 4.0), rng.randf_range(-3.4, -2.6))
+	var shrine_rot := rng.randf_range(-0.25, 0.25)
+	pieces.append({"piece": "shrine", "pos": shrine, "rot": shrine_rot, "lean": rng.randf_range(-0.06, 0.06),
+		"roof_fallen": rng.randf() < 0.3, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": shrine + _house_side(Vector2(side * 1.2, 1.1), shrine_rot),
+		"rot": shrine_rot + rng.randf_range(-0.3, 0.3)})
+
+	# A bench for the waiting, out front on the tree's side.
+	var bench := Vector2(side * rng.randf_range(1.8, 2.6), rng.randf_range(2.6, 3.4))
+	pieces.append({"piece": "bench", "pos": bench, "rot": rng.randf_range(-0.3, 0.3), "toppled": rng.randf() < 0.35,
+		"seed": rng.randi()})
+
+	# Stones fallen from the wellhead's roof wall, if it came down.
+	var stones: Array = []
+	if roof != "whole":
+		for i in rng.randi_range(2, 4):
+			var a := rng.randf() * TAU
+			stones.append({"pos": well + Vector2.from_angle(a) * rng.randf_range(2.0, 2.8), "size": rng.randf_range(0.25, 0.45),
+				"rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": well, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	var bare: Array = [{"pos": well, "rot": well_rot, "half": Vector2(HOLY_WELL_APRON, HOLY_WELL_APRON)}]
+	return {"pieces": pieces, "loot": loot, "bare": bare}
 
 ## A stone circle (grade 1, v4): a ring of standing stones raised before the kingdom, on a rise.
 ## Two tall portal stones mark the entrance on the +z side; the rest stand round, some leaning,
