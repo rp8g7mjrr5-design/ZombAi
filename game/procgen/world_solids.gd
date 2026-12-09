@@ -1,7 +1,8 @@
 class_name WorldSolids
 ## Camera clearance shapes for everything decorative in the world: the scatter forest's ash,
 ## pine and rocks (`Props.scatter`), the lake-shore birches and mossy boulders (`Flora`), the
-## Spawn Meadow lanterns (`Lamps`), the workbench (`Workbench`), and the landmarks you walk
+## Spawn Meadow lanterns (`Lamps`), the workbench (`Workbench`) and every bench players set
+## down (`Benches.placed`, bench_solids), and the landmarks you walk
 ## into: every ruin's walls, timbers, roof, well, cart and loot (`RuinKit`) and every beach
 ## landmark's hull, ribs, pier, shack and bones (`BeachProps`). Resource nodes have their
 ## own hand-made columns (`NodeProps.solid_columns`); these are worked out from the very parts
@@ -38,6 +39,7 @@ static var _max_reach := 0.0
 static var _verts: Dictionary = {} # mesh instance id -> PackedVector3Array (unique vertices)
 static var _profiles: Dictionary = {} # mesh instance id -> [r_xz, y_min, y_max]
 static var _boxes: Dictionary = {} # mesh instance id -> AABB of its vertices
+static var _benches: Dictionary = {} ## placed bench key (bench_key) -> its solid, kept while it stands
 
 
 ## Every decorative solid, built once (deterministic: the same world on every machine).
@@ -62,7 +64,36 @@ static func near(pos: Vector3, radius: float) -> Array:
 				var d := Vector2(s.pos.x - pos.x, s.pos.z - pos.z).length()
 				if d <= radius + s.reach:
 					out.append(s)
+	for s in bench_solids():
+		if Vector2(s.pos.x - pos.x, s.pos.z - pos.z).length() <= radius + s.reach:
+			out.append(s)
 	return out
+
+
+## The solids of the workbenches players set down (Benches.placed, the client's last
+## s2c_benches), from the same parts Workbench draws them with. Each is worked out once and
+## kept while its bench stands; a bench picked up or moved drops its solid.
+static func bench_solids() -> Array:
+	var out: Array = []
+	var keep := {}
+	for b in Benches.placed:
+		var key := bench_key(b)
+		keep[key] = true
+		if not _benches.has(key):
+			var spot := {"pos": b.pos, "rot": float(b.rot)}
+			_benches[key] = solid_of("workbench", b.pos, Workbench.parts(spot), Workbench._meshes())
+		out.append(_benches[key])
+	if _benches.size() > keep.size():
+		for key in _benches.keys():
+			if not keep.has(key):
+				_benches.erase(key)
+	return out
+
+
+## A placed bench's identity for bench_solids: its id, where it stands and which way it faces.
+static func bench_key(b: Dictionary) -> String:
+	var p: Vector3 = b.pos
+	return "%d:%.2f:%.2f:%.2f:%.3f" % [int(b.get("id", 0)), p.x, p.y, p.z, float(b.get("rot", 0.0))]
 
 
 ## True if `p` is inside `solid` (one of all()), or within `margin` of it.

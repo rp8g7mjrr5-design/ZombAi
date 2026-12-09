@@ -1,0 +1,1 @@
+- **The camera stays out of your workbench.** Spin the camera around the workbench you set down at camp and it now pulls in instead of clipping into the planks, like it already did for the spawn bench, trees and ruins.
