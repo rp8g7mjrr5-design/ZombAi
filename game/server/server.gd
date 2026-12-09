@@ -523,6 +523,8 @@ func place_request(id: int, item: String) -> Dictionary:
 		return door_request(id)
 	if word == "unbuild":
 		return unbuild_request(id)
+	if word == "repair":
+		return mend_request(id)
 	if word != Campfires.ITEM:
 		return _refuse_place("unknown")
 	if Vitals.is_dead(vitals_of(id)):
@@ -673,6 +675,8 @@ func load_structures() -> void:
 		p.sid = int(st.id)
 		if str(st.kind) == "chest":
 			p.items = BuildPieces.items_from_save(str(st.get("contents", "")))
+		if int(st.get("hp", 0)) > 0: # 0: a row from before Building 5, whole
+			p.hp = float(mini(int(st.hp), BuildPieces.max_hp(str(st.kind))))
 		k += 1
 	print("[structures] world %d: %d built piece%s standing" % [int(w[0]), k, "" if k == 1 else "s"])
 	if k > 0:
@@ -763,7 +767,7 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 	if store != null:
 		var w := structures_world()
 		var sid := store.add_structure(int(w[0]), str(w[1]), {"owner": name.to_lower(), "kind": k, "tier": 0, "pos": pos,
-			"turn": BuildPieces.turn_of(BuildPieces.base_of(pieces, name), p), "hp": BuildPieces.HP})
+			"turn": BuildPieces.turn_of(BuildPieces.base_of(pieces, name), p), "hp": BuildPieces.max_hp(k)})
 		if sid >= 0:
 			p.sid = sid
 		else:
@@ -787,6 +791,8 @@ func raise_command(id: int, word: String) -> String:
 	var k := word.strip_edges().to_lower()
 	if k == "":
 		k = "foundation"
+	if k == "batter":
+		return batter_command(id)
 	if not BuildPieces.is_kind(k):
 		return BuildPieces.refusal_text("kind")
 	var lent: Dictionary = BuildPieces.COST[k].duplicate()
@@ -876,6 +882,99 @@ func unbuild_request(id: int) -> Dictionary:
 	_pieces_changed()
 	var got_text := " and nothing back" if parts.is_empty() else ": %s back" % ", ".join(parts)
 	return {"ok": true, "reason": "", "text": "You take down the %s%s." % [BuildPieces.LABELS.get(str(p.kind), str(p.kind)), got_text], "fire_id": -1}
+
+
+## Building 5: `amount` hit points off piece `pid` (a walker's blow, BuildPieces.BASH_DAMAGE),
+## from `by` (for the log). When it breaks it goes, with everything it held up, and their rows
+## are marked removed; otherwise its hit points are saved within HP_SAVE_SECONDS. Everyone gets
+## the list, so the blow shows (the breaking look, BuiltPieces). Returns BuildPieces.damage's
+## answer.
+func bash_piece(pid: int, amount: float, by: String) -> Dictionary:
+	var r := BuildPieces.damage(pieces, pid, amount)
+	if r.is_empty():
+		return r
+	if bool(r.broken):
+		for g in r.gone:
+			_hp_dirty.erase(int(g.id))
+			if g.has("sid") and store != null and not store.remove_structure(int(g.sid)):
+				push_error("[server] failed to take broken piece %d out of the world: %s" % [int(g.id), store.last_error])
+		var first: Dictionary = r.gone[0]
+		print("[build] %s broke %s's %s (piece %d)%s, %d standing" % [by, first.owner, first.kind, pid,
+			"" if r.gone.size() == 1 else " and %d more fell" % (r.gone.size() - 1), pieces.pieces.size()])
+	else:
+		_hp_dirty[pid] = true
+	_pieces_changed()
+	return r
+
+
+## Seconds between saves of the hit points pieces lost: a wall under blows writes once in a
+## while, not every blow (a restart loses at most this much of the damage).
+const HP_SAVE_SECONDS := 5.0
+var _hp_dirty := {} ## piece id -> true: hit points not saved yet
+var _hp_saved_at := 0.0
+
+
+func _save_piece_hp() -> void:
+	if _hp_dirty.is_empty():
+		return
+	for pid in _hp_dirty:
+		var p: Dictionary = pieces.pieces.get(pid, {})
+		if store != null and p.has("sid") and not store.set_structure_hp(int(p.sid), maxi(1, roundi(BuildPieces.hp_of(p)))):
+			push_error("[server] failed to save piece %d's hit points: %s" % [int(pid), store.last_error])
+	_hp_dirty.clear()
+
+
+## Building 5: player `id` mends their piece they look at (BuildPieces.target, as taking down)
+## back to whole with the hammer, for half its cost (BuildPieces.repair_cost). The blows are a
+## noise, like building. c2s_place("repair").
+func mend_request(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var name := str(s.character.name)
+	var inv: Dictionary = s.character.inventory
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down"), "fire_id": -1}
+	if not Inventory.has(inv, BuildPieces.HAMMER):
+		return {"ok": false, "reason": "no_hammer", "text": BuildPieces.refusal_text("no_hammer"), "fire_id": -1}
+	var me := CharacterData.position(s.character)
+	var p := BuildPieces.target(pieces, name, me, float(s.get("yaw", 0.0)))
+	if p.is_empty():
+		return {"ok": false, "reason": "nothing", "text": BuildPieces.refusal_text("nothing"), "fire_id": -1}
+	if not BuildPieces.needs_mending(p):
+		return {"ok": false, "reason": "whole", "text": BuildPieces.refusal_text("whole"), "fire_id": -1}
+	var need := BuildPieces.repair_cost(str(p.kind))
+	for item in need:
+		if Inventory.count(inv, item) < int(need[item]):
+			return {"ok": false, "reason": "mend_cost", "text": BuildPieces.refusal_text("mend_cost"), "fire_id": -1}
+	for item in need:
+		take_item(id, item, int(need[item]))
+	p.hp = float(BuildPieces.max_hp(str(p.kind)))
+	_hp_dirty[int(p.id)] = true
+	_save_piece_hp()
+	if gloam_on:
+		Gloam.noise(gloam, BuildPieces.middle(pieces, p), now_seconds(), BUILD_NOISE)
+	print("[build] %s mended their %s (piece %d)" % [name, p.kind, int(p.id)])
+	_pieces_changed()
+	return {"ok": true, "reason": "", "text": "You mend the %s." % BuildPieces.LABELS.get(str(p.kind), str(p.kind)), "fire_id": -1}
+
+
+## The hidden dev command "/raise batter" (bot test, dev servers only): your piece you look at
+## takes one walker's blow (bash_piece), and you are given what mending it costs (and a hammer
+## if you have none), so a bot can
+## see the blow land and mend it without a walker. Returns the reply.
+func batter_command(id: int) -> String:
+	var s: Dictionary = sessions[id]
+	var p := BuildPieces.target(pieces, str(s.character.name), CharacterData.position(s.character), float(s.get("yaw", 0.0)))
+	if p.is_empty():
+		return BuildPieces.refusal_text("nothing")
+	var r := bash_piece(int(p.id), BuildPieces.BASH_DAMAGE, str(s.character.name))
+	if bool(r.broken):
+		return "Your %s breaks." % p.kind
+	var need := BuildPieces.repair_cost(str(p.kind))
+	if not Inventory.has(s.character.inventory, BuildPieces.HAMMER):
+		need[BuildPieces.HAMMER] = 1
+	for item in need:
+		give_item(id, item, int(need[item]))
+	return "Your %s takes a blow (%d of %d)." % [p.kind, roundi(float(r.hp)), BuildPieces.max_hp(str(p.kind))]
 
 
 func _on_chest(id: int, op: String, item: String, n: int) -> void:
@@ -1036,6 +1135,11 @@ func _tick_gloam(now: float) -> Dictionary:
 			print("[gloam] a sprinter rose (walker %d)" % int(wid))
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
+	for b in r.bashes:
+		bash_piece(int(b.piece), BuildPieces.BASH_DAMAGE, "walker %d" % int(b.walker))
+	if now - _hp_saved_at >= HP_SAVE_SECONDS:
+		_save_piece_hp()
+		_hp_saved_at = now
 	for wid in r.missed:
 		_close_call(int(wid), now)
 	for g in r.grabs:
@@ -1481,7 +1585,7 @@ func _on_place(id: int, item: String) -> void:
 			word = "drink"
 		elif word in [Benches.ITEM, "bench", "work_bench"]:
 			word = Benches.ITEM
-		elif word in ["door", "unbuild"]:
+		elif word in ["door", "unbuild", "repair"]:
 			pass
 		elif word != "cook":
 			word = Campfires.ITEM

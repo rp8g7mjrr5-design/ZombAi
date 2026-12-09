@@ -1497,6 +1497,9 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 	if item == "door" and ok:
 		sfx_craft.play() # the door swinging is the answer
 		return
+	if item == "repair" and ok:
+		sfx_craft.play() # the knocks of the hammer, and the piece whole again, are the answer
+		return
 	if item == "unbuild" and ok:
 		sfx_craft.play()
 		if not in_fight():
@@ -1768,10 +1771,17 @@ func _update_build(my_pos: Vector3) -> void:
 	var down := BuildMode.take_down_text(target, NeedsIcon.key_name("interact", "E"))
 	if down != "":
 		hint += "  ·  " + down
+	# R mends it when walkers have been at it (Building 5), for half its cost.
+	var mend := BuildMode.mend_text(target, NeedsIcon.key_name("repair", "R"))
+	if mend != "":
+		hint += "  ·  " + mend
 	gather_prompt.show_hint("" if in_fight() else hint, true)
 	if not target.is_empty() and Input.is_action_just_pressed("interact") and _now() - _unbuild_sent > 0.3:
 		_unbuild_sent = _now()
 		net.play.c2s_place.rpc_id(1, "unbuild")
+	if mend != "" and Input.is_action_just_pressed("repair") and _now() - _unbuild_sent > 0.3:
+		_unbuild_sent = _now()
+		net.play.c2s_place.rpc_id(1, "repair")
 
 
 ## s2c_chest: the chest you opened, and what it holds after each move (-1 when it shut).

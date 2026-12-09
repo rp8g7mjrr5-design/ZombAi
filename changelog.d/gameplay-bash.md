@@ -1,0 +1,4 @@
+- **The dead come knocking.** A Zombai that walks into your hut no longer just slides along the wall: it stops, raises its arms and beats on whatever is in its way. A timber wall holds a walker off for about 40 seconds, a door for about 25, and every blow booms through the boards and shakes them. Battered pieces darken the closer they are to giving, and when one breaks it goes, along with anything it was holding up. A wall between you and a walker also takes the blow meant for you.
+- **Mend it with the hammer.** In build mode, aim at a battered piece of yours and press **R** to mend it back to whole for half of what it cost to build. Mending is loud work, like building, so it can draw more of them.
+- Damage to your hut is kept through a server restart.
+- **Taking down on a slope.** E and R now find a door or wall up a rise in front of you instead of the foundation's raised side under it.
