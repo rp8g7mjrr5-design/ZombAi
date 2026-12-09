@@ -80,8 +80,10 @@ static func normalize(src: Dictionary) -> Dictionary:
 				out[k] = PackGrid.from_json(v) if typeof(v) == TYPE_STRING else PackGrid.normalize(v)
 			_:
 				out[k] = str(v)
-	# A position outside the world (e.g. after a world resize) snaps back inside it.
-	var p := Terrain.clamp_to_world(Vector3(out.x, out.y, out.z))
+	# A position outside the world (e.g. after a world resize) snaps back inside it, onto the
+	# ground or onto the built floor it was saved standing on (MoveSolids.settle: BuildPieces).
+	var p := MoveSolids.settle(Vector3(out.x, out.y, out.z), float(out.y)) if is_finite(float(out.y)) \
+		else Terrain.clamp_to_world(Vector3(out.x, 0.0, out.z))
 	out.x = p.x
 	out.y = p.y
 	out.z = p.z

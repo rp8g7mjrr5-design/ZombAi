@@ -65,8 +65,9 @@ const SECTIONS := [
 		["Use the workbench", ["interact"]],
 		["Put on a bandage", ["use_bandage"]],
 		["Eat (cook raw meat with E at a lit campfire)", ["eat"]],
-		["Hold up a campfire or workbench (or right-click it in the pack)", ["place"]],
+		["Hold up a campfire or workbench, or build with a hammer (wheel: next piece)", ["place"]],
 		["Set it down, put it away", ["click_use", "block"]],
+		["Open your door; in build mode, take a piece down", ["interact"]],
 	]],
 	["Talking and menus", [
 		["Chat", ["=Enter"]],

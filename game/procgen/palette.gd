@@ -59,6 +59,9 @@ const RICH_FLECK := Color(1.0, 0.86, 0.52) ## bright gold flecks: "this rock is 
 const GRAZER_COAT := Color(0.62, 0.44, 0.28) ## warm fawn, a little redder than TRUNK so a herd reads against bark
 const GRAZER_BELLY := Color(0.88, 0.80, 0.66) ## cream belly and the pale rump you see bounding away
 const GRAZER_DARK := Color(0.20, 0.16, 0.14) ## hooves, muzzle and eyes: close to SOOT, never black
+const HOUND_COAT := Color(0.38, 0.35, 0.31) ## a Zombai hound: drained grey-brown, the life gone out of a tan coat
+const HOUND_DARK := Color(0.21, 0.19, 0.18) ## its muzzle, paws and sunken flanks: close to SOOT, never black
+const HOUND_BONE := Color(0.56, 0.53, 0.47) ## its ribs and spine ridge, showing through
 # What a downed grazer gives (the first hunt, ItemIcons): earthy and a little grim, never
 # glowing, and the meat kept well away from ember orange so it never reads as "usable fire".
 const HIDE_FUR := Color(0.46, 0.34, 0.24) ## a fresh hide's fur side: GRAZER_COAT, duller and darker once off the animal
@@ -152,6 +155,11 @@ const LILY_BLOOM := Color(0.86, 0.83, 0.75) ## the odd water lily: off-white, ne
 const DEAD_FLESH := Color(0.46, 0.46, 0.43) ## a dead Zombai's hand in the fishing shack (about ZombaiBody.flesh)
 const STILL_WATER := Color(1.0, 1.0, 1.0, 0.2) ## instance colour for a tide pool: alpha calms the Sea shader's surf
 const WORKED_WOOD := Color(0.52, 0.38, 0.24) ## a carved wooden tool head or club: darker than a fresh cut
+## Building 3's timber pieces (BuildPieceProps): sawn boards a touch darker and greyer than the
+## bench top, older heavier posts and beams, and roof boards the weather has had.
+const BUILD_BOARD := Color(0.66, 0.52, 0.38)
+const BUILD_BEAM := Color(0.50, 0.38, 0.27)
+const BUILD_ROOF := Color(0.47, 0.40, 0.33)
 const LEATHER := Color(0.40, 0.29, 0.20) ## packs, pouches, bracers: oiled brown leather
 const LEATHER_DARK := Color(0.22, 0.17, 0.14) ## belts, straps, boots: old, dark leather
 const WOOL := Color(0.47, 0.43, 0.37) ## undyed wool: mantles and hoods

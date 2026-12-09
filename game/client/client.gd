@@ -151,6 +151,12 @@ var ground_drops: GroundDropsView ## stacks dropped from packs, for anyone to pi
 var _pickup_sent := -1000.0 ## when E last asked to pick up a drop, so a held key sends one
 var place_kind := Campfires.ITEM ## what B is setting down: "campfire" or "workbench" (Benches.ITEM)
 var my_bench := Vector3.INF ## where your own workbench stands, if you set one down
+var built_pieces: BuiltPieces ## the timber pieces players built (s2c_pieces, protocol v24), and the build ghost
+var building := "" ## build mode (Building 3): the BuildPieces kind the ghost shows, "" when not building
+var _pieces: Array = [] ## the last s2c_pieces, from_wire form
+var _my_build := BuildPieces.new_state() ## your own pieces as a BuildPieces state, for the ghost's snap
+var _unbuild_sent := -10.0
+var _door_sent := -10.0
 var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
 
 
@@ -180,6 +186,9 @@ func start(p_net: Node, args: Dictionary) -> void:
 	world.add_child(place_ghost)
 	placed_benches = PlacedBenches.new()
 	world.add_child(placed_benches)
+	built_pieces = BuiltPieces.new()
+	built_pieces.setup()
+	world.add_child(built_pieces)
 	dropped_sack = DroppedSack.new()
 	world.add_child(dropped_sack)
 	ground_drops = GroundDropsView.new()
@@ -211,6 +220,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.place_result.connect(_on_place_result)
 	net.campfires_changed.connect(_on_campfires)
 	net.benches_changed.connect(_on_benches)
+	net.pieces_changed.connect(_on_pieces)
 	net.sack_changed.connect(_on_sack)
 	net.drops_changed.connect(func(entries: PackedFloat32Array): ground_drops.sync(entries))
 	net.held_changed.connect(_on_held)
@@ -513,6 +523,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cam.turn(look_delta(event.relative, settings))
+	elif event is InputEventMouseButton and event.pressed and building != "" and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		# Build mode: the wheel goes through the pieces instead of zooming.
+		_start_build(BuildMode.step(building, -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1))
+		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed and placing and (event.is_action("click_use") or event.is_action("block")):
 		# While the ghost is up, left click sets it down and right click puts it away (owner,
 		# 2026-12-01: "place stuff with left click like a regular game"): neither swings,
@@ -541,12 +555,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action("place"):
 			# B: hold up the first thing you can set down; B again holds up the next one you
 			# carry, or puts it away. Left click sets it down.
-			if placing:
+			# With a hammer in the pack, after those comes build mode (Building 3).
+			if building != "":
+				_cancel_place()
+			elif placing:
 				var nxt := PlaceGhost.next_kind(gather_prompt.pack, place_kind)
-				if nxt == "":
-					_cancel_place()
-				else:
+				if nxt != "":
 					_start_place(nxt)
+				elif BuildMode.has_hammer(gather_prompt.pack):
+					_start_build(BuildMode.first_kind(_my_build))
+				else:
+					_cancel_place()
+			elif PlaceGhost.first_kind(gather_prompt.pack) == "" and BuildMode.has_hammer(gather_prompt.pack):
+				_start_build(BuildMode.first_kind(_my_build))
 			else:
 				_start_place()
 			get_viewport().set_input_as_handled()
@@ -736,6 +757,7 @@ func _process(delta: float) -> void:
 		_update_search(me.position)
 		_update_drink(me.position)
 		_update_place(delta, me.position)
+		_update_door(me.position)
 		_follow_fires(delta, me.position)
 		hud_label.text = hud_text(WorldGen.world_name(), avatars.size())
 		perf_overlay.where = "%.0f, %.0f" % [me.position.x, me.position.z]
@@ -798,7 +820,10 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 ## The workbench: "[E] Use Workbench" when you stand at it (and no node is in reach), E opens
 ## the crafting window. Its Craft presses go out as c2s_craft (see _setup_ui).
 func _update_bench(delta: float, my_pos: Vector3) -> void:
-	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty()
+	# A door of yours within reach takes E first (_update_door), and build mode keeps E for
+	# taking pieces down.
+	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty() and building == "" \
+		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty()
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
@@ -1040,6 +1065,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	logged_in = true
 	night_rounds_cue.reset() # a login mid-wave plays nothing; the next wave does
 	placed_benches.sync([]) # this server's benches follow as s2c_benches
+	_on_pieces(PackedFloat32Array()) # and what's built, as s2c_pieces
 	dropped_sack.sync(PackedFloat32Array()) # and your sack, if one lies out, as s2c_sack
 	ground_drops.sync(PackedFloat32Array()) # and anything lying on the ground, as s2c_drops
 	var saved := Benches.from_save(str(character.get("bench", "")))
@@ -1317,7 +1343,7 @@ func _on_world_config(config: Dictionary) -> void:
 	world.set_meta("world_config", WorldGen.config())
 	if old != null:
 		for child in old.get_children():
-			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or child == dropped_sack or child == ground_drops or avatars.values().any(func(a): return a.node == child):
+			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or child == built_pieces or child == dropped_sack or child == ground_drops or avatars.values().any(func(a): return a.node == child):
 				child.reparent(world, false)
 		remove_child(old)
 		old.free() # now, not at the end of the frame: nothing outside it points into it any more
@@ -1451,6 +1477,19 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 			return
 		if placing:
 			place_ghost.refuse() # red for a moment, so you see this spot won't do
+	if item == "build":
+		_place_sent = false
+		if ok:
+			sfx_craft.play() # the knock of the hammer, and the piece standing there, are the answer
+			return
+	if item == "door" and ok:
+		sfx_craft.play() # the door swinging is the answer
+		return
+	if item == "unbuild" and ok:
+		sfx_craft.play()
+		if not in_fight():
+			notice_line.show_notice(text, false) # what came back
+		return
 	if item == "search":
 		if str(_search.get("key", "")) == Sacks.SPOT_KEY:
 			pass # your own sack is never "searched": s2c_sack says whether anything is left
@@ -1641,8 +1680,101 @@ func _start_place(what: String = "") -> void:
 func _cancel_place() -> void:
 	placing = false
 	_place_sent = false
+	building = ""
 	if place_ghost != null:
 		place_ghost.drop()
+	if built_pieces != null:
+		built_pieces.hide_ghost()
+
+
+## Build mode (Building 3): hold up `kind`'s ghost. Left click builds it, the wheel or B goes
+## through the pieces, right click puts the hammer away.
+func _start_build(kind: String) -> void:
+	if window_open() or chat_edit.has_focus():
+		return
+	if place_ghost != null:
+		place_ghost.drop()
+	building = kind
+	placing = true
+	_place_sent = false
+
+
+## s2c_pieces: every piece built (BuildPieces), drawn by BuiltPieces; your own also make the
+## state your ghost snaps to.
+func _on_pieces(entries: PackedFloat32Array) -> void:
+	_pieces = BuildPieces.from_wire(entries)
+	_my_build = BuildPieces.mine_state(_pieces)
+	built_pieces.sync(_pieces)
+
+
+## Your own workbench as BuildPieces.plan wants it: where you set it down this session, else
+## the nearest standing bench (the server knows whose is whose and decides).
+func _own_bench_for(aim: Vector2) -> Dictionary:
+	if my_bench != Vector3.INF:
+		return {"pos": my_bench}
+	return BuildMode.nearest_bench(Benches.placed, aim)
+
+
+func _build_plan(my_pos: Vector3) -> Dictionary:
+	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
+	var aim := BuildMode.aim(my_pos, yaw, building)
+	var plan := BuildPieces.plan(_my_build, "me", building, aim, yaw, _own_bench_for(aim), Benches.placed)
+	plan.aim = aim
+	plan.yaw = yaw
+	return plan
+
+
+func _confirm_build() -> void:
+	if _place_sent or not avatars.has(my_id):
+		return
+	var plan := _build_plan(avatars[my_id].node.position)
+	var why := str(plan.reason)
+	if why == "" and not BuildPieces.can_pay(gather_prompt.pack, building):
+		why = "cost"
+	if why != "":
+		if not in_fight():
+			notice_line.show_notice(BuildPieces.refusal_text(why), true)
+		sfx_nope.play()
+		return
+	var aim: Vector2 = plan.aim
+	net.play.c2s_build.rpc_id(1, building, aim.x, aim.y, float(plan.yaw))
+	_place_sent = true
+
+
+func _update_build(my_pos: Vector3) -> void:
+	if window_open() or not BuildMode.has_hammer(gather_prompt.pack):
+		_cancel_place()
+		return
+	var plan := _build_plan(my_pos)
+	var ok := bool(plan.ok) and BuildPieces.can_pay(gather_prompt.pack, building)
+	var shown := BuildMode.ghost_piece(plan, building, _my_build)
+	built_pieces.show_ghost(shown, ok)
+	# E takes down the piece of yours you aim at (Building 4); the server finds it the same way.
+	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
+	var target := BuildPieces.target(_my_build, "me", BuildMode.aim(my_pos, yaw, "wall"), my_pos.y + BuildPieces.EYE)
+	var hint := BuildMode.hint_text(building, str(plan.reason) if not plan.ok else ("" if ok else "cost"))
+	var down := BuildMode.take_down_text(target, NeedsIcon.key_name("interact", "E"))
+	if down != "":
+		hint += "  ·  " + down
+	gather_prompt.show_hint("" if in_fight() else hint, true)
+	if not target.is_empty() and Input.is_action_just_pressed("interact") and _now() - _unbuild_sent > 0.3:
+		_unbuild_sent = _now()
+		net.play.c2s_place.rpc_id(1, "unbuild")
+
+
+## Building 4: by a door of yours, "[E] Open the door"; E sends c2s_place("door") and the
+## door swinging (s2c_pieces) and its knock are the answer.
+func _update_door(my_pos: Vector3) -> void:
+	var free := not chat_edit.has_focus() and not window_open() and not placing
+	if not free or not gather_prompt.current_target().is_empty():
+		return
+	var d := BuildPieces.door_near(_my_build, "me", my_pos)
+	if d.is_empty():
+		return
+	gather_prompt.show_hint(BuildMode.door_text(d, NeedsIcon.key_name("interact", "E")))
+	if Input.is_action_just_pressed("interact") and _now() - _door_sent > 0.3:
+		_door_sent = _now()
+		net.play.c2s_place.rpc_id(1, "door")
 
 
 ## The spot the server will use: in front of you, the way you face (you turn to the camera
@@ -1666,6 +1798,9 @@ func _place_refusal(why: String) -> String:
 
 
 func _confirm_place() -> void:
+	if building != "":
+		_confirm_build()
+		return
 	if not placing or _place_sent or not avatars.has(my_id):
 		return
 	var spot := place_spot(avatars[my_id].node.position)
@@ -1685,6 +1820,9 @@ func _confirm_place() -> void:
 
 func _update_place(delta: float, my_pos: Vector3) -> void:
 	if not placing:
+		return
+	if building != "":
+		_update_build(my_pos)
 		return
 	if window_open() or int(gather_prompt.pack.get(place_kind, 0)) <= 0:
 		_cancel_place()

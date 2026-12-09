@@ -45,6 +45,10 @@ const KINDLE_NAMES := ["kindle"]
 ## Hidden bot command for workbenches: /bench sets one down in front of you through the real
 ## path (Server.bench_command lends you the item for it).
 const BENCH_NAMES := ["bench"]
+## Hidden bot command for base building: /raise <kind> lends you a hammer and the piece's
+## cost and builds it a few metres in front of you through the real path
+## (Server.raise_command). Not "build": that is /craft's word.
+const RAISE_NAMES := ["raise"]
 ## Hidden bot command for ruin loot: /loot searches the nearest loot spot at once, /loot refill
 ## (Server.loot_command).
 const LOOT_NAMES := ["loot"]
@@ -124,6 +128,11 @@ static func is_kindle(text: String) -> bool:
 ## True for the hidden /bench bot command.
 static func is_bench(text: String) -> bool:
 	return is_command(text) and name_of(text) in BENCH_NAMES
+
+
+## True for the hidden /raise bot command.
+static func is_raise(text: String) -> bool:
+	return is_command(text) and name_of(text) in RAISE_NAMES
 
 
 ## True for the hidden /lure bot command.

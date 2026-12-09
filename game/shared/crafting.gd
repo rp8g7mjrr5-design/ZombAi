@@ -56,12 +56,15 @@ const RECIPES := {
 	# A workbench of your own (Benches): made in your hands, set down with B wherever your camp
 	# is, so the stone tier is never a long walk from the beach you washed up on.
 	"workbench": {"label": "workbench", "needs": {"ash_wood": 4, "pine_wood": 4, "stone": 2}, "makes": 1, "bench": false, "tool": false},
+	# Base building (BuildPieces, Building 3): the hammer puts up foundations, walls, doorways,
+	# floors and roofs near your workbench. Made in your hands, so the first hut is close.
+	"hammer": {"label": "hammer", "needs": {"ash_wood": 2, "stone": 1, "plant_fibre": 2}, "makes": 1, "bench": false, "tool": true},
 }
 ## Things one recipe makes and another uses up, because they also come from the world (cloth:
 ## off the walkers you put down, or woven at a bench). Every other part of a recipe is raw.
 const INTERMEDIATES := ["cloth"]
 const RECIPE_ORDER := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "bandage", "cloth_bandage", "torch",
-	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "cloth", "campfire", "waterskin", "workbench"]
+	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "cloth", "campfire", "waterskin", "workbench", "hammer"]
 
 ## Plain words players type, to recipe ids. A bare "axe" or "pickaxe" means the wooden one.
 const WORDS := {
@@ -72,6 +75,7 @@ const WORDS := {
 	"club": "wooden_club", "wooden_club": "wooden_club",
 	"spear": "wooden_spear", "wooden_spear": "wooden_spear",
 	"maul": "stone_maul", "stone_maul": "stone_maul",
+	"hammer": "hammer", "mallet": "hammer",
 	"stone_spear": "stone_spear",
 	"bandage": "bandage", "bandages": "bandage",
 	"cloth": "cloth", "weave": "cloth",
@@ -248,6 +252,8 @@ static func success(id: String, made: int, inv: Dictionary) -> String:
 			return "You weight your club with stone: a stone maul. Slow, wide and heavy."
 		"stone_spear":
 			return "You knap a stone point onto your spear: a stone spear."
+		"hammer":
+			return "You lash a stone to a short ash handle: a hammer. Press B near your workbench to build."
 		"workbench":
 			return "You knock together a workbench. Press B to set it down where you want your camp."
 		"cloth":

@@ -142,6 +142,10 @@ signal drops_changed(entries: PackedFloat32Array)
 ## peer_id holds `item` at rest ("" for bare hands); `how` is "broke" when one of theirs just broke.
 signal held_changed(peer_id: int, item: String, how: String)
 
+# --- protocol v24, carried by Net/Play: base building (BuildPieces, Building 3) ---
+signal build_requested(peer_id: int, kind: String, x: float, z: float, yaw: float)
+signal pieces_changed(entries: PackedFloat32Array)
+
 var last_ack_seq := -1
 var play: Node
 

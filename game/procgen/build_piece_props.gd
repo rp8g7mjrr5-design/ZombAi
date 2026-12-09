@@ -1,0 +1,110 @@
+class_name BuildPieceProps
+extends RefCounted
+## How the timber pieces players build (BuildPieces, Building 3) look: plain sawn boards and
+## squared posts, the same pale ash and weathered timber as the workbench (Workbench.ASH_WOOD),
+## no paint, no trim (art bible sections 0 and 11: grounded, worked by hand). Every piece is a
+## handful of scaled unit boxes, so a whole camp is one MultiMesh and one draw call
+## (BuiltPieces), and the build ghost shows exactly the same shapes.
+##
+## `parts(p)` takes a piece as BuildPieces.list / from_wire give it ({kind, pos, turn, legs})
+## and returns [{xform, color}] in world space. A piece's local frame: x along its length (a
+## wall runs along x), z across (a roof falls towards +z), y up from `pos.y` (a foundation's
+## or a lid's top, a wall's foot).
+
+const BOARD := Palette.BUILD_BOARD ## sawn boards
+const BEAM := Palette.BUILD_BEAM ## posts, beams and plates
+const ROOF := Palette.BUILD_ROOF ## roof boards
+const DECK_BOARDS := 5
+const WALL_BOARDS := 6
+const ROOF_BOARDS := 6
+const POST := 0.22
+## The most boxes one piece is drawn with (the ghost's MultiMesh holds this many).
+const MAX_PARTS := 24
+
+
+static func parts(p: Dictionary) -> Array:
+	var out: Array = []
+	var origin: Vector3 = p.pos
+	var turn := Basis(Vector3.UP, float(p.turn))
+	var put := func(local: Vector3, size: Vector3, color: Color, tilt: Basis = Basis.IDENTITY) -> void:
+		out.append({"xform": Transform3D(turn * tilt * Basis.from_scale(size), origin + turn * local), "color": color})
+	var c := BuildPieces.CELL
+	match str(p.kind):
+		"foundation":
+			_deck(put, c, 0.1)
+			for x in [-1.0, 1.0]: # two beams under the boards, across them
+				put.call(Vector3(x * (c * 0.5 - 0.2), -0.2, 0), Vector3(0.2, 0.22, c), BEAM)
+			# A post at each corner, down to the ground right under it (a foundation on a slope
+			# stands on long legs on its low side).
+			for x in [-1.0, 1.0]:
+				for z in [-1.0, 1.0]:
+					var local := Vector3(x * (c * 0.5 - 0.2), 0, z * (c * 0.5 - 0.2))
+					var w := origin + turn * local
+					var foot := Terrain.height(w.x, w.z) - origin.y - 0.15
+					var top := -0.3
+					if top - foot > 0.02:
+						put.call(Vector3(local.x, (top + foot) * 0.5, local.z), Vector3(POST, top - foot, POST), BEAM)
+		"floor":
+			_deck(put, c, BuildPieces.LID_T)
+		"wall":
+			_boards(put, -c * 0.5, c * 0.5, 0.0, BuildPieces.WALL_H)
+			for x in [-1.0, 1.0]:
+				put.call(Vector3(x * (c * 0.5 - POST * 0.5), BuildPieces.WALL_H * 0.5, 0), Vector3(POST, BuildPieces.WALL_H, BuildPieces.WALL_T + 0.06), BEAM)
+		"doorway":
+			var half := BuildPieces.DOOR_W * 0.5
+			_boards(put, -c * 0.5, -half, 0.0, BuildPieces.WALL_H)
+			_boards(put, half, c * 0.5, 0.0, BuildPieces.WALL_H)
+			_boards(put, -half, half, BuildPieces.DOOR_H, BuildPieces.WALL_H)
+			for x in [-1.0, 1.0]: # the door frame's posts, and the outer corner posts
+				put.call(Vector3(x * (half + POST * 0.5), BuildPieces.WALL_H * 0.5, 0), Vector3(POST, BuildPieces.WALL_H, BuildPieces.WALL_T + 0.06), BEAM)
+				put.call(Vector3(x * (c * 0.5 - POST * 0.5), BuildPieces.WALL_H * 0.5, 0), Vector3(POST, BuildPieces.WALL_H, BuildPieces.WALL_T + 0.06), BEAM)
+			put.call(Vector3(0, BuildPieces.DOOR_H + 0.09, 0), Vector3(BuildPieces.DOOR_W + POST * 2.0, 0.18, BuildPieces.WALL_T + 0.08), BEAM)
+		"door":
+			# Four ledged boards and two battens, hung on the frame's -x side. Open, it swings
+			# a quarter turn in round that hinge, to lie along +z.
+			var dw := BuildPieces.DOOR_W - 0.06
+			var dh := BuildPieces.DOOR_H - 0.04
+			var hinge := Vector3(-BuildPieces.DOOR_W * 0.5, 0, 0)
+			var swing := Basis(Vector3.UP, -PI * 0.5) if bool(p.get("open", false)) else Basis.IDENTITY
+			var hang := func(local: Vector3, size: Vector3, color: Color) -> void:
+				put.call(hinge + swing * (local - hinge), size, color, swing)
+			var bw := dw / 4.0
+			for i in 4:
+				hang.call(Vector3(-dw * 0.5 + bw * (i + 0.5), 0.02 + dh * 0.5, 0), Vector3(bw - 0.015, dh, BuildPieces.DOOR_T), BOARD.darkened(0.05 * ((i * 2) % 3)))
+			for y in [0.45, dh - 0.45]:
+				hang.call(Vector3(0, y, 0.05), Vector3(dw - 0.1, 0.14, 0.04), BEAM)
+		"roof":
+			# Boards running along x, the whole lid tilted to fall towards +z.
+			var a := atan2(BuildPieces.ROOF_RISE, c)
+			var tilt := Basis(Vector3.RIGHT, a)
+			var length := sqrt(c * c + BuildPieces.ROOF_RISE * BuildPieces.ROOF_RISE)
+			var w := length / ROOF_BOARDS
+			for i in ROOF_BOARDS:
+				var z := -length * 0.5 + w * (i + 0.5)
+				var shade := ROOF.darkened(0.05 * ((i * 2) % 3))
+				put.call(tilt * Vector3(0.02 * (i % 2), -0.06, z), Vector3(c + 0.2, 0.1, w - 0.02), shade, tilt)
+			for x in [-1.0, 1.0]: # a rafter under each end
+				put.call(tilt * Vector3(x * (c * 0.5 - 0.15), -0.18, 0), Vector3(0.16, 0.16, length), BEAM, tilt)
+	return out
+
+
+## A deck of boards across the cell, its top at local y 0, `thick` thick.
+static func _deck(put: Callable, c: float, thick: float) -> void:
+	var w := c / DECK_BOARDS
+	for i in DECK_BOARDS:
+		var z := -c * 0.5 + w * (i + 0.5)
+		var shade := BOARD.darkened(0.06 * ((i * 2) % 3)) # no two neighbours alike
+		put.call(Vector3(0.025 * (i - 2), -thick * 0.5, z), Vector3(c, thick, w - 0.025), shade)
+
+
+## Horizontal boards filling local x from `x0` to `x1`, y from `y0` to `y1`.
+static func _boards(put: Callable, x0: float, x1: float, y0: float, y1: float) -> void:
+	var n := maxi(1, roundi((y1 - y0) / (BuildPieces.WALL_H / WALL_BOARDS)))
+	var h := (y1 - y0) / n
+	for i in n:
+		var shade := BOARD.darkened(0.05 * ((i * 2 + int(x0 * 3.0)) % 3))
+		put.call(Vector3((x0 + x1) * 0.5, y0 + h * (i + 0.5), 0), Vector3(x1 - x0, h - 0.02, BuildPieces.WALL_T), shade)
+
+
+static func mesh() -> Mesh:
+	return Emberlight.bake(BoxMesh.new(), 0.25)
