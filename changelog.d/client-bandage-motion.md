@@ -1,1 +1,0 @@
-- **You bind your wounds.** Press H and your traveller lifts their forearm, winds the strip round it twice, pulls it tight and tucks it. You can do it walking away from a fight.

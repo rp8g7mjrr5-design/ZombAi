@@ -1,1 +1,0 @@
-- **The dead look dead up close.** A Zombai's skin is marbled with dark veins, dried and cracked in patches and tight and waxy between them, and the holes in its rags are frayed and grimy at the edges instead of cut clean.

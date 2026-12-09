@@ -2918,3 +2918,331 @@ the same as `settle` for a single swing.
 
 Not done: the guard's block drain is not predicted (it depends on the hit, which only the server
 knows), so a block still shows a round trip later. Not worth predicting.
+
+## 2026-12-08 — draw-motion
+
+Draw motion on the hand bar (ws/builder/draw-motion; follow-up from #325).
+
+What shipped:
+- `AvatarClips.draw(t)`: 0.5 s. The right hand drops back to the hip (0.16 s), closes on the
+  item, and brings it forward to a carry (0.4 s), the chest turning a little after it and the eyes
+  dropping to the belt. `DRAW_SWAP` (0.2 s) is when the hand is at the hip.
+- `AvatarAnimator.draw()` plays it only over an idle upper body (or restarts a draw), on foot;
+  never over a swing, gather, block or the bench, and not lying, sitting or mid-dodge. A gather
+  that starts mid-draw takes the arms. `swap_due()` is false only in the draw's first 0.2 s.
+- The draw blends over `AvatarClips.DRAW_BONES` only (spine, chest, neck, head, right arm), and
+  skips the standing-stance legs, so the left arm keeps its walk swing and the feet keep their
+  idle weight shift.
+- `Client._take_in_hand` starts it when the key changes what you hold (same test as the draw
+  sound); `_update_hand` keeps the old item until `swap_due()`, so the swap happens at the hip.
+- `anim_strips.gd` has `draw` and `draw_walk` clips (renders the swap with `HeldItems`).
+
+Calls made:
+- Only your own avatar draws. Nobody is told another player's bar yet (gameplay's "others see
+  what you hold" follow-up). When that lands, call `anim.draw()` for that peer when its held
+  item changes at rest, and `_update_hand` already waits on `swap_due()` for every avatar.
+- No draw when the hand changes because a gather starts or a swing's hold ends: those already
+  have their own motion, and a draw on every gather start would be busy.
+- The sound (`Sfx.draw`) still plays on the press, as the hand starts moving; the item shows
+  0.2 s later at the hip. A press is still answered at once by the sound and the slot lighting.
+
+Not done / next time:
+- Shots are from the old skinned strip figure (`AvatarBuilder.skinned`), not RealBody in a
+  real scene. Check the draw on RealBody in game; the hip reach may want a touch more turn.
+- A spear might read better drawn from over the shoulder than from the hip; one motion for all
+  today.
+
+## 2026-12-09 — bandage-motion
+
+_Owner-requested non-stop run (project thread "Keep building from the backlog")._
+
+Item: client "Basics 2: a short bandaging motion on H" (follow-up from #282). Your own only for
+now: the server tells nobody else when a bandage goes on (follow-up below).
+
+**Fun:** patching up between waves reads at a glance; the heal is something your traveller does,
+not a number going up.
+
+What changed (client only):
+- `AvatarClips.bandage(t)`, `BANDAGE` 1.2 s: the left forearm comes up in front of the chest
+  (hand about 0.37 m forward at 1.18 m), the head drops to it, the right hand winds round it twice
+  (`BANDAGE_WINDS`), a short tug to pull it tight, arms back down. Upper body only (the animator's
+  usual UPPER mask), so you can bind a cut while walking off.
+- `AvatarAnimator.bandage()`: like `draw`, only over an idle upper body or a draw, never over a
+  swing, gather, block or the bench, nor lying, sitting or mid-dodge.
+- `client._on_place_result`: a bandage that went on plays it (with the existing craft sound).
+- Test `test_bandage_winds_round_the_forearm_then_ends` (hand positions from the real skeleton).
+
+How I found the arm angles: a throwaway headless script swept the arm spec and printed hand
+positions (note: `get_bone_global_pose` on a reused skeleton returns stale results; build a fresh
+skeleton per pose like the test's `_at`). Left `{x -0.6, y -0.6, elbow -1.3}`, its mirror for the
+right puts the hands about 8 cm apart.
+
+## 2026-12-09 — blinks
+
+### Faces blink (owner polish list: "Faces up close: blinks")
+
+- The eye's painted lid (`RealBody` shader, kind EYE) closes over the eyeball: `blink(TIME + blink_seed * 17)`,
+  one blink per `BLINK_GAP` (4 s) landing at a hashed moment in each gap, down in 0.06 s, up by 0.17 s.
+  Fully shut leaves no slit (the lid covers the whole eye) and draws the lashes meeting.
+- Dead eyes (`UV.y > 0.5`) never blink: the Zombai's stare stays.
+- `blink_seed` is per look material (hash of the dye key), not per figure: the Compatibility
+  renderer has no instance uniforms. Two travellers with identical dyes blink together; rare.
+- `RealBody.blink_at` mirrors the shader for the test.
+- Shot: `/mnt/project-files/art-direction/materials/blink-open-half-shut.png` (shader patched to
+  hold each state; a 1 fps lavapipe render can't catch a real 0.17 s blink).
+
+Not done: small expressions when hurt or straining. They need per-figure state on the GPU, which
+means instance uniforms (not in Compatibility) or brow and lid bones on `AvatarSkeleton`. Next
+self: bones appended at the end of `AvatarSkeleton.BONES` keep every index; weight the brow and
+upper lid to them in `RealBody._weights` and drive them from `AvatarAnimator` on a flinch.
+
+## 2026-12-09 — cache-key
+
+_Owner-requested non-stop run (project thread "Keep building from the backlog")._
+
+Item: client "Narrow what churns the island cache key" (follow-up from #326), the GameConfig half.
+
+**Fun:** even a protocol day (three of them this week: v21, v22, v23) keeps you on your beach in a
+second instead of rolling the island fresh.
+
+What changed:
+- New `WorldDefaults` (shared) holds `WORLD_SEED`, `WORLD_HALF_SIZE` and `SPAWN_POINT`; GameConfig
+  keeps the same names pointing there, so nothing else changed. The six rolling scripts that read
+  them (`Terrain`, `WorldGen`, `ResourceNodes`, `Props`, `Flora`, `Palette`) now name
+  `WorldDefaults`, so `WorldCache.sources()` no longer reaches GameConfig (PROTOCOL_VERSION, tick
+  rate, ports). Values unchanged, so every world rolls exactly as before (the worldgen tests pass).
+- `test_every_script_the_rolls_reach_is_hashed` now also checks GameConfig is out and
+  WorldDefaults is in.
+
+Left (on the item): Palette is still in the closure (CoastDress, Flora and Emberlight read
+colours while rolling), so a colour tweak still rolls islands fresh. Reading CoastDress's and
+Flora's colours at draw time instead would take Palette out too.
+
+Also tried (not shipped): "the island's draw in about a second", putting `NodeProps.layout` in the
+cache file. It needs NodeProps among `WorldCache.ROOTS` so a change to its parts re-keys the file,
+but node_props.gd names NodeFx, Motes and Lamps, which reach client code (AvatarClips,
+GatherSwing, Quality), and the narrowness check rightly refuses that. First split the pure
+`parts()`/`layout()` half of NodeProps into its own script (procgen only), then root that one.
+
+## 2026-12-09 — finish-motion
+
+### the finishing chop
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: gameplay's follow-up from #404, "a short downward finishing motion for a heavy aimed at a
+walker on the ground (client, `AvatarClips`)".
+
+**Fun:** the killing blow on a crawler or a tripped walker now looks like one. The haymaker
+used to sail level over its back while the server counted it double; now the arm goes up and
+the whole body drops onto it, so what you see matches what the hit did.
+
+What changed (client only, no protocol change, no server change):
+- `AvatarClips.swing("finish", ...)`: raise (right arm over the head, chest back) at the end of
+  the wind-up, a snap down to the chop (spine folded 0.45 rad, hips `FINISH_DROP` 0.22 m) on the
+  blow, then the haymaker's follow-through back to the guard. Same weapon phase lengths, so the
+  timing, whoosh and hit-stop are untouched.
+- `ZombaiView.grounded_in_swing(from, yaw, weapon, now)`: any walker `grounded()` inside that
+  weapon's heavy reach and arc (`Weapons.in_swing`).
+- `client.swing_clip(kind, peer, weapon)`: picks "finish" for a heavy when that is true, for
+  any swinger (s2c_swing and your own predicted swing both go through `_show_swing`). The
+  animator only uses the kind to pick the clip.
+- Tests: `test_client_finish_motion.gd` (pose goes up then down and back to the guard; picked
+  only for a heavy at the fallen in front; the arc and reach and the trip timing); the clip
+  joins the animator's all-poses-finite sweep. Bot: `gameplay_crawler` counts its finishing
+  haymakers the client would draw as the chop (`chops_drawn`) and fails if none.
+- Screenshot: `/mnt/project-files/combat/finish-motion/finish-chop-sequence.png`.
+
+Didn't work at first: the first shots showed the carved figure during the raise and the
+realistic one on the chop. It wasn't the pose: the realistic body is built in the background
+after login and wasn't ready yet ("carved until it is built"). Waiting longer before the swing
+showed it right.
+
+Notes to next week's self: every weapon uses the one-arm chop. A spear should thrust down and
+the maul come down two-handed; `swing_clip` already has the weapon.
+
+## 2026-12-09 — grazer-huff
+
+### Grazers huff when they look up at you (2026-12-09)
+
+- `Sfx.huff()`: one soft, low breath out through the nose (0.32 s of dark filtered noise with a fast swell and a long tail, a faint 80 Hz chest note under it), seeded so it is the same every time. Softer and shorter than the bolt's `snort()`, which a test checks.
+- `GrazerFigures.play_events(..., listener)`: an "alert" moment (HerdView already had it; nothing played on it) huffs from where the grazer stands when it is within `HUFF_RANGE` (15 m) of you, at most one a wave (`HUFFS_PER_WAVE`), from two pooled `AudioStreamPlayer3D` voices. A bolt still only snorts. `client.gd` passes your avatar's position.
+- The server's "alert" means "looked up at someone", not necessarily you; within 15 m it almost always is, and the sound is quiet enough that a wrong one costs nothing.
+- Bot test: `client_grazers` now checks the client's alert moments are exactly the server's flips into alert, and counts the ones close enough to huff (`huffs`; one local run: 11 for the bot that wandered into a herd, 0 for the rest).
+- Not done: a per-grazer cooldown. HerdView only fires on a change of state, so a grazer that stays alert is quiet; one that flips alert, graze, alert every update could huff twice in a second. Haven't seen it; add one if a playtest hears it.
+
+## 2026-12-09 — herd-compass
+
+### Herds on the compass strip (2026-12-09)
+
+- `CompassStrip.herd_marks()`: grazers within `HERD_JOIN` (15 m) of a herd's first member join it (greedy), and each herd gets one mark at its middle, faded with distance like the player dots. No mark for a herd within 15 m (it's in front of you) or off the strip (no edge chevrons for herds: chevrons are for people, and a herd behind you isn't worth turning for).
+- Drawn as a small brass notch hanging from the strip's top edge (HudStyle.BRASS, 80% alpha at most), so it reads as "something over there", not a waypoint (art bible section 0: restrained UI). Players stay dots along the bottom, home the ember diamond.
+- `client.gd` feeds `herd_positions()` (every grazer in view, where HerdView draws it) with the players at the strip's 20 Hz.
+- Bot test: `client_compass` builds the herd marks on every s2c_wildlife and checks there are never more marks than grazers, each sits on the strip, and each points within the herd's spread of a grazer the server sent (local run: about 1,100 marks a bot in 90 s, no failures).
+- Not done: a herd mark on the map window. The strip is enough to draw you out; the map is for places.
+
+## 2026-12-09 — hit-hold
+
+_Owner-requested extra run past the week's builder budget (project thread "Keep building from the
+backlog")._
+
+Item: client "Hold the struck walker or grazer too during the hit-stop". Done for walkers and
+sprinters (the fight); grazers are left as a follow-up (their flinch is the bolt's dust and snort,
+which reads fine at once).
+
+**Fun:** your swing's hit-stop (40 ms light, 65 ms heavy, `HitFeel.STOP`) now freezes the walker
+too, so both ends of the blow catch on the same frames and the jerk or reel starts after. The blow
+feels like it met a body, not air.
+
+What changed (client only, no protocol change):
+- `ZombaiView.struck(kind, ids, downed, now, hold = 0.0)`: with a hold, `flinch_at`, `stagger_at`
+  and a body's `since` start at `now + hold`, and `held_until` is set; `held(id, now)` reads it for
+  walkers and bodies.
+- `ZombaiFigures.sync` skips a held figure's pose blend and move (it is still drawn and counted).
+- `client._on_zombai_struck` passes `HitFeel.stop_seconds(kind)` for your own blows only; someone
+  else's blow lands at once (their swing doesn't hold on your screen).
+- Tests: two in `test_client_zombai.gd` (the view's timing, and the figure's pose frozen in the
+  hold and moving after it).
+
+Notes: the position isn't frozen in the view, only the drawn figure; after 65 ms it catches up
+about 0.1 m at a hunt, under `SNAP_DIST`, so no snap. No new bot behaviour: nothing new on the
+wire, and the unit test drives the real figures.
+
+## 2026-12-09 — materials
+
+### Materials catch light (owner polish list, first item)
+
+Built on claude/project-thread-hu76gr (the character look and motion thread).
+
+- `RealBody`'s shader: wool (`TROUSERS`) and linen (`TUNIC`, `CLOTH`) brighten toward their
+  turning edges (`SHEEN_WOOL` 0.45, `SHEEN_LINEN` 0.25, `pow(fresnel, 2.5)` on albedo, so only
+  lit cloth gains). Leather is burnished where its baked AO says it is exposed (rougher 0.74 and
+  darker in creases, 0.36 and brighter where rubbed). Iron gets rust and soot from noise and the
+  hollows (less metallic, rougher, brown).
+- A faint moonlit edge at night: `EMISSION = moon blue * fresnel^3 * ember_night * NIGHT_RIM`
+  (0.14). It reads on the hood, the trousers and boots against dark grass without glowing.
+- The fresnel is from the smooth surface, taken before the per-pixel detail bends the normal.
+- **Tried and dropped:** Godot's own `RIM`/`RIM_TINT`. Its exponent is `(1 - roughness) * 16`, so
+  on cloth at roughness 0.95 it lights the whole surface regardless of N.L, the shadowed side
+  too, and the roughness noise made it speckle into camo blotches. The test pins that it stays out.
+- Shots: `/mnt/project-files/art-direction/materials/` (lavapipe, 1280x720, the old
+  `char_shots.gd` from character-detail/).
+
+Next self: check the night edge on a real GPU with the moon low; if it reads as a halo on pale
+tunics, drop `NIGHT_RIM` toward 0.1.
+
+## 2026-12-09 — node-layout-cache
+
+### Basics 3: the resource nodes' layout in WorldCache's file (2026-12-09)
+
+- Split NodeProps: the pure data half (`parts()`, `layout()`, `tier_of`, `trunk_radius`, `vein_cracks`, `solid_columns` and the colours and layer names they use) moved to the new `NodeParts` (game/procgen/node_parts.gd). NodeProps keeps every old name as a const alias or a one-line wrapper, so no caller changed. The draw-only consts (chunk sizes, ranges, seep lights, HIDDEN) and `inside_solid` (it reaches `WorldSolids`, which is camera code) stayed in NodeProps.
+- `NodeParts.world_layout()` caches the layout of `ResourceNodes.all()` per world config; `NodeProps.build()` with no nodes reads it. `WorldCache` rolls it, keeps it as "node_layout" in the file and installs it (FORMAT 2, so every old file is rolled again once). `NodeParts` is a `WorldCache.ROOTS` entry, and the closure test proves it pulls in no client script.
+- Measured on seed 5 at 1500 m (1019 nodes, this box): `layout()` 82 ms, reading it back from the zstd file 36 ms, so about 45 ms off a return landing here; the backlog's 0.37 s was a bigger island on a slower machine, where the saving scales the same way. The file grows by about 0.86 MB.
+- Tried first (earlier the same night): putting `NodeProps.layout` itself in ROOTS. It pulled NodeFx, Lamps and client scripts into the key and the closure test failed, hence the split.
+- Art lint: the 9 colour literals moved with the parts, so the allowance moved from node_props.gd (11) to node_parts.gd (9).
+- Next: `NodeProps.build`'s chunking (0.5 s on the backlog's island) is now the biggest piece of the node draw.
+
+## 2026-12-09 — others-blows
+
+### others' blows heard on their bodies
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: client's parked follow-up from #305, "Others' landed blows heard on their bodies in 3D with
+the same `Sfx.hit` per weapon (today only your own blow smacks)".
+
+**Fun:** fighting side by side sounds like it: a friend's maul landing across the camp sounds
+like a maul, and you hear the fight before you turn to see it.
+
+What changed (client only, no protocol change):
+- `HandKit.weapon_of(id)`: the weapon a peer's last s2c_swing named ("" for bare hands).
+- `client._play_hit_at(peer, target, pitch)`: on s2c_gloam_hits and s2c_swing_hits from someone
+  else, the same `HitSound` smack (cached in `_hit_streams`) on a "HitSmack" 3D player on their
+  avatar, a little out in front at arm height, `Footsteps.HEAR_RANGE`. A finishing blow on a
+  fallen walker plays deeper, as yours does (#404). `hits_heard_from_others` counts them.
+- Tests: `test_client_others_blows.gd`; `client_hand_kit` (bot test) checks every other
+  traveller's landed blow has a smack we have a sound for.
+
+## 2026-12-09 — parry-shove
+
+### The parry's shove (gameplay's request from #303)
+
+- `AvatarClips.block(jolt, shove)`: at `shove` 1 the elbows open about 0.9 rad, the arms reach
+  forward, the chest drives in and the head tucks.
+- `AvatarAnimator.parry()` starts it (only with the guard raised); `shove()` is 0..1 over
+  `SHOVE_SECONDS` (0.32 s), out in the first quarter, back on a smoothstep.
+- `client._on_block` calls it for any peer on reason "parry", so friends' parries show.
+- Shots: `/mnt/project-files/animation/parry-shove/` (the guard and the shove at its peak).
+
+## 2026-12-09 — sprinter-fall
+
+_Owner-requested non-stop run (project thread "Keep building from the backlog")._
+
+Item: client "A lighter, quicker stagger and fall for the sprinter" (follow-up from #332).
+
+**Fun:** a fragile thing goes down like one; the sprinter's death reads at a glance and the haymaker
+that put it down feels decisive.
+
+What changed (client only):
+- `SprinterBody.QUICK` 1.6: the sprinter's stagger and fall play at 1.6x the walker's clip pace
+  (`ZombaiFigures.clip_pace(kind)`), so it reels for about 0.44 s of the 0.7 s clip shape and goes
+  over in about 0.66 s instead of 1.05 s. The thud is timed on the same pace.
+- The server's stagger length (Gloam.STAGGER_SECONDS) is unchanged: the clip ends sooner and the
+  last part blends back into its stance, which reads as it snapping back.
+- Test `test_a_sprinter_reels_and_goes_over_quicker`.
+
+Tried and dropped: a separate lighter stagger pose. The walker's pose played quick already reads
+light on the sprinter's thinner, longer rig, and one number is easier to tune after a real night
+(client's "watch the sprinter in a real night" item can tune QUICK too).
+
+## 2026-12-09 — zombai-gear
+
+### The Zombai's gear swings (owner polish list: "The Zombai's polish pass", the rest)
+
+- New `ZombaiGear` (game/client/zombai_gear.gd): one per walker figure, the traveller's dangler
+  springs (`AvatarAnimator.DANGLES`, same stiffness, limits and thigh knock) driven from the
+  drawn position and facing, the pose's root bob and thighs. A new flinch (`since_flinch` under
+  0.2 s and smaller than last frame) kicks the gear back (`KICK` 6 rad/s). A jump over 3 m in
+  one frame resets the springs. A body that is down gets no swing.
+- `ZombaiFigures` writes the swing into a copy of the pose it applies, so the blend never sees
+  the gear (it would drag the springs toward zero).
+- Kept apart from `zombai_figures.gd` (one call and `_with_gear`) because the brute PR (#395)
+  was changing that file at the same time.
+- The sprinter's rig has the same bone names, so it swings too.
+
+Next self: if the walkers' gear looks too lively on the slow shamble, give `ZombaiGear` its own
+softer `lean` rather than changing `DANGLES` (the traveller's feel is tuned).
+
+## 2026-12-09 — zombai-rot
+
+### The Zombai's rot, up close (owner polish list: "The Zombai's polish pass", first part)
+
+- `RealBody` shader, ZSKIN: two ridge-noise vein networks (70 and 160 per metre) darken the skin
+  toward a cold purple (`ROT_VEIN` 0.75); patches of dry skin (rough 0.86, slightly paler, with
+  fine cracks in the bump height) between waxy ones (rough 0.5). All per pixel, no new vertices.
+- Torn cloth: `_paint_cloth` takes the garment's hole noise (seed and cut level from its `fn`:
+  shirt 100/0.3, sleeves 101/0.3, trousers 102/0.35) and darkens toward each hole's edge in a
+  band `TEAR_BAND` wide (0.2 of the noise, about 2 to 4 cm) by up to `TEAR_DARK` (0.85). Vertex
+  colour only, so it costs nothing at draw time. The first try (band 0.12, 0.7) barely showed at
+  the 2 cm vertex spacing.
+- Shots: `/mnt/project-files/art-direction/zombai-rot/`.
+
+Still open from the item: gear that swings on the Zombai (their figures don't drive the
+dangler bones). `ZombaiFigures` was being changed by the brute PR (#395) at the time, so it
+waits for that to land.
+
+## 2026-12-09 — zombai-slopes
+
+### Feet on slopes for the Zombai (owner polish list)
+
+- The traveller's foot planting is now a static `AvatarAnimator.ground_feet(p, pos, yaw, ground,
+  leg_scale, plant, lift)`; `_plant_feet` calls it with the turning step's lift, unchanged.
+- `ZombaiFigures._on_ground` runs it on the drawn pose (a copy, after the gear swing), with the
+  figure's own scale as `leg_scale` (a walker's size, the brute's 1.16), and eases `plant` over
+  `PLANT_RATE` so going down or tripping lets go of the ground instead of snapping.
+- The sprinter plants too: its thigh and shin are both the traveller's times
+  `SprinterBody.LEG_STRETCH`, so the leg chain is the same shape scaled and `leg_scale` carries
+  it. The root sink is applied unscaled, so on a steep hill its feet can sit about 6% of the
+  offset off the turf (under a centimetre); not worth a second IK.
+- A slope shot was tried; the hillside's long grass hides the feet at any camera that shows
+  the whole body. The unit test checks the uphill knee bends and the hips sink.

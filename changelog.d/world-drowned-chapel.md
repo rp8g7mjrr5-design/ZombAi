@@ -1,1 +1,0 @@
-- **Drowned chapels (from the 7 January wipe).** Out in the marsh, a parish church stands in the reeds where the water came up round it. Its bell tower is a landmark you can steer by. Follow the old boardwalk to the door: the parish chest is still by the altar, and the churchyard is half under water. It's on the map.

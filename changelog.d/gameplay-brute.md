@@ -1,2 +1,0 @@
-- **The brute walks the deep of the night.** From the fourth wave on (and among the night guards of the grimmest ruins), a big, slow Zombai may come for you. It shrugs off your blows and its overhead slam hits twice as hard as a grab.
-- **Don't just hold your guard against it.** The slam beats a raised guard down and most of it gets through. Watch its arms climb, then dodge or time a parry, and hit it while it's bent over its fists in the dirt.

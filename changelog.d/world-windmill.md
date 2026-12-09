@@ -1,1 +1,0 @@
-- **Windmills (from the 7 January wipe).** New islands get one or two old post mills on the highest open ground of the fields and moors. Three sails still stand and the fourth lies in the grass, so you can see them from far off and steer by them. Inside the roundhouse wall there's a crate, the grain sacks are by the ladder, and the miller lies by the fallen sail.

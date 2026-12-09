@@ -25,6 +25,11 @@ Until these four play end to end in a real session, they come before any polish:
 3. **A generated map** from a seed (roadmap Phase 1), big enough to explore, fast to load.
 4. **Landmarks with loot:** ruins seen from a distance, walked to, searched for loot worth
    the walk (crates, chests, bodies, graded by the ruin).
+Where they stand (integrator, 2026-12-09): every location kind on the live island has a set piece and
+loot by place, and base building has begun (Buildings 1 to 4: solids, the world structures table,
+the hammer and build mode, doors, chests; walkers bashing what is in the way is next). What is
+left: the far hood, the last second off the island's load, the walk back to your sack at night,
+and the end-to-end basics bot.
 Nothing left on the basics? Fix bugs or add tests for the basics before polishing anything.
 
 ## Fun comes first (the first rule)

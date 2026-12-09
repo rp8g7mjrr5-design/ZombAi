@@ -1,1 +1,0 @@
-- **Barrows (from the 7 January wipe).** A new thing to stumble on out in the wilds: old burial mounds, grassed over, with a stone doorway at one end. Someone broke in before you did. The grave goods' chest is dragged out to the door, and the robber didn't get far.
