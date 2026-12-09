@@ -13,7 +13,8 @@ extends RefCounted
 ##    fists holding nothing;
 ## 3. at rest: for you, what you hold on your hand bar (HandBar.held_item, keys 1 to 4; before
 ##    s2c_hands arrives, PackPreview.held_for: your best weapon, else your best tool); for anyone
-##    else, the last thing seen in their hand, since nobody is told another traveller's pack.
+##    else, what the server says they hold (s2c_held, protocol v23), or before that arrives the
+##    last thing seen in their hand.
 ##
 ## Pure (no nodes): the client feeds it events and asks `want(...)` each frame; tests check it
 ## headless.
@@ -82,6 +83,16 @@ func swing_cut(id: int) -> void:
 		_peers[id].swing_until = -INF
 
 
+## s2c_held (v23): `id` holds `item` at rest ("" for bare hands). Returns whether their rest
+## hand changed (the client plays their draw then).
+func held(id: int, item: String) -> bool:
+	var p := _peer(id)
+	var was := str(p.get("rest", p.last))
+	p.rest = drawable(item)
+	p.last = p.rest
+	return was != str(p.rest)
+
+
 ## The peer left view.
 func forget(id: int) -> void:
 	_peers.erase(id)
@@ -99,4 +110,4 @@ func want(id: int, now: float, own_pack = null, own_hands = null) -> String:
 		return drawable(HandBar.held_item(own_hands, own_pack))
 	if own_pack is Dictionary:
 		return PackPreview.held_for(own_pack)
-	return str(p.get("last", ""))
+	return str(p.get("rest", p.get("last", "")))

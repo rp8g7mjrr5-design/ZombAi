@@ -399,3 +399,14 @@ func s2c_wear(left: Dictionary, broke: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_drops(entries: PackedFloat32Array) -> void:
 	_net().drops_changed.emit(entries)
+
+
+# --- protocol v23: others see what you hold, and hear it break ---
+
+## Player `peer_id` holds `item` at rest (HandBar.held_item; "" for bare hands), to everyone else
+## online. Sent when it changes (keys 1 to 4, a new tool going on the bar, the item used up or
+## dropped) and, for everyone already in the world, at login. `how` is "broke" when it changed
+## because a tool or weapon of theirs just broke (Wear): everyone near hears the snap.
+@rpc("authority", "call_remote", "reliable")
+func s2c_held(peer_id: int, item: String, how: String) -> void:
+	_net().held_changed.emit(peer_id, item, how)
