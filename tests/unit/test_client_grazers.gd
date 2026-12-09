@@ -1,6 +1,6 @@
 extends TestCase
 ## The grazers on screen (protocol v6): HerdView's smoothing and moments, GrazerFigures' poses,
-## the dust clods and the snort.
+## the dust clods, the snort and the huff.
 
 
 func _wire(list: Array) -> PackedFloat32Array:
@@ -160,7 +160,7 @@ func test_figures_draw_hide_and_kick_dust() -> void:
 	var f := GrazerFigures.new()
 	f.setup()
 	check_eq(f.count, Wildlife.spawns().size())
-	check_eq(f.get_child_count(), 4 + GrazerFigures.SNORT_VOICES, "four MultiMeshes, the snort voices, nothing else")
+	check_eq(f.get_child_count(), 4 + GrazerFigures.SNORT_VOICES + GrazerFigures.HUFF_VOICES, "four MultiMeshes, the snort and huff voices, nothing else")
 	for c in f.get_children():
 		if c is MultiMeshInstance3D:
 			check((c as MultiMeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s casts no sun shadow (draw-call budget)" % c.name)
@@ -204,3 +204,37 @@ func test_snort_is_short_and_audible() -> void:
 		peak = maxi(peak, absi(s))
 	check(peak > 4000, "loud enough to hear")
 	check(peak < 32767, "no clipping")
+
+
+func test_one_that_looks_up_at_you_close_by_huffs() -> void:
+	var f := GrazerFigures.new()
+	f.setup()
+	var h := HerdView.new()
+	h.feed(_wire([[0, 50.0, 10.0, 0.0, "graze"], [1, 52.0, 10.0, 0.0, "graze"], [2, 90.0, 10.0, 0.0, "graze"]]), 0.0)
+	var ev := h.feed(_wire([[0, 50.0, 10.0, 0.0, "alert"], [1, 52.0, 10.0, 0.0, "alert"], [2, 90.0, 10.0, 0.0, "graze"]]), 0.2)
+	f.play_events(ev, h, 0.2, Vector3(60.0, 0.0, 10.0))
+	check_eq(f.huffs, 1, "the herd looks up together: one huff, not one each")
+	f.play_events(ev, h, 0.2)
+	check_eq(f.huffs, 1, "not in the world (no listener): no huff")
+	ev = h.feed(_wire([[0, 50.0, 10.0, 0.0, "graze"], [1, 52.0, 10.0, 0.0, "graze"], [2, 90.0, 10.0, 0.0, "alert"]]), 0.4)
+	f.play_events(ev, h, 0.4, Vector3(60.0, 0.0, 10.0))
+	check_eq(f.huffs, 1, "30 m off is past HUFF_RANGE: its head coming up is the only sign")
+	ev = h.feed(_wire([[0, 50.0, 10.0, 0.0, "graze"], [1, 52.0, 10.0, 0.0, "graze"], [2, 90.0, 10.0, 0.0, "flee"]]), 0.6)
+	check_eq(f.play_events(ev, h, 0.6, Vector3(85.0, 0.0, 10.0)), 1, "a bolt still snorts")
+	check_eq(f.huffs, 1, "and doesn't huff too")
+	f.free()
+
+
+func test_huff_is_soft_and_shorter_than_the_snort() -> void:
+	var w := Sfx.huff()
+	var seconds := float(w.data.size()) / 2.0 / Sfx.RATE
+	check(seconds > 0.2 and seconds < Sfx.SNORT_LENGTH, "a short breath, got %f" % seconds)
+	var peak := 0
+	for i in range(0, w.data.size(), 2):
+		peak = maxi(peak, absi(w.data.decode_s16(i)))
+	var snort_peak := 0
+	var sn := Sfx.snort()
+	for i in range(0, sn.data.size(), 2):
+		snort_peak = maxi(snort_peak, absi(sn.data.decode_s16(i)))
+	check(peak > 2000, "audible, got %d" % peak)
+	check(peak < snort_peak, "softer than the bolt's snort (%d against %d)" % [peak, snort_peak])

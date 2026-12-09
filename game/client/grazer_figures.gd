@@ -5,7 +5,8 @@ extends Node3D
 ## ears, dark hooves, each a touch lighter, darker or redder than the next. Heads go down to
 ## graze and snap up when someone comes close, legs walk and bound with the smoothed speed
 ## (never sliding on the ground), bodies tilt with the slope, a resting grazer folds down, and
-## a bolt kicks up a puff of dust clods and a snort you hear from where it stands.
+## a bolt kicks up a puff of dust clods and a snort you hear from where it stands, and one that
+## looks up at you from close by huffs.
 ##
 ## Cheap on purpose (art bible section 7): every grazer's bodies share one MultiMesh, heads
 ## another, legs a third and dust a fourth, so the whole herd system is four draw calls however
@@ -28,6 +29,9 @@ const DUST_PER_BOLT := 6
 const DUST_LIFE := 0.7
 const SNORT_VOICES := 4
 const SNORTS_PER_BOLT_WAVE := 2 ## a whole herd bolts on one tick: two snorts, not five
+const HUFF_RANGE := 15.0 ## m: a grazer turning alert this close to you huffs (freeze, or it bolts)
+const HUFF_VOICES := 2
+const HUFFS_PER_WAVE := 1 ## a herd looks up together: one huff says it
 
 var count := 0
 var _body: MultiMesh
@@ -39,6 +43,9 @@ var _puffs: Array = [] ## {slot, origin: Vector3, vel: Vector3, born: float}
 var _next_puff := 0
 var _voices: Array = [] ## AudioStreamPlayer3D
 var _next_voice := 0
+var _huffs: Array = [] ## AudioStreamPlayer3D
+var _next_huff := 0
+var huffs := 0 ## huffs played (tests)
 var drawn := 0 ## grazers drawn last sync (tests and the F3 panel)
 ## id -> the body transform last written (the headless renderer keeps no MultiMesh data, so
 ## tests read this).
@@ -70,6 +77,14 @@ func setup() -> void:
 		p.volume_db = -2.0
 		add_child(p)
 		_voices.append(p)
+	for i in HUFF_VOICES:
+		var h := AudioStreamPlayer3D.new()
+		h.stream = Sfx.huff()
+		h.unit_size = 4.0
+		h.max_distance = HUFF_RANGE + 10.0
+		h.volume_db = -6.0
+		add_child(h)
+		_huffs.append(h)
 	_hide_all()
 
 
@@ -205,13 +220,36 @@ func bolt(id: int, herd: HerdView, now: float, snort: bool = true) -> void:
 
 
 ## Plays a feed's events: dust for every bolt, snorts for the first few of the wave.
-func play_events(events: Array, herd: HerdView, now: float) -> int:
+## A grazer turning alert within HUFF_RANGE of `listener` (your own position; Vector3.INF
+## when you aren't in the world) huffs, one a wave.
+func play_events(events: Array, herd: HerdView, now: float, listener: Vector3 = Vector3.INF) -> int:
 	var snorts := 0
+	var huffed := 0
 	for e in events:
 		if str(e.event) == "bolt":
 			bolt(int(e.id), herd, now, snorts < SNORTS_PER_BOLT_WAVE)
 			snorts += 1
+		elif str(e.event) == "alert" and huffed < HUFFS_PER_WAVE and huff(int(e.id), herd, now, listener):
+			huffed += 1
 	return snorts
+
+
+## A grazer that just looked up: a soft huff from where it stands, if it is within HUFF_RANGE
+## of `listener` (it has seen you; freeze or it bolts). True when it huffed.
+func huff(id: int, herd: HerdView, now: float, listener: Vector3) -> bool:
+	if not herd.has(id) or not listener.is_finite():
+		return false
+	var pos := herd.position(id, now)
+	if Vector2(pos.x - listener.x, pos.z - listener.z).length() > HUFF_RANGE:
+		return false
+	huffs += 1
+	if not _huffs.is_empty() and is_inside_tree():
+		var v: AudioStreamPlayer3D = _huffs[_next_huff]
+		_next_huff = (_next_huff + 1) % _huffs.size()
+		v.position = pos + Vector3(0.0, 1.0, 0.0)
+		v.pitch_scale = 0.92 + 0.16 * fposmod(float(id) * 0.61, 1.0)
+		v.play()
+	return true
 
 
 func live_puffs() -> int:
