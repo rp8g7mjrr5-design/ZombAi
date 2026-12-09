@@ -1,0 +1,1 @@
+- **Roadblocks.** Somebody tried to hold the roads. Walk one long enough and you'll run into a barricade of crates and stakes thrown across it, carts dragged over, and the guards' camp on the verge. They didn't make it, but their spears, arrows and bandages are still there.

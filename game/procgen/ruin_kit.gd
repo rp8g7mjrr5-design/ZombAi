@@ -158,6 +158,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"tan_pit": _tan_pit(out, r, piece)
+			"hide_frame": _hide_frame(out, r, piece)
 			"great_barn": _great_barn(out, r, piece)
 			"wreck_hull": _wreck_hull(out, r, piece)
 			"wreck_mast": _wreck_mast(out, r, piece)
@@ -2297,6 +2299,42 @@ static func _rag_tree(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		faded.s = minf(faded.s, 0.4) # sun-faded, never a bright flag
 		_put(out, r, o, rot, "rag", "RuinWood", at - Vector3(0.0, hang * 0.5 + 0.06, 0.0), Vector3(0.16, hang, 0.03), faded,
 			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+
+## A tanning pit: a square hole lined and rimmed with planks, full to near the top with dark
+## bark liquor; sometimes a hide still hangs half in over the rim.
+static func _tan_pit(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var liquor := Palette.PEAT.lerp(Palette.SOOT, 0.35)
+	_put(out, r, o, rot, "pit_liquor", "RuinStone", Vector3(0.0, 0.08, 0.0), Vector3(1.5, 0.04, 1.5), liquor)
+	for k in 4:
+		var a := float(k) * PI * 0.5
+		var at := Vector3(sin(a), 0.0, cos(a)) * 0.78
+		_put(out, r, o, rot, "pit_rim", "RuinWood", at + Vector3(0.0, 0.12, 0.0), Vector3(1.72, 0.24, 0.16),
+			OLD_PLANK.darkened(rng.randf_range(0.08, 0.2)), Basis(Vector3.UP, a + rng.randf_range(-0.03, 0.03)))
+	if piece.get("hide", false):
+		var hide := Palette.HIDE_FLESH.lerp(Palette.LEATHER, 0.5).darkened(rng.randf_range(0.05, 0.15))
+		_put(out, r, o, rot, "pit_hide", "RuinThatch", Vector3(0.2, 0.18, 0.62), Vector3(1.1, 0.04, 0.8), hide,
+			Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)) * Basis(Vector3.RIGHT, -0.35))
+
+
+## A hide stretching frame: two posts and two rails, a hide laced taut between them (or gone,
+## the bare frame left).
+static func _hide_frame(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var wood := OLD_TIMBER.darkened(rng.randf_range(0.0, 0.1))
+	var lean := Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12))
+	for x in [-0.95, 0.95]:
+		_put(out, r, o, rot, "frame_post", "RuinWood", lean * Vector3(x, 1.0, 0.0), Vector3(0.12, 2.0, 0.12), wood, lean)
+	for y in [0.45, 1.85]:
+		_put(out, r, o, rot, "frame_rail", "RuinWood", lean * Vector3(0.0, y, 0.0), Vector3(2.0, 0.09, 0.09), wood, lean)
+	if not piece.get("bare", false):
+		var hide := Palette.HIDE_FLESH.lerp(Palette.LEATHER, rng.randf_range(0.3, 0.6)).darkened(rng.randf_range(0.0, 0.12))
+		_put(out, r, o, rot, "frame_hide", "RuinThatch", lean * Vector3(0.0, 1.15, 0.0), Vector3(1.5, 1.2, 0.04), hide, lean)
+
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
 static func _bedroll(out: Array, r: Dictionary, piece: Dictionary) -> void:

@@ -1,0 +1,1 @@
+- [x] Tannery: a tanner's shed, pits and hide frames by a river (generator v4).
