@@ -39,11 +39,22 @@ func test_shelf_draws_on_a_thread() -> void:
 	var shelf := IconShelf.new()
 	shelf.start()
 	shelf.start() # twice is harmless
+	# Wait while the thread keeps drawing: fail only if it stalls (no new icon for STALL_MS)
+	# or runs past CAP_MS. A flat 20 s budget went red on a busy CI runner at 83 of 84 icons
+	# (main at 3363b63): the thread runs at low priority and the list grows with every item.
+	const STALL_MS := 10000
+	const CAP_MS := 180000
+	var want := IconShelf.wanted().size()
 	var waited := 0
-	while shelf.ready_count() < IconShelf.wanted().size() and waited < 20000:
+	var idle := 0
+	var last := shelf.ready_count()
+	while last < want and idle < STALL_MS and waited < CAP_MS:
 		OS.delay_msec(20)
 		waited += 20
-	check_eq(shelf.ready_count(), IconShelf.wanted().size(), "thread drew them all in %d ms" % waited)
+		var now := shelf.ready_count()
+		idle = 0 if now > last else idle + 20
+		last = now
+	check_eq(shelf.ready_count(), want, "thread drew them all in %d ms (stalled %d ms)" % [waited, idle])
 	shelf.finish()
 	shelf.finish() # twice is harmless
 	check_eq(shelf.texture("torch", IconShelf.TOAST_SIZE).get_width(), IconShelf.TOAST_SIZE)
