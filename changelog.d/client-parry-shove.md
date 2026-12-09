@@ -1,0 +1,1 @@
+- **A parry looks like one.** Raise your guard at the last instant and your traveller's forearms shove the grab off, out from the face and back to the guard, with the crack. Friends see it too.
