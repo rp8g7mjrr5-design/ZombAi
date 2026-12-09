@@ -104,6 +104,11 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		var f: Dictionary = _figs.get(id, {})
 		if f.is_empty():
 			f = _make(id, view.kind(id), pos, now)
+		if view.held(id, now) and not (f.pose as Dictionary).is_empty():
+			# Your blow's hit-stop: it catches where it stood, with your swing (ZombaiView.held).
+			_figs[id] = f
+			drawn += 1
+			continue
 		var st := view.state(id)
 		var moved := Vector2(pos.x - f.last.x, pos.z - f.last.z).length()
 		if moved > ZombaiView.SNAP_DIST:

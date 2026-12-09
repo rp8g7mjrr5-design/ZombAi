@@ -1,0 +1,1 @@
+- **Blows land on both ends.** When your swing connects, the walker you hit now freezes for the same split second your arms do, then jerks, reels or goes over. The hit feels like it met something solid.
