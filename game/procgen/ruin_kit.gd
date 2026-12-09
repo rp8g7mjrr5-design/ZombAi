@@ -66,7 +66,25 @@ static var QUARRY_STONE := STONE.lerp(Palette.LINEN, 0.22) ## the quarry's worke
 
 ## Every part of one ruin in world space: Array of {name, layer, xform, color, far}.
 ## Box layers use a unit cube; "RuinRound" a unit cylinder standing on its axis.
+static var _parts := {} ## [ruin, WorldGen.config()] -> parts(), so a ruin is laid out once a landing
+static var _parts_for := {} ## the WorldGen.config() _parts was filled for
+
+
+## A ruin's parts. The client asks for them three times a landing (layout, spin_layout and
+## WorldSolids), and they cost about a third of a second over a whole island, so each ruin's
+## list is kept until the world changes. Shared: read it, never change it.
 static func parts(r: Dictionary) -> Array:
+	var cfg := WorldGen.config()
+	if cfg != _parts_for:
+		_parts = {}
+		_parts_for = cfg
+	var key := [r, cfg]
+	if not _parts.has(key):
+		_parts[key] = _roll_parts(r)
+	return _parts[key]
+
+
+static func _roll_parts(r: Dictionary) -> Array:
 	var out: Array = []
 	var p := RuinLayout.plan(r)
 	for piece in p.pieces:
