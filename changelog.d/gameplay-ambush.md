@@ -1,0 +1,1 @@
+- **Catch them unaware.** A Zombai that hasn't seen anyone yet, shuffling about or drifting toward a noise, takes double from the first blow. One full-draw arrow or one club haymaker from behind drops a walker where it stands, and you hear it land deeper. Creep up, pick your moment, and let the bow's quiet twang start the fight on your terms.

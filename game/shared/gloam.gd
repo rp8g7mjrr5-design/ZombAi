@@ -207,6 +207,7 @@ const GUARD_EVERY_NIGHT := 20.0
 const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to after a knock-down)
 const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
 const SUMMON_DISTANCE := 7.0 ## /gloam raises a walker this far in front of you
+const SUMMON_FAR := 16.0 ## "/gloam far" raises one this far off, past any walker's sight, unbound and unaware
 
 ## Night rounds (see the header). With WorldClock's 40-minute day a night is 1056 s: rounds
 ## 1 to 4 are a full wave and lull each (240 s), round 5 a short last wave cut off by dawn.
@@ -299,6 +300,11 @@ const CLOTH_PITY := 3
 const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary", "stumble", "trip"]
 ## States that are already busy: noise doesn't draw them, a blow doesn't redirect them.
 const BUSY := ["hunt", "grab", "recover", "stagger", "stumble", "trip"]
+## States in which a walker hasn't seen anyone: wandering, or shuffling toward a noise. The first
+## blow on one there is an ambush and lands AMBUSH times as hard (a quiet arrow, a club from
+## behind): sneaking up pays.
+const UNAWARE := ["wander", "drawn"]
+const AMBUSH := 2.0
 
 
 ## A fresh, empty Gloam: {walkers: Array, next_id, rng, rise_at: {player_key: seconds},
@@ -978,6 +984,11 @@ static func _crowd(state: Dictionary, now: float, dt: float) -> void:
 
 ## --- Being struck ---
 
+## True while walker `w` hasn't seen anyone (UNAWARE): a blow now is an ambush.
+static func unaware(w: Dictionary) -> bool:
+	return str(w.get("state", "")) in UNAWARE
+
+
 ## Every walker as a hit target for Weapons.targets_hit: [{id: "w<id>", pos, radius}]. The
 ## string ids keep walkers apart from the grazers' int ids in one swing.
 static func targets(state: Dictionary) -> Array:
@@ -1010,8 +1021,11 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		return {}
 	w.struck = int(w.struck) + 1
 	var grounded := is_down(w, now)
+	var ambush := unaware(w)
 	if grounded and stagger:
 		damage *= GROUND_HEAVY # a haymaker on one that's down: the finish
+	elif ambush:
+		damage *= AMBUSH # it never saw you coming
 	w.hp = maxf(float(w.hp) - maxf(damage, 0.0), 0.0)
 	if float(w.hp) <= 0.0:
 		state.walkers.erase(w)
@@ -1019,7 +1033,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		if not state.has("bodies"):
 			state.bodies = []
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
-		return {"down": true, "broke_grab": false, "grounded": grounded}
+		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush}
 	var broke := false
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
@@ -1042,7 +1056,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
@@ -1305,8 +1319,8 @@ static func good_ground(x: float, z: float) -> bool:
 
 ## The hidden /gloam dev command: a walker (or `kind`, "/gloam sprinter") bound to player `id`
 ## rises SUMMON_DISTANCE in front of `pos` along `yaw`. Returns it.
-static func summon(state: Dictionary, id: int, pos: Vector3, yaw: float, now: float, kind: String = "walker") -> Dictionary:
-	var at := Vector3(pos.x + sin(yaw) * SUMMON_DISTANCE, 0.0, pos.z + cos(yaw) * SUMMON_DISTANCE)
+static func summon(state: Dictionary, id: int, pos: Vector3, yaw: float, now: float, kind: String = "walker", distance: float = SUMMON_DISTANCE) -> Dictionary:
+	var at := Vector3(pos.x + sin(yaw) * distance, 0.0, pos.z + cos(yaw) * distance)
 	var w := rise(state, at, now, id, kind if KINDS.has(kind) else "walker")
 	w.yaw = _yaw_to(w.pos, pos)
 	return w

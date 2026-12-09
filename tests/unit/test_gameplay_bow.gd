@@ -93,6 +93,8 @@ func test_a_shot_hits_the_first_in_line_far_off() -> void:
 	var near := Gloam.rise(srv.gloam, here + Vector3(0, 0, 15), srv.test_now, 1)
 	var far := Gloam.rise(srv.gloam, here + Vector3(0, 0, 19), srv.test_now, 1)
 	var off := Gloam.rise(srv.gloam, here + Vector3(4, 0, 12), srv.test_now, 1)
+	for w in [near, far, off]:
+		w.state = "hunt" # they've seen you: no ambush (Gloam.AMBUSH)
 	var r := _shoot(srv, "heavy")
 	check(bool(r.ok), "loosed")
 	check_eq(float(near.hp), Gloam.max_hp("walker") - Weapons.damage("short_bow", "heavy"), "the first in line takes it")

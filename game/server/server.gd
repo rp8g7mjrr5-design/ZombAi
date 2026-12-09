@@ -2865,6 +2865,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var downed: Array = []
 	for wid in walkers:
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
+		if bool(r.get("ambush", false)):
+			s.ambushes = int(s.get("ambushes", 0)) + 1
+			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
 		if bool(r.get("down", false)):
 			downed.append(int(wid))
 			var spoils := _walker_spoils(id)
@@ -2977,7 +2980,7 @@ func _hunted(id: int, cid: int) -> Dictionary:
 ## `id` a short bow, in hand on the bar's last slot, and ARCHERY_ARROWS arrows, remembering their
 ## bar. "/archery done" takes back the bow if it was lent and as many arrows as are left of the
 ## loan, and puts the bar back as it was. Returns the reply.
-const ARCHERY_ARROWS := 6
+const ARCHERY_ARROWS := 10
 func archery_command(id: int, arg: String) -> String:
 	var s: Dictionary = sessions[id]
 	var bow: String = Weapons.RANGED[0]
@@ -3055,10 +3058,16 @@ func gloam_command(id: int, arg: String) -> String:
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
 	var kind := word if word in ["sprinter", "brute", "hound"] else "walker"
-	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind)
+	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
+	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test.
+	var far := word == "far"
+	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind,
+		Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
+	if far:
+		w.bound = -1
 	s.gloam_summoned = int(w.id)
 	return "A %s rises %d m in front of you (walker %d)." % [kind if kind != "walker" else "Zombai",
-		roundi(Gloam.SUMMON_DISTANCE), int(w.id)]
+		roundi(Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE), int(w.id)]
 
 
 ## The hidden dev commands /hurt N (1 to 1000 damage, default 10) and /vitals. Returns the
