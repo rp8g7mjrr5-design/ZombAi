@@ -79,6 +79,12 @@ const MOMENTUM_FWD := 0.14 ## rad: driving off, at most
 const MOMENTUM_BACK := 0.12 ## rad: sitting back into a hard stop, at most
 const MOMENTUM_BANK := 0.16 ## rad: leaning into a bend, at most
 const MOMENTUM_RATE := 7.0 ## 1/s the lean follows
+## Out of breath: a long run or a fight winds a traveller, who stands breathing hard after it
+## (AvatarClips.idle's `winded`) until it eases off.
+const WIND_SPEED := 4.0 ## m/s on the feet that winds you
+const WIND_UP := 25.0 ## seconds of running to be fully winded
+const WIND_SWING := 0.08 ## each swing's share
+const WIND_DOWN := 7.0 ## seconds standing still to get it all back (walking: twice as long)
 const MOMENTUM_HEAD := 0.55 ## share of the lean the neck takes back, so the eyes stay level
 ## Hanging gear: per bone, the spring (stiffness k 1/s^2, damping c 1/s), how far a push of
 ## 1 m/s^2 leans it (lean rad, sideways and fore-aft; bob for the steps' rise and fall), how far
@@ -162,6 +168,7 @@ static var _hips_y := AvatarSkeleton.world_rest("Hips").y ## the hips bone's joi
 var dangle := {} ## bone -> Vector2(pitch, roll), the hanging gear's swing now
 var _dangle_v := {} ## bone -> Vector2, how fast it swings
 var _accel := Vector2.ZERO ## the body's ground acceleration (x, z), m/s^2, smoothed
+var winded := 0.0 ## 0..1: how out of breath (WIND_UP)
 var momentum := Vector2.ZERO ## the momentum lean: x pitch (+ forward), y bank (+ to the left), rad
 var _yaw_rate := 0.0 ## rad/s the body turns, smoothed
 var _bob_v := 0.0 ## m/s the hips rise and fall in the clip
@@ -233,6 +240,7 @@ func swing(kind: String, windup: float, active: float, recovery: float) -> void:
 		action_t = 0.0
 		hold = 0.0
 		action_args = {"kind": kind, "windup": windup, "active": active, "recovery": recovery}
+		winded = minf(winded + WIND_SWING, 1.0)
 
 
 ## A blow that connected (HitFeel): the swing holds where it is for `seconds`, then carries on
@@ -393,6 +401,7 @@ func step(delta: float, ctx: Dictionary) -> void:
 	_total_yaw = wrapf(float(ctx.get("yaw", 0.0)) + turn, -PI, PI)
 	_turning(delta)
 	_momentum(delta)
+	_breath(delta)
 	_looking(delta, ctx)
 	# Stride phase: advance with cadence, and only count footsteps while really moving.
 	var before := phase
@@ -588,7 +597,7 @@ func body_pose() -> Dictionary:
 	var g := AvatarClips.gait(phase, speed / leg_scale)
 	var still := 1.0 - clampf(speed / 0.8, 0.0, 1.0)
 	if still > 0.0:
-		return AvatarClips.blend(g, AvatarClips.idle(clock), still)
+		return AvatarClips.blend(g, AvatarClips.idle(clock, winded), still)
 	return g
 
 
@@ -701,6 +710,14 @@ func _turning(delta: float) -> void:
 			_turn_t = -1.0
 			feet_yaw = _total_yaw
 			twist = 0.0
+
+
+## How out of breath, one step: running winds you, a swing a little more, standing gets it back.
+func _breath(delta: float) -> void:
+	if body == "move" and speed >= WIND_SPEED:
+		winded = minf(winded + delta / WIND_UP, 1.0)
+	elif body in ["move", "sit", "down"]:
+		winded = maxf(winded - delta / WIND_DOWN * (1.0 if speed < 0.8 else 0.5), 0.0)
 
 
 ## The momentum lean, one step: toward the body's acceleration, in the facing's frame. Only on
