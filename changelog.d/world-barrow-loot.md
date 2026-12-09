@@ -1,1 +1,0 @@
-- **Grave goods (from the 7 January wipe).** A barrow's chest now holds what you'd bury a war-leader with: a stone maul, burial cloth, a torch for the way down.

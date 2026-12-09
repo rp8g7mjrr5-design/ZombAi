@@ -1,1 +1,0 @@
-- **Loot that fits the place, part three (from the 7 January wipe).** Search a manor house for the lord's cloth, waterskins and a maul or two. In a fishing village you'll find netting fibre and the fishers' smoked catch.

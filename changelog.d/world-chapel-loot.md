@@ -1,1 +1,0 @@
-- **Drowned chapels keep the parish stores.** The chest by the altar and the dead in the reeds turn up bandages, altar cloth and torches more often than other ruins do, so the marsh is where you go when you need to heal.

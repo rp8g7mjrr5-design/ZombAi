@@ -1,1 +1,0 @@
-- [x] The windmills' sails turn, slow and gusty (client only, 2026-12-09).

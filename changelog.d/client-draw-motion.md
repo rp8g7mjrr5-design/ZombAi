@@ -1,1 +1,0 @@
-- Press 1 to 4 and your hand goes to your hip and brings the new weapon or tool up: the club comes off your belt instead of popping into your fist. It's one arm's business, so you can draw on the move without breaking stride.

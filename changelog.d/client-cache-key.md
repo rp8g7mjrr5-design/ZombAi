@@ -1,1 +1,0 @@
-- **Updates keep your island.** A game update that only changes how players talk to the server no longer throws away the island your game saved, so after most updates you still wash ashore in about a second.

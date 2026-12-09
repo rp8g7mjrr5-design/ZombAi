@@ -1,1 +1,0 @@
-- **Faces blink.** Up close, every living traveller blinks every few seconds, each on their own rhythm, so a crowd round the fire never blinks together. The Zombai don't.
