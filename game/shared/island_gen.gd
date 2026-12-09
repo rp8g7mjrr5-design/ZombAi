@@ -175,6 +175,8 @@ const TITHE_BARN := {"kind": "tithe_barn", "grade": 2, "radius": 20.0, "band": [
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
+const REFUGE := {"kind": "mountain_refuge", "grade": 1, "radius": 8.0, "ground": ["stone_hills", "pine_hills"], "count": 1.0}
+const REFUGE_LOOK := 24 ## good spots weighed; the highest wins, the last shelter below the snow
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -258,6 +260,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_wrecks(L, seed, size)
 		_place_tithe_barns(L, seed, size)
 		_place_mottes(L, seed, size)
+		_place_refuges(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1238,6 +1241,50 @@ static func _place_mottes(L: Dictionary, seed: int, size: float) -> void:
 		site.pos = Vector3(p.x, float(pad.h), p.y)
 		id += 1
 		placed += 1
+
+
+## Mountain refuges: a stone hut on the highest good ground of the hills, the last shelter below
+## the snow (_site_ok keeps every pad 10 m under WorldGen.SNOW_LINE). Of REFUGE_LOOK spots on
+## stone or pine hills, the highest wins; no road comes up here.
+static func _place_refuges(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5591 + 179
+	var want := maxi(1, int(round(float(REFUGE.count) * size * size / REF_AREA)))
+	var r: float = REFUGE.radius
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_h := -INF
+		var looked := 0
+		for attempt in 4000:
+			if looked >= REFUGE_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			if p.distance_to(L.spawn) < 300.0 or WorldGen._sample(L.road_d, p.x, p.y) < r + 10.0:
+				continue
+			if not _site_ok(L, p, r, 1, "", REFUGE.ground, spacing):
+				continue
+			looked += 1
+			var h := land(L, p.x, p.y)
+			if h > best_h:
+				best_h = h
+				best = p
+		if best == Vector2.INF:
+			continue
+		# The door turned down the slope, toward the way up.
+		_add_site(L, {"id": id, "kind": REFUGE.kind, "grade": int(REFUGE.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - _downhill(L, best)})
+		id += 1
+
+
+## The angle (x, z plane) straight down the slope at p, from the land before the pads.
+static func _downhill(L: Dictionary, p: Vector2) -> float:
+	var e := 3.0
+	var gx := land(L, p.x + e, p.y) - land(L, p.x - e, p.y)
+	var gz := land(L, p.x, p.y + e) - land(L, p.x, p.y - e)
+	var g := Vector2(-gx, -gz)
+	return g.angle() if g.length() > 0.001 else 0.0
 
 
 static func _place_gallows(L: Dictionary, seed: int, size: float) -> void:

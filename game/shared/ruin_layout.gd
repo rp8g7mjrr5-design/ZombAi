@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -131,6 +131,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return stone_circle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_motte":
 			return motte(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"mountain_refuge":
+			return refuge(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"shipwreck":
 			return shipwreck(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"tithe_barn":
@@ -2051,6 +2053,42 @@ static func motte(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Diction
 	# A cold fire by the gate where the watch sat.
 	pieces.append({"piece": "firering", "pos": Vector2(side * rng.randf_range(2.6, 3.4), ring - rng.randf_range(3.2, 4.0)),
 		"rot": rng.randf() * TAU, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A mountain refuge (grade 1, v4): the last shelter below the snow. A low stone hut, its door
+## (+z) down the slope toward the way up; a waymark cairn beside it; a bench by the door where
+## the climber who didn't come down sat for the last time. Stores inside, a pack by the door.
+static func refuge(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var size := Vector2(rng.randf_range(4.0, 4.6), rng.randf_range(3.4, 3.8))
+	var hut := Vector2(rng.randf_range(-0.5, 0.5), -rng.randf_range(1.2, 1.8))
+	var hut_rot := rng.randf_range(-0.12, 0.12)
+	var roof := "whole" if rng.randf() < 0.55 else "half"
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var door_x := rng.randf_range(-0.3, 0.3) * (hx - 1.2)
+	pieces.append({"piece": "cottage", "pos": hut, "rot": hut_rot, "size": size, "roof": roof,
+		"door_x": door_x, "table_side": side, "seed": rng.randi()})
+	loot.append({"kind": "chest" if roof == "whole" else "crate",
+		"pos": _hut_at(hut, hut_rot, Vector2(-side * rng.randf_range(0.2, hx - 1.3), -hz + 1.05)), "rot": hut_rot + rng.randf_range(-0.15, 0.15)})
+	# The waymark cairn on the far side from the table, out front.
+	var cairn := Vector2(-side * rng.randf_range(3.6, 4.4), rng.randf_range(2.6, 3.4))
+	pieces.append({"piece": "cairn", "pos": cairn, "rot": rng.randf() * TAU, "height": rng.randf_range(1.6, 2.1), "seed": rng.randi()})
+	# The bench by the door, and the climber in front of it.
+	var bench := _hut_at(hut, hut_rot, Vector2(door_x + side * 1.5, hz + 1.0))
+	pieces.append({"piece": "bench", "pos": bench, "rot": hut_rot, "toppled": false, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": bench + Vector2(rng.randf_range(-0.4, 0.4), 1.1), "rot": rng.randf() * TAU})
+	loot.append({"kind": "sack", "pos": _hut_at(hut, hut_rot, Vector2(door_x - side * 1.3, hz + 0.7)), "rot": rng.randf() * TAU})
+	# Stones fallen from the hut's back wall where the frost got in.
+	var stones: Array = []
+	for i in rng.randi_range(2, 4):
+		var local := Vector2(rng.randf_range(-hx, hx), -(hz + rng.randf_range(0.4, 1.0)))
+		stones.append({"pos": _hut_at(hut, hut_rot, local), "size": rng.randf_range(0.3, 0.5), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": hut, "rot": 0.0, "stones": stones, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
 
 
