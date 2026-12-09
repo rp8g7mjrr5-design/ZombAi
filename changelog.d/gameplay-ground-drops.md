@@ -1,3 +1,0 @@
-- **Dropped things land on the ground.** Drag a stack out of your pack and it no longer vanishes: it lands at your feet as a small tied bundle. Walk up, press E, and it's back in your pack. Make room for that spear without throwing the logs away forever.
-- **Hand things to a friend.** Anyone can pick up a bundle lying out, so dropping a stack is how you pass wood, stone or food to someone in your camp. Bundles lie for five minutes, then they're gone. A cracked spear stays cracked on the ground.
-- Needs the new update (protocol v22); the game updates itself when you launch it.

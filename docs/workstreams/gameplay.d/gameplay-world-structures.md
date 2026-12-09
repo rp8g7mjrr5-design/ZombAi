@@ -1,1 +1,0 @@
-- [x] Building 2: the world structures table. Migration 0014 plus the JsonStore shape, loaded at start and after a wipe, benches moved in (`characters.bench` kept for old saves and as a fallback). Next: Building 3, the hammer and build mode, which adds its pieces (and a grid cell column) to the same table.

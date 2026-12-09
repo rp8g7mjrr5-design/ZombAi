@@ -71,6 +71,9 @@ const CHEST_REACH := 2.2 ## metres from a chest's middle you open it from
 const MAX_CHESTS := 6 ## each
 const DOOR_T := 0.08 ## a door's thickness
 const DOOR_REACH := 2.5 ## metres from a door's middle you open it from
+## How far a door or chest's foot may be above or below your feet for E to reach it: a
+## foundation's full legs and lift up a slope (LEGS_MAX + LIFT), never a storey (WALL_H).
+const NEAR_RISE := 2.9
 const REFUND_FULL_SECONDS := 60.0 ## a piece taken down this soon gives everything back; later, half
 const TARGET_REACH := 2.6 ## metres ahead of you that taking down reaches
 const EYE := 1.2 ## metres above your feet that taking down looks from first
@@ -521,7 +524,7 @@ static func _near(state: Dictionary, owner: String, pos: Vector3, kind: String, 
 			continue
 		var m := middle(state, p)
 		var d := Vector2(m.x, m.z).distance_to(Vector2(pos.x, pos.z))
-		if d < best_d and absf(pos.y - float(p.y)) < 2.0:
+		if d < best_d and absf(pos.y - float(p.y)) < NEAR_RISE:
 			best_d = d
 			best = p
 	return best

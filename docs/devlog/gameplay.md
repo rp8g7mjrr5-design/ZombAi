@@ -2532,3 +2532,461 @@ Known gaps and notes to next time:
   gameplay checks passed.
 - Ideas: footstep weight by load, slower sprint when heavy, and the hop and roll in the
   third-person animation strips (`anim_strips.gd` now has roll_* and hop_* clips).
+
+## 2026-12-07 — clumsy-dead
+
+### The clumsy dead (owner request, 2026-12-07)
+
+The owner: "Zombies shouldn't walk in a straight line and they should trip and fall and trip
+over each other." Built as one gameplay change in `Gloam` (rules) plus the client's poses.
+
+### What shipped
+- **Weave** (`Gloam.weave`): a hunting or drawn walker's heading turns off the line to its
+  target by up to WEAVE_ANGLE (0.5 rad; a sprinter 0.18), two slow sines with a per-walker
+  period (2.4 to 4.2 s) and phase. It fades out between WEAVE_NEAR (4 m) and blow_start, so the
+  grab still starts where you expect it. The heading is re-aimed every tick, so a weave never
+  adds up to an orbit; a 12 m night chase still closes within 25% of the straight-line time (unit tested).
+- **Stumble / trip** (`Gloam.stumble`, two new STATES appended: "stumble", "trip"). Random
+  ones only while hunting or drawn (STUMBLE_EVERY 16 s mean; TRIP_SHARE 0.3 are trips). A trip
+  is TRIP_FALL 0.75 + TRIP_LIE 1.0 + TRIP_GETUP 1.4 s; it slides TRIP_SLIDE forward while going
+  over. CLUMSY_REST 3 s of steadiness after either. Never from grab / recover / stagger.
+- **Crowd** (`Gloam._crowd`, once a tick after every walker moved): pairs closer than SEPARATE
+  (0.85 m) are pushed apart (one that is grabbing or on the ground holds its spot). Walking
+  into another's back within TANGLE tangles at a hazard rate of 1 / TANGLE_EVERY; walking over
+  a walker that is down (`is_down`) or a body put down in the last BODY_SECONDS (state.bodies,
+  added in strike) at 1 / BODY_EVERY. Rolls use their own `trip_rng`, so rises are untouched.
+- **Fighting a tripped one**: blows land but don't stagger or redirect it; a heavy blow on a
+  stumble turns it into a trip.
+- **Wire**: no protocol bump. The two states are appended to Gloam.STATES (indices 7 and 8);
+  `windup_left` carries their seconds left. An older client maps an unknown index to "wander"
+  (from_wire already did), so it just sees a walker stand still for a moment. Deliberate: the
+  bump would force every player to update for a cosmetic difference.
+- **Client**: `ZombaiBody.stumble` and `ZombaiBody.trip` (face-first fall, `prone`, push-up,
+  knees, a foot under, stand), timed from the server's seconds left (`ZombaiView.since_trip`).
+  A light thud when it hits the dirt, a cut-short groan as its feet go. Put down while lying
+  after a trip, the body stays face down (`fell_prone`) instead of replaying the back-fall.
+- **Tests**: 8 unit tests in test_gameplay_gloam, 2 in test_client_zombai. Bot test:
+  gameplay_gloam's bound walker gets "/gloam trip" as soon as it shows; the wire must show the
+  trip and the get-up before the grab.
+
+### Calls made
+- Bound /gloam walkers walk straight and never trip on their own: three bot behaviours rely
+  on the walker coming straight down the bot's facing line within fixed times.
+- Unit tests that need exact motion set `state.clumsy = false` (separation still runs).
+
+### Notes to next self
+- Tuning is a guess from the numbers, not a playtest. If the owner finds them too clumsy (a
+  night of free hits), raise STUMBLE_EVERY first; if pile-ups are rare, raise BODY_EVERY's rate.
+- Separation can push a walker a little into a fire's ring; the next tick's wary rule walks
+  it out. Fine so far.
+
+## 2026-12-08 — night-repair
+
+_Owner-approved extra run past the week's builder budget (project thread "Add repairing gear at night")._
+
+Item: gameplay "Repair in the night phase" (follow-up from #336), taken with the round-boundary
+half of qa's "the rest of armed nights". Open owner PRs #343 (market town) and #344 (clumsy dead)
+touch `run_bot_test.py` and `server.gd`; this PR stays off their lines (the island phase's bot
+command and the doc paragraph above it in `run_bot_test.py`; no server change at all).
+
+**Fun:** the fix-up between waves (the wave ends, you run home, mend the cracked spear, go back
+out) is now proven every long CI run where it really happens: at night, with walkers about, in a
+lull, at the bench in Spawn Meadow.
+
+What changed (test code only, nothing players see, so no changelog fragment):
+- `seed_armed.gd --spare=<item> --spare-left=N`: the pack also holds that item saved cracked
+  (N uses from breaking) and exactly `Wear.repair_cost` of parts (2 pine wood for a wooden spear).
+  It refuses a spare that isn't cracked, is broken, or would go in hand before the weapon (a
+  stone spear would), and reads the save back to check all of it. Static helpers `spare_problem`,
+  `pack_for` and `wear_for` are unit tested.
+- `qa_night_walkers --repair=<item>` (only with `--worn`): keeps the world clock from
+  s2c_world_time like the client; once `Gloam.night_round` says lull, it stops hunting (even with
+  a walker in view), walks back to `Crafting.workbench_xz()`, stops inside `REPAIR_REACH` (3.5 m;
+  the bench reaches 6) and asks `c2s_craft("repair_wooden_spear")`. The login's s2c_wear must show
+  the spear cracked; a yes must come with an s2c_wear that has no crack left; a refusal other than
+  "bench" fails. Knocked down first: the sack holds the spear, so it stops (reported). Stat `repair`.
+- `run_bot_test.py`: `NIGHT_INTO_WAVE` 5 -> 105 (45 s of wave left at boot), `NIGHT_PLAY` 60 -> 75,
+  the night log must say "night round N is over: a lull", the worn bot is seeded with the spare
+  (`NIGHT_REPAIR`, 20 uses left) and `repair_night_problems` fails a bot that played
+  `NIGHT_REPAIR_LULL` (20) seconds of lull, wasn't knocked down and never repaired. A new
+  "night repair:" line. `test_night.py` keeps the timing honest (enough wave for the fight, enough
+  lull for the repair, never into round 4's wave).
+
+Why the lull, not dawn: dawn is ~600 s away from round 3; the lull is the game's own "between
+waves" and nothing new rises in the open then, which is exactly when a player would go mend.
+
+Local results: all unit tests (1425, then the night file again after a fix: 19 ok). Night phase
+with 4 bots on WebSocket (`--bots 4 --duration 120`, other phases off): PASSED. Lull from 41.7 s,
+walk to the bench 8.9 s, one ask, repaired at 50.5 s, spear whole after; the rest of the night
+held up with 45 s of wave: 16 walkers seen per bot, grabs and downs, club 1.25 blows a walker vs
+fists 3.71, guard held, the cracked club broke after 1 blow. Did not run the full 3-minute bot
+test or the client smoke test locally; CI does.
+
+Watch: the wave is shorter now (45 s at boot instead of the whole 60 s), so the armed and defence
+checks see a few fewer fights. They stayed well clear locally; if `defence_problems` starts
+reporting fewer than 4 guard tries, that is why. Fights also continue into the lull with walkers
+already up.
+
+## 2026-12-09 — brute
+
+### the brute
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay"; a third
+builder alongside "Fill the world" and "Keep building from the backlog", until 3 PM Central)._
+
+Item: combat plan milestone 2 ("Bring a bow") lists "the brute" as its first enemy. Milestone 1
+is done, so this is the next enemy in the plan; the bow and the hound pack come later.
+
+**Fun:** a crowd at night stops being the same fight: you block the walkers, but the big one
+coming through them makes you read its arms and dodge, then punish it while it's bent over.
+
+What changed (no protocol bump):
+- `Gloam.KINDS.brute`: hp 110 (five club haymakers, seven spear, four maul), radius 0.6, slam 30
+  with a 1.3 s windup, start 1.9 m, reach 2.6 m, recover 2.0 s, poise 1000 (nothing breaks the
+  slam), `steady` (no blow staggers it; a heavy only turns it on you), `crush`.
+  Speed 1.4 by day, 2.6 at night (`BRUTE_*_SPEED`): you always walk away, never guard-walk away.
+  Weave 0.22 (it lumbers nearly straight). Trips, tangles and the heavy-on-a-stumble knock-over
+  work as for any walker (that is its other opening).
+- Rising: in a wave from `BRUTE_ROUND` (4), `BRUTE_CHANCE` 0.25 of a rise, at most `BRUTE_NEAR`
+  (1) about a player. A ruin of grade `BRUTE_GRADE` (3) or worse gets one brute as the first of
+  its night guards to rise. In the open it crumbles at dawn (`of_the_night`, shared with the
+  sprinter); a ruin's brute stays with its ruin.
+- The crush: a slam on a covering guard that isn't a parry goes through `Vitals.hit(..., share)`
+  with `CRUSH_SHARE` 0.35 (instead of 0.75), the guard is lowered and refused ("busy") for
+  `CRUSH_LOCK` 0.9 s, and s2c_block carries reason "crush" (an older client hears a knock). The
+  parry still works exactly as on any grab.
+- Wire: kind index 2. No bump: older clients map an unknown index to a walker and time the arms
+  from the server's windup_left, so nothing they see lies about when it lands. Say so if a later
+  bump comes anyway.
+- Dev: "/gloam brute" raises a bound one; "/gloam rest" lays your bound walker to rest (bots).
+- Client: `ZombaiBody.slam(k)` (arms climb overhead to SLAM_RAISE, drop from SLAM_DROP, bent
+  double at the end, which is also the recover pose); `ZombaiFigures` scales the walker body
+  `BRUTE_SCALE` (1.3, 1.16, 1.3), pitches its groans and rasp low (`BRUTE_PITCH`), carries to
+  `BRUTE_HEAR`, and thumps when the slam lands (grab -> recover). `ZombaiView.struck` no longer
+  predicts a stagger for a brute. A crushed guard on you kicks the camera like a heavy.
+- Tests: `test_gameplay_brute.gd` (numbers, slam timing, nothing breaks it, dodge on air, the
+  crush end to end through the server, walker grabs unchanged, parry, rounds, dawn, ruins, wire,
+  view, poses, dev command). Bot behaviour `gameplay_brute.gd` on *_8 after the sprinter: dodge a
+  slam, get a guard crushed (19 through of 30), rest it. Local 150 s run passed.
+- Shots (noon and night, walker then brute, the slam's tell and the bent-over recovery) are in
+  the project files under `combat/brute/`.
+
+Notes to next self:
+- The brute uses the walker's realistic body scaled; it should get its own bulk (a heavier
+  torso, thicker arms) in `RealBody` rather than a scale, if it reads as a stretched walker.
+- The overhead arms splay a little at the top (`arms.z` 0.2); bringing the fists together
+  (z near -0.1) would read more like a two-handed hammer blow.
+- Tuning to watch in a real night: BRUTE_CHANCE and how often round 4+ brings one; whether
+  CRUSH_LOCK feels fair.
+
+## 2026-12-09 — build-mode
+
+### Building 3: the hammer and build mode (2026-12-09)
+
+- `BuildPieces` (game/shared) holds every rule as pure functions over a small state: the grid (3 m cells; the first foundation's spot and turn are free and set it), edges named from their lower cell so both sides agree, foundation height (highest ground under it plus 0.25 m, level with a neighbour within 1 m, legs up to 2.5 m), walls and doorways on a foundation edge, floors and sloped roofs held by a wall on an edge or a lid beside them, 20 m from your own bench, 400 pieces each. The client's ghost asks the same `plan` the server answers.
+- Costs from the research plan: foundation 4 pine and 2 stone, wall 4 pine, doorway 3 pine, floor 3 pine, sloped roof 3 pine and 2 fibre. Pieces cost materials straight from the pack, there are no piece items.
+- Solids: `MoveSolids` adds every piece's boxes (`BuildPieces.boxes`). Boxes flagged `top` (foundations, floors, roofs) can be stepped onto from up to 0.55 m below (`STEP_UP`), and `MoveSolids.settle` lifts you onto the highest top under you. Movement, the dodge and the Zombai all use it, so walls stop everyone and a doorway lets you through. Known simplification: a sloped roof is solid as a flat lid at its middle height.
+- Protocol v24: `c2s_build(kind, x, z, yaw)` and `s2c_pieces(entries)`, 8 floats a piece, the last one marking the receiver's own pieces so the client's ghost snaps to their grid (`BuildPieces.mine_state`). The answer is `s2c_place_result("build", ...)`; a refusal shows the reason, a success is the knock and the piece standing there.
+- Saving: each piece is a `world_structures` row (kind, owner, pos, turn, hp 400), loaded oldest first after the benches. A foundation's legs are worked out again from the ground (`BuildPieces.legs_at`). No migration was needed, because the table from Building 2 already holds everything.
+- Client: `BuiltPieces` draws every piece as one MultiMesh of scaled boxes (`BuildPieceProps`: sawn boards, squared posts, colours in Palette as BUILD_BOARD, BUILD_BEAM and BUILD_ROOF), rebuilt only when the list changes. The ghost is the same parts, see-through and pale or smoulder red (PlaceGhost's materials). `BuildMode` holds the small client rules: aim (3.2 m ahead for a foundation, 1.7 m for the rest), the wheel order, the hint with the cost.
+- Deviation from the plan: there is no held hammer mesh yet, so build mode opens with B when a hammer is in the pack and nothing else can be set down. Holding the hammer to build comes when held tools grow.
+- Not chunked: s2c_pieces sends the whole list to everyone on each change. At 400 pieces that is about 13 KB, sent only when something is built. Chunk it by area when camps grow.
+- Bot test: `gameplay_build` (bot *_6) sets its bench down, raises a foundation two cells ahead (walking on when the ground refuses), then a wall, a doorway and a floor through the hidden `/raise`, and checks the list holds them marked as its own, and still does after its reconnect. Every bot publishes the list, so `gameplay_move_solids`' "never inside a solid" covers walls.
+- Tests: `test_gameplay_build_pieces.gd` (rules, wire, solids), `test_gameplay_build_server.gd` (checks, cost, saving and a restart, whose-is-whose, /raise), `test_client_build_mode.gd` (wheel, aim, ghost, hint, drawing).
+
+## 2026-12-09 — chest
+
+### Building 4b: the chest (2026-12-09)
+
+- `BuildPieces` "chest" (KINDS index 6) is the first free piece. It is set down where you aim, off the grid, turned your way, within BUILD_RANGE of your bench. It sits on the higher of the ground and your floor under it (`MoveSolids.floor_at` from your feet, so `plan` takes an optional `feet_y`). You may have MAX_CHESTS (6), and one can't go inside a wall, a bench or another chest (`MoveSolids.push_out` moved it). A chest sets no grid: `add` only records a base for grid pieces. `centre` and `turn_of` read a free piece's own `at` and `rot`.
+- Contents: `items` on the piece, CHEST_SLOTS (20) stacks of `PackGrid.stack_size` (`chest_slots` and `chest_room`). Tools and weapons are refused (`chest_takes`), because their wear lives on the character, and a pass through a chest would otherwise reset it.
+- Saving: migration 0015 adds `world_structures.contents` (TEXT, default ''). `PlayerStore.set_structure_contents` writes the JSON on every move, and `load_structures` reads it back (`items_from_save` drops unknown items and nonsense). JsonStore keeps the same field.
+- Protocol v25 (v24 frozen): `c2s_chest(op, item, n)` with op open, put, take or close, and `s2c_chest(id, items)` with id -1 when shut. A refusal comes back as `s2c_place_result("chest", false, ...)`. The server remembers the open chest per session (`s.chest`) and checks reach on every move. Requests closer than CHEST_GAP (0.08 s) are dropped.
+- Taking a chest down is refused while it holds anything ("Empty the chest first.").
+- Client: `ChestWindow` has two columns (your pack and the chest, one button a stack). A click moves the whole stack, tools show dimmed, and E, Esc, Close or walking off shuts it. The E prompt by your chest goes ahead of the bench's.
+- `BuildPieces.target` is reworked. Taking down now marches a line straight ahead from your eye (then your knees, then over your head) up to 2.6 m and takes the first of your pieces whose box it meets. The old "nearest middle to a point 1.7 m ahead" picked the foundation behind a door you stood a metre from (seen in the bot test). Client hint and server agree, because both call it with your feet and yaw.
+- Bot test: `gameplay_build` now walks to a spot one metre outside its door, so it never climbs the foundation's side. After taking the door down it raises a chest beside the doorway, then opens it, puts the door's 2 ash wood in, takes them out and shuts it, checking each s2c_chest.
+- Tests: `test_gameplay_build_chest.gd` (free placement and its refusals, slots and room, what may go in, the save round trip, the server's open, put, take and close with a restart in both stores, owner only, not coming down full, and the window's rows and clicks).
+
+## 2026-12-09 — crawler
+
+### the crawler
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: follow-up from the clumsy dead (#gameplay-clumsy-dead note): "A crawler that never gets up
+after a bad trip". It said it would need a protocol bump; it doesn't: the kind is index 3 and
+older clients read an unknown kind as a walker.
+
+**Fun:** the walker you knocked over and left half dead is still coming, dragging itself
+through the grass, and a crowd gets a nasty thing at ankle height to back into.
+
+What changed:
+- `Gloam.KINDS.crawler` (hp carries over from the walker, 10-point lunge, 0.7 s tell, reach 1.7,
+  poise 0: any heavy breaks it), `CRAWLER_SPEED` 1.0 day and night (under a backpedal).
+- A walker (not bound) at or under `CRAWL_HP` (half) of its health that trips (on its own, in
+  a tangle, over a body, or knocked over by a heavy while stumbling) rolls `CRAWL_CHANCE` (0.5)
+  on `trip_rng` at the start of the trip; if it hits, it lies its TRIP_FALL + TRIP_LIE and then
+  turns into a crawler and hunts on, no get-up. The trip keeps the full TRIP_SECONDS on the
+  wire so the client times the fall exactly as before; the kind and state change at the lie's end.
+- A crawler never stumbles or trips again (`stumble` refuses, `_crowd` skips it) and counts as
+  down for `is_down`, so others go over it like a body: pile-ups.
+- Dev: "/gloam crawl" (`Gloam.cripple`) makes your bound walker go over and crawl.
+- Client: `ZombaiBody.crawl(phase, speed, t)` (arm over arm, `CRAWL_PULLS_PER_METRE`) and
+  `ankle_grab(k)`; `ZombaiFigures` switches a walker's figure to crawler motion when the view
+  says so (same body); `ZombaiView.feed` now updates a known walker's kind.
+- Tests: `test_gameplay_crawler.gd`; bot behaviour `gameplay_crawler.gd` (*_8 after the brute):
+  crippled, seen as a crawler at about 1 m/s, its lunge takes 10, rested. Local 150 s run passed.
+- Shots in project files `combat/crawler/`. In tall grass it reads mostly as a dark shape low
+  down; that's the point at night, but a shot from higher up would show the arms better.
+
+Notes to next self:
+- Watch the rates in a real night (CRAWL_HP, CRAWL_CHANCE): if crawlers clutter the field,
+  make them rarer, not weaker.
+- A crawler isn't covered by `qa_night_walkers` specially; its lunge goes through the guard
+  like any grab, so the night defence counts hold.
+
+## 2026-12-09 — doors-take-down
+
+### Building 4: doors and taking pieces down (2026-12-09)
+
+- `BuildPieces.KINDS` gains "door" on the end (wire ids are indexes, so a v24 client from Building 3 just skips doors). A door is an edge piece with its own key ("d:"), so it never clashes with the doorway it hangs in. `_in_doorway` needs one of your doorways on that edge, and the door takes the doorway's foot.
+- Solids: a shut door is one slab across the opening. An open one swings a quarter turn in round its hinge (the frame's -x side) and lies along the wall's normal, so the way through is clear.
+- Wire: no protocol bump. A door has no legs, so the "legs" value carries 1 when it is open. `from_wire` turns that into `open` and zero legs. `mine_state` copies `open`, so the client's prompt reads "Open" or "Shut" correctly.
+- Opening: `c2s_place("door")` runs `Server.door_request`. It finds your nearest door within 2.5 m of its middle (`BuildPieces.door_near`), toggles it and publishes. Open state isn't saved: a restart brings every door back shut, which is the safe default.
+- Taking down: `c2s_place("unbuild")` runs `Server.unbuild_request`. It aims the way your last input faced, 1.7 m ahead at eye height (1.2 m), and takes your piece whose middle is nearest within 2.2 m (`BuildPieces.target`). The client's hint uses the same function, so "[E] Take down the wall" names what will come down.
+- `can_remove`: walls and doorways need a foundation on either side, doors need their doorway, and lids must be held by a wall or doorway on an edge or through a chain of floors back to one. That last one is checked properly, unlike `_held_lid`'s quick neighbour check when building, so taking a floor down can't leave another floor floating.
+- Refund: `BuildPieces.refund` gives the full cost within 60 s of building (the server stamps `placed_at`), half rounded down after. Pieces from before a restart have no stamp, so they give half. What the pack can't hold goes on the ground as a GroundDrops stack. The row gets `removed_at` and never comes back. A base with no pieces left is forgotten, so the next first foundation sets a fresh grid.
+- Client: the wheel order is `BuildMode.WHEEL` (foundation, wall, doorway, door, floor, roof), separate from the wire order. In build mode E takes down; outside it, E by your door opens or shuts it (`_update_door`), ahead of the bench's E. The bench's E is off in build mode, because building near your bench is the point.
+- Bot test: `gameplay_build` goes on after the floor. It raises a door, walks up to it, opens and shuts it, then faces it and takes it down, expecting all of the door's cost back.
+- Tests: `test_gameplay_build_doors.gd` (the door and its solids, the wire, what can come down and in what order, refunds, aiming, and the server's door, take-down and restart).
+- Seen locally, not from this change: the 180 s WebSocket bot test run with `--no-island --no-night --no-player-cap --no-tool-gate --no-craft-haul --no-chat-gate` fails on main too. The failing check is `gameplay_gather_v3` on bot _3: "gather ended moved while standing still". That bot is lent to `gameplay_gloam` while it gathers, so a walker's grab makes it dodge mid-gather. Worth a qa look: gather_v3 shouldn't start a gather while the bot is lent ("wildlife_stalking").
+
+## 2026-12-09 — finish-fallen
+
+### finish the fallen
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: our own, from the clumsy dead and the crawler. Trips were an opening only in that a walker
+can't grab from the ground; now the opening pays.
+
+**Fun:** knocking a walker over (a heavy on a stumble, a pile-up) becomes a move you go for,
+because the haymaker that follows finishes it.
+
+What changed:
+- `Gloam.GROUND_HEAVY` 2.0: in `Gloam.strike`, a heavy (`stagger`) on a walker that `is_down`
+  (face down in a trip, past the first 60% of the fall and before half the get-up; or any
+  crawler) does double. The result carries `grounded`. A club haymaker (25) finishes any fallen
+  walker (30); two bare-handed ones finish a fresh crawler.
+- Client: `ZombaiView.grounded(id, now)` mirrors `is_down`; your smack on a fallen one plays at
+  `FINISH_PITCH` 0.78 (deeper). Nothing on screen beyond the existing fall and hit.
+- Tests: `test_gameplay_finish_fallen.gd`; `gameplay_crawler` now finishes its crawler with two
+  bare haymakers on the ground instead of resting it. Local 150 s bot run passed.
+
+Notes: if fights get too easy at night, lower GROUND_HEAVY before touching walker health.
+
+## 2026-12-09 — ground-drops
+
+_Owner-requested extra run past the week's builder budget (project thread "Keep building from the
+backlog": "No we keep going now we got usage left")._
+
+Item: gameplay "Dropping puts the stack on the ground" (follow-up from #250). No open owner PRs
+touch the pack or `c2s_place`; the one open PR (#351, world finds) is world-gen only.
+
+**Fun:** a full pack is a choice, not a loss. Drop the logs to take the spear, come back for the
+logs; and a friend can hand you a stack by dropping it at your feet.
+
+What changed (protocol v22):
+- `GroundDrops` (shared, pure): state `{next_id, drops}`, `add` (cap `MAX_DROPS` 64, the oldest goes),
+  `expire` (`LIFETIME` 300 s), `nearest` (`REACH` 2 m flat), `take`, wire form
+  `[id, x, y, z, item index, n]` (index into `Inventory.ITEM_ORDER`), `spot_ahead` (0.7 m in front,
+  on `Terrain.height` unless that is more than 0.6 m off your feet: a ledge or a ruin floor keeps it
+  at your feet), `prompt`.
+- Server: `pack_drop` lays the stack down instead of deleting it and sends everyone `s2c_drops`;
+  `c2s_place("pickup")` (`pickup_request`) takes the nearest drop in reach: what fits comes in at
+  once (no bar), the rest stays down; refusals "none", "full", "have" (a ONE_ONLY tool or weapon you
+  already carry), "dead". Answered with the haul toast (`s2c_gather_result`) and
+  `s2c_place_result("pickup")`. Expiry runs once a second in `_tick`. Drops are memory only (cleared
+  by `use_world`, so a wipe or restart clears them), like campfires.
+- Wear: a worn tool or weapon keeps its `used` count on the ground and gets it back on pickup, so
+  dropping a cracked spear and taking it back never mends it (unit tested).
+- Protocol: `s2c_drops` on Net/Play, `drops_changed` on Net, `PROTOCOL_VERSION` 22, frozen
+  `tests/protocol/net_v21.gd` and `net_play_v21.gd`.
+- Client: `GroundDropsView` (one MultiMesh of small hessian bundles lying on their side, the
+  knock-down sack's colour a shade darker and about half its size, turned by id so a row doesn't
+  look stamped; no glow, no marker); `_update_pickup` shows "[E] Pick up 12 Ash wood" and takes E
+  before a ruin search or the water (not before a gather target, the bench or the cook prompt).
+  A pickup's answer is the haul toast and sound; a refusal is the usual centre line (none in a fight).
+- Tests: `test_gameplay_ground_drops.gd` (10), `test_client_ground_drops.gd` (2); bot behaviour
+  `gameplay_ground_drops.gd`: bot *_1, 25 s in, stands still, drops its last droppable stack, must
+  see it in `s2c_drops` within reach, picks it up and must get exactly that count back and see the
+  drop gone. A reconnect mid-way restarts it. Local 120 s run: dropped 1, seen 1, picked 1, gone 1.
+
+Didn't do / notes for next time:
+- No drop sound and no drop motion yet; the bundle appearing is the answer. A soft thud in `Sfx`
+  would help (client follow-up).
+- Drops aren't saved. If players lose things to restarts, save them with the world (same shape as
+  the benches table in Building 2).
+- No shots in this PR: the bundle reuses the knock-down sack's mesh, colour and material, already
+  checked against the art bible (#271); a client smoke shot of a drop would close that.
+
+## 2026-12-09 — held-tool
+
+### The held tool and the gathering: decided (2026-12-09)
+
+Decision: the best tool in the pack keeps doing the work (`Gathering.tool_for`), whatever is in your hand. No code change; `tests/unit/test_gameplay_held_tool.gd` pins it (club in hand, stone axe in the pack: the stone axe's pace, and the bar is left as you set it).
+
+Why:
+- The hand already shows the right tool. Since #324 the client puts the tool at work in your hand for the gather (`HandKit`, "1. while gathering") and gives the hand back after, for you and for everyone in view. So "the axe in your hand is the axe that chops" is already what players see.
+- Making the held tool count would add a key press before every tree and every rock, and a refusal or a slow bare-handed bar when you forget. That is the dead time "Fun comes first" rules out, and the bar is for the fight (owner direction: a clean fight).
+- Server-side auto-switching the bar to the tool was also weighed: it would leave your weapon put away when a walker shows up mid-chop, which is worse than today.
+
+Revisit if tools gain per-item state players care about in the hand (named or enchanted tools), or if a playtest shows players expect the held one to matter.
+
+## 2026-12-09 — held
+
+_Owner-requested non-stop run (project thread "Keep building from the backlog"; owner: keep going
+until 3 PM Central on 9 December)._
+
+Items: gameplay "Others see what you hold at rest" (follow-up from #324) and "Others hear your
+weapon break" (follow-up from #329), which the backlog asked to ride the same protocol bump, plus
+client's follow-up "Others draw too" (from the draw motion).
+
+**Fun:** you see a friend draw a spear before the walker reaches them, and a friend's club
+snapping mid-fight is a moment you both hear.
+
+What changed (protocol v23):
+- `s2c_held(peer_id, item, how)` on Net/Play, to everyone else online (not just in view: at cap 8
+  it's a handful of tiny messages, and someone walking into view already knows). `how` is "broke"
+  when it changed because one of theirs broke.
+- Server: `held_of(id)` (HandBar.held_item) and `_held_changed(id, how)`, which sends only when
+  the item differs from the last one sent (`_held_sent` on the session), or always for "broke".
+  Called from `_send_hands` (keys, bar edits, a new tool going on the bar, login), from
+  `take_item` for holdable items (dropped, crafted away) and from `wear_use`'s break. A login
+  is also told what everyone already here holds, in `_send_world_state`.
+  A break sends twice (take_item's "" then the "broke" one); harmless, the client only snaps on
+  the second.
+- Client: `HandKit.held(id, item)` keeps a `rest` hand per peer (wins over `last`); `_on_held`
+  plays the peer's hip draw (`AvatarAnimator.draw`) when it changed, or `Sfx.snap` from where they
+  stand (`_play_at`, a 3D player on their avatar) for "broke".
+- Frozen `tests/protocol/net_v22.gd` and `net_play_v22.gd`.
+- Tests: `test_gameplay_held.gd` (server changes, break, login, client hand); bot behaviour
+  `gameplay_held.gd` (every login must be told what every traveller already in the world holds,
+  and every message is well formed). Local 60 s run: every bot told 14 to 17, 2 logins checked each.
+
+Notes: bots hold nothing at rest on Ashgrove (no tools), so `changes` is 0 in short runs; the
+island bots make an axe, which should show up there.
+
+## 2026-12-09 — hounds
+
+### the hound pack
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: combat plan milestone 2 names "the hound pack" next to the brute (#395) and the bow.
+
+**Fun:** a fight where the threat is all around you and you have to read which one is coming:
+the pack circles, one breaks off and darts in, you turn and meet it.
+
+What changed (no protocol bump: kind 4; older clients draw a walker where a hound runs):
+- `Gloam.KINDS.hound`: 12 hp (one club haymaker, two bare), radius 0.4, a 7-point bite with a
+  0.4 s tell, start 1.5, reach 1.9, recover 0.6, poise 0. `HOUND_SPEED` 6.4 (past your 6.0 run)
+  running in and darting, `HOUND_CIRCLE_SPEED` 3.6 on the ring. Sight 24, lose 35. No weave, no
+  trips (`stumble` refuses, `_crowd` skips). The night's: gone at dawn (`of_the_night`).
+- The pack AI in `_hound_hunt`: run in to `HOUND_RING` (5 m), then circle (target a point
+  `HOUND_ORBIT_AHEAD` round the ring, each hound its own way: `orbit`), dart straight in when its
+  own `dart_at` comes round (`HOUND_DART` 2.4..5 s) and no packmate is darting or biting
+  (`pack_busy`, worked out in `step` and updated hound by hound so two can't start on one tick);
+  after a bite, miss or blow it springs back out to the ring.
+- Rising: from `HOUND_ROUND` (2) in a wave, `HOUND_CHANCE` 0.12 of a rise, only with no hounds
+  about you and room under the cap for the whole pack (`rise_pack`: three, `HOUND_PACK_GAP` apart).
+- Dev: "/gloam hound" (one bound hound, no pack).
+- Client: `HoundBody` (procgen): a gaunt grey hound from merged primitives (body, head, leg x4),
+  under 1k triangles, on the shared material, colours in `Palette.HOUND_*`. `pose()` gallops by
+  the ground covered (`STRIDE`), crouches and springs for the bite, rolls from a heavy, lies on
+  its side when put down. `ZombaiFigures` draws hounds without a skeleton (`_sync_hound`), the
+  walker's voice pitched up for a growl and the rasp for the snarl before a bite.
+- Tests: `test_gameplay_hounds.gd` (numbers, circling and one-at-a-time biting over 25 s, heavy
+  breaks a bite, no trips, dawn, packs only from their round and never two, figure, dev command).
+  Bot behaviour `gameplay_hound.gd` (*_8 after the crawler): seen as a hound out on its ring for
+  4.4 s, its tell shows, the bite takes 7, rested. Local 150 s run passed.
+- Shots: `combat/hounds/` in the project files (a pose sheet, and in game at noon and night).
+
+Notes to next self:
+- The figure is deliberately simple (Grazers-style primitives). A carved or sculpted hound with a
+  far LOD would be the polish pass; check it at 15 m at night first.
+- Hounds can't hunt grazers yet; a pack chasing a herd across a field would be a great sight.
+- Watch HOUND_CHANCE in real nights: one pack a night or two is the target, not every wave.
+
+## 2026-12-09 — move-solids
+
+### Building 1: movement solids (2026-12-09)
+
+- New shared `MoveSolids`: boxes standing on the ground (a turned rectangle from above, a foot and a top). Bodies are upright cylinders (0.35 m, 1.8 m tall). `push_out(p, radius)` moves a body the least way clear of every box it overlaps, up to 3 passes for a corner. Walking into one slides along its face.
+- Today's solids are the workbenches: the spawn one (`Crafting.workbench_pos`, turned to face spawn exactly as `Workbench.spot` does) and every `Benches.placed`. The box is the drawn top (`Workbench.TOP_LENGTH` x `TOP_DEPTH`, `TOP_HEIGHT` high; a unit test pins the numbers to Workbench's). The chopping block and logs stay walk-over clutter.
+- Wired in at three places: `Movement.step` (players, on the server and in the client's prediction alike), `Dodge.advance` (a roll stops at one) and `Gloam._place` (walkers and sprinters, every way they move). Standing still inside one (a bench set down on you) steps you out.
+- No wire change. Both sides build the same list from what they already know (`Benches.placed` is the server state there and the last s2c_benches here). The set is rebuilt only when `Benches.placed` is replaced (`Benches.publish` assigns a new array) or the world changes. Queries read one cell of an 8 m grid: about 1 to 2 us away from a bench.
+- A body whose feet are above a box's top isn't pushed, so roofs and floors can be stood on later.
+- Building 3's pieces go in the same list (one `_all` entry each, from the same part sizes the client draws). Walkers bashing what blocks them is Building 5.
+- Bot test: `gameplay_move_solids` checks every snapshot position on every bot is outside every bench (two snapshots' grace), and one bot (*_3) walks at the spawn bench and round it (walked_round).
+
+## 2026-12-09 — short-bow
+
+### the short bow
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: combat plan milestone 2, "Bring a bow": the short bow and arrows you make and pick back up.
+
+**Fun:** the first way to start a fight from range. A lone walker across a field is now a
+choice: put two arrows in it before it reaches you, or let it come. The full draw is a held
+click and a long, quiet breath before the twang, and walking over to pull your arrows back out
+of the grass after a fight is a small loop that pays.
+
+What changed (no protocol bump: the bow rides c2s_attack / s2c_swing / s2c_gloam_hits /
+s2c_swing_hits, the arrows ride s2c_drops and s2c_inventory; new item ids are appended to
+`Inventory.ITEM_ORDER`, so older clients' drop indices still read right):
+- `Weapons`: `short_bow` (reach 22 m, arc 4°, one target; light 9 dmg / 0.45 s draw, heavy 22
+  dmg / 0.9 s draw and +10 m), `RANGED`, `ARROW`, `ranged()`, the "arrows" refusal. Not in
+  `ORDER`, so an old save's default bar never picks it.
+- `Crafting`: `short_bow` (3 ash, 4 fibre, bench, one only) and `arrow` (1 ash, 1 fibre, makes 4,
+  anywhere); "bow"/"arrows" words; `plural()` so "4 arrows" isn't "4 arrowses".
+- `Inventory`, `PackGrid` (bow 1x4, arrows 1x2 stack 20), `Burden` weights.
+- Server: `attack_request` refuses a bow with no arrows ("arrows", nothing spent);
+  `_land_swing` looses the arrow (`_loose_arrow`): one arrow leaves the pack, and it lies where
+  it ended (`arrow_rest`: under the first thing it hit, or at the end of its flight) as a ground
+  drop, kept `ARROW_KEPT_MISS` 0.8 / `ARROW_KEPT_HIT` 0.5 of the time. A bow shot's noise is
+  `BOW_NOISE_SHARE` 0.4 of a blow's. Hidden bot command `/archery` (lend a bow in hand and 6
+  arrows) and `/archery done` (hand back what's left, bar restored).
+- Client: `AvatarClips.swing("shoot")` (bow arm out, string drawn to the cheek through the
+  windup, the hand flying open on the loose), `client.swing_clip` picks it for any ranged
+  weapon; `ArrowFlight` (procgen: shaft, point, fletching, no trail) flies from the chest at 45
+  m/s and is cut short where the hit landed; `Sfx.twang` (Karplus-Strong pluck plus the limbs'
+  thump) yours in your ears, others' in 3D; `Sfx.HIT_SHAPES.short_bow` (an arrow going in); the
+  held bow (`HeldItems`) and both icons (`ItemIcons`). A bow with no arrows isn't predicted; the
+  refusal plays the nope, no words (owner direction: no text mid-fight).
+- Tests: `test_gameplay_bow.gd`. Bot: `gameplay_bow` (bot *_2): /archery, /gloam, shoots it
+  down with full draws, one arrow per shot leaving the pack, hands the bow back.
+- Screenshots: `/mnt/project-files/combat/bow/`.
+
+Didn't work at first: the arrow's MeshInstance3D logged "Parameter m is null" when freed in a
+headless test; the mesh must outlive its instance, so the flight node holds it. A static cache
+fixed that but left "1 resources still in use at exit", so it's per flight now (tiny).
+
+Notes to next week's self: shots are flat (yaw only) and pass through walls. Both want the
+next protocol bump (a pitch on c2s_attack) and MoveSolids; see the follow-ups.
+
+## 2026-12-09 — world-structures
+
+### Building 2: the world structures table (2026-12-09)
+
+- Migration 0014 adds `world_structures` (id, world_id, world spec, owner, kind, tier, pos, turn, hp, placed_at, removed_at) with a partial index on standing rows. JsonStore keeps the same rows under `structures` (an old file without the key opens as before).
+- Store API: `load_structures(world_id, world)`, `add_structure(world_id, world, s)`, `remove_structure(id)`. Nothing is ever deleted: a moved bench gets `removed_at` and stops loading.
+- Keyed by `world_id` (the worlds row; 0 on a server without wipes) and the world spec `seed:gen:size`, so a wipe's new world starts empty and two servers on one database never see each other's buildings. The old world's rows stay.
+- Server: `start()` calls `load_structures()` once the store and the world are chosen, and `wipe_now` calls it after the new world. Each bench row comes back through `Benches.restore_at` (the old `restore` now parses its text and calls it), keeping its row id as the bench's `sid`. If an owner somehow has two rows, the newest wins.
+- `bench_request` records the new bench, marks the old row removed and clears `characters.bench`. If the store can't record it, it falls back to `characters.bench` as before, so a bench is never lost.
+- Old saves: `_restore_bench` at login still reads `characters.bench`; a bench it puts back is recorded in the table and the column is cleared. One already standing from the table wins, and the old text is left untouched.
+- Factions don't exist yet: `owner` is the lower-case character name. Building 3 adds the grid cell for pieces with its own add-only columns.
+- Tests: `test_gameplay_world_structures.gd` (both stores when DATABASE_URL is set: per-world keys, oldest first, removal; a bench standing after a restart with nobody online; an old save moving in; a wipe's new world starting with none). The restart test's helper now calls `load_structures()` like `start()`, and checks the bench stands before Fern logs back in.
+- Tested locally against a real Postgres 16, a throwaway cluster in /tmp: the unit suite with DATABASE_URL, and the 90 s WebSocket bot test, which left one standing row for bot _7's bench.

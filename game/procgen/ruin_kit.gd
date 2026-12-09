@@ -136,6 +136,9 @@ static func parts(r: Dictionary) -> Array:
 			"dovecote": _dovecote(out, r, piece)
 			"gallows": _gallows(out, r, piece)
 			"gibbet": _gibbet(out, r, piece)
+			"cordon": _cordon(out, r, piece)
+			"warning_post": _warning_post(out, r, piece)
+			"door_boards": _door_boards(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1837,6 +1840,62 @@ static func _gibbet(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	for y in [-cage_h * 0.5, 0.0, cage_h * 0.5]:
 		put.call("gibbet_band", "RuinWood", c + tip * Vector3(0.0, y, 0.0), Vector3(0.62, 0.05, 0.62), bar.darkened(0.08), tip)
 	put.call("gibbet_foot", "RuinStone", Vector3(0.0, 0.15, 0.0), Vector3(0.9, 0.35, 0.9), STONE.lerp(MOSS, 0.2).darkened(0.08))
+
+
+## The cordon round a plague hamlet: sharpened stakes driven in a ring of `radius`, leaning
+## outward, a rope (or a rail where the rope rotted) strung between them, and a gap at `gate`
+## (the barricade fills it). Some stakes are down. The ring is what you see from outside.
+static func _cordon(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var rad: float = piece.radius
+	var gate: float = piece.gate
+	var n := int(TAU * rad / 1.6)
+	var prev := Vector2.INF
+	for k in n:
+		var a := TAU * float(k) / float(n)
+		if absf(angle_difference(a, gate)) < 3.0 / rad:
+			prev = Vector2.INF
+			continue # the gate gap, barricaded
+		var q := Vector2.from_angle(a) * rad
+		var yaw := -a # local +x points out of the ring
+		var wood := OLD_TIMBER.darkened(rng.randf_range(0.0, 0.12))
+		if rng.randf() < 0.12: # pulled down, lying in the grass
+			_put(out, r, q, yaw, "cordon_stake", "RuinWood", Vector3(0.6, 0.1, 0.0), Vector3(1.8, 0.14, 0.14), wood.darkened(0.06),
+				Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)))
+			prev = Vector2.INF
+			continue
+		var h := rng.randf_range(1.7, 2.1)
+		_put(out, r, q, yaw, "cordon_stake", "RuinWood", Vector3(0.0, h * 0.5 - 0.1, 0.0), Vector3(0.16, h, 0.16), wood,
+			Basis(Vector3.BACK, -0.28)) # leaning outward
+		if prev != Vector2.INF:
+			var m := (prev + q) * 0.5
+			var line := Basis(Vector3.UP, -(q - prev).angle())
+			_put(out, r, m, 0.0, "cordon_rope", "RuinWood", Vector3(0.0, 1.05, 0.0), Vector3(prev.distance_to(q), 0.05, 0.05), ROPE.darkened(0.3), line)
+		prev = q
+
+
+## The warning post outside the gate: a tall post with a board nailed across the top, an old
+## rag of cloth knotted round it, and a skull-sized stone set on the cap. Words are left off
+## (no text in the world); the board and the rag say it.
+static func _warning_post(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var lean := Basis(Vector3.BACK, rng.randf_range(-0.08, 0.08))
+	_put(out, r, o, rot, "warning_post", "RuinWood", lean * Vector3(0.0, 1.6, 0.0), Vector3(0.18, 3.2, 0.18), OLD_TIMBER, lean, true)
+	_put(out, r, o, rot, "warning_board", "RuinWood", lean * Vector3(0.0, 2.6, 0.12), Vector3(1.1, 0.55, 0.05), OLD_PLANK.lerp(CHAR, 0.25), lean * Basis(Vector3.BACK, rng.randf_range(-0.15, 0.15)))
+	_put(out, r, o, rot, "warning_rag", "RuinThatch", lean * Vector3(0.0, 2.0, 0.0), Vector3(0.3, 0.6, 0.26), Palette.LINEN.lerp(Palette.ROCK, 0.45).darkened(0.12), lean)
+
+
+## Planks nailed across a cottage door from outside: two crossed and one straight.
+static func _door_boards(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	for k in 3:
+		var y := 0.6 + 0.55 * float(k)
+		var tilt := Basis(Vector3.BACK, rng.randf_range(-0.35, 0.35) if k != 1 else rng.randf_range(-0.06, 0.06))
+		_put(out, r, o, rot, "door_board", "RuinWood", Vector3(0.0, y, 0.0), Vector3(1.4, 0.18, 0.05), OLD_PLANK.darkened(rng.randf_range(0.0, 0.12)), tilt)
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
