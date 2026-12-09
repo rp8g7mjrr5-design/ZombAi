@@ -1,6 +1,7 @@
 name: CI
 
-# Every PR and every push to main: unit tests, the 3-minute bot test, and a client smoke test.
+# Every PR and every push to main: unit tests, the 3-minute bot test, and a client smoke test,
+# as three jobs side by side that the required "Test" job waits for.
 # Pushes to main then publish client builds as a Release. Railway deploys the server itself
 # from main (railway.json watchPatterns: only when server files change).
 #
@@ -30,10 +31,15 @@ env:
   GODOT_VERSION: 4.3-stable
 
 jobs:
-  test:
-    name: Test (unit + bot test + client smoke)
+  # The checks run as three jobs side by side (about 13 minutes instead of 24 one after the
+  # other), and "test" waits for all three. "test" carries the name the main branch's rules
+  # require, so nothing about merging changed. It runs even when a part fails or is cancelled
+  # (always()), and fails itself unless every part succeeded: a skipped required check would
+  # count as passing.
+  unit:
+    name: Unit, protocol, ops and server image
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -95,6 +101,51 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         run: python3 -m unittest discover -s tests/client_smoke -p 'test_*.py'
 
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-unit
+          path: |
+            /tmp/aimmo-protocol-test-*/
+            /tmp/aimmo-watchdog-test-*/
+            /tmp/aimmo-image-test-*/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  bots:
+    name: Bot tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aimmo
+          POSTGRES_PASSWORD: aimmo_ci_only
+          POSTGRES_DB: aimmo_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aimmo" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      # Throwaway CI database, not a secret.
+      DATABASE_URL: postgres://aimmo:aimmo_ci_only@127.0.0.1:5432/aimmo_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What changed (docs-only changes skip the slow tests)
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 .github/scripts/changed_code.py
+
+      - uses: ./.github/actions/setup-godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+
       - name: Bot test (8 bots, 3 minutes, WebSocket, Postgres, fun metrics and server performance checked)
         if: steps.changes.outputs.code == 'true'
         run: python3 tests/bot_test/run_bot_test.py --bots 8 --duration 180 --transport websocket --fun-check --perf-check
@@ -102,6 +153,36 @@ jobs:
       - name: Bot test smoke (8 bots, 45 seconds, ENet)
         if: steps.changes.outputs.code == 'true'
         run: python3 tests/bot_test/run_bot_test.py --bots 8 --duration 45 --transport enet
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-bots
+          path: |
+            /tmp/aimmo-bot-test-*/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  smoke:
+    name: Client smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What changed (docs-only changes skip the slow tests)
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 .github/scripts/changed_code.py
+
+      - uses: ./.github/actions/setup-godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
 
       - name: Install virtual display for the client smoke test
         if: steps.changes.outputs.code == 'true'
@@ -112,19 +193,33 @@ jobs:
         timeout-minutes: 8
         run: tests/client_smoke/run.sh build/client-smoke
 
-      - name: Upload screenshots and logs
+      - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-output
+          name: test-output-smoke
           path: |
             build/client-smoke/
-            /tmp/aimmo-bot-test-*/
-            /tmp/aimmo-protocol-test-*/
-            /tmp/aimmo-watchdog-test-*/
-            /tmp/aimmo-image-test-*/
           if-no-files-found: ignore
           retention-days: 14
+
+  test:
+    name: Test (unit + bot test + client smoke)
+    needs: [unit, bots, smoke]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ needs.unit.outputs.code }}
+    steps:
+      - name: Every part passed
+        env:
+          UNIT: ${{ needs.unit.result }}
+          BOTS: ${{ needs.bots.result }}
+          SMOKE: ${{ needs.smoke.result }}
+        run: |
+          echo "unit: $UNIT, bots: $BOTS, smoke: $SMOKE"
+          test "$UNIT" = success && test "$BOTS" = success && test "$SMOKE" = success
 
   # Railway's GitHub autodeploy already deploys every server change on main, so deploying again
   # here restarted the server twice per merge (players were kicked twice). This job is now only
