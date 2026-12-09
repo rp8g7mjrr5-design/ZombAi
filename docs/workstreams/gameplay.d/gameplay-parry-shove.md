@@ -1,0 +1,1 @@
+- [x] Parry shove: a parried grab throws the walker back PARRY_SHOVE (2026-12-09).
