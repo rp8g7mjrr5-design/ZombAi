@@ -139,8 +139,11 @@ func test_every_script_the_rolls_reach_is_hashed() -> void:
 	for r in WorldCache.ROOTS:
 		check(src.has(named[r]), "%s rolls what goes in the file, so it is hashed" % r)
 	# What the roots lean on, by name or by preload, a few steps down.
-	for c in ["Terrain", "IslandGen", "Palette", "GameConfig"]:
+	for c in ["Terrain", "IslandGen", "Palette", "WorldDefaults"]:
 		check(src.has(named[c]), "%s (reached from the roots) is hashed" % c)
+	# GameConfig (the protocol number, tick rate, ports) rolls nothing: a protocol day keeps
+	# everyone's island (client follow-up from #326; Ashgrove's numbers are in WorldDefaults).
+	check(not src.has(named["GameConfig"]), "GameConfig is not island-rolling code")
 	# And the closure is closed: every script any hashed one names or preloads is hashed too.
 	var loads := RegEx.create_from_string("load\\(\\s*\"(res://[^\"]+\\.gd)\"")
 	var words := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")

@@ -5,7 +5,7 @@ class_name ResourceNodes
 ## state (depleted or not) and the world stream draws a node prop at each position, so both
 ## read the same list from here and always agree.
 ##
-## Pure and deterministic: the list depends only on GameConfig.WORLD_SEED and Terrain, so
+## Pure and deterministic: the list depends only on WorldDefaults.WORLD_SEED and Terrain, so
 ## every machine builds it identically and nothing is stored in the database.
 ##
 ## A node's `id` is its index in the list and is PERMANENT once gathering ships (later
@@ -195,13 +195,13 @@ static func generate() -> Array:
 	if WorldGen.is_kingdom():
 		return _generate_kingdom()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = GameConfig.WORLD_SEED + PLACEMENT_SEED_OFFSET
+	rng.seed = WorldDefaults.WORLD_SEED + PLACEMENT_SEED_OFFSET
 	var out: Array = []
 	var grid := {}
 	_place_starter_ring(rng, out, grid)
 	_place_wild(rng, out, grid)
 	var rng2 := RandomNumberGenerator.new()
-	rng2.seed = GameConfig.WORLD_SEED + TIER2_SEED_OFFSET
+	rng2.seed = WorldDefaults.WORLD_SEED + TIER2_SEED_OFFSET
 	_place_tier2(rng2, out, grid)
 	return out
 
