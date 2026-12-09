@@ -77,7 +77,7 @@ const WIRE_STRIDE := 10 ## floats per piece in s2c_pieces (protocol v26: hp join
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier", "bedroll", "barricade"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier", "bedroll", "barricade", "pit"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -92,8 +92,9 @@ const COST := {
 	"brazier": {"stone": 6, "pine_wood": 1},
 	"bedroll": {"hide": 2, "plant_fibre": 3},
 	"barricade": {"pine_wood": 3, "plant_fibre": 1},
+	"pit": {"pine_wood": 2, "stone": 2},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier", "bedroll": "bedroll", "barricade": "spiked barricade"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier", "bedroll": "bedroll", "barricade": "spiked barricade", "pit": "stake pit"}
 ## Claimed land (milestone 2, "Stake your land"; vision "Claimed land"): a boundary stone you set
 ## down near your workbench claims the ground within CLAIM_RADIUS of it. You build anywhere on
 ## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
@@ -134,6 +135,13 @@ const BARRICADE_HALF := Vector2(1.0, 0.45)
 const BARRICADE_H := 1.1
 const BARRICADE_HP := 300
 const SPIKE_DAMAGE := 5.0
+## A stake pit (vision, "Defences": pit traps): a square pit dug on your own land with stakes
+## in its floor. You see it and step over its edge; a Zombai walks straight in, goes over
+## (Gloam.stumble, a full trip) and takes PIT_DAMAGE from the stakes, a down for your swing.
+## One at a time: while one lies in it (Gloam.TRIP_SECONDS) the next walks over its back.
+const PIT_HALF := Vector2(0.8, 0.8)
+const PIT_DAMAGE := 10.0
+const PIT_SPREAD := 0.4 ## the most the ground may fall across a pit (it's dug on the level)
 const BRAZIER_HALF := Vector2(0.8, 0.8)
 const BRAZIER_H := 1.0 ## the basin's top, where the fire sits
 const BRAZIER_FEED := {"pine_wood": 2}
@@ -237,7 +245,7 @@ static func is_lid(kind: String) -> bool:
 
 ## Set down freely, off the grid (a chest, a boundary stone, a palisade).
 static func is_free(kind: String) -> bool:
-	return kind in ["chest", "claim", "brazier", "bedroll", "barricade"] or is_run(kind)
+	return kind in ["chest", "claim", "brazier", "bedroll", "barricade", "pit"] or is_run(kind)
 
 
 ## A palisade run or a gate: laid and joined end to end on your land.
@@ -350,8 +358,8 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		return _plan_brazier(state, who, aim, yaw)
 	if kind == "bedroll":
 		return _plan_bedroll(state, who, aim, yaw, own_bench, feet_y)
-	if kind == "barricade":
-		return _plan_barricade(state, who, aim, yaw)
+	if kind == "barricade" or kind == "pit":
+		return _plan_barricade(state, who, aim, yaw, kind)
 	if is_free(kind):
 		return _plan_chest(state, who, aim, yaw, own_bench, feet_y)
 	var base := base_of(state, who)
@@ -622,7 +630,7 @@ static func _plan_bedroll(state: Dictionary, who: String, aim: Vector2, yaw: flo
 
 ## A spiked barricade at `aim`, across where you look: on your own land, the ground under it
 ## rising no more than PALISADE_SPREAD, clear of everything.
-static func _plan_barricade(state: Dictionary, who: String, aim: Vector2, yaw: float) -> Dictionary:
+static func _plan_barricade(state: Dictionary, who: String, aim: Vector2, yaw: float, kind: String = "barricade") -> Dictionary:
 	var mine := claim_of(state, who)
 	if mine.is_empty():
 		return _no("no_claim")
@@ -630,43 +638,45 @@ static func _plan_barricade(state: Dictionary, who: String, aim: Vector2, yaw: f
 		return _no("far")
 	if count_of(state, who) >= MAX_PIECES:
 		return _no("full")
+	var half := PIT_HALF if kind == "pit" else BARRICADE_HALF
 	var rot := wrapf(yaw, -PI, PI)
 	var ax := Vector2(cos(rot), -sin(rot))
 	var lo := INF
 	var hi := -INF
 	for k in [-1.0, -0.5, 0.0, 0.5, 1.0]:
-		var q: Vector2 = aim + ax * (float(k) * BARRICADE_HALF.x)
+		var q: Vector2 = aim + ax * (float(k) * half.x)
 		var h := Terrain.height(q.x, q.y)
 		if h < Terrain.water_level() + DRY_ABOVE_WATER:
 			return _no("water")
 		lo = minf(lo, h)
 		hi = maxf(hi, h)
 		var feet := Vector3(q.x, h + 0.3, q.y)
-		if absf(float(k)) < 1.0 and MoveSolids.push_out(feet, BARRICADE_HALF.y).distance_to(feet) > 0.01:
+		if absf(float(k)) < 1.0 and MoveSolids.push_out(feet, half.y).distance_to(feet) > 0.01:
 			return _no("taken")
 		if MoveSolids.floor_at(Vector3(q.x, h + 6.0, q.y), h + 6.0) > h + 0.05:
 			return _no("taken")
-	if hi - lo > PALISADE_SPREAD:
+	if hi - lo > (PIT_SPREAD if kind == "pit" else PALISADE_SPREAD):
 		return _no("steep")
-	if WorldGen.is_kingdom() and WorldGen.road_distance(aim.x, aim.y) < WorldGen.ROAD_HALF_WIDTH + BARRICADE_HALF.x:
+	if WorldGen.is_kingdom() and WorldGen.road_distance(aim.x, aim.y) < WorldGen.ROAD_HALF_WIDTH + half.x:
 		return _no("road")
 	for r in Ruins.all():
-		if aim.distance_to(_flat(r.pos)) < float(r.radius) + BARRICADE_HALF.x:
+		if aim.distance_to(_flat(r.pos)) < float(r.radius) + half.x:
 			return _no("ruin")
-	if not ResourceNodes.near(Vector3(aim.x, lo, aim.y), BARRICADE_HALF.x + 0.5).is_empty():
+	if not ResourceNodes.near(Vector3(aim.x, lo, aim.y), half.x + 0.5).is_empty():
 		return _no("node")
-	var piece := {"owner": who, "kind": "barricade", "cell": Vector2i.ZERO, "side": 0, "y": lo, "legs": hi - lo,
+	var flat := kind == "pit" # dug in, level with the ground about it
+	var piece := {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": (lo + hi) * 0.5 if flat else lo, "legs": 0.0 if flat else hi - lo,
 		"at": aim, "rot": rot, "items": {}}
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
 
 
 ## A walker that bashes a spiked barricade tears itself on the stakes: SPIKE_DAMAGE off its
-## hp. True if that put it down (it's taken out of the gloam like any other down).
-static func spike(gloam: Dictionary, walker: int, now: float) -> bool:
+## hp (or `damage`). True if that put it down (it's taken out of the gloam like any other down).
+static func spike(gloam: Dictionary, walker: int, now: float, damage: float = SPIKE_DAMAGE) -> bool:
 	var w := Gloam.get_by_id(gloam, walker)
 	if w.is_empty():
 		return false
-	w.hp = maxf(float(w.hp) - SPIKE_DAMAGE, 0.0)
+	w.hp = maxf(float(w.hp) - damage, 0.0)
 	if float(w.hp) > 0.0:
 		return false
 	gloam.walkers.erase(w)
@@ -675,6 +685,29 @@ static func spike(gloam: Dictionary, walker: int, now: float) -> bool:
 		gloam.bodies = []
 	gloam.bodies.append({"pos": w.pos, "at": now})
 	return true
+
+
+## The stake pits spring: each pit of `state` (not one whose owner is asleep) with no walker
+## lying in it since `busy` (pit id -> when it is free again) takes the first walker on its feet
+## whose feet are over it: it goes over (Gloam.stumble) and the stakes take PIT_DAMAGE.
+## Returns [{pit, walker, down}] (down: the stakes killed it).
+static func spring_pits(state: Dictionary, gloam: Dictionary, now: float, busy: Dictionary) -> Array:
+	var out: Array = []
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.kind) != "pit" or now < float(busy.get(int(id), -INF)) or asleep(str(p.owner)):
+			continue
+		var ax := Vector2(cos(float(p.rot)), -sin(float(p.rot)))
+		for w in gloam.walkers.duplicate():
+			var rel: Vector2 = Vector2(w.pos.x, w.pos.z) - (p.at as Vector2)
+			if absf(rel.dot(ax)) > PIT_HALF.x or absf(rel.dot(Vector2(-ax.y, ax.x))) > PIT_HALF.y:
+				continue
+			if not Gloam.stumble(gloam, w, now, true):
+				continue
+			busy[int(id)] = now + Gloam.TRIP_SECONDS
+			out.append({"pit": int(id), "walker": int(w.id), "down": spike(gloam, int(w.id), now, PIT_DAMAGE)})
+			break
+	return out
 
 
 ## The highest ground under a barricade's rail at `at` facing `rot`.
@@ -841,6 +874,8 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += BEDROLL_H * 0.5
 		"barricade":
 			y += BARRICADE_H * 0.5
+		"pit":
+			y += 0.05
 	return Vector3(c.x, y, c.y)
 
 
@@ -1368,6 +1403,8 @@ static func boxes(p: Dictionary) -> Array:
 			return [_box(c, ax, BEDROLL_HALF, y, y + BEDROLL_H, true)]
 		"barricade":
 			return [_box(c, ax, Vector2(BARRICADE_HALF.x, BARRICADE_HALF.y * 0.6), y - 0.2, y + float(p.legs) + BARRICADE_H, false)]
+		"pit":
+			return [_box(c, ax, PIT_HALF, y - 0.1, y + 0.05, true)] # you walk across its rim
 		"gate":
 			var top := y + float(p.legs) + PALISADE_H
 			var side := (PALISADE_HALF.x * 2.0 - GATE_W) * 0.5
