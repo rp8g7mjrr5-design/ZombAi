@@ -78,6 +78,30 @@ static func near_placed(pos: Vector3, radius: float) -> Array:
 	return out
 
 
+## True when all() is already built for the world in force (from the roll or the island cache).
+static func is_built() -> bool:
+	return not _all.is_empty() and _built_for == WorldGen.config()
+
+
+## Takes a list all() built before for the world in force now (WorldCache keeps it with the
+## island, so a landing skips the 0.3 s build): the same solids, filed in the same grid.
+static func set_all(solids: Array) -> void:
+	_built_for = WorldGen.config()
+	_all = []
+	_grid = {}
+	_max_reach = 0.0
+	for s in solids:
+		_add(s)
+
+
+## Forgets the built solids (tests), so the next all() builds them again.
+static func reset() -> void:
+	_all = []
+	_built_for = {}
+	_grid = {}
+	_max_reach = 0.0
+
+
 ## The solids of every workbench players set down (Benches.placed, which the client keeps from
 ## s2c_benches), from the very parts `PlacedBenches` draws, so the camera never ends up inside
 ## your own camp's furniture. Rebuilt only when the list changes (a few benches at most).

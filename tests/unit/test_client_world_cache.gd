@@ -42,6 +42,59 @@ func test_second_visit_reads_the_same_world_back() -> void:
 	_end()
 
 
+func test_the_cameras_solids_come_back_from_the_file() -> void:
+	# Basics 3, the rest of the draw in about a second: WorldSolids took about 0.3 s of every
+	# landing on a big island; now the second landing reads them back with the island.
+	_begin()
+	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
+	_forget()
+	WorldCache.warm()
+	var built := WorldSolids.all().duplicate(true)
+	check(built.size() > 1000, "a big island has trees, walls and hulls for the camera (%d)" % built.size())
+	var probe := Vector3(built[0].pos)
+	var near_built := WorldSolids.near(probe, 12.0).size()
+	_forget()
+	check(not WorldSolids.is_built(), "forgotten")
+	check_eq(WorldCache.warm(), "file", "second visit reads the file")
+	check(WorldCache.solids_read, "and the solids came with it")
+	check(WorldSolids.is_built(), "so nothing is left to build")
+	check(WorldSolids.all() == built, "the solids come back exactly as built")
+	check_eq(WorldSolids.near(probe, 12.0).size(), near_built, "and the camera finds the same ones near a spot")
+	WorldSolids.reset()
+	check(WorldSolids.all() == built, "and they are the very solids a fresh build gives")
+	_end()
+
+
+func test_an_update_to_the_solids_keeps_the_island_and_builds_them_once() -> void:
+	_begin()
+	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
+	_forget()
+	WorldCache.warm()
+	var built := WorldSolids.all().duplicate(true)
+	# A file written by a build that made its solids another way (or before they were kept).
+	for case in ["other", "none"]:
+		var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		var data: Dictionary = f.get_var(false)
+		f.close()
+		if case == "other":
+			data.solids_id = "an-older-build"
+			data.solids = [{"kind": "deco", "source": "stale", "pos": Vector3.ZERO, "reach": 1.0, "columns": []}]
+		else:
+			data.erase("solids_id")
+			data.erase("solids")
+		f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+		f.store_var(data, false)
+		f.close()
+		_forget()
+		check_eq(WorldCache.warm(), "file", "%s: the island itself is still read from the file" % case)
+		check(not WorldCache.solids_read, "%s: but its solids are not taken" % case)
+		check(WorldSolids.all() == built, "%s: they are built fresh, never the stale ones" % case)
+		_forget()
+		WorldCache.warm()
+		check(WorldCache.solids_read, "%s: and written back, so the next landing reads them" % case)
+	_end()
+
+
 func test_a_different_world_never_reads_another_ones_file() -> void:
 	_begin()
 	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
@@ -194,11 +247,15 @@ func test_any_change_to_a_rolling_script_is_a_new_key() -> void:
 
 func test_an_exported_build_reads_the_baked_id() -> void:
 	check(WorldCache.bake(), "bake writes the hash")
-	check_eq(FileAccess.get_file_as_string(WorldCache.ROLLS_FILE).strip_edges(), WorldCache.sources_hash(), "the baked id is the sources' hash")
+	var baked := FileAccess.get_file_as_string(WorldCache.ROLLS_FILE).strip_edges().split("\n")
+	check_eq(baked[0], WorldCache.sources_hash(), "the baked id is the sources' hash")
+	check_eq(baked[1], WorldCache.sources_hash(Callable(), WorldCache.SOLIDS_ROOTS), "and the second line is the solids' hash")
+	check_eq(WorldCache.solids_id(), baked[1], "which an exported build reads as the solids' id")
 	var f := FileAccess.open(WorldCache.ROLLS_FILE, FileAccess.WRITE)
 	f.store_line("baked-in-ci")
 	f.close()
 	check_eq(WorldCache.rolls_id(), "baked-in-ci", "an exported build reads the baked id (it can't read its sources)")
+	check_eq(WorldCache.solids_id(), WorldCache.sources_hash(Callable(), WorldCache.SOLIDS_ROOTS), "a file baked before the solids had a line: their id is worked out, never the rolls' line")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(WorldCache.ROLLS_FILE))
 	check(not FileAccess.file_exists(WorldCache.ROLLS_FILE), "the scratch bake is cleaned up")
 
@@ -212,6 +269,7 @@ func _forget() -> void:
 	CoastDress._built_for = {}
 	NodeParts._world_for = {}
 	FloraParts._ranked_for = {}
+	WorldSolids.reset()
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 

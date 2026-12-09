@@ -20,6 +20,13 @@ class_name WorldCache
 ## stand on (WorldGen.node_spots), the beaches (BeachGen), the forest (Props), the flora spots
 ## (Flora) and the coast's dressing (CoastDress). A file that
 ## is missing, old, cut short or unreadable is ignored and the data is rolled as before.
+##
+## The camera's decoration solids (WorldSolids, about 0.3 s on a big island) ride in the same
+## file under a key of their own (`solids_id`, the hash of every script WorldSolids reaches).
+## They are worked out from the drawn meshes, so that reach is wide (the drawing, the ruins,
+## the bodies): folding it into the file's key would throw the whole island away on most
+## updates. Instead an update that changes it keeps the island and only builds the solids
+## again, once, and writes them back.
 
 const DIR := "user://world_cache"
 const FORMAT := 3 ## bump when what goes in the file changes shape
@@ -29,9 +36,11 @@ const ROLLS_FILE := "res://client/world_rolls_id.txt" ## baked by CI before expo
 ## Every class whose roll goes in the file (see `roll`). `sources` follows them to everything
 ## they use, so a new dependency is hashed without anyone remembering to list it.
 const ROOTS := ["WorldGen", "BeachGen", "ResourceNodes", "Props", "FloraParts", "CoastDress", "NodeParts"]
+const SOLIDS_ROOTS := ["WorldSolids"] ## what builds the solids (its own key, see above)
 
 static var force_enabled := false ## tests: use the cache in a build without a number
 static var dir := DIR ## tests point it at a scratch folder
+static var solids_read := false ## the last load_file() also gave back the camera's solids
 
 
 static func enabled() -> bool:
@@ -47,18 +56,28 @@ static func key() -> String:
 ## editor, tests, CI before export) the hash worked out now. If neither is there, the build
 ## number, which is never wrong, only slower (a new file every update, as before).
 static func rolls_id() -> String:
+	return _id(0, ROOTS)
+
+
+## What builds the camera's solids, the same way: the baked file's second line, or worked out
+## now from the sources, or the build number.
+static func solids_id() -> String:
+	return _id(1, SOLIDS_ROOTS)
+
+
+static func _id(line: int, roots: Array) -> String:
 	if FileAccess.file_exists(ROLLS_FILE):
-		var baked := FileAccess.get_file_as_string(ROLLS_FILE).strip_edges()
-		if not baked.is_empty():
-			return baked
-	var live := sources_hash()
+		var lines := FileAccess.get_file_as_string(ROLLS_FILE).strip_edges().split("\n")
+		if lines.size() > line and not lines[line].strip_edges().is_empty():
+			return lines[line].strip_edges()
+	var live := sources_hash(Callable(), roots)
 	return live if not live.is_empty() else "build-%d" % Updater.running_build()
 
 
 ## The hash of every script in `sources()` (path and text) and the engine version, or "" if a
 ## source can't be read (an exported build). `read` swaps the file reader (tests).
-static func sources_hash(read: Callable = Callable()) -> String:
-	var paths := sources(read)
+static func sources_hash(read: Callable = Callable(), roots: Array = ROOTS) -> String:
+	var paths := sources(read, roots)
 	if paths.is_empty():
 		return ""
 	var ctx := HashingContext.new()
@@ -78,7 +97,7 @@ static func sources_hash(read: Callable = Callable()) -> String:
 ## wide on purpose: a script that is reached but rolls nothing only costs an extra new file
 ## when it changes; one that is missed could serve a stale island. Empty if a source can't
 ## be read.
-static func sources(read: Callable = Callable()) -> PackedStringArray:
+static func sources(read: Callable = Callable(), roots: Array = ROOTS) -> PackedStringArray:
 	var named := {}
 	for c in ProjectSettings.get_global_class_list():
 		named[String(c["class"])] = String(c["path"])
@@ -89,7 +108,7 @@ static func sources(read: Callable = Callable()) -> PackedStringArray:
 			if at.ends_with(".gd"):
 				named[n.trim_prefix("autoload/")] = at
 	var todo: Array = []
-	for r in ROOTS:
+	for r in roots:
 		todo.append(named[r])
 	var seen := {}
 	var words := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
@@ -114,15 +133,18 @@ static func sources(read: Callable = Callable()) -> PackedStringArray:
 	return out
 
 
-## Writes `sources_hash()` into `ROLLS_FILE` (CI, before export). False if it can't.
+## Writes `sources_hash()` and the solids' hash into `ROLLS_FILE`, one a line (CI, before
+## export). False if it can't.
 static func bake() -> bool:
 	var h := sources_hash()
-	if h.is_empty():
+	var hs := sources_hash(Callable(), SOLIDS_ROOTS)
+	if h.is_empty() or hs.is_empty():
 		return false
 	var f := FileAccess.open(ROLLS_FILE, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_line(h)
+	f.store_line(hs)
 	f.close()
 	return true
 
@@ -164,6 +186,9 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
+		if not solids_read:
+			WorldSolids.all() # an update changed how the solids are built: once, then kept
+			save_file()
 		return "file"
 	roll()
 	if enabled():
@@ -181,6 +206,7 @@ static func roll() -> void:
 	CoastDress.parts()
 	NodeParts.world_layout()
 	FloraParts.world_ranked()
+	WorldSolids.all()
 
 
 ## The pieces as one Dictionary (what goes in the file).
@@ -195,6 +221,8 @@ static func snapshot() -> Dictionary:
 		"coast": CoastDress.parts(),
 		"node_layout": NodeParts.world_layout(),
 		"flora_ranked": FloraParts.world_ranked(),
+		"solids_id": solids_id(),
+		"solids": WorldSolids.all(),
 	}
 
 
@@ -226,11 +254,17 @@ static func install(data: Variant) -> bool:
 	ResourceNodes.reset() # rolled again from the beaches above (about 20 ms)
 	NodeParts.set_world_layout(d.node_layout) # the trees' and stones' parts (0.37 s on a big island)
 	FloraParts.set_world_ranked(d.flora_ranked) # every wildflower stood on its ground (0.25 s)
+	# The camera's solids, only if this build makes them the same way (a file from before they
+	# were kept, or from a build that changed them, is still a good island: they're built anew).
+	solids_read = d.get("solids") is Array and d.get("solids_id") == solids_id()
+	if solids_read:
+		WorldSolids.set_all(d.solids) # every tree, wall and hull the camera keeps out of (0.3 s)
 	return true
 
 
 ## Reads this world's file into the caches. False when there is none or it won't do.
 static func load_file() -> bool:
+	solids_read = false
 	var p := path()
 	if not FileAccess.file_exists(p):
 		return false
