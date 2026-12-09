@@ -637,6 +637,30 @@ static func bandage(t: float) -> Dictionary:
 	return out
 
 
+## Taking a bundle up off the ground (E at a stack someone dropped, GroundDropsView): a short
+## stoop, the knees giving and the back bending to it, the right hand reaching down beside the
+## right foot and closing, the left steadying above the knee, then back up with it. `STOOP`
+## long, eased in and out, so a pickup reads as one quick movement, never a snap. Upper body
+## and a crouch only: the legs keep their gait if you are already walking on.
+const STOOP := 0.6
+const STOOP_HOLD := 0.35 ## the share of the clip the hand is at the ground (u) where it closes
+static func stoop(t: float) -> Dictionary:
+	var u := clampf(t / STOOP, 0.0, 1.0)
+	var down := smoothstep(0.0, STOOP_HOLD, u) * (1.0 - smoothstep(STOOP_HOLD + 0.12, 1.0, u))
+	var out := make({
+		"Spine": Vector3(0.6 * down, 0.08 * down, 0.0),
+		"Chest": Vector3(0.4 * down, 0.06 * down, 0.0),
+		"Neck": Vector3(-0.1 * down, 0.0, 0.0),
+		"Head": Vector3(0.05 * down, 0.0, 0.0), # eyes on what it picks up
+		# Arms held forward against the bend so they hang to the ground, not swing back.
+		"armLeft": {"x": -0.55 * down, "z": -0.1 * down, "elbow": -0.6 * down, "hand": 0.0},
+		"armRight": {"x": -0.85 * down, "z": 0.05 * down, "elbow": -0.1 * down, "hand": -0.35 * down},
+	})
+	out.crouch = 0.35 * down
+	out.feet = Vector2(0.1 * down, -0.08 * down)
+	return out
+
+
 ## --- full-body moves: jump, dodge, knockdown and getting up, sitting ---
 
 ## Jump take-off, `t` seconds after the press: a quick dip that loads the legs, arms drawn
