@@ -155,6 +155,11 @@ const BURNING := {"kind": "burning_ground", "grade": 2, "radius": 18.0, "band": 
 ## roads, so the climb has something at the top. Placed after the burning grounds with its own rng.
 const HERMITAGE := {"kind": "hermitage", "grade": 1, "radius": 11.0, "band": [0.4, 0.95], "ground": ["pine_hills", "moor"], "count": 1.5}
 const HERMITAGE_ROAD := 30.0 ## metres: the nearest road is at least this far from a hermitage (road_d caps at 40)
+## Version 4: a stone circle, older than the kingdom: a ring of standing stones on a rise, some
+## fallen, a flat altar stone in the middle and two tall portal stones at its entrance. Grade 1,
+## on the map, the moor's far landmark. Placed with its own rng on the highest of a few spots.
+const CIRCLE := {"kind": "stone_circle", "grade": 1, "radius": 13.0, "band": [0.3, 0.9], "ground": ["moor", "farmland", "pine_hills"], "count": 1.0}
+const CIRCLE_LOOK := 10 ## spots weighed; the highest wins
 ## Version 4: a shipwreck, a merchantman that came ashore in a storm and was never got off:
 ## its hull lying heeled over on the sand with half its planking gone so the ribs show, the
 ## mast snapped and lying beside it, cargo strewn up the beach. Grade 2, on the map, the
@@ -242,6 +247,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_smithies(L, seed, size)
 		_place_burning_grounds(L, seed, size)
 		_place_hermitages(L, seed, size)
+		_place_stone_circles(L, seed, size)
 		_place_wrecks(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -1336,6 +1342,41 @@ static func _place_hermitages(L: Dictionary, seed: int, size: float) -> void:
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			id += 1
 			placed += 1
+
+
+static func _place_stone_circles(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5303 + 157
+	var want := maxi(1, int(round(float(CIRCLE.count) * size * size / REF_AREA)))
+	var r: float = CIRCLE.radius
+	var band: Array = CIRCLE.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_h := -INF
+		var looked := 0
+		for attempt in 3000:
+			if looked >= CIRCLE_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 200.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 6.0:
+				continue
+			if not _site_ok(L, p, r, 1, "", CIRCLE.ground, spacing):
+				continue
+			looked += 1
+			var h := land(L, p.x, p.y)
+			if h > best_h:
+				best_h = h
+				best = p
+		if best == Vector2.INF:
+			continue
+		_add_site(L, {"id": id, "kind": CIRCLE.kind, "grade": int(CIRCLE.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
 
 
 static func _place_wrecks(L: Dictionary, seed: int, size: float) -> void:

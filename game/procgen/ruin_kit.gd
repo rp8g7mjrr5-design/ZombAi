@@ -139,6 +139,8 @@ static func parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wreck_hull": _wreck_hull(out, r, piece)
 			"wreck_mast": _wreck_mast(out, r, piece)
+			"stone_ring": _stone_ring(out, r, piece)
+			"altar_stone": _altar_stone(out, r, piece)
 			"pyre": _pyre(out, r, piece)
 			"lime_pit": _lime_pit(out, r, piece)
 			"forge": _forge(out, r, piece)
@@ -1952,6 +1954,44 @@ static func _lime_pit(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	put.call("pit_plank", "RuinWood", Vector3(rng.randf_range(-1.0, 1.0), 0.14, 0.0), Vector3(0.34, 0.06, 3.2), OLD_PLANK, Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)))
 	for k in 2: # lime sacks slumped by the rim
 		put.call("pit_sack", "RuinRound", Vector3(2.7, 0.24, -0.6 + float(k) * 0.8), Vector3(0.6, 0.48, 0.5), lime.lerp(Palette.BEDROLL, 0.4), Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2)))
+
+
+## A stone circle's ring: each standing stone a rough slab, thicker at the foot, lichened low,
+## facing the middle; leaning ones lean outward; fallen ones lie flat in the turf, half sunk.
+## The standing stones are seen from afar: the circle on its rise is the moor's landmark.
+static func _stone_ring(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	for st in piece.stones:
+		var at: Vector2 = o + (st.pos as Vector2).rotated(-rot)
+		var srot := rot + float(st.rot)
+		var h: float = st.h
+		var w: float = st.w
+		var d: float = st.d
+		var c := STONE.lerp(Palette.ROCK.darkened(0.15), rng.randf_range(0.2, 0.6))
+		var lichen := c.lerp(MOSS, 0.35)
+		var turn := Basis(Vector3.UP, rng.randf_range(-0.15, 0.15))
+		if bool(st.fallen):
+			var lie := turn * Basis(Vector3.RIGHT, PI * 0.5 + rng.randf_range(-0.05, 0.05))
+			_put(out, r, at, srot, "circle_stone_fallen", "RuinStone", Vector3(0.0, d * 0.3, -h * 0.35), Vector3(w, h, d), lichen, lie)
+			continue
+		var tilt := turn * Basis(Vector3.RIGHT, -float(st.lean))
+		_put(out, r, at, srot, "circle_stone", "RuinStone", tilt * Vector3(0.0, h * 0.4, 0.0) + Vector3(0.0, -0.15, 0.0), Vector3(w, h * 0.8 + 0.3, d), c, tilt, true)
+		_put(out, r, at, srot, "circle_stone_top", "RuinStone", tilt * Vector3(0.0, h * 0.88, 0.0), Vector3(w * 0.78, h * 0.24, d * 0.85), c.lightened(0.03),
+			tilt * Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)), true)
+		_put(out, r, at, srot, "circle_lichen", "RuinStone", Vector3(0.0, 0.25, 0.0), Vector3(w * 1.04, 0.5, d * 1.06), lichen, turn)
+
+
+## A stone circle's altar: a long flat slab on two squat stones, worn smooth on top.
+static func _altar_stone(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var c := STONE.darkened(rng.randf_range(0.02, 0.08))
+	for x in [-0.75, 0.75]:
+		_put(out, r, o, rot, "altar_foot", "RuinStone", Vector3(x, 0.25, 0.0), Vector3(0.5, 0.5, 0.8), c.lerp(MOSS, 0.3))
+	_put(out, r, o, rot, "altar_slab", "RuinStone", Vector3(0.0, 0.6, 0.0), Vector3(2.3, 0.28, 1.2), c.lightened(0.04), Basis(Vector3.BACK, rng.randf_range(-0.04, 0.04)))
 
 
 ## A wrecked ship's hull lying along the beach (local x), heeled `heel` toward the sea (+z):
