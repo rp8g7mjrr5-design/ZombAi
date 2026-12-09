@@ -1,1 +1,0 @@
-- **The dead stand on hills.** A Zombai shambling across a slope now plants each foot on the ground under it, the downhill hip dropping to reach, instead of one foot hanging in the air and the other sunk in the turf. Walkers, brutes and sprinters alike.

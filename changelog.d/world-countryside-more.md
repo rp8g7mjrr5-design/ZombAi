@@ -1,1 +1,0 @@
-- **More to find between the towns (from the 7 January wipe).** You'll now come across broken fences round fields nobody works, woodcutters' clearings full of stumps with the cut logs still stacked, mossy boulders on the hillsides, and worn stone crosses where old paths met.

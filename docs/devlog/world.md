@@ -1671,3 +1671,608 @@ a traveller's don't, bleaching is paler and greyer but never white, and the far 
 near sum; the shader carries `RAG_LIFT`. Full unit suite green locally (1381 tests, with the 2 new ones, at lift 2.7; the sprinter and real-body tests rerun green at 2.3).
 
 **Next for world:** camera solids for placed workbenches, or the prop scatter speed follow-up.
+
+## 2026-12-07 — market-town
+
+### market town (owner thread: "I feel like im running around in a field of nothing")
+
+**What:** the owner asked for towns, places to loot and randomly generated places. Two findings
+drove this PR:
+1. **21 of the 32 sites on the live island (seed 1126, v3) are bare pads.** `IslandGen.LOCATIONS`
+   places 17 kinds but `RuinLayout` only had plans for 4, so the market town (one per island, a
+   must-have), watchtowers, mills, folds, the barber-surgeon, carts and the rest are flat, empty
+   circles of grass. That is most of the "field of nothing".
+2. **Every ruin vanished when the camera stood inside it.** `RuinKit.build_ruin` set
+   `VISIBILITY_RANGE_FADE_SELF` on its MultiMeshes; with the camera inside a layer's AABB
+   (walking into a village) the whole layer stopped drawing while its shadows stayed. Seen in
+   lavapipe Forward+ standing by a village well on `main` (shot `village-noon-before-after.png`).
+   Fade disabled; a test pins it. I didn't check a real GPU, but the camera is inside a
+   village's AABB in normal play, so this very likely hit players.
+
+**How (town):** `RuinLayout.town()` from the site's `layout_seed`: a market place (well, hall on
+the second widest gap between streets, 2-5 stalls), 3-4 streets 46-56 m long, houses walked down
+both sides of every street front-to-street with SAT checks against everything placed
+(`_fits`, `rects_overlap`), 13% burned plots, a barricade across one street, bodies, rubble, and
+the church (the village chapel piece, bigger, tower 15-17 m) in the widest gap. Houses are 65%
+`townhouse` (new: stone ground storey, jettied timber-and-plaster upper storey, shake roof,
+chimney; "whole" drawn far, "half" gutted to a frame and rafters, "gone" a shell) and 35% the
+village `cottage`. New pieces: `hall`, `stall`, `barricade`, `plot`, `street` (flat trodden earth,
+no camera solid: `RuinKit.FLAT_PARTS`). Loot order: strongbox, stalls, houses, barricade,
+bodies, church (last two). About 30 spots on seed 1126, grade 3 table.
+`RuinLayout.is_bare()` keeps grass off the town's streets, square and floors (cached per config,
+one circle test per site off-pad).
+
+**Live island:** additive. The town's pad already exists on v3 (nothing about the land moves),
+props, flora and nodes already keep off pads, and no other ruin's loot index changes (the town
+had no spots before; a test checks every other key is unchanged in count and unique).
+
+**Tried:** 25% standing houses first: from outside the town read as footings and a tower. 45%
+whole / 33% gutted / 22% shells reads as a town. Street earth was too orange at noon; greyed it.
+
+**Numbers:** seed 1126's town is about 1,300 parts in 7 MultiMeshes (boxes, ~16k triangles
+near), `RuinKit.parts` 21 ms; `WorldSolids.landmark_solids()` 1.65 s to 1.76 s on that island.
+
+**Next:** the other 13 empty kinds, cheapest first: wrecked carts (on roads, 3-4 an island),
+watchtowers (a far landmark), shepherd's fold, barber-surgeon, watermill, fisher's hut, old
+meadow; then the bigger grade 3-4 sets (abbey, mine, fort, castle). Small finds between places
+(camps, lean-tos, graves) need new sites, so they go behind generator v4 for the 7 January wipe.
+
+## 2026-12-08 — small-finds
+
+### generator v4: small finds between places (owner thread: "keep going")
+
+**What:** `WorldGen.ISLAND_FINDS` (4), now `LATEST`, so the 7 January wipe rolls the next
+island on it (`WorldWipe.roll`). Its land is version 3's; `IslandGen._place_finds` adds about 24
+grade 1 sites on a 3 km island after every v3 site, with its own rng (`seed * 4877 + 61`), so
+every v3 site, id, pad and rng draw is unchanged. Three kinds take turns (`IslandGen.FINDS`):
+`travellers_rest` (firering, bedroll; body, sack), `lone_grave` (one opened grave, a spade;
+body, crate) and `cairn_cache` (a stone cairn; crate, sack). Each keeps a 3 m patch clear of
+grass (`bare`) so you can spot it. `Ruins.is_find` keeps them off the map (stumbled on) but
+they are ordinary sites otherwise: loot, a grade 1 guard by day. On 1126 v4: 56 sites, loot
+spots 179 → 227.
+
+**Safety:** `test_world_finds` pins 1126 v3 and 7 v3 (terrain, nodes, biomes, sites and loot
+spot count) bit-for-bit, and checks v4 keeps every v3 site where it was. The bot test's island
+phase now runs a second wave after the v3 and v2 islands: a server on `1126:4:3000` with 4 bots (a wave of its own, because three island servers plus their bots at once starved a 4-core box: bots on v3 timed out). Bots in each wave now wait until every server in it has built its world.
+
+**Note to the next v4 item:** v4 is open until the wipe. Old clients clamp an unknown version to
+their own `LATEST`, so a client from before this change would draw a v4 island as v3 (no finds
+drawn, but the server still serves their loot): the weekly release before 7 January covers it.
+
+## 2026-12-08 — small-landmarks-2
+
+### small landmarks, part 2a (owner thread: "keep going")
+
+**What:** set pieces and loot for four more kinds that were bare pads on the live island:
+`fishers_hut` (grade 1; log hut, boat pulled up, drying rack; crate, sack, the fisher),
+`old_meadow` (grade 1; a cold fire ring with 3-5 tents, some fallen; a sack in each standing
+tent, a cart with a crate, a body by the fire), `toll_bridge` (grade 2; roofed toll house on the
+river side of the pad and a tollgate; chest, crate, the tollman) and `old_mine` (grade 3; adit
+in a spoil heap, rails, an ore cart, a half-fallen store house; two crates, a chest, a sack, two
+bodies). New RuinKit pieces: boat, rack, tent, firering, tollgate, adit, rails, orecart. On seed
+1126 v3 bare sites go 8 → 3 and loot spots 128 → 148.
+
+**Why no generator bump:** all of it is additive set pieces on existing pads; the land, props and
+nodes of v3 are untouched, and no existing loot key moves (these kinds had no spots before).
+
+**Not done / known:** the toll bridge has no deck over the river (it would change the land, so v4
+only). The "duplicate" old mine on the live island is by design: IslandGen places two old mines
+(LOCATIONS count 2.0), and v3 is frozen, so it stays. Next: walled abbey, garrison fort, fallen
+castle, then small finds between places behind generator v4.
+
+## 2026-12-08 — small-landmarks
+
+### small landmarks (owner thread, follow-up to #343: "keep going")
+
+**What:** set pieces and loot for five location kinds that were bare pads on the live island:
+`wrecked_cart` (grade 1; sack, body, crate), `watchtower` (chest inside, the watchman, a crate
+by the woodpile), `shepherds_fold` (crate in the bothy, shepherd by the gate, sack in the pen),
+`barber_surgeon` (chest, crate by his trestle, body at the door, sack off the cart) and
+`watermill` (crate inside, two sacks, the miller). On seed 1126 v3 bare sites go 21 → 8 (after
+#343's town) and loot spots 97 → 128.
+
+**How:** `RuinLayout.wrecked_cart/watchtower/fold/surgeon/watermill`, reusing the cart, cottage,
+townhouse, logpile and rubble pieces. New `RuinKit` pieces: `watchtower` (10-12 m stone shaft in
+courses, door, slits, charred parapet stubs, one face broken; walls drawn far), `fold` (dry-stone
+ring with a gate gap and a tumbled stretch), `wheel` (undershot mill wheel), `millstones`,
+`trestle`. The mill reads the river distance field round its site (`_river_side`) so the wheel
+stands at the water end.
+
+**Live island:** additive only; these kinds had no loot spots, so no existing key moves (test).
+
+**Still bare:** fisher's hut (island sites, not the beach shacks), old meadow, toll bridge, old
+mine, walled abbey, garrison fort, fallen castle.
+
+## 2026-12-08 — strongholds
+
+### strongholds: abbey, fort, castle (owner thread: "keep going")
+
+**What:** set pieces and loot for the last three bare kinds on the live island. New RuinKit
+pieces: `curtain` (a wall round any polygon, cut into ~2.4 m lengths that each sit on their
+own ground and sink 0.6 m so slopes don't show daylight under them; battlements, a gate gap,
+breaches with spilled stones), `cloister` (a ring of columns with arcades and sills, some
+fallen into drums) and `graves` (headstones on mounds, some flat, some opened from below).
+`watchtower` takes `size`, `wall` and `ladder` now, so the same piece draws corner towers,
+gate towers and the castle's 11-12 m keep.
+- `walled_abbey` (grade 3, 8 spots): dressed-stone precinct wall, church (the chapel piece at
+  8 x 16 m, tower 15-17 m), cloister and well, dormitory, graveyard, a cart in the gate yard.
+- `garrison_fort` (grade 3, 9 spots): square curtain with battlements, 4 corner towers and 2 at
+  the gate, two barracks, the armoury, a well and a barricade inside the gate.
+- `fallen_castle` (grade 4, 14 spots): 6-8 sided curtain about 32 m out, a tower at every
+  corner, a gatehouse, the keep (16-18 m, far-drawn), great hall, chapel, stables, well,
+  barricade and a 7-10 m breach.
+On seed 1126 v3 bare sites go 3 → 0 and loot spots 148 → 179 (v2: 188).
+
+**Budget:** the castle is 880-990 parts (650-750 far-drawn), the fort 500-550, the abbey ~330;
+the unit test caps them at 1,400. They are MultiMesh instances, one draw per layer.
+
+**Tried and dropped:** the fort's breach soldier first lay 4 m inside the breach, which put him
+on top of the armoury's or barracks' loot when the breach fell behind a building; he now lies
+just outside the wall. The barricade's two bodies moved back half a metre from its crate.
+
+**Live island:** additive only; these kinds had no loot keys before, the land is untouched.
+Players don't collide with ruin walls (camera solids only), so walls never trap anyone.
+
+## 2026-12-09 — barrow-loot
+
+### Loot by place: the barrow
+
+- New `Loot.PLACES.barrow_tomb`: stone maul, cloth, torch, on top of the grade 1 table.
+
+## 2026-12-09 — barrow-tomb
+
+### Barrow tombs: a sixth small find (generator v4)
+
+- `IslandGen.FINDS` and `Ruins.FINDS` gained `barrow_tomb`, labelled "Barrow". `FIND_COUNT` went from 30 to 34 so each of the six kinds still turns up four or more times on a 3 km island. Finds are placed last on v4, and v4 isn't live, so no live site moves.
+- `RuinLayout.barrow_tomb`: one `barrow_mound` piece along the pad's x. Loot is a chest at the doorway and a body by the mound's side. The bare ground is the usual find clearing plus a trodden patch in front of the door.
+- `RuinKit._barrow_mound`: three laid cylinders, each shorter and higher, so the mound humps up from a low skirt. Turf is dry grass going to heath. Two stone jambs, a lintel and a dark passage face, plus the blocking slab pulled down in front. Mound and doorway are drawn far.
+- What didn't work: one long cylinder read as a fallen log or a pipe. Layering three fixed that.
+- Shot: `/mnt/project-files/world/barrow/`.
+
+## 2026-12-09 — battlefield
+
+### The old battlefield (generator v4)
+
+- `IslandGen.BATTLEFIELD` (grade 2, radius 26, farmland or moor, inland 0.2–0.75, ≥200 m from the landing, one per 3 km island), placed by `_place_battlefields` right after the quarries with its own rng (`seed*3329+83`). Of ten good spots, it takes the one whose ground rises and falls least 1.5 radii out: they chose a flat field.
+- `RuinLayout.battlefield`: the line across local x facing +z in three runs with gaps where it broke, the trebuchet, banner, two tents (one down), the supply wagon (reused `cart`), and `war_graves`. Loot: a chest in the captain's tent (the chest bias is weapons, which suits it), a crate at the wagon, and two bodies behind the line.
+- New RuinKit pieces: `shield_line` (log-and-earth bank, round painted shields propped on its front with iron bosses, some dropped flat or split, spears and pikes stuck in at angles, arrows in the turf in front, a helm), `trebuchet` (two A-frames on sills, braces, axle, the arm canted with its long end and sling on the ground, one front leg snapped, the counterweight box torn off and split with its stones spilled), `war_banner` (a leaning pole, crossbar, faded cloth with ragged tails), and `war_graves` (barrows marked with a spear or a plank cross, one opened from below).
+- What didn't work: the first bank was a RuinThatch box and read as a plank deck; it is now RuinRound on its side, half sunk. Shields lying flat or leaning low vanished in the grass, so most now stand propped on the bank's front at 0.15–0.4 rad, 0.9 m across and drawn far. Paint lerped only 0.45 toward old plank broke the 0.45 saturation rule for madder red; it now lerps 0.6–0.8.
+- Shots: `/mnt/project-files/world/battlefield/` (line, trebuchet, camp). Landmark shots get `old_battlefield` and an `old_battlefield-far` view at 90 m.
+- Next: walkers lying among the shields (risen when you come near) would make it a real fight; a few more in its guard than a usual grade 2.
+
+## 2026-12-09 — beacon-tower
+
+### Beacon tower on the cliffs (generator v4)
+
+- `IslandGen._place_beacons` runs on v4 after the windmills, with its own rng (`seed * 6271 + 41`). It looks at angles where the cliff noise is ≥ 0.55 and spots with shape 0.86 to 0.95 that pass `_site_ok` (radius 12), weighs 16 of them, and takes the highest. The pad's rot points +z inland, so the door faces the island.
+- Spots nearer the edge (shape 0.9 to 0.965) mostly fail `_site_ok`'s evenness ring, because the cliff falls away inside 12 m. So the tower stands 50 to 150 m back from the drop. The land there is only about 3 to 4 m over the water, because v3 coasts are low. If it should read as a headland, raise the land under a beacon pad or relax the evenness check for this kind.
+- Seed 42 has no cliff spot good enough, so it gets no tower. `count` is 1 and the minimum is 1 only when a spot exists.
+- `RuinKit._beacon` builds 4 cylinder courses that narrow slightly, a soot band and broken crown stubs (far), a door and lintel, and slits. `_brazier` is a tipped iron drum with hoops and char. The plan reuses `hut`, `logpile` and `rubble`.
+- Shot: `/mnt/project-files/world/beacon/`, taken from the seaward side with the fallen stone in front.
+
+## 2026-12-09 — bench-camera
+
+_Owner-requested extra run past the week's builder budget (project thread "Keep building from the
+backlog")._
+
+Item: world "Camera solids for placed workbenches" (follow-ups from #267 and #259). Kept clear of
+the world thread's open PR #351 (it touches `ruin_kit.gd`, `ruin_layout.gd`, `island_gen.gd`,
+`worldgen.gd`; this one only `world_solids.gd` and one line in `action_camera.gd`).
+
+**Fun:** your own camp never puts the camera inside the furniture.
+
+What changed:
+- `WorldSolids.placed_bench_solids()`: one solid per bench in `Benches.placed` (the client keeps it
+  from `s2c_benches` in `PlacedBenches.sync`), built by `solid_of` from the very `Workbench.parts`
+  that draw it, rebuilt only when the list's text changes. `near_placed(pos, radius)` reads them.
+  They're kept out of `near()`/`all()` on purpose: those are the fixed world, cached per world
+  config, and unit tests brute-force them.
+- `ActionCamera.camera_solids` adds `near_placed`.
+- Test: `test_placed_workbenches_keep_the_camera_out` (every vertex inside, found from its spot,
+  gone when the bench is, and in `camera_solids`).
+
+Not done: `CoastDress.parts()` solids (driftwood, dune fences): the item says only if the camera is
+seen inside one; nobody has reported it.
+
+## 2026-12-09 — birch-sway
+
+### Birch crowns sway (follow-up from the reeds sway)
+
+- `Flora.layer_material("BirchCrowns")` now returns the reeds' world-sway foliage material ("reeds": 0.14 m at the top, t² from the crown's foot). That's no new material, so the node and flora cap stays at 9. The crown's foot sits on the trunk and doesn't move, so it never slides off.
+- `test_birch_crowns_sway_with_the_reeds` holds it.
+
+## 2026-12-09 — bridges
+
+### Stone bridges where roads cross rivers (generator v4)
+
+- `IslandGen._place_bridges` runs last in `build` on v4 (after finds and dunes), so no v3 or v4 placement sees a bridge. It walks each road a metre at a time; "wet" is inside `RIVER_HALF_WIDTH + 1.5` of a river and under water + 0.5. A wet run of 2 to 40 m becomes a bridge, with each end pushed out by `_dry_end` (3 m, then on until the bank is 0.6 m over the water, at most 15 m more).
+- `bridge_at` gives the deck height and a blend weight. The deck ramps from each bank's height up to water + 1.1 over the first and last 30%, and is level between. `_land3` lifts the land to the deck, so walking, the camera, nodes and the terrain mesh all agree with no new collision code.
+- `RuinKit.bridge_parts` draws it from absolute transforms in 2 m segments: a cobbled deck 0.03 above the ground, parapets (12% missing), side walls down to the river bed, a dark arch slab on every third segment over water, and riprap. `WorldSolids.landmark_solids` adds the parapets and walls; the deck is flat (`FLAT_PARTS`).
+- Tried first: one "Bridges" multimesh node for all bridges. It vanished, because the visibility range is measured from a node that spans the island. Now each bridge is its own node.
+- Tried first: ends where the road left the water. Some banks are below the waterline there, so the deck stepped down into the river. `_dry_end` fixed it.
+- Known: the 4 m terrain grid shows a few triangular earth faces beside the raised ends. They are hidden mostly by the side walls. If they read badly in play, add earth-coloured wing walls at each end.
+- Counts: 1126 has 4 bridges, 7 has 4, 99 has 3, 5 has 1. Shots: `/mnt/project-files/world/bridges/`.
+
+## 2026-12-09 — chapel-door
+
+### Chapel front dressing (follow-up from #295)
+
+- `RuinKit._chapel_front_dress` adds a plinth either side of the door, alternating long and short quoins up both front corners, jamb blocks and a proud lintel at the door, and a few thin darker courses across each half. Everything is 7 cm proud of the front face.
+- It uses its own rng (the piece's seed + 1), so the rest of every chapel (wall tops, gable courses, rafters) is drawn exactly as before. This is a client-only look on the live v3 island: no loot spots or layout change. The new parts are near-range (not `far`); the far silhouette is unchanged.
+- `landmark_shots.gd` gets a `chapel-door` view. Before/after: `/mnt/project-files/world/chapel-door/`.
+
+## 2026-12-09 — chapel-loot
+
+### Drowned chapel loot
+
+- `Loot.PLACES.drowned_chapel`: bandage 12, cloth 10, torch 10, waterskin 4, on top of grade 2. New test file `test_world_chapel_loot.gd` (a new file, so it does not conflict with `test_world_loot_by_place.gd` edits).
+- The burning ground and the gallows get theirs once their PRs (410, 418) merge, because `test_every_place_is_a_ruin_kind` needs the kind on main first.
+
+## 2026-12-09 — coaching-inn
+
+### Coaching inns (generator v4)
+
+- `IslandGen.INN` (grade 2, radius 22, inland band 0.12 to 0.8, 2 on 3 km). `_place_inns` runs after the battlefield with its own rng (`seed * 3881 + 101`).
+  - It picks a point on a road line (not an end) and checks `_site_ok`.
+  - The road must run straight through: `road_d` stays within the half width at every 4 m from -20 to +20 along the line's direction.
+  - No other road may come within half width + 4 m of the four buildings (`INN_CLEAR`).
+  - `rot = -d.angle()`, so local +x runs along the road.
+- `RuinLayout.coaching_inn`, with the road along x:
+  - At -z: the inn (a townhouse, door to the road) and its stable (a barn).
+  - At +z: the smithy (a hut, with a trestle out front for the bench) and a cottage.
+  - A well at one end and a cart on the verge.
+  - Loot (7): the inn chest, a body at the inn door, a stable sack, a smithy crate, a cottage crate, a cart sack and a body in the road.
+- New `RuinLayout.INN_YARD` (20). Built from existing pieces only.
+- Shot: `/mnt/project-files/world/coaching-inn/`.
+
+## 2026-12-09 — country-barrow
+
+### Countryside barrows match the barrow find
+
+- `CountryDressing`'s `barrow` now uses the barrow find's three laid cylinders (a low skirt, a body and a top), with the same heath-going turf. Its doorway has a sealing slab (`barrow_seal`) in place of the dark mouth, so a sealed barrow (dressing) reads differently from the broken-into find with its chest.
+- Shot: `/mnt/project-files/world/countryside/cb-cd_barrow-noon.png`.
+
+## 2026-12-09 — countryside-more
+
+### Countryside dressing: four more kinds
+
+- `CountryDressing` gained `broken_fence` (farmland), `stumps` (forest, pine hills), `boulders` (moor, pine and stone hills) and `wayside_cross` (farmland, moor), all added to `BY_BIOME`, `KINDS` and `REACH`. Seed 1126 goes from about 230 spots and 1080 parts to 228 spots and about 1390 parts, with more variety per biome.
+- Broken fences are rare (about 4 on seed 1126). The farmland is crowded with field walls, and the fence's reach plus `WALL_CLEAR` rules out most cells. I shortened the run to 4 or 5 posts (reach 3.8) to get any at all.
+- One box per boulder read as a crate. Two boxes crossed at 45 degrees plus a smaller cap knock the corners off cheaply.
+- Shots: `/mnt/project-files/world/countryside/cd2-*` and `cd3-*`.
+
+## 2026-12-09 — countryside
+
+### Countryside dressing (generator v4)
+
+- New `procgen/country_dressing.gd` (`CountryDressing`), client-only like the field walls and road dressing, v4 islands only (`enabled()`); v3 builds an empty node.
+- `spots()` draws one candidate per 95 m grid cell (rng `seed * 7019 + 43`), keeps 60%, and picks a kind from the cell's biome table (`BY_BIOME`). Every draw happens per cell whether it's kept or not, so cells never shift each other. Seed 1126 gets about 230 spots and 1080 parts.
+- `_ok` keeps each spot (by its `REACH`) clear of the spawn plot, roads, rivers, water, ruin sites, field-wall runs and resource nodes.
+- Kinds: haycocks (a new cone mesh, `RuinCone`), scarecrow, plough, skeps, standing stone, barrow, stone circle, dead tree, fallen log. Colours come from Palette and RuinKit, all s < 0.45.
+- `build()` chunks each layer as `Country*` with `Chunks.build`; `Chunks.RANGES` gained the five Country layers (180 to 280 m).
+- What didn't work: haycocks as stacked boxes read as crates, so they became cones. The first barrow turf was lawn-green against the moor; it's now dry grass going to heath.
+- Not solid: players walk through these, the same as field walls.
+- Shots: `/mnt/project-files/world/countryside/`.
+
+## 2026-12-09 — deserters-camp
+
+### deserters' camps (generator v4)
+
+`IslandGen.DESERTERS` (grade 2, radius 16, two per 3 km island) is placed after the quarries with
+its own rng (`seed*1847+71`). It wants forest or pine hills, at least 200 m from the landing, and
+a spot where the road raster reads its cap (40 m): out of sight of every road, which is the
+point of a deserters' hideout and makes the woods worth leaving the road for.
+
+`RuinLayout.deserters_camp`: a palisade (new kit piece: a ring of stakes leaning outward with
+axe-cut points, an inner binding rail, two tall gate posts, a few stakes gone or fallen), the
+lookout (the hunter's blind piece, taller), three tents round a fire ring (existing pieces), a
+spear rack (new piece). Loot is richer than a find's, as a grade-2 hideout should be: a chest,
+a crate and a sack of plunder, and two bodies. First render's stake tips were small cylinders
+that read as flat tops; a block turned on its edge and half sunk gives a chisel point from any
+side at no extra cost. Test: `test_world_deserters_camp.gd`. Shot:
+`/mnt/project-files/world/deserters-camp.png`.
+
+Next: deserters' camps would be a natural home for a tougher night (more walkers rising near
+the plunder), once the gameplay stream wants risk graded by place.
+
+## 2026-12-09 — drowned-chapel
+
+### Drowned chapel (generator v4)
+
+- `IslandGen.DROWNED` (grade 2, radius 16, inland band 0.08 to 0.9, 1 on 3 km). `_place_drowned_chapels` runs after the inns with its own rng (`seed * 4441 + 113`), 180 m or more from the landing. It tries marsh first, then forest or farmland if an island has too little marsh. Seeds 1126, 7 and 99 all place theirs in the marsh. A probe found 140 to 250 marsh spots per seed that pass `_site_ok`.
+- `RuinLayout.drowned_chapel`:
+  - The chapel piece (tower 11 to 12.5 m, drawn far), a 2 by 3 churchyard to one side, a boardwalk from the door, and the marsh pools.
+  - Loot: the chest by the altar, a body in the aisle, a body off the boardwalk, a sack by the graves and a crate by the porch.
+- New RuinKit pieces:
+  - `_boardwalk`: cross planks on stringers, stakes, some planks gone or sunk. The planks are flat parts.
+  - `_marsh_pools`: up to 7 dark pools of peaty water (MARSH toward WATER, darkened, flat, no solid) with reed clumps, kept off the boardwalk and the churchyard.
+- What didn't work: without the pools, the flattened pad read as plain grass. The marsh only shows past its edge.
+- Shot: `/mnt/project-files/world/drowned-chapel/`.
+
+## 2026-12-09 — field-walls
+
+### field walls and hedgerows (generator v4, client only)
+
+New `game/procgen/field_walls.gd` (`FieldWalls`), added by `WorldBuilder.build` after the flora.
+A grid of 62 m fields, each corner jittered 14 m and the whole grid turned by a seeded angle, is
+laid over the island; 30% of the edges are kept; an edge is only walked if one of its ends or its
+middle is farmland, and then probed every 6 m: a run stands while the ground is farmland, dry,
+not steep, off the spawn plot (48 m), roads, river and every site's pad, and outside a 3.6 m gate
+gap per edge. A low-frequency noise picks wall or hedge by region. Stones: a broad lower course
+and a narrower upper course across the joints, ~9% tumbled into the grass; hedges are dark leaf
+clumps with an old thorn standing out now and then. Each stone or clump also keeps off resource
+nodes (2.2 m), roads and the river between probes. Chunked (`Chunks`), drawn to 220 m (walls) and
+260 m (hedges).
+
+Numbers on 3 km islands (seeds 1126, 7, 99): 6.2 to 7.1 km of wall and 2.9 to 4.1 km of hedge,
+9.5k to 11.3k instances, about 0.36 s to generate at world build (most of it `biome_at`).
+
+Tried first: 42% of edges and moor as well as farmland gave 18 km and 0.9 s, a maze. Single-course
+1.5 m blocks read as a concrete barrier; two courses read as dry stone. The first run ended a
+run half a probe past its last good look, which put wall ends on roads; runs now end at their
+last good look. Test: `test_world_field_walls.gd`. Shot: `/mnt/project-files/world/field-walls.png`.
+
+Not done: walls aren't camera solids (they are under the camera's height) and nothing collides
+with them, like every other ruin piece.
+
+## 2026-12-09 — fishing-village
+
+### Fishing village (generator v4)
+
+- `IslandGen.FISHING_VILLAGE` (grade 2, radius 24, inland band 0 to 0.4, 1 on 3 km). `_place_fishing_villages` runs after the battlefield with its own rng (`seed * 3571 + 89`), 150 m or more from the landing, through `_site_ok(..., "shore", ...)`. Of 16 sea-shore spots (lake shores are skipped) it takes the one standing furthest back from the wet sand (outline shape 0.975 or more), and caps the pad's blend so it ends before that sand. That keeps `test_world_dunes`' waterline check, which failed on the first try (14 of 1465 points moved by 6 to 8 cm). Local +z faces the nearest wet sand.
+- `RuinLayout.fishing_village`:
+  - 5 or 6 dwellings in an arc across the landward side, doors toward the water. One is a cottage (whole or half roof) and the rest are fishers' huts.
+  - A well in the middle, 3 racks, and 3 boats at the front.
+  - Loot (7): the cottage chest (a crate if it has lost its roof), 2 hut crates, 2 sacks under the outer racks and 2 bodies by the outer boats.
+- New `RuinLayout.FISHING_YARD` (21.5).
+- Only existing kit pieces are used, so there's no new geometry. I tried a jetty and dropped it, because the site pad flattens the ground under it: a jetty inside the pad never reaches water.
+- Shot: `/mnt/project-files/world/fishing-village/`.
+
+## 2026-12-09 — land-speed
+
+### The island's ground reads with fewer calls (scatter speed, part of the way)
+
+- Profiled a 3 km v3 island. The forest scatter takes about 1.5 s; of that, `near_sand_at` takes 0.65 s (its 16-point ring), the 25k tries' heights 0.35 s, and `biome_for` 0.17 s. Flora takes about 3 s, nearly all of it `Terrain.height`. So the lever is the cost of one height read.
+- `IslandGen._land3` now inlines `shape`, `cliff` (sharing one `atan2`), `_mount`, `hill_weight` and `WorldGen._uplift`. It skips `marsh_weight` where the fen noise is ≤ 0.08, which is that function's own early return. It reads the lakes' wobble once, and only when a lake is within `LAKE_REACH` (radius × 1.4 + 6 m, past the widest a wobble can reach).
+- `land()` alone went from about 9 µs to 7 to 8 µs (10 to 25%). It's noisy on this 4-core box, and the full `Terrain.height` path gains less. This is a modest win, not the half the backlog asked for.
+- `test_world_land_speed.gd` holds it bit-for-bit to a frozen copy of the old `_land3` at 40k random spots on three v3 islands. The speed check only asks for "no slower than +20%", so a busy CI box can't flake it.
+- Next for real speed: the sand ring in `near_sand_at` (16 height reads for each low spot). A coarse cached "lowest ground within r" raster would let most spots skip it, but it has to give the same answers as now. Or move height to a compiled path when GDExtension is on the table.
+
+## 2026-12-09 — late-parry
+
+### Bot test: a late parry answer no longer fails the night wave
+
+- CI on #361 failed in the night wave with `[qa_night_walkers] s2c_block said we parried with no guard raised for it`. The diff touched nothing in combat.
+- Root cause: `qa_night_walkers` settles a defence try `DEFENCE_SETTLE` (0.5 s) after the windup it read from s2c_gloam (5 Hz). On a loaded CI box, the server's parry answer can arrive after that, so the bot had already settled the try, lowered its guard and cleared `_try`. The parry then looked like one nobody tried.
+- Fix: keep the last try that settled with its guard up. A parry within `LATE_ANSWER` (1.5 s) of it moves that try's count to "parried" and is reported as `late_parries`. A parry with no recent raised try still fails.
+- `test_a_late_parry_still_counts_as_a_parry` fails on main's behaviour with the same message as CI, and passes with the fix.
+
+## 2026-12-09 — loot-by-place
+
+### Loot by place
+
+- `Loot.PLACES`: per ruin kind, extra `[item, min, max, weight]` entries drawn together with the grade's table (`table_for(grade, place)`). `Loot.place_of(spot, ruins)` gives a spot's ruin kind, and the server passes it to `roll` in both the search and `/loot`. A place not listed, or a spot outside any ruin, keeps exactly its grade's table, and `roll` without a place behaves as before (default argument).
+- This is live on the v3 island too (its places are the same kinds); it's a loot change, not a world change, so nothing moves and nothing is stored.
+- Weights are modest, so the grade still decides quality: e.g. the old mine adds stone 22, pickaxe 8, torch 10 to grade 3's 92. The test checks a mine crate holds stone in over 15% of searches, an abbey never does, a hunter's blind sack has over twice a farmstead's hides, and the barber-surgeon's bodies give cloth bandages.
+- No bot behaviour: the bot test runs on Ashgrove, which has no ruins; gameplay_loot's stand-in chest ("test:0") has no place, so it is unchanged.
+- Next: the orchard's extras get apples once the apples item is on main (PR 383); the manor (PR 387) and the battlefield (PR 385) get their own lines when they land.
+
+## 2026-12-09 — manor
+
+### The manor house (generator v4)
+
+- `IslandGen.MANOR` (grade 3, radius 30, farmland, forest or moor, inland 0.25–0.7, ≥250 m from the landing, one per 3 km island), placed by `_place_manors` right after the quarries with its own rng (`seed*2459+97`).
+- `RuinLayout.manor` is composed from pieces that already exist, plus one new piece: a low dressed `curtain` (1.8–2.1 m, no merlons, gate at the front, one breach on the kitchen's side), a big `townhouse` as the house across the back (whole roof 60%), a `cottage` kitchen wing, a `barn` stable, a `well`, a `cart`, and the new `dovecote` in a front corner.
+- `RuinKit._dovecote`: a round stone tower with a plinth and a dressed string course, three staggered rows of nesting holes, a low door with a lintel, a stepped conical roof of shakes (60% have half the eaves fallen with bare rafters), and an open lantern on top. Body and roof are drawn far.
+- Loot: two chests in the house, a crate in the kitchen, a crate and a sack at the stable, a sack at the cart, a body at the house door and one outside the gate. Grade 3 brings its guard.
+- What didn't work: a 2.3–2.7 m wall hid the house from outside; it's now 1.8–2.1 m, a garden wall rather than a fort's. The first test read `RuinLayout.plan().pieces.map(...)` into an inferred var and failed to parse; it's typed now.
+- Shots: `/mnt/project-files/world/manor/` (outside, gate, yard).
+- Next: a walled kitchen garden or a fishpond in the yard; the house could take a second floor you can climb to once building interiors walk.
+- After the battlefield merged, seed 7 had no room left for a manor placed last, so the manor stays placed right after the quarries (before the deserters and the battlefield). The battlefield's shield paint is now capped at saturation 0.4, because on one layout the brightest cloth broke the muted check.
+
+## 2026-12-09 — mill-sails
+
+### windmill sails turn (client only)
+
+`RuinKit._windmill` tags each sail part (`mill_stock`, `mill_rail`, `mill_bar`) with
+`spin: {pivot, axis, seed}`: the windshaft's hub in world space and its level axis. `layout()`
+skips them; `spin_layout()` groups them by pivot with transforms relative to it, and
+`build_ruin` hangs them on a `MillSails` node (new `game/procgen/mill_sails.gd`) placed at the
+hub. `MillSails` turns one basis a frame: a drift of 0.16 rad/s (about 40 s a turn) scaled by two
+slow sines, floored at 12% so it never quite stops; each mill has its own phase from its seed.
+`WorldSolids.landmark_solids` leaves spinning parts out: a still camera solid where a sail once
+was would lie. Server and generator untouched; parts() still lists every part, so the windmill
+tests and budgets are unchanged. Test: `test_world_mill_sails.gd`.
+
+Sound: `Sfx.mill_creak(variant)` is a stick-slip creak, a train of friction catches at 30 to 55
+a second ringing a damped two-pole resonance near 380 Hz over a low sawtooth groan, low-passed
+(peak about 0.4, rms 0.075). `MillSails` plays one on its own AudioStreamPlayer3D (55 m, -9 dB)
+every 4 to 9 s, sooner in gusts, never while the sails crawl in a lull (`creak_due`). The two
+variants are generated once and shared by every mill.
+
+Not tried: per-vertex shader rotation (cheaper, but the sails are MultiMesh instances of the
+shared box mesh, so a node is simpler and costs one transform per mill).
+
+## 2026-12-09 — more-finds
+
+### Two more small finds (generator v4)
+
+- `IslandGen.FINDS` and `Ruins.FINDS` gain `hunters_blind` (loot: body and sack) and `charcoal_camp` (loot: body and crate). `FIND_COUNT` goes from 24 to 30, so each of the five kinds still gets about 6 per 3 km island. All of it is v4 only, and v3's fingerprints don't move.
+- New RuinKit pieces:
+  - `blind`: four poles, a plank floor at 2.2 to 2.7 m with planks missing, rails, and a leaning ladder.
+  - `clamp`: 7 stacked earth discs narrowing to a dome, char patches, and a ring of turf sods.
+  - The camp reuses `logpile` and `spade`.
+- Shots: `/mnt/project-files/world/finds-2/`. The clamp still reads a little stepped up close. A real dome mesh would be smoother if it bothers anyone.
+- Not done: a camera solid check for the blind's ladder beyond the generic landmark solids, which cover it.
+
+## 2026-12-09 — old-gallows
+
+### Old gallows (v4)
+
+- `IslandGen.GALLOWS` (grade 1, radius 10, two per 3 km island), `_place_gallows` (seed*4643+127, after the inns): picks a road point, sets the site's rot so its local +x runs along the road and +z faces it, and stands the site `GALLOWS_ROAD` (7.5 m) back from the road. It is kept only if the road really runs past the front and no road runs through the centre (a bend or a junction would put the road through the stage).
+- `RuinLayout.old_gallows`: gallows (stage, trap, two posts, beam, braces, 2-3 cut ropes, steps, a fallen ladder), a gibbet to one side (post, arm, strut, chain, a tipped cage of four bars and three bands), and three graves of the hanged behind, sometimes all opened. Loot: two bodies, a sack. Grade 1, so no chest.
+- `RuinKit._gallows`, `_gibbet`. The posts, beam, gibbet post and arm are far parts, so the frame reads from down the road.
+- I wanted crossroads gallows, but roads only meet in or near towns, where spacing turns them away; roadside it is. A crossroads finder is a follow-up.
+- Note to self: the graves hide in tall grass in the shot; that suits a shallow pit of the hanged, but if players miss them, clear the grass on graves.
+
+## 2026-12-09 — orchard
+
+### Old orchards (generator v4)
+
+- `IslandGen._place_orchards` runs on v4 after the beacon, with its own rng (`seed * 3571 + 17`). It places `ORCHARD.count` (2 on 3 km) grade 1 orchards of radius 24 on farmland, 0.08 to 0.5 inland and 120 m off the landing.
+- `RuinLayout.orchard` lays out 6 × 5 `fruit_tree` pieces at 5.2 m with jitter: 12% stumps, 13% dead, the rest live. It adds a `hut` press shed past the last row, an `orchard_ladder` against a live tree, and loot: a crate in the shed, a body by the ladder, and a sack under another tree.
+- `RuinKit._fruit_tree` is a leaning trunk and three limbs, and for live trees a big crown block plus one per limb. The first crowns were axis-aligned boxes that read as Minecraft cubes. Turning each block 0.55 to 0.75 rad on X and Z makes a faceted clump that sits with the scatter's low-poly ash crowns. Trunks, limbs and crowns are `far`.
+- About 150 parts per orchard, mostly crowns on the RuinThatch layer. That's fine at one or two per island.
+- Shot: `/mnt/project-files/world/orchard/`.
+
+## 2026-12-09 — quarry
+
+### an old quarry (generator v4)
+
+`IslandGen.QUARRY` (grade 2, radius 20, one per 3 km island) is placed after the orchards with its
+own rng (`seed*2741+59`), so v3 and every earlier v4 site stay put. Of `QUARRY_LOOK` (14) good
+spots in the hills, moor or forest, it takes the one with the steepest rise `QUARRY_BACK` (42 m)
+out in any of 12 directions, and turns the site so the face (local +z) looks into that hill. The
+pad flattens the floor; the hill keeps rising behind the face, which is what sells the cut.
+
+Kit pieces: `quarry_face` (three tiers in a horseshoe, two courses each, tapering toward the
+mouth: first try was full height all round and the arc's ends stood up like monoliths),
+`treadwheel` (wheel of treads, rims and spokes on an axle between trestles, a two-pole jib with a
+stay, a hoist rope and a hanging block), `block_stack` (rows 0 is the fallen block), and
+`stone_sledge`. New helper `RuinKit._along(d)` stands a part's y axis along a vector. First render
+had the stay and hoist ropes standing straight up: I'd forgotten to pass the tilt. New colour
+`QUARRY_STONE`, field stone lerped toward linen. Test: `test_world_quarry.gd`. Shot:
+`/mnt/project-files/world/quarry.png`.
+
+Stone: `ResourceNodes.quarry_seam_spots()` puts three tier-2 rich seams (stone pickaxe) along
+the foot of the face (`QUARRY_SEAMS`, site frame), appended after the beach pickings so no
+older node id moves; v4 islands only. That makes the quarry the place to go for stone once
+you have a stone pick.
+
+The first CI run failed the island bot test: `gameplay_starting_beach` read the beach pickings
+as the last ids in the node list, and the seams now come after them. New
+`ResourceNodes.beach_range()` gives their ids; the behaviour and its unit test use it, and
+`test_world_quarry` checks it on a v4 island.
+
+## 2026-12-09 — reeds-sway
+
+### Reeds sway (follow-up from #316)
+
+- The blocker was that Emberlight's foliage sway is in mesh units. A reed blade is a unit spike scaled to about 9 cm × 2 m per instance, so the sideways sway was scaled down to almost nothing.
+- Emberlight's FOLIAGE block now has `sway_world`. When it's above 0, the sway is in world metres: the bend share is t² up the mesh from `sway_foot` to `sway_tip`, or a fixed `sway_fixed` share for the whole mesh. It uses a slow gust, and the world offset goes through `inverse(mat3(MODEL_MATRIX))` back into mesh units before it is added. `MODEL_MATRIX` includes the MultiMesh instance transform, so the phase varies per clump. The old mesh-unit path is unchanged for everything else.
+- `Flora.reed_material` uses named foliage materials "reeds" (tip 0.14 m, t²) and "reed_heads" (`sway_fixed` 0.72², which is the blade's share where the head sits), so heads never come off their blades.
+- Checked on Forward+ (lavapipe) and Compatibility: both compile. Two frames 45 apart show the tips moved and the feet fixed (`/mnt/project-files/world/reeds-sway/`).
+- `test_world_ember_veins` capped node and flora layers at 8 materials. It's now 9 with the reeds' two, still well inside the art bible's 24.
+- The same `sway_world` path can now give the birch crowns a sway (the follow-up noted in `Flora.layer_material`). Not done here.
+
+## 2026-12-09 — road-dressing
+
+### road dressing (generator v4, client only)
+
+New `game/procgen/road_dressing.gd` (`RoadDressing`), added by `WorldBuilder.build`. Walks every
+road polyline, dropping a spot every 95 to 165 m on alternating sides, 1.6 m past the road's edge,
+facing the road. Kinds by weight: milestone 4, dropped bundles 2, wayside cross, fallen signpost and
+cart wheel 1.5 each. A spot is skipped in water, by the river, on the spawn plot (40 m), on a site
+(pad + 4 m), on another road, by a resource node, or within 60 m of another (roads overlap near
+sites). About 65 spots and 190 to 250 parts per 3 km island, under 10 ms to make; chunked as
+RoadStone/RoadWood/RoadRound/RoadThatch at 120 to 200 m. No loot: they are there to be passed, and
+the server never needs them. Test: `test_world_road_dressing.gd`. Shots: `/mnt/project-files/world/road-dressing.png`.
+
+Tried: the landmark shot views went in at the end of `_views` first, but main's chapel-door view
+now sits after the `FAR` block, so the first patch didn't apply; they now go just before the return.
+The roads barely show in the shots: they're a soft colour change at this light. A worn verge or
+ruts on the road surface would help both.
+
+## 2026-12-09 — road-surface
+
+### the roads show on the ground (all generated worlds, client only)
+
+Found while dressing the roads (#380): the king's roads were only ever flattened
+(`WorldGen._land`'s `road_k`) and drawn on the map (`MAP_ROAD`); the terrain colour never knew
+about them, so you couldn't see one underfoot. `Palette._kingdom_ground_at` now lerps toward
+`ROAD_TRACK` (packed earth and straw, muted) by `road_wear(x, z)`: `ROAD_WEAR` 0.75 on the track,
+fading from a metre inside its edge to `ROAD_VERGE` 1.5 m past it. One raster sample per terrain
+triangle. It applies to every generated world, the live v3 island included, because it is a
+client-only look and the roads there are just as invisible. 4 m terrain cells make the edge
+stepped on a diagonal road; in this low-poly ground it reads as a worn edge.
+Test: `test_world_road_surface.gd`. Before and after: `/mnt/project-files/world/road-surface.png`.
+
+## 2026-12-09 — site-loot-2
+
+### Loot by place: manor house and fishing village
+
+- New `Loot.PLACES.manor_house` (cloth, waterskin, stone maul, cooked meat) and `fishing_village` (plant fibre for the nets, cooked meat for the smoked fish, the odd wooden spear).
+- The barrow and the coaching inn will get their entries once their PRs merge.
+
+## 2026-12-09 — site-loot
+
+### Loot by place: orchard and battlefield
+
+- `Loot.PLACES.old_orchard` now leads with `apples` (3 to 6, weight 18) ahead of berries, now that the windfalls brought the item in.
+- New `Loot.PLACES.old_battlefield`: stone and wooden spears, a stone maul, bandages and a cloth bandage.
+- The manor house's entry waits for its PR to merge, because the test requires every place to be in `Ruins.LABELS`.
+
+## 2026-12-09 — wild-herds
+
+### v4: herds across the island and on the hills (owner: "Keep them running")
+
+**What:** on generator v4 `Wildlife.generate` appends `_add_wild_herds` after the six landing
+herds: about 14 herds on a 3 km island (scaled by area), homes anywhere on good ground at least
+260 m from the landing, 150 m apart, never on a ruin's pad, from their own rng (seed + 308), so
+the landing herds are drawn exactly as before. `good_ground` lets v4 grazers stand up to 32 m
+(`HILL_HEIGHT`, under the 38 m snow line) instead of 14 m, so the pine hills get herds. Seed 1126
+v4: 64 grazers in 19 herds, 9 above 14 m; seed 7: 61 in 18, 19 high. v3 keeps "18 grazers in 5
+herds" (pinned in `test_world_wild_herds`), Ashgrove its meadow herds.
+
+**Cost:** `Wildlife.step` for 64 grazers and one player measured about 2.1 ms a tick here against
+1.3 ms for v3's 18 (lavapipe container, so slow). s2c_wildlife already sends only the grazers
+within VIEW_RANGE of each player, so the wire doesn't grow.
+
+**Note:** the landing herds on v4 also use the higher limit, so a v4 landing herd may now settle
+a little higher than its v3 twin would; v4 isn't live yet, so nothing moves under anyone.
+
+### 2026-12-09 — v4: dune relief
+
+**What:** `IslandGen._land3` raises a ridge along the back of the sand on v4 (`V4_DUNE_AT`
+0.947 on the outline, ±0.018, about ±24 m, up to `V4_DUNE_H` 2.6 m), shaped by a 90 m noise
+(`L.dunes`, offset 25) into humps and gaps, never on cliffs and softened on roads. `L.dunes` is
+made only after every site, road and find is placed, so v4's sites stand exactly where v3's do
+and a pad on the ridge flattens it. On 1126 about a fifth of the band stands over a metre higher;
+the wet sand and the sea are v3's (`test_world_dunes`).
+
+**Tried:** 1.8 m high and ±0.016 wide first: in shots from the landings it barely read, so 2.6 m.
+The ridge often falls where the noise keeps it low near landings, so the landing shots
+(`beach_shots.gd --gen=4 --view=inland`) still show little of it; a shot aimed at a tall stretch
+is a follow-up if it needs judging by eye.
+
+## 2026-12-09 — windfalls
+
+### Windfall apples in the orchards (generator v4)
+
+- New item `apples` (appended to `Inventory.ITEMS` and the end of `ITEM_ORDER`, so no drop index moves): pack shape 1x1 stacking 20, burden 0.03, food 14 hunger (berries 10), eaten after cooked meat and before berries. Procedural icon: a russet apple in front of a yellowing green one, stalks, a leaf, a bruise.
+- New node kind `windfall` in `ResourceNodes.ORCHARD_KINDS` (chained into `kind_info` after the beach kinds): 2 apples a gather, 2 charges, back in 300 s, by hand, 1.2 s bar ("Picking up Windfall Apples"), collect swing, a leaf flick for bits and the scrub rustle for shake.
+- Placement: `ResourceNodes.windfall_spots()`, v4 islands only, appended after the quarry seams. Every other live fruit tree of each orchard in plan order, at most 4 an orchard, 1.3 m (x tree size) off the trunk on a side picked from the tree's own seed. `beach_range()` now subtracts the windfalls too, and the quarry test's "appended after" bound counts them.
+- Look (`NodeProps._windfalls`): ten small apples on the NodeStones lumps, two colours plus one bruised dark, four fallen leaves; picked over, two brown cores. First pass used 9-12 cm apples and they vanished in the grass at noon; 12-16 cm reads (shot: `/mnt/project-files/world/windfalls-close.png`).
+- No protocol bump: apples only exist on v4 islands, which go live with the 7 January wipe; whatever wipe build ships v4 should check that every client in the field knows the new item (an older client would see an unknown item name in s2c_pack).
+- No bot behaviour: the bot test runs on the live v3 island, which has no orchards. The unit test covers placement, the item and the look.
+- Next: the orchard's sack could roll apples (`Loot` sack table), and a few apples in the live crowns would read from further off.
+
+## 2026-12-09 — windmill
+
+### Windmills (generator v4)
+
+- `IslandGen._place_windmills` runs on v4 after the carts and before the finds, with its own rng (`seed * 7919 + 23`), so every v3 site and id stays put. It places `WINDMILL.count` (2 on 3 km, at least 1) grade 2 mills on farmland or moor, in the 0.15 to 0.7 inland band, kept 120 m off the landing. For each mill it weighs `WINDMILL_LOOK` (12) good spots and takes the one that stands highest over the ground 60 m round.
+- `RuinLayout.windmill` lays out:
+  - The `windmill` piece.
+  - A `fallen_sail` off the breast.
+  - Millstones beside it.
+  - Loot: a crate in the roundhouse, a sack by the ladder, and a body by the fallen sail.
+- `RuinKit._windmill`:
+  - A 14-segment stone roundhouse with a door gap.
+  - Crosstrees and quarter bars.
+  - The post, and the boarded body leaning slightly, with a pitched roof.
+  - A shaft and three lattice sails at a seeded angle.
+  - A tail pole and a ladder.
+  - The post, body, roof, shaft and stocks are `far`, so the silhouette shows to 900 m.
+- `test_world_finds` now takes the finds as the v4 additions that are finds, because windmills come first.
+- Shot: `/mnt/project-files/world/windmill/`.

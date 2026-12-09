@@ -1,3 +1,0 @@
-## Bot fix: ground drops dropped the stack a gather had just paid into
-
-PR 382's bot test failed with "[gameplay_gather_v3] gather done but the pack never showed more ash_wood (4 before, { "pine_wood": 4 } now)". The failing bot (*_1) also runs gameplay_ground_drops, which borrows the bot whenever `gameplay_gather_v3.ready_to_lend()` says so and drops the last stack of the first droppable item. Straight after a gather finishes, gather_v3 is back in GOTO/IDLE (so it lends) but its payout check still waits 1 s on the pack. Here ground drops borrowed the bot in that second and dropped the whole ash stack, and the check saw no ash at all. `ready_to_lend()` now also waits for the pending payout check (done + 1.1 s), so nothing borrows the bot until the pack has been checked.

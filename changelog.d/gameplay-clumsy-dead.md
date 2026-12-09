@@ -1,3 +1,0 @@
-- **The Zombai lurch and weave.** They no longer march at you in a straight line: each one sways off its path as it comes, and only steadies in the last few steps before it reaches for you.
-- **They trip.** Now and then one stumbles over its own feet, and sometimes it goes down face first, claws at the dirt and drags itself back up. It can't grab you from the ground, and a heavy blow on one that is stumbling knocks it flat. Free hits.
-- **Pile-ups.** A crowd of them shoulders and jostles, feet tangle, and the ones behind trip over the ones that fell, and over the bodies you've already put down.

@@ -1,1 +1,0 @@
-- **Finish them while they're down.** A haymaker on a Zombai lying in the dirt (one that tripped, or a crawler) hits twice as hard, with a deeper smack. Knock one over and put it away.

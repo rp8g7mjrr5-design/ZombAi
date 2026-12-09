@@ -1,1 +1,0 @@
-- **A quicker landing on an island you know.** The trees, stones and scrub you gather from are now kept with the rest of your saved island, so a return trip skips laying them all out again.
