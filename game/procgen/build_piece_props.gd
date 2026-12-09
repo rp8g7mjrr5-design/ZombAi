@@ -18,6 +18,7 @@ const DECK_BOARDS := 5
 const WALL_BOARDS := 6
 const ROOF_BOARDS := 6
 const POST := 0.22
+const PALISADE_STAKES := 10
 ## The most boxes one piece is drawn with (the ghost's MultiMesh holds this many).
 const MAX_PARTS := 24
 
@@ -95,6 +96,23 @@ static func parts(p: Dictionary) -> Array:
 			put.call(Vector3(0.36, 1.0, 0), Vector3(0.12, 2.3, 0.12), BEAM)
 			put.call(Vector3(0.5, 2.05, 0), Vector3(0.36, 0.07, 0.07), BEAM)
 			put.call(Vector3(0.6, 1.6, 0), Vector3(0.24, 0.84, 0.02), Palette.CLOTH[1])
+		"palisade":
+			# A palisade (milestone 2): ten pine stakes, each sunk into the ground right under
+			# it and cut to a point that shows the pale wood inside, their tops a little uneven,
+			# lashed to two rails behind them. Driven in by hand, not sawn: the posts' dark
+			# timber, no two stakes the same height.
+			var n := PALISADE_STAKES
+			var w := BuildPieces.PALISADE_HALF.x * 2.0 / n
+			var top := float(p.get("legs", 0.0)) + BuildPieces.PALISADE_H
+			for i in n:
+				var x := -BuildPieces.PALISADE_HALF.x + w * (i + 0.5)
+				var g := origin + turn * Vector3(x, 0, 0)
+				var foot := Terrain.height(g.x, g.z) - origin.y - 0.3
+				var t: float = top + [0.0, 0.12, -0.06, 0.16, 0.03, -0.1, 0.09, -0.02, 0.14, -0.05][i % 10]
+				put.call(Vector3(x, (t + foot) * 0.5, 0), Vector3(w - 0.03, t - foot, w - 0.05), BEAM.darkened(0.05 * ((i * 2) % 3)))
+				put.call(Vector3(x, t, 0), Vector3(0.18, 0.18, w - 0.07), BOARD, Basis(Vector3.BACK, PI * 0.25))
+			for y in [float(p.get("legs", 0.0)) + 0.5, top - 0.5]:
+				put.call(Vector3(0, y, 0.17), Vector3(BuildPieces.PALISADE_HALF.x * 2.0, 0.1, 0.08), BEAM.darkened(0.12))
 		"roof":
 			# Boards running along x, the whole lid tilted to fall towards +z.
 			var a := atan2(BuildPieces.ROOF_RISE, c)
