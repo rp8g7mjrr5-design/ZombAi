@@ -776,7 +776,7 @@ func _tick_gloam(now: float) -> Dictionary:
 			s.crushed_guards = int(s.get("crushed_guards", 0)) + 1
 			_lower_guard(pid) # the arms are beaten down for CRUSH_LOCK (the client keeps asking while held)
 			s.guard_beaten_until = now + Gloam.CRUSH_LOCK
-		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), {"sprinter": "swiped", "brute": "slammed", "crawler": "clawed at"}.get(kind, "grabbed"),
+		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), {"sprinter": "swiped", "brute": "slammed", "crawler": "clawed at", "hound": "bit"}.get(kind, "grabbed"),
 			s.character.name, roundi(float(hit.get("taken", 0.0))),
 			(" through a crushed guard" if crush else " through a block") if float(hit.get("blocked", 0.0)) > 0.0 else "",
 			" and knocked them down" if bool(hit.get("knocked_down", false)) else ""])
@@ -2566,7 +2566,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute"] else "walker"
+	var kind := word if word in ["sprinter", "brute", "hound"] else "walker"
 	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind)
 	s.gloam_summoned = int(w.id)
 	return "A %s rises %d m in front of you (walker %d)." % [kind if kind != "walker" else "Zombai",

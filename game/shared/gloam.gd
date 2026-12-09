@@ -80,6 +80,17 @@ class_name Gloam
 ##   10 damage, and any heavy blow breaks it. Easy to walk away from, nasty to back into in
 ##   a crowd, and a quick finish for the one who knocked it down. Its health carries over.
 ##
+## - **The hound pack** (combat plan milestone 2, "the hound pack"; 2026-12-09). From
+##   HOUND_ROUND of the night, in a wave, a rise near you may be a pack of HOUND_PACK hounds
+##   (never a second pack about you): the kingdom's hunting dogs, dead with their masters.
+##   They see you from far off (HOUND_SIGHT) and run in faster than you can run
+##   (HOUND_SPEED), but they don't rush you all at once: they circle you at HOUND_RING, each
+##   its own way round, and one at a time (a packmate darting or biting holds the rest) one
+##   darts straight in for a quick bite (KINDS.hound: a short tell, 7 damage) and runs back
+##   out to the ring. Fragile (12 hp: one club haymaker, two bare-handed ones) and any heavy
+##   breaks a bite. Turn to face the one coming in and hit it as it darts, or parry it. They
+##   never trip, and like the sprinters they are the night's: gone at dawn.
+##
 ## - **Finish the fallen** (2026-12-09). A haymaker on a walker that is down on the ground (a
 ##   trip, while it lies there, or a crawler) hits GROUND_HEAVY times as hard: knock one over
 ##   and you have a moment to finish it, so the clumsy dead's trips are a reward you earn.
@@ -129,11 +140,15 @@ const KINDS := {
 	# lunge for your ankles; any heavy breaks it.
 	"crawler": {"label": "Crawler", "hp": 30.0, "radius": 0.45, "grab_damage": 10.0,
 		"windup": 0.7, "start": 1.3, "reach": 1.7, "recover": 1.4, "poise": 0.0},
+	# The hound (see the header): the kingdom's hunting dogs, dead with their masters. They
+	# run in a pack, circle you and dart in one at a time for a quick bite.
+	"hound": {"label": "Hound", "hp": 12.0, "radius": 0.4, "grab_damage": 7.0,
+		"windup": 0.4, "start": 1.5, "reach": 1.9, "recover": 0.6, "poise": 0.0},
 }
 ## Kinds on the wire (protocol v21), by index. The brute (index 2) needs no bump: a client
 ## that doesn't know an index draws a walker, timed by the server's windup_left all the same.
 ## The crawler (index 3) likewise: an older client draws a walker standing where it crawls.
-const KIND_ORDER := ["walker", "sprinter", "brute", "crawler"]
+const KIND_ORDER := ["walker", "sprinter", "brute", "crawler", "hound"]
 
 ## Movement, m/s. GameConfig.WALK_SPEED is 6.
 const DAY_SPEED := 1.8
@@ -226,6 +241,19 @@ const BRUTE_GRADE := 3 ## a ruin of this grade or worse keeps one among its nigh
 const CRUSH_SHARE := 0.35
 const CRUSH_LOCK := 0.9 ## seconds before a crushed guard can come up again
 const WEAVE_BRUTE := 0.22 ## rad: it lumbers nearly straight at you
+
+## The hound pack (see the header).
+const HOUND_SPEED := 6.4 ## m/s running in and darting: a touch past your run (6.0)
+const HOUND_CIRCLE_SPEED := 3.6 ## m/s round the ring
+const HOUND_RING := 5.0 ## metres from its prey that the pack circles at
+const HOUND_SIGHT := 24.0
+const HOUND_LOSE := 35.0
+const HOUND_ROUND := 2 ## from this round of the night, in a wave
+const HOUND_CHANCE := 0.12 ## of a wave's rises near a player, when the round allows
+const HOUND_PACK := 3
+const HOUND_PACK_GAP := 1.8 ## metres between packmates as they rise
+const HOUND_DART := Vector2(2.4, 5.0) ## seconds round the ring between one hound's darts
+const HOUND_ORBIT_AHEAD := 0.6 ## rad ahead on the ring it runs for
 
 ## Finishing the fallen (see the header): a heavy blow on a walker that is down (is_down: face
 ## down after a trip, or a crawler) hits this many times as hard.
@@ -409,7 +437,14 @@ static func speed_of(w: Dictionary, night: bool) -> float:
 			return BRUTE_NIGHT_SPEED if night else BRUTE_DAY_SPEED
 		"crawler":
 			return CRAWLER_SPEED
+		"hound":
+			return HOUND_CIRCLE_SPEED if circling(w) else HOUND_SPEED
 	return speed(night)
+
+
+## Whether hound `w` is out on the ring round its prey (not running in, not darting).
+static func circling(w: Dictionary) -> bool:
+	return str(w.kind) == "hound" and bool(w.get("ringed", false)) and not bool(w.get("darting", false))
 
 
 ## Whether no blow staggers kind (the brute): a heavy only turns it on you.
@@ -425,16 +460,26 @@ static func crushes(kind: String) -> bool:
 ## Whether kind is the night's own and crumbles at dawn (sprinters and brutes in the open; a
 ## ruin's guard stays with its ruin).
 static func of_the_night(w: Dictionary) -> bool:
-	return str(w.kind) in ["sprinter", "brute"] and int(w.bound) < 0 and int(w.get("ruin", -1)) < 0
+	return str(w.kind) in ["sprinter", "brute", "hound"] and int(w.bound) < 0 and int(w.get("ruin", -1)) < 0
 
 
 ## How far off walker `w` notices someone.
 static func sight_of(w: Dictionary, night: bool) -> float:
-	return SPRINTER_SIGHT if str(w.kind) == "sprinter" else sight(night)
+	match str(w.kind):
+		"sprinter":
+			return SPRINTER_SIGHT
+		"hound":
+			return HOUND_SIGHT
+	return sight(night)
 
 
 static func lose_of(w: Dictionary) -> float:
-	return SPRINTER_LOSE if str(w.kind) == "sprinter" else LOSE_RADIUS
+	match str(w.kind):
+		"sprinter":
+			return SPRINTER_LOSE
+		"hound":
+			return HOUND_LOSE
+	return LOSE_RADIUS
 
 
 static func kind_index(kind: String) -> int:
@@ -502,12 +547,20 @@ static func noise(state: Dictionary, pos: Vector3, now: float, radius: float = N
 static func step(state: Dictionary, players: Array, fires: Array, now: float, dt: float, night: bool) -> Dictionary:
 	var out := {"grabs": [], "missed": [], "crumbled": []}
 	var keep: Array = []
+	var packs_busy := {} # pack id -> a packmate is darting or biting: the rest keep circling
+	for w in state.walkers:
+		if str(w.kind) == "hound" and (bool(w.get("darting", false)) or str(w.state) in ["grab", "recover"]):
+			packs_busy[int(w.get("pack", -1))] = true
 	for w in state.walkers:
 		if _crumbles(w, players, now) or (not night and of_the_night(w)):
 			out.crumbled.append(int(w.id)) # (a sprinter or a brute in the open is the night's: gone at dawn)
 			continue
 		keep.append(w)
+		if str(w.kind) == "hound":
+			w.pack_busy = packs_busy.has(int(w.get("pack", -1)))
 		_think(w, players, now, night, out)
+		if str(w.kind) == "hound" and (bool(w.get("darting", false)) or str(w.state) in ["grab", "recover"]):
+			packs_busy[int(w.get("pack", -1))] = true # the rest of the pack waits its turn
 		_move(w, fires, dt, night, now)
 	state.walkers = keep
 	_crowd(state, now, dt)
@@ -557,6 +610,10 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				return
 			if str(w.state) in ["stumble", "trip"]:
 				w.steady_until = now + CLUMSY_REST
+			if str(w.kind) == "hound":
+				w.darting = false # back out to the ring after a bite, a miss or a blow
+				w.ringed = false
+				w.dart_at = now + _dart_gap(w, now)
 			if str(w.state) == "trip" and bool(w.get("crawl", false)):
 				w.kind = "crawler" # its legs are gone: it never gets up, it drags itself on
 				w.erase("crawl")
@@ -586,7 +643,12 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 			w.prey = -1
 		else:
 			w.target = prey.pos
+			if str(w.kind) == "hound":
+				_hound_hunt(w, prey, now)
+				if not bool(w.get("darting", false)):
+					return
 			if _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_start(str(w.kind)):
+				w.darting = false
 				w.state = "grab"
 				w.grab_at = now + windup_seconds(str(w.kind))
 				w.yaw = _yaw_to(w.pos, prey.pos)
@@ -611,6 +673,38 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 		var r := rng.randf() * WANDER_RADIUS
 		w.target = Vector3(w.home.x + cos(a) * r, 0.0, w.home.z + sin(a) * r)
 		w.until = now + rng.randf_range(4.0, 9.0)
+
+
+## A hunting hound's plan: run in to its ring (HOUND_RING) round `prey`, then circle it
+## (target a point HOUND_ORBIT_AHEAD round the ring, its own way round) until its next dart is
+## due and no packmate is darting or biting (pack_busy); then it darts straight in for the bite
+## (the plain hunt from there). After a bite or a miss it goes back out to the ring.
+static func _hound_hunt(w: Dictionary, prey: Dictionary, now: float) -> void:
+	var d := _flat(w.pos) - _flat(prey.pos)
+	if bool(w.get("darting", false)):
+		return
+	if not bool(w.get("ringed", false)):
+		if d.length() > HOUND_RING + 0.6:
+			return # still running in
+		if d.length() < HOUND_RING - 0.6:
+			# Just bitten (or missed): it springs back out to the ring, straight away from you.
+			var out := d.normalized() if d.length() > 0.01 else Vector2(1, 0)
+			w.target = Vector3(prey.pos.x + out.x * HOUND_RING, 0.0, prey.pos.z + out.y * HOUND_RING)
+			return
+		w.ringed = true
+		if not w.has("dart_at"):
+			w.dart_at = now + _dart_gap(w, now)
+	if now >= float(w.get("dart_at", INF)) and not bool(w.get("pack_busy", false)):
+		w.darting = true
+		w.ringed = false
+		return
+	var a := atan2(d.y, d.x) + HOUND_ORBIT_AHEAD * float(w.get("orbit", 1.0))
+	w.target = Vector3(prey.pos.x + cos(a) * HOUND_RING, 0.0, prey.pos.z + sin(a) * HOUND_RING)
+
+
+## Seconds round the ring before hound `w`'s next dart (HOUND_DART, its own each time).
+static func _dart_gap(w: Dictionary, now: float) -> float:
+	return lerpf(HOUND_DART.x, HOUND_DART.y, fposmod(float(w.id) * 0.618 + now * 0.37, 1.0))
 
 
 ## The nearest of `players` within `radius` of `pos`, or {}.
@@ -639,7 +733,7 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 		"wander", "wary":
 			v = WANDER_SPEED
 	var to := _flat(w.target) - _flat(w.pos)
-	var stop := blow_start(str(w.kind)) * 0.8 if st == "hunt" else 0.3
+	var stop := blow_start(str(w.kind)) * 0.8 if st == "hunt" and not circling(w) else 0.3
 	if to.length() <= stop:
 		v = 0.0
 	var dir := to.normalized() if to.length() > 0.01 else Vector2.ZERO
@@ -693,7 +787,7 @@ static func weave(w: Dictionary, now: float, dist: float) -> float:
 	if int(w.get("bound", -1)) >= 0:
 		return 0.0
 	var id := int(w.id)
-	var amp := {"sprinter": WEAVE_SPRINTER, "brute": WEAVE_BRUTE, "crawler": WEAVE_CRAWLER}.get(str(w.kind), WEAVE_ANGLE) as float
+	var amp := {"sprinter": WEAVE_SPRINTER, "brute": WEAVE_BRUTE, "crawler": WEAVE_CRAWLER, "hound": 0.0}.get(str(w.kind), WEAVE_ANGLE) as float
 	var fade := smoothstep(blow_start(str(w.kind)), WEAVE_NEAR, dist)
 	var period := lerpf(WEAVE_PERIOD.x, WEAVE_PERIOD.y, fposmod(float(id) * 0.6180339, 1.0))
 	var ph := float(id) * 2.399963
@@ -706,8 +800,8 @@ static func weave(w: Dictionary, now: float, dist: float) -> float:
 ## steady after the last one. Returns whether it did.
 static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) -> bool:
 	var st := str(w.state)
-	if str(w.kind) == "crawler":
-		return false # already on the ground
+	if str(w.kind) in ["crawler", "hound"]:
+		return false # already on the ground (a crawler), or sure-footed (a hound)
 	if not st in ["hunt", "drawn", "wander", "stumble"] or (st == "stumble" and not trip):
 		return false
 	if st != "stumble" and now < float(w.get("steady_until", -INF)):
@@ -812,7 +906,7 @@ static func _crowd(state: Dictionary, now: float, dt: float) -> void:
 	var rng: RandomNumberGenerator = state.trip_rng
 	for w in walkers:
 		var st := str(w.state)
-		if int(w.bound) >= 0 or not st in ["hunt", "drawn", "wander"] or now < float(w.get("steady_until", -INF)) or str(w.kind) == "crawler":
+		if int(w.bound) >= 0 or not st in ["hunt", "drawn", "wander"] or now < float(w.get("steady_until", -INF)) or str(w.kind) in ["crawler", "hound"]:
 			continue
 		var fwd := Vector2(sin(float(w.yaw)), cos(float(w.yaw)))
 		var here := _flat(w.pos)
@@ -1002,6 +1096,10 @@ static func rise_near_players(state: Dictionary, players: Array, now: float, nig
 			kind = "sprinter"
 		elif wave and n >= BRUTE_ROUND and kind_near(state, p.pos, "brute") < BRUTE_NEAR and rng.randf() < BRUTE_CHANCE:
 			kind = "brute"
+		elif wave and n >= HOUND_ROUND and kind_near(state, p.pos, "hound") == 0 and rng.randf() < HOUND_CHANCE \
+				and count_near(state, p.pos) + HOUND_PACK <= cap_near(p, players, night) + bonus:
+			risen.append_array(rise_pack(state, spot, now, players))
+			continue
 		risen.append(int(rise(state, spot, now, -1, kind).id))
 		if kind == "sprinter" and rng.randf() < SPRINTER_PAIR and sprinters_near(state, p.pos) < SPRINTER_NEAR \
 				and count(state) < MAX_WALKERS and count_near(state, p.pos) < cap_near(p, players, night) + bonus:
@@ -1020,6 +1118,28 @@ static func rise_near_players(state: Dictionary, players: Array, now: float, nig
 		if not here:
 			state.rise_at.erase(key)
 	return risen
+
+
+## A hound pack rises about `spot`: HOUND_PACK hounds a HOUND_PACK_GAP apart where the ground
+## allows (at least the first), sharing a pack id, each circling its own way. Inside
+## MAX_WALKERS. Returns their ids.
+static func rise_pack(state: Dictionary, spot: Vector3, now: float, players: Array, bound: int = -1) -> Array:
+	var ids: Array = []
+	var pack := -1
+	for i in HOUND_PACK:
+		if count(state) >= MAX_WALKERS:
+			break
+		var a := TAU * float(i) / float(HOUND_PACK)
+		var at := spot if i == 0 else spot + Vector3(cos(a) * HOUND_PACK_GAP, 0.0, sin(a) * HOUND_PACK_GAP)
+		if i > 0 and bound < 0 and not may_rise_at(at.x, at.z, players, WorldGen.spawn_point()):
+			continue
+		var w := rise(state, at, now, bound, "hound")
+		if pack < 0:
+			pack = int(w.id)
+		w.pack = pack
+		w.orbit = 1.0 if i % 2 == 0 else -1.0
+		ids.append(int(w.id))
+	return ids
 
 
 ## --- Ruin guards ---
