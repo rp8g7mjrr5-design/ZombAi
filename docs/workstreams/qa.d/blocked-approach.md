@@ -1,0 +1,1 @@
+- [x] Hound and walker bot checks tolerate an approach the world blocks (2026-12-09).

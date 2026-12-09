@@ -34,6 +34,8 @@ var _xforms: Array = [] ## every part's resting transform
 var _shakes := {} ## piece id -> seconds of shaking left
 var _thud: AudioStream
 var _snap: AudioStream
+var _rings: Array = [] ## [yours, others'] MultiMeshInstance3D: claimed land's edge in build mode
+var _rings_key := ""
 
 
 func _init() -> void:
@@ -180,6 +182,60 @@ func show_ghost(p: Dictionary, ok: bool) -> void:
 		mm.visible_instance_count = n
 	_ghost.material_override = _good if ok else _bad
 	_ghost.visible = true
+
+
+## Build mode shows where claimed land ends (milestone 2): a ring of pale pegs round your own
+## boundary stone, smoulder red round anyone else's within CLAIM_RING_RANGE of `near`, so you see
+## where you may build before the ghost says no. Laid out again only when the claims change.
+## Returns how many pegs stand.
+const CLAIM_RING_RANGE := 120.0
+
+
+func show_claims(pieces: Array, near: Vector3) -> int:
+	if _rings.is_empty():
+		for side in 2:
+			var tint := PlaceGhost.tint("" if side == 0 else "taken")
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = BuildPieceProps.mesh()
+			var r := MultiMeshInstance3D.new()
+			r.name = "ClaimRingMine" if side == 0 else "ClaimRingTheirs"
+			r.multimesh = mm
+			r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			r.material_override = PlaceGhost._material(tint)
+			add_child(r)
+			_rings.append(r)
+	var claims: Array = [[], []]
+	var key := ""
+	for p in pieces:
+		if str(p.get("kind", "")) != "claim":
+			continue
+		var pos: Vector3 = p.pos
+		if Vector2(pos.x, pos.z).distance_to(Vector2(near.x, near.z)) > CLAIM_RING_RANGE + BuildPieces.CLAIM_RADIUS:
+			continue
+		var side := 0 if bool(p.get("mine", false)) else 1
+		claims[side].append(Vector2(pos.x, pos.z))
+		key += "%d:%.1f:%.1f;" % [side, pos.x, pos.z]
+	if key != _rings_key:
+		_rings_key = key
+		for side in 2:
+			var xs: Array = []
+			for at in claims[side]:
+				xs.append_array(BuildPieceProps.claim_pegs(at))
+			var mm: MultiMesh = _rings[side].multimesh
+			mm.instance_count = xs.size()
+			for i in xs.size():
+				mm.set_instance_transform(i, xs[i])
+	var n := 0
+	for r in _rings:
+		r.visible = r.multimesh.instance_count > 0
+		n += r.multimesh.instance_count
+	return n
+
+
+func hide_claims() -> void:
+	for r in _rings:
+		r.visible = false
 
 
 func hide_ghost() -> void:

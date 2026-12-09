@@ -1,0 +1,1 @@
+- **The dead lean too.** A sprinter now banks hard into a bend after you and pitches into its rush, and the walkers rock as they lurch off and pull up, just like the living.

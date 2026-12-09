@@ -361,7 +361,8 @@ func _with_gear(f: Dictionary, st: String, pos: Vector3, yaw: float, since_flinc
 	if fl < 0.2 and fl < float(f.get("flinch_seen", INF)):
 		gear.kick()
 	f.flinch_seen = fl
-	return gear.step(pos, yaw, (f.pose as Dictionary).duplicate(), delta)
+	var lean := not st in ["stagger", "trip", "stumble", "grab", "recover"]
+	return gear.step(pos, yaw, (f.pose as Dictionary).duplicate(), delta, lean)
 
 
 func _say(f: Dictionary, stream: AudioStream, pitch: float, db: float) -> void:
