@@ -78,6 +78,10 @@ func _behaviour(behaviour_name: String) -> Object:
 
 
 func _others_done() -> bool:
+	# gameplay_vitals' "/hurt 30" (10 s into a login it didn't finish in) once landed in our
+	# dodge window and read as the slam (main, 2026-12-09): wait for it to be done.
+	if not vitals_done():
+		return false
 	var sp = _behaviour("gameplay_sprinter")
 	if sp != null and int(sp._step) != int(sp.Step.DONE):
 		return false
