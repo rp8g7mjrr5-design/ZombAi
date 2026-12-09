@@ -86,6 +86,8 @@ var claimed := 0
 var stoned := 0
 var stone_missed := 0
 var mend_missed := 0
+var takedown_missed := 0
+var _takedown_tries := 0
 var _mend_tries := 0
 var _stone_tries := 0
 var claim_refused := 0
@@ -370,6 +372,19 @@ func _on_system(text: String) -> void:
 			fail("mended but s2c_pieces still shows a piece of its own below whole")
 			_release(STEPS.size())
 		return
+	if step == "takedown" and text in [BuildPieces.refusal_text("holds"), BuildPieces.refusal_text("nothing")]:
+		# Its line of sight caught the doorway's post (or missed) instead of the door: face the
+		# door again and ask again; after three, count it and end the run here (the chest steps
+		# need the door's ash wood back).
+		_sent_at = -1.0
+		_takedown_tries += 1
+		if _takedown_tries < 3:
+			_faced = false
+		else:
+			takedown_missed += 1
+			_built = _mine
+			_release(STEPS.size())
+		return
 	if LINES.has(step):
 		_sent_at = -1.0
 		if text != LINES[step]:
@@ -503,6 +518,7 @@ func on_finish() -> void:
 	stat("stoned", stoned)
 	stat("stone_missed", stone_missed)
 	stat("mend_missed", mend_missed)
+	stat("takedown_missed", takedown_missed)
 	stat("claim_refused", claim_refused)
 	stat("palisaded", palisaded)
 	stat("palisade_refused", palisade_refused)
