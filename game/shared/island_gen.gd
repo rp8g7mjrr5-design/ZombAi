@@ -139,6 +139,8 @@ const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
 ## map. Placed after the battlefield with their own rng, on a straight stretch of road.
 const INN := {"kind": "coaching_inn", "grade": 2, "radius": 22.0, "band": [0.12, 0.8], "count": 2.0}
 const INN_CLEAR := [Vector2(-4.0, -10.0), Vector2(8.5, -9.0), Vector2(-9.0, 8.4), Vector2(3.0, 9.0)] ## its buildings, off any other road
+const SMITHY := {"kind": "wayside_smithy", "grade": 2, "radius": 14.0, "band": [0.1, 0.8], "count": 2.0}
+const SMITHY_ROAD := 10.5 ## metres from the smithy site's centre to the road its forge opens onto (its +z)
 ## Version 4: a drowned chapel, a marsh parish's church the water came up round when the dikes
 ## went untended: the nave and its bell tower standing in the reeds, the churchyard half under,
 ## a boardwalk out to the door. Grade 2, on the map. Placed after the inns with its own rng, in
@@ -216,6 +218,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_fishing_villages(L, seed, size)
 		_place_inns(L, seed, size)
 		_place_drowned_chapels(L, seed, size)
+		_place_smithies(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1141,6 +1144,47 @@ static func _place_drowned_chapels(L: Dictionary, seed: int, size: float) -> voi
 			placed += 1
 		if placed >= want:
 			return
+
+
+static func _place_smithies(L: Dictionary, seed: int, size: float) -> void:
+	if L.roads.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 4783 + 131
+	var want := maxi(1, int(round(float(SMITHY.count) * size * size / REF_AREA)))
+	var r: float = SMITHY.radius
+	var band: Array = SMITHY.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var half := WorldGen.ROAD_HALF_WIDTH
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 600:
+		if placed >= want:
+			break
+		var line: PackedVector2Array = L.roads[rng.randi() % L.roads.size()]
+		if line.size() < 3:
+			continue
+		var i := rng.randi_range(1, line.size() - 2)
+		var d := (line[i + 1] - line[i - 1]).normalized()
+		var rot := -d.angle() # local +x along the road
+		if rng.randf() < 0.5:
+			rot += PI
+		var toward := Vector2(0.0, 1.0).rotated(-rot) # local +z: the road's side
+		var p := line[i] - toward * SMITHY_ROAD
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+			continue
+		if not _site_ok(L, p, r, 2, "", [], spacing):
+			continue
+		# The road runs past the forge's open front, and no road runs through the yard.
+		if WorldGen._sample(L.road_d, p.x + toward.x * SMITHY_ROAD, p.y + toward.y * SMITHY_ROAD) > half + 1.0:
+			continue
+		if WorldGen._sample(L.road_d, p.x, p.y) < SMITHY_ROAD - 1.5:
+			continue
+		_add_site(L, {"id": id, "kind": SMITHY.kind, "grade": int(SMITHY.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rot})
+		id += 1
+		placed += 1
 
 
 static func _place_inns(L: Dictionary, seed: int, size: float) -> void:

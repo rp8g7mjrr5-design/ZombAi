@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -132,6 +132,7 @@ static func parts(r: Dictionary) -> Array:
 			"war_banner": _war_banner(out, r, piece)
 			"war_graves": _war_graves(out, r, piece)
 			"dovecote": _dovecote(out, r, piece)
+			"forge": _forge(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1721,6 +1722,59 @@ static func _graves(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			else:
 				put.call("headstone", "RuinStone", Vector3(x, 0.38, z - 0.7), Vector3(0.5, 0.85, 0.14), stone, Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15)))
 				put.call("grave_mound", "RuinThatch", Vector3(x, 0.06, z + 0.2), Vector3(0.8, 0.2, 1.6), earth.lerp(MOSS, 0.4))
+
+
+## The smithy's forge, open to the road (+z): a trodden, sooty floor under a lean-to of
+## shakes on four posts (sometimes half fallen in), the stone hearth at the back with its hood
+## and tall stack (the far landmark), bellows beside it, the anvil on its stump with the
+## smith's hammer and tongs, and the quench trough of black water.
+static func _forge(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var soot := STREET_EARTH.lerp(CHAR, 0.35)
+	put.call("forge_floor", "RuinStone", Vector3(0.0, 0.02, 0.0), Vector3(6.4, 0.05, 4.6), soot)
+	var wood := OLD_TIMBER.darkened(rng.randf_range(0.0, 0.08))
+	var fallen: bool = piece.fallen
+	for x in [-2.9, 2.9]:
+		for z in [-2.0, 2.0]:
+			var h := 2.9 if z < 0.0 else 2.4 # the roof falls toward the road
+			if fallen and x > 0.0 and z > 0.0:
+				put.call("forge_post", "RuinWood", Vector3(x - 0.9, 0.15, z + 0.4), Vector3(0.22, h, 0.22), wood.darkened(0.05),
+					Basis(Vector3.BACK, PI * 0.5 - 0.1))
+				continue
+			put.call("forge_post", "RuinWood", Vector3(x, h * 0.5, z), Vector3(0.22, h, 0.22), wood)
+	var slope := atan2(0.5, 4.0)
+	if fallen: # the roof down at one front corner
+		put.call("forge_roof", "RuinThatch", Vector3(0.0, 2.2, 0.0), Vector3(6.6, 0.12, 4.9), SHAKES,
+			Basis(Vector3.RIGHT, slope) * Basis(Vector3.BACK, -0.32))
+	else:
+		put.call("forge_roof", "RuinThatch", Vector3(0.0, 2.75, 0.0), Vector3(6.6, 0.12, 4.9), SHAKES, Basis(Vector3.RIGHT, slope))
+	# The hearth: a waist-high stone block, its hood, and the stack up through the roof.
+	put.call("forge_hearth", "RuinStone", Vector3(0.0, 0.45, -1.55), Vector3(1.9, 0.9, 1.2), STONE_DARK)
+	put.call("forge_coals", "RuinStone", Vector3(0.0, 0.92, -1.45), Vector3(1.0, 0.06, 0.6), STONE_SOOT)
+	put.call("forge_hood", "RuinStone", Vector3(0.0, 1.95, -1.75), Vector3(1.5, 1.2, 0.8), STONE_SOOT.lerp(STONE, 0.3))
+	put.call("forge_stack", "RuinStone", Vector3(0.0, 3.6, -1.85), Vector3(0.75, 2.6, 0.7), STONE.darkened(0.08), Basis.IDENTITY, true)
+	put.call("forge_stack_top", "RuinStone", Vector3(0.0, 4.95, -1.85), Vector3(0.85, 0.2, 0.8), STONE_SOOT, Basis.IDENTITY, true)
+	# The bellows beside the hearth: two boards and the leather between, on a frame.
+	var leather := Palette.LEATHER.lerp(Palette.ROCK, 0.3).darkened(0.1)
+	put.call("bellows", "RuinThatch", Vector3(1.55, 0.95, -1.5), Vector3(0.6, 0.25, 1.0), leather, Basis(Vector3.RIGHT, 0.15))
+	put.call("bellows_frame", "RuinWood", Vector3(1.55, 0.4, -1.5), Vector3(0.5, 0.8, 0.8), wood.darkened(0.05))
+	# The anvil on its stump, hammer and tongs left on it.
+	var ax := rng.randf_range(-0.3, 0.3)
+	put.call("anvil_stump", "RuinRound", Vector3(ax, 0.3, 0.2), Vector3(0.65, 0.6, 0.65), HUT_LOGS.darkened(0.1))
+	put.call("anvil", "RuinStone", Vector3(ax, 0.75, 0.2), Vector3(0.7, 0.3, 0.26), IRON)
+	put.call("anvil_horn", "RuinStone", Vector3(ax + 0.45, 0.8, 0.2), Vector3(0.3, 0.14, 0.14), IRON)
+	put.call("smith_hammer", "RuinWood", Vector3(ax - 0.1, 0.94, 0.25), Vector3(0.4, 0.04, 0.05), OLD_TIMBER, Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)))
+	put.call("smith_tongs", "RuinWood", Vector3(ax + 0.15, 0.92, 0.12), Vector3(0.45, 0.03, 0.04), IRON.darkened(0.1), Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)))
+	# The quench trough: a plank box of black, still water.
+	put.call("trough", "RuinWood", Vector3(-1.9, 0.3, 0.3), Vector3(0.6, 0.6, 1.5), OLD_PLANK.darkened(0.15))
+	put.call("trough_water", "RuinStone", Vector3(-1.9, 0.56, 0.3), Vector3(0.45, 0.04, 1.35), CHAR.lerp(STONE_DARK, 0.4))
+	# Iron stock and a cartwheel rim waiting for a tyre, leaned on the back post.
+	put.call("wheel_rim", "RuinRound", Vector3(2.75, 0.6, -1.7), Vector3(1.1, 0.06, 1.1), IRON.lerp(Palette.BARE_EARTH, 0.2),
+		Basis(Vector3.BACK, PI * 0.5 - 0.25))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

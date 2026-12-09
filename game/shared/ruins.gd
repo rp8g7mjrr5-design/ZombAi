@@ -42,6 +42,7 @@ const LABELS := {
 	"old_battlefield": "Old Battlefield",
 	"coaching_inn": "Coaching Inn",
 	"drowned_chapel": "Drowned Chapel",
+	"wayside_smithy": "Wayside Smithy",
 	"fishing_village": "Fishing Village",
 	"hunters_blind": "Hunter's Blind",
 	"charcoal_camp": "Charcoal Burner's Camp",

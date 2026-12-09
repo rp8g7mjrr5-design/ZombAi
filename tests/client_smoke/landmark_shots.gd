@@ -52,7 +52,7 @@ func _at(r: Dictionary, local: Vector2, up: float) -> Vector3:
 
 const KINDS := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel"]
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "wayside_smithy"]
 const FAR := {"watchtower": [120.0, 6.0], "fallen_castle": [260.0, 10.0], "old_battlefield": [90.0, 3.0]} ## kind: [metres away, look-at height]
 
 

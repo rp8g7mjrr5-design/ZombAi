@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "wayside_smithy"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -45,6 +45,7 @@ const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground befor
 const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
 const INN_YARD := 20.0 ## metres: everything at a coaching inn stands inside this radius (pad is 22)
 const FISHING_YARD := 21.5 ## metres: everything in a fishing village stands inside this radius (pad is 24)
+const SMITHY_YARD := 12.5 ## metres: everything at a wayside smithy stands inside this radius (pad is 14)
 const DROWNED_YARD := 14.5 ## metres: everything at a drowned chapel stands inside this radius (pad is 16)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
@@ -110,6 +111,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return fishing_village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"manor_house":
 			return manor(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"wayside_smithy":
+			return smithy(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"drowned_chapel":
 			return drowned_chapel(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"coaching_inn":
@@ -1779,4 +1782,30 @@ static func drowned_chapel(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -
 	loot.append({"kind": "crate", "pos": _hut_at(ch_pos, rot, Vector2(-side * (ch_size.x * 0.5 + 1.0), ch_size.y * 0.5 - 0.8)), "rot": rot + rng.randf_range(-0.3, 0.3)})
 	# Standing water and reeds all round, the water the chapel drowned in.
 	pieces.append({"piece": "marsh_pools", "pos": Vector2.ZERO, "rot": rot, "avoid_side": side, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A wayside smithy (grade 2, v4): the smith who shod the king's road horses. The road runs
+## past its +z side. An open forge under a lean-to facing the road: the hearth and its tall
+## stack, bellows, the anvil on its stump, the quench trough. The smith's cottage behind to
+## one side, his fuel stacked on the other. Loot: his chest in the cottage, a crate of iron
+## by the anvil, a body at the forge, a sack by the woodpile.
+static func smithy(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var f := Vector2(-side * rng.randf_range(0.5, 1.5), rng.randf_range(2.0, 3.0))
+	pieces.append({"piece": "forge", "pos": f, "rot": rng.randf_range(-0.08, 0.08), "fallen": rng.randf() < 0.4, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": f + Vector2(-1.6, -1.2), "rot": rng.randf_range(-0.3, 0.3)})
+	loot.append({"kind": "body", "pos": f + Vector2(rng.randf_range(-1.5, 1.5), 3.2), "rot": rng.randf() * TAU})
+	var size := Vector2(rng.randf_range(4.8, 5.4), rng.randf_range(3.8, 4.2))
+	var hpos := Vector2(side * rng.randf_range(6.2, 6.8), -rng.randf_range(3.6, 4.4))
+	var hrot := _facing(hpos, hpos + Vector2(0.0, 1.0))
+	pieces.append({"piece": "cottage", "pos": hpos, "rot": hrot, "size": size, "roof": "half" if rng.randf() < 0.6 else "whole",
+		"door_x": rng.randf_range(-0.4, 0.4), "table_side": -side, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": _hut_at(hpos, hrot, Vector2(rng.randf_range(-0.8, 0.8), -size.y * 0.5 + 1.05)), "rot": hrot + rng.randf_range(-0.2, 0.2)})
+	var pile := Vector2(-side * rng.randf_range(6.0, 7.0), -rng.randf_range(2.5, 3.5))
+	pieces.append({"piece": "logpile", "pos": pile, "rot": PI * 0.5 * side, "length": 2.4, "rows": 3, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": pile + Vector2(side * 1.4, rng.randf_range(1.0, 1.8)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
