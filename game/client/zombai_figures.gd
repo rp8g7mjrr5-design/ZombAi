@@ -178,7 +178,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		var node: Node3D = f.node
 		node.position = pos
 		node.rotation = Vector3(0.0, view.facing(id, now), 0.0)
-		AvatarAnimator.apply_pose(f.sk, f.pose)
+		AvatarAnimator.apply_pose(f.sk, _with_gear(f, st, pos, node.rotation.y, view.since_flinch(id, now), delta))
 		if st != str(f.get("st", st)):
 			f.thudded = false # a new fall gets its own thud
 			if f.kind == "brute" and st == "recover" and str(f.get("st", "")) == "grab":
@@ -326,6 +326,21 @@ func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 	var first := 0.3 + fposmod(float(id) * 0.71, 1.0) * 0.5 if kind == "sprinter" else 1.0 + fposmod(float(id) * 0.71, 1.0) * 4.0
 	return {"node": node, "sk": sk, "voice": voice, "last": pos, "phase": fposmod(float(id) * 0.37, 1.0),
 		"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + first, "thudded": false, "kind": kind}
+
+
+## The pose to draw: f's pose with its hanging gear swung (ZombaiGear), kicked by a new flinch;
+## a body that is down lies still.
+func _with_gear(f: Dictionary, st: String, pos: Vector3, yaw: float, since_flinch: float, delta: float) -> Dictionary:
+	if st == "down":
+		return f.pose
+	if not f.has("gear"):
+		f.gear = ZombaiGear.new()
+	var gear: ZombaiGear = f.gear
+	var fl := since_flinch if since_flinch >= 0.0 else INF
+	if fl < 0.2 and fl < float(f.get("flinch_seen", INF)):
+		gear.kick()
+	f.flinch_seen = fl
+	return gear.step(pos, yaw, (f.pose as Dictionary).duplicate(), delta)
 
 
 func _say(f: Dictionary, stream: AudioStream, pitch: float, db: float) -> void:
