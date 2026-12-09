@@ -1,0 +1,2 @@
+- **Cloth, leather and iron look like what they are.** Wool and linen catch a soft sheen where they turn away from you, leather is burnished bright where hands and straps rub it and dull in the creases, and iron fittings carry a bloom of rust in their hollows.
+- **Travellers read against the dark.** At night a faint moonlit edge picks out every figure's outline, so a friend (or something worse) at the treeline is a shape, not a hole.
