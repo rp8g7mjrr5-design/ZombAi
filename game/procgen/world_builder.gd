@@ -36,6 +36,7 @@ static func build() -> Node3D:
 	root.add_child(FieldWalls.build()) # v4 islands: the farmland's old walls and hedgerows
 	root.add_child(Grass.build()) # tufts near the camera only, one draw call
 	root.add_child(NodeProps.build())
+	root.add_child(CountryDressing.build()) # v4 islands: haycocks, standing stones, barrows and the like
 	root.add_child(BeachProps.build()) # the starting beaches' landmarks and shore dressing (islands only)
 	root.add_child(Lamps.build())
 	root.add_child(Workbench.build())
