@@ -1,0 +1,1 @@
+- **The cleansers left their kit.** Burning grounds now turn up the cleansers' torches, their shroud cloth, bandages and now and then a waterskin.

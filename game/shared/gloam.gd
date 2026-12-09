@@ -178,6 +178,12 @@ const GRAB_REACH := 2.0 ## at the end of the windup, a player still this close i
 const GRAB_WINDUP := 0.9 ## arms up: the telegraph (Weapons.MAX_WINDUP for players is 0.9 too)
 const GRAB_RECOVER := 1.2 ## after a grab, hit or miss
 const STAGGER_SECONDS := 0.7 ## a heavy blow staggers it (and breaks a grab in its windup)
+## The shove (2026-12-09): a heavy blow that staggers a walker also drives it back STAGGER_SHOVE
+## metres, away from whoever struck it, over SHOVE_SECONDS at the start of the stagger. It rocks
+## back off you, room opens up, and the hit reads from across the field. Walls still stop it
+## (_place). A brute doesn't rock back (steady), so it isn't shoved either.
+const STAGGER_SHOVE := 0.8
+const SHOVE_SECONDS := 0.25
 ## A grab parried (Guard.parries) staggers it this long: longer than a grab's own GRAB_RECOVER,
 ## so the parry buys you a free swing (a fist haymaker lands in about 0.6 s).
 const PARRY_STAGGER := 1.6
@@ -788,6 +794,11 @@ static func _nearest(pos: Vector3, players: Array, radius: float) -> Dictionary:
 
 static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: float = 0.0) -> void:
 	var st := str(w.state)
+	if st == "stagger" and now < float(w.get("shove_until", -INF)):
+		# Rocked back by a heavy blow: it slides away from the hitter, walls still in the way.
+		var step: Vector2 = (w.shove as Vector2) * (STAGGER_SHOVE / SHOVE_SECONDS) * dt
+		_place(w, _flat(w.pos) + step)
+		return
 	if st in ["grab", "recover", "stagger"]:
 		return
 	if st in ["stumble", "trip"]:
@@ -1096,6 +1107,9 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		broke = winding
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
+		var away := _flat(w.pos) - _flat(from)
+		w.shove = away.normalized() if away.length() > 0.01 else Vector2(sin(float(w.yaw)), cos(float(w.yaw))) * -1.0
+		w.shove_until = now + SHOVE_SECONDS
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
