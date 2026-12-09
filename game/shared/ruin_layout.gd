@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -97,6 +97,10 @@ static func plan(r: Dictionary) -> Dictionary:
 			return lone_grave(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"cairn_cache":
 			return cairn_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"beacon_tower":
+			return beacon_tower(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"windmill":
+			return windmill(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"hunters_blind":
 			return hunters_blind(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"charcoal_camp":
@@ -1232,6 +1236,59 @@ static func cairn_cache(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> D
 		{"kind": "sack", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(1.6, 2.0) * (-1.0 if rng.randf() < 0.5 else 1.0), rng.randf_range(1.6, 2.4))), "rot": rng.randf() * TAU},
 	]
 	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
+
+
+## A beacon tower on the cliffs (grade 2, v4): a round stone tower that once held a fire to
+## warn ships, its top broken and black from the last fire, the iron fire basket thrown down
+## beside it. The keeper's hut and his firewood on the inland side (+z, where the door is), a
+## spill of fallen stone toward the sea. Loot: a crate in the hut, a sack at the woodpile, the
+## keeper at the tower door.
+static func beacon_tower(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = [{"piece": "beacon", "pos": Vector2(0.0, -1.5), "rot": 0.0, "height": rng.randf_range(9.0, 11.0), "seed": rng.randi()}]
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "brazier", "pos": Vector2(-side * rng.randf_range(3.8, 4.6), rng.randf_range(-3.5, -1.0)), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var hut := Vector2(side * 5.4, 5.2)
+	var hut_rot := -side * rng.randf_range(0.3, 0.6)
+	var size := Vector2(rng.randf_range(3.4, 3.8), rng.randf_range(2.8, 3.1))
+	pieces.append({"piece": "hut", "pos": hut, "rot": hut_rot, "size": size, "door_x": 0.0,
+		"chimney_end": -side, "caved": rng.randf() < 0.5, "seed": rng.randi()})
+	var pile := Vector2(-side * 3.6, 6.0)
+	pieces.append({"piece": "logpile", "pos": pile, "rot": PI * 0.5 + rng.randf_range(-0.2, 0.2), "length": 2.0, "rows": 3, "seed": rng.randi()})
+	var stones: Array = []
+	for i in rng.randi_range(8, 12):
+		var p := Vector2(rng.randf_range(-3.5, 3.5), -rng.randf_range(4.8, 8.5))
+		stones.append({"pos": p, "size": rng.randf_range(0.5, 1.0), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "rubble", "pos": Vector2.ZERO, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	var loot: Array = [
+		{"kind": "crate", "pos": _hut_at(hut, hut_rot, Vector2(rng.randf_range(-0.6, 0.6), -size.y * 0.5 + 0.6)), "rot": hut_rot + rng.randf_range(-0.25, 0.25)},
+		{"kind": "sack", "pos": pile + Vector2(rng.randf_range(-0.6, 0.6), 1.2), "rot": rng.randf() * TAU},
+		{"kind": "body", "pos": Vector2(rng.randf_range(-1.2, 1.2), rng.randf_range(2.4, 3.2)), "rot": rng.randf() * TAU},
+	]
+	return {"pieces": pieces, "loot": loot}
+
+
+## A windmill on a rise (grade 2, v4): an old post mill, its wooden body on one great post
+## over a ring of low stone wall, three sails left and the fourth fallen in the grass, a ladder
+## up the back. Millstones dumped by the roundhouse. Loot: a crate in the roundhouse, sacks of
+## grain by the ladder, and the miller by the fallen sail.
+static func windmill(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var lost := rng.randi_range(0, 3) # the sail that fell
+	var spin := rng.randf_range(0.0, PI * 0.5)
+	var pieces: Array = [{"piece": "windmill", "pos": Vector2.ZERO, "rot": rot, "lost": lost, "spin": spin, "lean": rng.randf_range(-0.06, 0.06), "seed": rng.randi()}]
+	# The fallen sail lies off the mill's breast (-z), where it dropped.
+	var fall := Vector2(rng.randf_range(-2.5, 2.5), -rng.randf_range(6.5, 8.0))
+	pieces.append({"piece": "fallen_sail", "pos": _hut_at(Vector2.ZERO, rot, fall), "rot": rot + rng.randf_range(-0.8, 0.8), "seed": rng.randi()})
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "millstones", "pos": _hut_at(Vector2.ZERO, rot, Vector2(side * 4.6, rng.randf_range(-1.0, 1.0))), "rot": rot + side * PI * 0.5, "seed": rng.randi()})
+	var loot: Array = [
+		{"kind": "crate", "pos": _hut_at(Vector2.ZERO, rot, Vector2(-side * 1.4, rng.randf_range(-1.0, 0.4))), "rot": rot + rng.randf_range(-0.3, 0.3)},
+		{"kind": "sack", "pos": _hut_at(Vector2.ZERO, rot, Vector2(side * rng.randf_range(1.3, 1.9), rng.randf_range(5.0, 5.8))), "rot": rng.randf() * TAU},
+		{"kind": "body", "pos": _hut_at(Vector2.ZERO, rot, fall + Vector2(side * rng.randf_range(2.0, 2.6), rng.randf_range(-0.5, 1.0))), "rot": rng.randf() * TAU},
+	]
+	return {"pieces": pieces, "loot": loot}
 
 
 ## A hunter's blind (a small find, v4): a stand of poles with a plank floor head high, a

@@ -749,11 +749,31 @@ static func _frond_mesh() -> ArrayMesh:
 ## trunk. See the world backlog follow-up.)
 static func layer_material(layer: String) -> ShaderMaterial:
 	match layer:
+		"ReedBlades", "ReedHeads":
+			return reed_material(layer)
 		"BirchBark", "PalmTrunks":
 			return Emberlight.painted("bark")
 		"MossRocks":
 			return Emberlight.painted("stone")
 	return Emberlight.material("solid")
+
+
+## How far a reed's tip sways in the wind, in metres (world units, whatever its size).
+const REED_SWAY := 0.14
+## A seed head sits 0.72 of the way up its blade, so it moves as the blade does there (t²).
+const REED_HEAD_SWAY := 0.72 * 0.72
+
+
+## The reeds' own foliage materials: their sway is in world metres (Emberlight `sway_world`),
+## because a blade is a unit spike scaled to 9 cm by 2 m, so a mesh-unit sway would barely
+## move it sideways. The heads move with the blade at their height, so they never come off.
+static func reed_material(layer: String) -> ShaderMaterial:
+	var m := Emberlight.material("foliage", "reeds" if layer == "ReedBlades" else "reed_heads")
+	m.set_shader_parameter("sway_world", REED_SWAY)
+	m.set_shader_parameter("sway_foot", -0.5)
+	m.set_shader_parameter("sway_tip", 0.5)
+	m.set_shader_parameter("sway_fixed", REED_HEAD_SWAY if layer == "ReedHeads" else -1.0)
+	return m
 
 
 ## A tiny flat spatial hash for "is anything within `radius` of here".
