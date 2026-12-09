@@ -111,6 +111,8 @@ static func parts(r: Dictionary) -> Array:
 			"cairn": _cairn(out, r, piece)
 			"blind": _blind(out, r, piece)
 			"windmill": _windmill(out, r, piece)
+			"beacon": _beacon(out, r, piece)
+			"brazier": _brazier(out, r, piece)
 			"fallen_sail": _fallen_sail(out, r, piece)
 			"clamp": _clamp(out, r, piece)
 	for l in p.loot:
@@ -1646,6 +1648,60 @@ static func _cairn(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		y += sz * 0.6
 		radius *= 0.72
 	_put(out, r, o, rot, "cairn_top", "RuinStone", Vector3(0.0, y + 0.3, 0.0), Vector3(0.22, 0.6, 0.18), STONE.darkened(0.05), Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+
+
+## A beacon tower: a round tower of field stone, a dark doorway on the inland side (+z), arrow
+## slits up its sides, smoke-blackened under a broken crown of wall stubs where the beacon
+## fire burned. Body and crown drawn out to FAR_RANGE.
+static func _beacon(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var h: float = piece.height
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var rad := 2.8
+	# The shaft in courses, each a touch narrower, weathering paler toward the top.
+	var courses := 4
+	var ch := h / float(courses)
+	for k in courses:
+		var w := (rad - 0.06 * k) * 2.0
+		put.call("beacon_wall", "RuinRound", Vector3(0.0, ch * (k + 0.5), 0.0), Vector3(w, ch + 0.02, w),
+			STONE.lerp(MOSS, 0.18 if k == 0 else 0.0).darkened(rng.randf_range(0.02, 0.1)), Basis(Vector3.UP, rng.randf() * TAU), true)
+	var top_r := rad - 0.06 * (courses - 1)
+	put.call("beacon_soot", "RuinRound", Vector3(0.0, h - 0.4, 0.0), Vector3(top_r * 2.0 + 0.04, 0.8, top_r * 2.0 + 0.04), STONE_SOOT, Basis.IDENTITY, true)
+	# The broken crown: stubs of the parapet round the rim, some gone, the rest at odd heights.
+	var n := 10
+	for i in n:
+		if rng.randf() < 0.3:
+			continue
+		var a := TAU * (float(i) + 0.5) / float(n)
+		var tall := rng.randf_range(0.4, 1.8)
+		put.call("beacon_crown", "RuinStone", Vector3(cos(a) * (top_r - 0.3), h + tall * 0.5, sin(a) * (top_r - 0.3)), Vector3(1.5, tall, 0.55),
+			STONE.lerp(STONE_SOOT, rng.randf_range(0.3, 0.6)), Basis(Vector3.UP, -a + PI * 0.5), true)
+	# The doorway, inland.
+	put.call("beacon_door", "RuinStone", Vector3(0.0, 1.05, rad - 0.02), Vector3(1.1, 2.1, 0.1), STONE_SOOT.darkened(0.3))
+	put.call("beacon_lintel", "RuinStone", Vector3(0.0, 2.25, rad + 0.04), Vector3(1.6, 0.3, 0.3), DRESSED)
+	# Arrow slits.
+	for i in rng.randi_range(3, 5):
+		var a := rng.randf() * TAU
+		var y := rng.randf_range(3.0, h - 1.5)
+		var rr := rad - 0.06 * float(int(y / ch))
+		put.call("beacon_slit", "RuinStone", Vector3(cos(a) * rr, y, sin(a) * rr), Vector3(0.18, 0.9, 0.1), STONE_SOOT.darkened(0.35), Basis(Vector3.UP, -a + PI * 0.5))
+
+
+## The beacon's iron fire basket, thrown down: a tipped iron drum on its side, charcoal spilled.
+static func _brazier(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var tip := Basis(Vector3.FORWARD, PI * 0.5 + rng.randf_range(-0.2, 0.2))
+	_put(out, r, o, rot, "brazier", "RuinRound", Vector3(0.0, 0.5, 0.0), Vector3(1.1, 1.0, 1.1), IRON.darkened(0.1), tip)
+	for i in 3:
+		_put(out, r, o, rot, "brazier_hoop", "RuinRound", Vector3(-0.45 + 0.45 * i, 0.5, 0.0), Vector3(1.18, 0.06, 1.18), IRON.darkened(0.25), tip)
+	for i in rng.randi_range(4, 7):
+		_put(out, r, o, rot, "brazier_char", "RuinStone", Vector3(rng.randf_range(0.6, 1.8), 0.06, rng.randf_range(-0.8, 0.8)), Vector3(0.3, 0.12, 0.25),
+			STONE_SOOT.darkened(0.2), Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## A post mill: a ring of low stone wall (the roundhouse) round the crosstrees and the great

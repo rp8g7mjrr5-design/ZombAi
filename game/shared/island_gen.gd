@@ -111,6 +111,11 @@ const LOCATIONS := {
 ## every version 3 site is where it was; each takes the most prominent of a few spots.
 const WINDMILL := {"kind": "windmill", "grade": 2, "radius": 14.0, "band": [0.15, 0.7], "ground": ["farmland", "moor"], "count": 2.0}
 const WINDMILL_LOOK := 12 ## spots weighed for each windmill; the one standing highest over its surroundings wins
+## Version 4: a beacon tower on a cliff headland, the coast's landmark: a ruined round tower
+## seen from the sea and from far along the shore. Grade 2, on the map. Placed after the
+## windmills with its own rng; it takes the highest good spot over the cliffs.
+const BEACON := {"kind": "beacon_tower", "grade": 2, "radius": 12.0, "count": 1.0, "cliff": 0.55, "band": [0.86, 0.95]}
+const BEACON_LOOK := 16 ## good spots weighed; the highest wins
 ## Placed after the roads, on them.
 const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
 ## Version 4: small finds in the open land between the places, so a walk across the island
@@ -159,6 +164,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 	_place_carts(L, rng, size)
 	if int(L.get("v", 2)) >= 4:
 		_place_windmills(L, seed, size)
+		_place_beacons(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -819,6 +825,44 @@ static func _place_windmills(L: Dictionary, seed: int, size: float) -> void:
 			continue
 		_add_site(L, {"id": id, "kind": WINDMILL.kind, "grade": int(WINDMILL.grade), "pos": best, "radius": r,
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+
+
+static func _place_beacons(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6271 + 41
+	var want := maxi(1, int(round(float(BEACON.count) * size * size / REF_AREA)))
+	var r: float = BEACON.radius
+	var band: Array = BEACON.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_h := -INF
+		var looked := 0
+		for attempt in 600:
+			if looked >= BEACON_LOOK:
+				break
+			var a := rng.randf() * TAU
+			if smoothstep(0.18, 0.45, _ang(L.cliff_n, a)) < float(BEACON.cliff):
+				continue # a beach here, not a cliff
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(a) * float(L.radius) * rng.randf_range(0.7, 1.0)
+			var s := shape(L, p.x, p.y)
+			if s < float(band[0]) or s > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if not _site_ok(L, p, r, 2, "", [], spacing):
+				continue
+			looked += 1
+			var h := land(L, p.x, p.y)
+			if h > best_h:
+				best_h = h
+				best = p
+		if best == Vector2.INF:
+			continue
+		# The door faces inland, the beacon's back to the sea.
+		var inward := ((L.center as Vector2) - best).angle()
+		_add_site(L, {"id": id, "kind": BEACON.kind, "grade": int(BEACON.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - inward}) # the pad's +z inland
 		id += 1
 
 
