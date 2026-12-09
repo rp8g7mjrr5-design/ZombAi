@@ -729,7 +729,9 @@ func _say_round(rounds: Dictionary) -> void:
 ## s2c_gloam to every logged-in player (protocol v10): the walkers within GameConfig.VIEW_RANGE
 ## of them, with the grab's windup, on the same 5 Hz beat and goodbye rule as s2c_wildlife.
 ## Nothing goes out while nobody has a walker in view.
-func _send_gloam(now: float) -> void:
+func _send_gloam(now: float = -1.0) -> void:
+	if now < 0.0:
+		now = now_seconds() # tests send without a tick
 	for id in sessions:
 		var s: Dictionary = sessions[id]
 		if not s.logged_in:
