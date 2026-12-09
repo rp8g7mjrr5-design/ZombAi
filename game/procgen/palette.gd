@@ -155,6 +155,11 @@ const LILY_BLOOM := Color(0.86, 0.83, 0.75) ## the odd water lily: off-white, ne
 const DEAD_FLESH := Color(0.46, 0.46, 0.43) ## a dead Zombai's hand in the fishing shack (about ZombaiBody.flesh)
 const STILL_WATER := Color(1.0, 1.0, 1.0, 0.2) ## instance colour for a tide pool: alpha calms the Sea shader's surf
 const WORKED_WOOD := Color(0.52, 0.38, 0.24) ## a carved wooden tool head or club: darker than a fresh cut
+## Building 3's timber pieces (BuildPieceProps): sawn boards a touch darker and greyer than the
+## bench top, older heavier posts and beams, and roof boards the weather has had.
+const BUILD_BOARD := Color(0.66, 0.52, 0.38)
+const BUILD_BEAM := Color(0.50, 0.38, 0.27)
+const BUILD_ROOF := Color(0.47, 0.40, 0.33)
 const LEATHER := Color(0.40, 0.29, 0.20) ## packs, pouches, bracers: oiled brown leather
 const LEATHER_DARK := Color(0.22, 0.17, 0.14) ## belts, straps, boots: old, dark leather
 const WOOL := Color(0.47, 0.43, 0.37) ## undyed wool: mantles and hoods

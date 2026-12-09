@@ -71,7 +71,7 @@ func test_a_windfall_is_food_by_hand_and_quick() -> void:
 	check_eq(str(info.item), "apples", "windfalls give apples")
 	check(not info.get("needs_tool", false), "picked up by hand")
 	check(Inventory.ITEMS.has("apples"), "apples are an item")
-	check_eq(Inventory.ITEM_ORDER.back(), "apples", "appended to the item order, so no index moves")
+	check_eq(Inventory.ITEM_ORDER.find("apples"), Inventory.ITEM_ORDER.find("workbench") + 1, "appended to the item order, so no index moves")
 	check(Needs.FOODS.has("apples"), "apples are food")
 	check(float(Needs.FOODS.apples.hunger) > float(Needs.FOODS.berries.hunger), "a little better than berries")
 	check(Needs.EAT_ORDER.find("apples") < Needs.EAT_ORDER.find("berries"), "eaten before berries")

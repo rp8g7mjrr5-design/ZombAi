@@ -80,6 +80,10 @@ var campfires := Campfires.new_state()
 ## in at its owner's next login. Benches.placed mirrors this state so Crafting.near_bench
 ## counts every one. A bench's world_structures id is its "sid".
 var benches := Benches.new_state()
+## Building 3: the timber pieces players built (BuildPieces; protocol v24's s2c_pieces), each a
+## world structure like a bench (its world_structures id is the piece's "sid"), back at server
+## start whoever is online. BuildPieces.placed mirrors this, so MoveSolids stops you at walls.
+var pieces := BuildPieces.new_state()
 ## Stacks dropped from packs, lying on the ground for anyone (GroundDrops; protocol v22's
 ## s2c_drops). Not saved: a restart or a wipe clears them.
 var drops := GroundDrops.new_state()
@@ -150,6 +154,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.block_requested.connect(_on_block)
 	net.hand_requested.connect(_on_hand)
 	net.hand_set_requested.connect(_on_hand_set)
+	net.build_requested.connect(_on_build)
 	get_tree().set_auto_accept_quit(false)
 	print("[server] listening on port %d via %s, protocol v%d" % [port, transport, GameConfig.PROTOCOL_VERSION])
 	print("[server] world clock: ", WorldClock.describe(world_seconds()))
@@ -173,6 +178,8 @@ func use_world(cfg: Dictionary) -> void:
 	campfires = Campfires.new_state()
 	benches = Benches.new_state()
 	Benches.publish([])
+	pieces = BuildPieces.new_state()
+	BuildPieces.publish([])
 	drops = GroundDrops.new_state()
 	loot = Loot.new_state()
 	loot_ruins = Ruins.all()
@@ -636,7 +643,11 @@ func load_structures() -> void:
 	var rows := store.load_structures(int(w[0]), str(w[1]))
 	rows.reverse()
 	var n := 0
+	var built: Array = []
 	for st in rows:
+		if BuildPieces.is_kind(str(st.kind)):
+			built.push_front(st) # oldest first: a wall comes back after the floor it stands on
+			continue
 		if str(st.kind) != Benches.ITEM:
 			continue
 		var b := Benches.restore_at(benches, str(st.owner), st.pos, float(st.turn))
@@ -647,6 +658,17 @@ func load_structures() -> void:
 	print("[structures] world %d (%s): %d workbench%s standing" % [int(w[0]), str(w[1]), n, "" if n == 1 else "es"])
 	if n > 0:
 		_benches_changed()
+	var k := 0
+	for st in built:
+		var p := BuildPieces.restore(pieces, str(st.owner), str(st.kind), st.pos, float(st.turn),
+			BuildPieces.legs_at(st.pos, float(st.turn)) if str(st.kind) == "foundation" else 0.0)
+		if p.is_empty():
+			continue
+		p.sid = int(st.id)
+		k += 1
+	print("[structures] world %d: %d built piece%s standing" % [int(w[0]), k, "" if k == 1 else "s"])
+	if k > 0:
+		_pieces_changed()
 
 
 ## Records bench `b` of `owner` in the world's table and keeps its id on it ("sid"). The id,
@@ -671,6 +693,130 @@ func _benches_changed(skip_name: String = "") -> void:
 	for pid in sessions:
 		if sessions[pid].logged_in and str(sessions[pid].character.name) != skip_name:
 			_send(pid, "s2c_benches", [entries])
+
+
+## Seconds between two build requests per player: a click is one piece, and building a hut
+## wall by wall is quick, so this only stops a broken client spamming the store.
+const BUILD_GAP := 0.25
+## Metres from you to the spot you build at (the client aims a few metres ahead).
+const BUILD_REACH := 9.0
+## How far a hammer's knocks carry to the Zombai (Gloam.noise): building is loud work.
+const BUILD_NOISE := 22.0
+
+
+func _on_build(id: int, kind: String, x: float, z: float, yaw: float) -> void:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return
+	var s: Dictionary = sessions[id]
+	var now := now_seconds()
+	if now - float(s.get("_last_build", -1000.0)) < BUILD_GAP:
+		return
+	s._last_build = now
+	var r := build_request(id, kind, x, z, yaw)
+	_send(id, "s2c_place_result", ["build", r.ok, str(r.reason), str(r.text)])
+
+
+## Player `id` builds `kind` (BuildPieces.KINDS) at the flat point (x, z), facing `yaw`. Needs a
+## hammer in the pack, their own workbench near, and the piece's cost (taken from the pack).
+## The piece is saved as a world structure at once and everyone gets s2c_pieces.
+## Returns {ok, reason, text}.
+func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var inv: Dictionary = s.character.inventory
+	var k := kind.strip_edges().to_lower().left(16)
+	var why := ""
+	if not is_finite(x) or not is_finite(z) or not is_finite(yaw):
+		why = "kind"
+	elif Vitals.is_dead(vitals_of(id)):
+		why = "down"
+	elif not BuildPieces.is_kind(k):
+		why = "kind"
+	elif not Inventory.has(inv, BuildPieces.HAMMER):
+		why = "no_hammer"
+	elif not BuildPieces.can_pay(inv, k):
+		why = "cost"
+	if why != "":
+		return {"ok": false, "reason": why, "text": BuildPieces.refusal_text(why)}
+	var me := CharacterData.position(s.character)
+	var aim := Vector2(x, z)
+	if aim.distance_to(Vector2(me.x, me.z)) > BUILD_REACH:
+		return {"ok": false, "reason": "reach", "text": BuildPieces.refusal_text("reach")}
+	var name := str(s.character.name)
+	var plan := BuildPieces.plan(pieces, name, k, aim, yaw, Benches.owned_by(benches, name), Benches.list(benches))
+	if not plan.ok:
+		return {"ok": false, "reason": str(plan.reason), "text": BuildPieces.refusal_text(str(plan.reason))}
+	var need: Dictionary = BuildPieces.COST[k]
+	for item in need:
+		take_item(id, item, int(need[item]))
+	var p := BuildPieces.add(pieces, plan)
+	var at := BuildPieces.centre(BuildPieces.base_of(pieces, name), p)
+	var pos := Vector3(at.x, float(p.y), at.y)
+	if store != null:
+		var w := structures_world()
+		var sid := store.add_structure(int(w[0]), str(w[1]), {"owner": name.to_lower(), "kind": k, "tier": 0, "pos": pos,
+			"turn": BuildPieces.turn_of(BuildPieces.base_of(pieces, name), p), "hp": BuildPieces.HP})
+		if sid >= 0:
+			p.sid = sid
+		else:
+			push_error("[server] failed to record %s's %s in the world: %s" % [name, k, store.last_error])
+	if gloam_on:
+		Gloam.noise(gloam, pos, now_seconds(), BUILD_NOISE)
+	print("[build] %s built a %s (piece %d) at (%.1f, %.1f), %d standing" % [name, k, int(p.id), pos.x, pos.z, pieces.pieces.size()])
+	_pieces_changed()
+	return {"ok": true, "reason": "", "text": ""}
+
+
+## The hidden dev command /raise <kind> (bot test, dev servers only): lends you a hammer and the
+## cost, and builds `kind` (a foundation when blank) through build_request: a foundation two
+## cells ahead of you (clear of the bench you just set down in front of you), a wall on your
+## newest foundation's +v edge, a doorway on its -v edge, a floor or roof over it. The loan
+## is taken back whatever happens. Returns the reply.
+func raise_command(id: int, word: String) -> String:
+	var s: Dictionary = sessions[id]
+	var k := word.strip_edges().to_lower()
+	if k == "":
+		k = "foundation"
+	if not BuildPieces.is_kind(k):
+		return BuildPieces.refusal_text("kind")
+	var lent: Dictionary = BuildPieces.COST[k].duplicate()
+	lent[BuildPieces.HAMMER] = 0 if Inventory.has(s.character.inventory, BuildPieces.HAMMER) else 1
+	for item in lent:
+		if int(lent[item]) > 0:
+			give_item(id, item, int(lent[item]))
+	var me := CharacterData.position(s.character)
+	var yaw := float(s.get("yaw", 0.0))
+	var ahead := Vector2(me.x, me.z) + Vector2(sin(yaw), cos(yaw)) * BuildPieces.CELL * 2.0
+	var name := str(s.character.name)
+	var newest := {}
+	for pid in pieces.pieces:
+		var p: Dictionary = pieces.pieces[pid]
+		if str(p.owner) == name.to_lower() and str(p.kind) == "foundation" and (newest.is_empty() or int(p.id) > int(newest.id)):
+			newest = p
+	if k != "foundation" and not newest.is_empty():
+		var base := BuildPieces.base_of(pieces, name)
+		var ax1: Vector2 = BuildPieces.axes(float(base.turn))[1]
+		ahead = BuildPieces.centre(base, newest)
+		if k == "wall":
+			ahead += ax1 * BuildPieces.CELL * 0.45
+		elif k == "doorway":
+			ahead -= ax1 * BuildPieces.CELL * 0.45
+	var r := build_request(id, k, ahead.x, ahead.y, yaw)
+	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
+	if int(lent[BuildPieces.HAMMER]) > 0:
+		back[BuildPieces.HAMMER] = 1
+	for item in back:
+		take_item(id, item, int(back[item]))
+	if not r.ok:
+		return str(r.text)
+	return "You raise a %s (%d pieces standing)." % [k, pieces.pieces.size()]
+
+
+## BuildPieces.placed follows the state, and everyone online gets the whole list.
+func _pieces_changed() -> void:
+	BuildPieces.publish(BuildPieces.list(pieces))
+	for pid in sessions:
+		if sessions[pid].logged_in:
+			_send(pid, "s2c_pieces", [BuildPieces.to_wire(pieces, str(sessions[pid].character.name))])
 
 
 ## What the placer is told when a fire catches.
@@ -1077,6 +1223,10 @@ func _on_chat(id: int, text: String) -> void:
 	if ChatCommands.is_bench(clean):
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
 		_send(id, "s2c_system", [bench_command(id)])
+		return
+	if ChatCommands.is_raise(clean):
+		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
+		_send(id, "s2c_system", [raise_command(id, ChatCommands.argument(clean))])
 		return
 	if ChatCommands.is_lure(clean):
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
@@ -1503,6 +1653,8 @@ func _send_world_state(id: int) -> void:
 		_send(id, "s2c_campfires", [Campfires.to_wire(campfires, now_seconds())])
 	if Benches.count(benches) > 0:
 		_send(id, "s2c_benches", [Benches.to_wire(benches)])
+	if not pieces.pieces.is_empty():
+		_send(id, "s2c_pieces", [BuildPieces.to_wire(pieces, str(sessions[id].character.name))])
 	if not sack_of(id).is_empty():
 		_send_sack(id) # v17: the sack you dropped and haven't fetched yet
 	if GroundDrops.count(drops) > 0:

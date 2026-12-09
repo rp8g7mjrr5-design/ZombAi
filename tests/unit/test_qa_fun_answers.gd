@@ -24,6 +24,7 @@ const ANSWERS := {
 	"c2s_block": ["block_changed"],
 	"c2s_hand": ["hands_changed"],
 	"c2s_hand_set": ["hands_changed"],
+	"c2s_build": ["place_result"],
 }
 
 

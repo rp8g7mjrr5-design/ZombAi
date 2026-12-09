@@ -141,7 +141,7 @@ static func advance(d: Dictionary, pos: Vector3, now: float) -> Vector3:
 	d.done = share
 	var dir := direction(float(d.yaw)) * distance_of(d) * step
 	# A dodge ends against a bench (or a wall) instead of through it (MoveSolids).
-	return Terrain.clamp_to_world(MoveSolids.push_out(pos + Vector3(dir.x, 0.0, dir.y)))
+	return MoveSolids.settle(pos + Vector3(dir.x, 0.0, dir.y), pos.y)
 
 
 ## The heading a dodge takes from what the player holds: `move` (world x, z, as c2s_input) if
