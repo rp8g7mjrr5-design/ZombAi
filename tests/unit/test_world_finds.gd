@@ -39,7 +39,7 @@ func test_version_four_keeps_every_place_and_adds_finds_after_them() -> void:
 		check(WorldGen.is_island(), "version 4 is an island")
 		for i in v3.size():
 			check_eq([v4[i].id, v4[i].kind, v4[i].pos.x, v4[i].pos.z], [v3[i].id, v3[i].kind, v3[i].pos.x, v3[i].pos.z], "site %d is where v3 has it" % i)
-		var finds := v4.slice(v3.size())
+		var finds := v4.slice(v3.size()).filter(func(r): return Ruins.is_find(r.kind)) # after the v4 windmills
 		check(finds.size() >= 24 and finds.size() <= 36, "a 3 km island has about thirty finds (%d)" % finds.size())
 		for k in IslandGen.FINDS:
 			check(finds.filter(func(r): return r.kind == k).size() >= 4, "plenty of %s" % k)

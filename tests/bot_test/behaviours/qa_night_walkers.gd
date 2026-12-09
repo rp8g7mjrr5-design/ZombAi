@@ -75,6 +75,7 @@ const THREAT_RANGE := 2.6 ## a winding-up walker this close may be grabbing us (
 const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_WINDOW is 0.25)
 const DODGE_MIN_WINDUP := 0.12 ## too little windup left for a dodge to clear it: don't try
 const DEFENCE_SETTLE := 0.5 ## past the windup's end before a try with no answer is settled
+const LATE_ANSWER := 1.5 ## an answer this long after a raised try settled still belongs to it (a busy server or a stale windup)
 ## Repair in the lull: stop this close to the bench's centre (Crafting.BENCH_RANGE is 6) and ask.
 const REPAIR_REACH := 3.5
 const REPAIR_RETRY := 1.5 ## seconds before asking again after a refusal or no answer
@@ -117,8 +118,10 @@ var _since_defence := 0 ## haymakers since our last defence
 var _defend_from := -1.0 ## when we began holding for a windup; -1 = not holding
 var _defence_turn := 0 ## next index into DEFENCES
 var _try := {} ## the defence in progress: {kind, walker, walker_kind, raise_at, raised, settle_at, ...}
+var _settled := {} ## the last try settled with its guard up: {kind, walker_kind, outcome, at}, for a late parry
 var defence := {} ## defence kind -> {tries, parried, blocked, dodged, through, elsewhere}
 var vs_sprinter := {} ## outcome -> n, against sprinters only
+var late_parries := 0 ## parries answered after their try settled (counted as parried)
 var block_refusals := {}
 var dodge_refusals := {}
 var repair_item := "" ## --repair: a cracked spare to mend at the bench in the lull, "" for none
@@ -254,6 +257,7 @@ func on_login(_reconnect: bool, _character: Dictionary) -> void:
 	_since_defence = 0
 	_defend_from = -1.0
 	_try = {}
+	_settled = {}
 
 
 func on_play(delta: float) -> void:
@@ -419,8 +423,26 @@ func _settle() -> void:
 		vs_sprinter[o] = int(vs_sprinter.get(o, 0)) + 1
 	if bool(_try.raised):
 		bot.send_play("c2s_block", [false])
+		_settled = {"kind": str(_try.kind), "walker_kind": str(_try.walker_kind), "outcome": o, "at": bot.elapsed}
+	else:
+		_settled = {}
 	_try = {}
 	_next_swing = bot.elapsed + 0.1 # a parried walker reels: hit it now
+
+
+## A parry whose answer came after its try settled (the server was busy, or the windup we
+## timed from was a stale s2c_gloam): the try was a parry after all, so move its count there.
+func _recount_late_parry() -> void:
+	var kind := str(_settled.kind)
+	var was := str(_settled.outcome)
+	if was != "parried":
+		defence[kind][was] = int(defence[kind][was]) - 1
+		_count(kind, "parried")
+		if str(_settled.walker_kind) == "sprinter":
+			vs_sprinter[was] = int(vs_sprinter.get(was, 0)) - 1
+			vs_sprinter["parried"] = int(vs_sprinter.get("parried", 0)) + 1
+	late_parries += 1
+	_settled = {}
 
 
 ## Add one to defence[kind][what].
@@ -437,6 +459,9 @@ func _on_block(peer: int, raised: bool, blocked: float, reason: String) -> void:
 	if peer != bot.my_id:
 		return
 	if reason == "parry":
+		if _try.is_empty() and not _settled.is_empty() and bot.elapsed - float(_settled.at) <= LATE_ANSWER:
+			_recount_late_parry()
+			return
 		if _try.is_empty() or not bool(_try.raised):
 			fail("s2c_block said we parried with no guard raised for it")
 			return
@@ -648,6 +673,8 @@ func on_finish() -> void:
 			fail("the bench said our %s was repaired, but its wear says %.3f left" % [repair_item, float(repair.left_after)])
 	stat("defence", defence)
 	stat("vs_sprinter", vs_sprinter)
+	if late_parries > 0:
+		stat("late_parries", late_parries)
 	stat("block_refusals", block_refusals)
 	stat("dodge_refusals", dodge_refusals)
 	if armed != "" and not _first_swing_checked:
