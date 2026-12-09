@@ -61,3 +61,14 @@ func test_a_great_barn_and_a_wagon_with_loot() -> void:
 func test_same_seed_same_barn() -> void:
 	check_eq(RuinLayout.tithe_barn(42), RuinLayout.tithe_barn(42), "deterministic")
 	check(str(RuinLayout.tithe_barn(42)) != str(RuinLayout.tithe_barn(43)), "another seed lays it out differently")
+
+
+func test_a_tithe_barns_crates_hold_the_harvest() -> void:
+	check(Loot.PLACES.has("tithe_barn"), "a tithe barn adds loot of its own")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 59
+	var got := {}
+	for i in 300:
+		for item in Loot.roll(1, "sack", rng, "tithe_barn"):
+			got[str(item)] = true
+	check(got.has("plant_fibre") and got.has("apples"), "straw and the tithe's apples (%s)" % str(got.keys()))

@@ -118,6 +118,7 @@ const PLACES := {
 	"wayside_smithy": [["stone_pickaxe", 1, 1, 10], ["stone_axe", 1, 1, 10], ["stone_maul", 1, 1, 6], ["stone_spear", 1, 1, 6], ["torch", 1, 1, 6]],
 	"drowned_chapel": [["bandage", 1, 2, 12], ["cloth", 1, 2, 10], ["torch", 1, 2, 10], ["waterskin", 1, 1, 4]],
 	"coaching_inn": [["cooked_meat", 1, 3, 12], ["waterskin", 1, 1, 8], ["torch", 1, 2, 8], ["stone_maul", 1, 1, 4]],
+	"tithe_barn": [["plant_fibre", 3, 5, 14], ["apples", 2, 4, 10], ["berries", 2, 4, 8], ["cloth", 1, 2, 8], ["stone_axe", 1, 1, 3]],
 	"old_battlefield": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 8], ["stone_maul", 1, 1, 5], ["bandage", 1, 2, 10], ["cloth_bandage", 1, 1, 5], ["arrow", 2, 4, 8]],
 }
 
