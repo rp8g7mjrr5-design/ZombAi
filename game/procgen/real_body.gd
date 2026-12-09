@@ -69,6 +69,7 @@ static var _stop := false ## finish() asks the builder thread to stop between pa
 static var ranges := RANGES.duplicate()
 static var _material: ShaderMaterial
 static var _look_materials := {} ## dye key -> ShaderMaterial (main thread only)
+static var _state_materials := {} ## "look material id|wince|mud|blood" -> ShaderMaterial (state_material)
 
 
 static func _bone_indices() -> Dictionary:
@@ -866,6 +867,11 @@ const SHEEN_LINEN := 0.25 ## the same for linen (tunics, a Zombai's rags)
 const TEAR_BAND := 0.2 ## how far (in the holes' noise) a Zombai's torn cloth darkens before the hole
 const TEAR_DARK := 0.85 ## how dark that frayed, grimy edge goes
 const ROT_VEIN := 0.75 ## how dark the veins marbling a Zombai's skin are, up close (0 none)
+const WINCE_SQUINT := 0.55 ## how far a full wince narrows the eyes
+const WINCE_STEPS := 3 ## wince levels a face can show (0, half, full): a material each, swapped on the near body
+const MUD_STEPS := 4 ## levels of mud a traveller shows (clean, splashed, caked, to the knees)
+const BLOOD_STEPS := 3 ## levels of blood (none, spattered, soaked)
+const MUD_HEIGHT := 0.55 ## m up the legs the mud reaches at its worst
 const BLINK_GAP := 4.0 ## seconds: a living face blinks about this often, at a varying moment in each gap
 
 
@@ -1366,18 +1372,73 @@ static func _wear(sk: Skeleton3D, ms: Array) -> void:
 		mi.material_override = sk.get_meta("real_material", material())
 		sk.add_child(mi)
 		mi.skeleton = NodePath("..")
+	_apply_state(sk)
 	if old != null:
 		old.visibility_range_begin = ranges[1]
 		old.visibility_range_begin_margin = 0.0
 
 
 static func _set_dyes(sk: Skeleton3D, st: Dictionary) -> void:
-	var m := look_material(st)
-	sk.set_meta("real_material", m)
-	for n in ["Real0", "RealShadow", "Real1"]:
+	sk.set_meta("real_material", look_material(st))
+	_apply_state(sk)
+
+
+## Shows `amount` (0..1) of a wince on `sk`'s near face: straining in a heavy swing, or hurt.
+## Like the wear (set_wear), it picks one of a few copies of the look's material (no per-figure
+## uniforms: the Compatibility renderer has none), so it costs nothing while the level holds.
+## Returns the level shown (0..WINCE_STEPS - 1).
+static func set_wince(sk: Skeleton3D, amount: float) -> int:
+	var lvl := _step(amount, WINCE_STEPS)
+	if int(sk.get_meta("wince_step", 0)) != lvl:
+		sk.set_meta("wince_step", lvl)
+		_apply_state(sk)
+	return lvl
+
+
+## Shows how muddy (`mud`, 0..1: from the boots up) and bloodied (`blood`, 0..1: spattered on
+## the hands, forearms and chest) `sk` is, on the near and far bodies (Grime keeps the amounts).
+static func set_wear(sk: Skeleton3D, mud: float, blood: float) -> void:
+	var m := _step(mud, MUD_STEPS)
+	var b := _step(blood, BLOOD_STEPS)
+	if int(sk.get_meta("mud_step", 0)) != m or int(sk.get_meta("blood_step", 0)) != b:
+		sk.set_meta("mud_step", m)
+		sk.set_meta("blood_step", b)
+		_apply_state(sk)
+
+
+static func _step(amount: float, steps: int) -> int:
+	return clampi(roundi(clampf(amount, 0.0, 1.0) * float(steps - 1)), 0, steps - 1)
+
+
+## Puts the material for sk's look, wince and wear on its bodies: the near one shows the face,
+## the far one only the wear, the shadow caster the plain look.
+static func _apply_state(sk: Skeleton3D) -> void:
+	if not sk.has_meta("real_material"):
+		return
+	var base: ShaderMaterial = sk.get_meta("real_material")
+	var w := int(sk.get_meta("wince_step", 0))
+	var m := int(sk.get_meta("mud_step", 0))
+	var b := int(sk.get_meta("blood_step", 0))
+	var want := {"Real0": state_material(base, w, m, b), "Real1": state_material(base, 0, m, b), "RealShadow": base}
+	for n in want:
 		var mi := sk.get_node_or_null(n) as MeshInstance3D
 		if mi != null:
-			mi.material_override = m
+			mi.material_override = want[n]
+
+
+## `base` (a look's material) at wince level `w`, mud level `m` and blood level `b`: the same
+## material when all are 0, else a copy, shared by everyone wearing that look in that state.
+static func state_material(base: ShaderMaterial, w: int, m: int, b: int) -> ShaderMaterial:
+	if w <= 0 and m <= 0 and b <= 0:
+		return base
+	var key := "%d|%d|%d|%d" % [base.get_instance_id(), w, m, b]
+	if not _state_materials.has(key):
+		var mat := base.duplicate() as ShaderMaterial
+		mat.set_shader_parameter("wince", float(w) / float(WINCE_STEPS - 1))
+		mat.set_shader_parameter("mud", float(m) / float(MUD_STEPS - 1))
+		mat.set_shader_parameter("blood", float(b) / float(BLOOD_STEPS - 1))
+		_state_materials[key] = mat
+	return _state_materials[key]
 
 
 ## How shut a living eye is at time `t` (0 open, 1 shut): the shader's `blink`, mirrored for tests.
@@ -1432,6 +1493,9 @@ uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
 uniform float rag_bleach = 0.0;
 uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
+uniform float wince = 0.0; // 0..1: the face screwed up, straining or hurt (RealBody.set_wince)
+uniform float mud = 0.0; // 0..1: mud from the boots up (RealBody.set_wear)
+uniform float blood = 0.0; // 0..1: blood spattered on the hands, forearms and chest
 global uniform float ember_night;
 const float RAG_LIFT = %RAG_LIFT%;
 const float RAG_GREY = %RAG_GREY%;
@@ -1440,6 +1504,10 @@ const float SHEEN_WOOL = %SHEEN_WOOL%;
 const float SHEEN_LINEN = %SHEEN_LINEN%;
 const float BLINK_GAP = %BLINK_GAP%;
 const float ROT_VEIN = %ROT_VEIN%;
+const float WINCE_SQUINT = %WINCE_SQUINT%;
+const float MUD_HEIGHT = %MUD_HEIGHT%;
+const vec3 MUD_COL = vec3(%MUD_COL%);
+const vec3 BLOOD_COL = vec3(%BLOOD_COL%);
 varying vec3 lp;
 varying vec3 ln;
 varying flat int kind;
@@ -1617,18 +1685,23 @@ void fragment() {
 		c = skin_dye.rgb * pat * 2.0; rough = 0.56; spec = 0.45; amp = 0.00022;
 		if (lp.y > 1.55 && lp.z > 0.05) {
 			// brows the colour of the hair, thinning toward the temple
-			vec3 q = vec3(abs(lp.x), lp.y, lp.z) - vec3(0.029, 1.6955, 0.09);
+			// (a wince draws them down and the inner ends together)
+			vec3 q = vec3(abs(lp.x) + 0.003 * wince, lp.y + 0.0022 * wince, lp.z) - vec3(0.029, 1.6955, 0.09);
 			q = vec3(q.x * cos(0.45) + q.z * sin(0.45), q.y, -q.x * sin(0.45) + q.z * cos(0.45));
-			q = vec3(q.x * cos(0.06) - q.y * sin(0.06), q.x * sin(0.06) + q.y * cos(0.06), q.z);
+			float tw = 0.06 - 0.32 * wince;
+			q = vec3(q.x * cos(tw) - q.y * sin(tw), q.x * sin(tw) + q.y * cos(tw), q.z);
 			float h = 0.0042 - 0.0016 * clamp(q.x / 0.02, 0.0, 1.0);
 			float e = exp(-(pow(q.x / 0.021, 4.0) + pow((q.y - 0.001) / h, 2.0) + pow(q.z / 0.02, 2.0)));
 			float streak = 0.55 + 0.45 * vn(lp * vec3(150.0, 500.0, 500.0));
 			c = mix(c, mix(hair_dye.rgb, c * 0.35, 0.45), clamp(e * streak * 0.9, 0.0, 1.0));
+			// a wince's creases: two short furrows between the brows
+			float fur = exp(-pow((abs(lp.x) - 0.006) / 0.0012, 2.0) - pow((lp.y - 1.693) / 0.006, 2.0)) * step(0.08, lp.z);
+			c *= 1.0 - 0.3 * wince * fur;
 			// lips
 			vec3 u = (lp - vec3(0.0, 1.598, 0.088)) / vec3(0.024, 0.0055, 0.012);
 			vec3 l = (lp - vec3(0.0, 1.587, 0.086)) / vec3(0.021, 0.0065, 0.012);
 			float lip = max(exp(-dot(u, u)), exp(-dot(l, l)));
-			c = mix(c, c * lip_tint.rgb, 0.85 * lip);
+			c = mix(c, c * lip_tint.rgb, 0.85 * lip * (1.0 - 0.4 * wince)); // pressed thin in a wince
 			rough = mix(rough, 0.4, lip);
 		}
 	}
@@ -1667,7 +1740,7 @@ void fragment() {
 		float ex = sin(a) * cos(ang);
 		float ey = sin(a) * sin(ang);
 		float shut = UV.y > 0.5 ? 0.0 : blink(TIME + blink_seed * 17.0); // the dead never blink
-		float open = UV.y > 0.5 ? 0.27 : 0.35 * (1.0 - 0.95 * shut);
+		float open = UV.y > 0.5 ? 0.27 : 0.35 * (1.0 - 0.95 * shut) * (1.0 - WINCE_SQUINT * wince);
 		float rr = (a < 1.3) ? pow(ex / 0.9, 2.0) + pow((ey + 0.03) / open, 2.0) : 9.0;
 		c *= mix(1.0, 0.55, smoothstep(0.35, 1.0, rr) * step(0.0, ey));
 		float lid = max(smoothstep(0.96, 1.04, rr), smoothstep(0.8, 1.0, shut)); // shut, no slit left
@@ -1733,6 +1806,25 @@ void fragment() {
 			rough = mix(rough, 0.85, sp);
 		}
 	}
+	if (k != 6 && mud > 0.0) {
+		// mud: caked to a ragged line that climbs with it, spattered a hand's width above
+		float line = MUD_HEIGHT * mud * (0.7 + 0.6 * vn(lp * vec3(14.0, 2.0, 14.0)));
+		float caked = smoothstep(line, line - 0.03, lp.y);
+		float spat = smoothstep(0.78 - 0.12 * mud, 0.8 - 0.12 * mud, vn(lp * 90.0) * 0.7 + vn(lp * 230.0) * 0.3)
+			* smoothstep(line + 0.22, line, lp.y);
+		float mm = max(caked, spat * 0.85);
+		c = mix(c, MUD_COL * (0.75 + 0.5 * vn(lp * 35.0)), mm * 0.92);
+		rough = mix(rough, 0.97, mm);
+	}
+	if (k != 6 && k != 1 && blood > 0.0) {
+		// blood: spots and smears on the hands and forearms and down the chest, drying dark
+		float arms = smoothstep(0.2, 0.26, abs(lp.x)) * smoothstep(1.08, 0.98, lp.y); // hands and forearms
+		float chest = step(0.06, lp.z) * smoothstep(0.14, 0.06, abs(lp.x)) * smoothstep(1.05, 1.12, lp.y) * smoothstep(1.42, 1.32, lp.y);
+		float n = vn(lp * 55.0) * 0.65 + vn(lp * 170.0) * 0.35;
+		float bs = smoothstep(0.8 - 0.12 * blood, 0.82 - 0.12 * blood, n) * max(arms, chest * 0.8);
+		c = mix(c, BLOOD_COL, bs * 0.9);
+		rough = mix(rough, 0.5, bs);
+	}
 	ALBEDO = c * mix(1.0, ao, k == 0 ? 0.35 : 0.6);
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.2;
@@ -1764,6 +1856,11 @@ void fragment() {
 """
 
 
+## A colour as linear-light GLSL vec3 components ("r, g, b"): the shader mixes in linear light.
+static func _lin(c: Color) -> String:
+	return "%.4f, %.4f, %.4f" % [pow(c.r, 2.2), pow(c.g, 2.2), pow(c.b, 2.2)]
+
+
 ## Drops every built body and the material (tests, so nothing outlives them).
 static func forget() -> void:
 	_mutex.lock()
@@ -1773,6 +1870,7 @@ static func forget() -> void:
 	_mutex.unlock()
 	_material = null
 	_look_materials.clear()
+	_state_materials.clear()
 
 
 ## The base material: every look's material is a copy with its dyes (look_material).
@@ -1784,7 +1882,10 @@ static func material() -> ShaderMaterial:
 				.replace("%NIGHT_RIM%", "%.4f" % NIGHT_RIM).replace("%SHEEN_WOOL%", "%.4f" % SHEEN_WOOL) \
 				.replace("%SHEEN_LINEN%", "%.4f" % SHEEN_LINEN) \
 				.replace("%BLINK_GAP%", "%.4f" % BLINK_GAP) \
-				.replace("%ROT_VEIN%", "%.4f" % ROT_VEIN)
+				.replace("%ROT_VEIN%", "%.4f" % ROT_VEIN) \
+				.replace("%WINCE_SQUINT%", "%.4f" % WINCE_SQUINT) \
+				.replace("%MUD_HEIGHT%", "%.4f" % MUD_HEIGHT).replace("%MUD_COL%", _lin(Palette.MUD.darkened(0.5))) \
+				.replace("%BLOOD_COL%", _lin(Palette.BLOOD_DRY))
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)

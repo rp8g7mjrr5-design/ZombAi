@@ -121,3 +121,39 @@ func test_gather_feedback_still_works_on_chunks() -> void:
 	for i in 60:
 		fx.advance(1.0 / 30.0)
 	root.free()
+
+
+func test_the_build_writes_buffers_and_starts_every_node_live() -> void:
+	# Basics 3 (the island's draw in about a second): build() writes each chunk's MultiMesh
+	# buffer in one go and starts the depleted parts collapsed, without a _show pass.
+	var xf := Transform3D(Basis.from_euler(Vector3(0.3, 0.2, 0.1)).scaled(Vector3(1.5, 0.7, 2.0)), Vector3(1, 2, 3))
+	var buf := NodeProps.instance_buffer([[xf, Color(1, 1, 1, 0.5)]])
+	check_eq(buf.size(), 16, "12 floats of transform and 4 of colour")
+	var want := [xf.basis.x.x, xf.basis.y.x, xf.basis.z.x, 1.0, xf.basis.x.y, xf.basis.y.y, xf.basis.z.y, 2.0,
+		xf.basis.x.z, xf.basis.y.z, xf.basis.z.z, 3.0, 1.0, 1.0, 1.0, 0.5]
+	for i in 16:
+		check(is_equal_approx(buf[i], want[i]), "float %d is Godot's 3x4 row-major layout (%f against %f)" % [i, buf[i], want[i]])
+	var nodes: Array = ResourceNodes.all().slice(0, 40)
+	var root := NodeProps.build(nodes)
+	var lay: Dictionary = root.get_meta("layout")
+	var hidden: Dictionary = root.get_meta("hidden")
+	var dep := 0
+	for id in lay.slots:
+		for e in lay.slots[id].depleted:
+			dep += 1
+			check(not NodeProps.part_shown(root, e[0], e[1]), "a depleted part starts hidden")
+		for e in lay.slots[id].live:
+			check(NodeProps.part_shown(root, e[0], e[1]), "a live part starts shown")
+	check_eq(hidden.size(), dep, "exactly the depleted parts are hidden")
+	for layer in root.get_children():
+		if not String(layer.name) in NodeProps.LAYERS:
+			continue # NodeFx's shells and the seep lights keep their own books
+		for c in layer.get_children():
+			if c is MultiMeshInstance3D:
+				var mmi := c as MultiMeshInstance3D
+				check_eq(mmi.visible, int(mmi.get_meta("shown")) > 0, "%s/%s: drawn only with something to show" % [layer.name, mmi.name])
+	var some: int = lay.slots.keys()[0]
+	check(NodeProps.set_depleted(root, some, true), "and a node still swaps to its depleted look")
+	for e in lay.slots[some].depleted:
+		check(NodeProps.part_shown(root, e[0], e[1]), "its depleted parts show")
+	root.free()
