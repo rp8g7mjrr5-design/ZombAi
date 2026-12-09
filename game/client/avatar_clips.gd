@@ -491,6 +491,31 @@ static func draw(t: float) -> Dictionary:
 	return out
 
 
+## Putting a bandage on (H, follow-up from #282): the left forearm comes up across the body, the
+## head drops to it, and the right hand winds the strip round it twice, then pulls it tight and
+## tucks it. `BANDAGE` long. Upper body only: you can bind a cut while walking off.
+const BANDAGE := 1.2
+const BANDAGE_WINDS := 2.0 ## turns of the strip
+static func bandage(t: float) -> Dictionary:
+	var u := clampf(t / BANDAGE, 0.0, 1.0)
+	var lift := smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.85, 1.0, u)) # arms up, then down
+	var wind := clampf((u - 0.15) / 0.55, 0.0, 1.0) # the winding share of the clip
+	var over := sin(wind * TAU * BANDAGE_WINDS) # the right hand going over and under
+	var tug := smoothstep(0.7, 0.78, u) * (1.0 - smoothstep(0.78, 0.86, u)) # the pull tight
+	var out := make({
+		"Spine": Vector3(0.12 * lift, 0.06 * lift, 0.0),
+		"Chest": Vector3(0.1 * lift - 0.05 * tug, 0.05 * lift, 0.0),
+		"Neck": Vector3(0.14 * lift, 0.05 * lift, 0.0),
+		"Head": Vector3(0.3 * lift, 0.08 * lift, 0.0),
+		"armLeft": {"x": -0.6 * lift, "y": -0.6 * lift, "elbow": lerpf(-0.1, -1.3, lift), "hand": 0.0},
+		"armRight": {"x": (-0.5 + 0.14 * over - 0.08 * tug) * lift, "y": (-0.5 + 0.12 * over) * lift, "z": 0.06 * over * lift,
+			"elbow": lerpf(-0.1, -1.2 - 0.25 * over + 0.3 * tug, lift), "hand": 0.3 * over * lift},
+	})
+	out.crouch = 0.02 * lift
+	out.feet = Vector2(0.04, -0.06)
+	return out
+
+
 ## --- full-body moves: jump, dodge, knockdown and getting up, sitting ---
 
 ## Jump take-off, `t` seconds after the press: a quick dip that loads the legs, arms drawn

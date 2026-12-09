@@ -153,6 +153,9 @@ static func stance(t: float, sd: float = 1.0) -> Dictionary:
 const LOPE_FROM := 1.2 ## m/s: below this it stands hunched (`stance`), above it lopes
 const SWIPE_COCK := 0.6 ## share of the windup spent cocking the arm back: the tell
 const SWIPE_HEAR := 70.0 ## m: its cry carries further than a walker's groan (45), so you hear it first
+## How much faster a sprinter's stagger and fall play than a walker's: a fragile, light thing
+## jolts back and goes over quick, not with a walker's heavy sag.
+const QUICK := 1.6
 
 
 ## Stride cycles per metre at ground speed `speed`, so a planted foot holds still: the
