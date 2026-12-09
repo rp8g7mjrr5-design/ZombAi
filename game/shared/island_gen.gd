@@ -169,6 +169,9 @@ const WRECK := {"kind": "shipwreck", "grade": 2, "radius": 16.0, "band": [0.0, 0
 const WRECK_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand (past WRECK_WET) wins
 const WRECK_WET := 4.0 ## metres past the pad's edge the wet sand must stay, for the blend
 const TITHE_BARN := {"kind": "tithe_barn", "grade": 2, "radius": 20.0, "band": [0.12, 0.85], "count": 1.5}
+const ROADBLOCK := {"kind": "roadblock", "grade": 2, "radius": 12.0, "band": [0.15, 0.85], "count": 1.5}
+const ROADBLOCK_GAP := 90.0 ## metres to any other pad's edge: roads run between the places, so the full SPACING leaves no stretch free
+const ROADBLOCK_BEND := 0.35 ## radians: the road may turn at most this much across the barricade (a straight stretch)
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -251,6 +254,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_stone_circles(L, seed, size)
 		_place_wrecks(L, seed, size)
 		_place_tithe_barns(L, seed, size)
+		_place_roadblocks(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1176,6 +1180,45 @@ static func _place_drowned_chapels(L: Dictionary, seed: int, size: float) -> voi
 			placed += 1
 		if placed >= want:
 			return
+
+
+## Roadblocks: a barricade thrown across a road on a straight stretch, the road running through
+## the site's heart along its local +x, the guards' camp on the -z verge.
+static func _place_roadblocks(L: Dictionary, seed: int, size: float) -> void:
+	if L.roads.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5443 + 167
+	var want := maxi(1, int(round(float(ROADBLOCK.count) * size * size / REF_AREA)))
+	var r: float = ROADBLOCK.radius
+	var band: Array = ROADBLOCK.band
+	var spacing := ROADBLOCK_GAP * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 600:
+		if placed >= want:
+			break
+		var line: PackedVector2Array = L.roads[rng.randi() % L.roads.size()]
+		if line.size() < 5:
+			continue
+		var i := rng.randi_range(2, line.size() - 3)
+		var d := (line[i + 1] - line[i - 1]).normalized()
+		var d_wide := (line[i + 2] - line[i - 2]).normalized()
+		if absf(d.angle_to(d_wide)) > ROADBLOCK_BEND or absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i])) > ROADBLOCK_BEND:
+			continue
+		var p := line[i]
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 250.0:
+			continue
+		if not _site_ok(L, p, r, 2, "", [], spacing):
+			continue
+		var rot := -d.angle() # local +x along the road
+		if rng.randf() < 0.5:
+			rot += PI
+		_add_site(L, {"id": id, "kind": ROADBLOCK.kind, "grade": int(ROADBLOCK.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rot})
+		id += 1
+		placed += 1
 
 
 static func _place_gallows(L: Dictionary, seed: int, size: float) -> void:

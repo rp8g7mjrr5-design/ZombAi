@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "roadblock"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -129,6 +129,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return hermitage(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"stone_circle":
 			return stone_circle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"roadblock":
+			return roadblock(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"shipwreck":
 			return shipwreck(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"tithe_barn":
@@ -690,6 +692,7 @@ static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 
 
 ## Pieces with walls round a floor: grass doesn't grow inside them (is_bare).
+const ROADBLOCK_ROAD := 3.5 ## metres: half the road through a roadblock (its local x axis); the camp keeps off it
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
 
@@ -2020,6 +2023,41 @@ static func hermitage(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 			var local := Vector2(rng.randf_range(-hx, hx), -(hz + rng.randf_range(0.4, 1.0)))
 			stones.append({"pos": _hut_at(cell, cell_rot, local), "size": rng.randf_range(0.3, 0.55), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": cell, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A roadblock (grade 2, v4): somebody held this road. A barricade of crates and stakes thrown
+## across it, two carts dragged over and overturned, the guards' tent, fire and spear rack on the
+## -z verge. The road runs through along local x; the stakes face the way the dead came from (-x).
+static func roadblock(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var bx := rng.randf_range(-0.6, 0.6)
+	# The barricade across the road and its verges: its own x along the site's z, stakes to -x.
+	pieces.append({"piece": "barricade", "pos": Vector2(bx, rng.randf_range(-0.4, 0.4)), "rot": -PI * 0.5 + rng.randf_range(-0.12, 0.12),
+		"width": ROADBLOCK_ROAD * 2.0 + 2.4, "seed": rng.randi()})
+	# Two carts dragged across behind it, one each side of the road's line.
+	for k in 2:
+		var sz := -1.0 if k == 0 else 1.0
+		var c := Vector2(bx + rng.randf_range(2.4, 4.2), sz * rng.randf_range(1.2, 2.4))
+		pieces.append({"piece": "cart", "pos": c, "rot": PI * 0.5 + rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
+	# The guards' camp off the road, behind the line (+x), on the -z verge.
+	var camp := Vector2(bx + rng.randf_range(3.4, 4.4), -(ROADBLOCK_ROAD + rng.randf_range(2.8, 3.4)))
+	var fallen := rng.randf() < 0.4
+	var tent := camp + Vector2(rng.randf_range(-0.8, 0.8), -rng.randf_range(1.9, 2.3))
+	pieces.append({"piece": "tent", "pos": tent, "rot": rng.randf_range(-0.3, 0.3), "fallen": fallen, "cloth": rng.randi() % 8,
+		"seed": rng.randi()})
+	pieces.append({"piece": "firering", "pos": camp + Vector2(rng.randf_range(-2.6, -2.0), rng.randf_range(0.4, 1.0)), "rot": rng.randf() * TAU,
+		"seed": rng.randi()})
+	pieces.append({"piece": "spear_rack", "pos": camp + Vector2(rng.randf_range(1.8, 2.6), rng.randf_range(0.4, 1.0)), "rot": rng.randf_range(-0.3, 0.3),
+		"seed": rng.randi()})
+	loot.append({"kind": "crate" if fallen else "chest", "pos": tent + Vector2(rng.randf_range(-0.4, 0.4), 0.0), "rot": rng.randf_range(-0.3, 0.3)})
+	# One who held the line, at the barricade's foot behind it; one who didn't make it, out front.
+	loot.append({"kind": "body", "pos": Vector2(bx + 1.4, rng.randf_range(-ROADBLOCK_ROAD + 0.8, ROADBLOCK_ROAD - 0.8)), "rot": rng.randf() * TAU})
+	loot.append({"kind": "body", "pos": Vector2(bx - rng.randf_range(3.0, 5.0), rng.randf_range(-2.5, 2.5)), "rot": rng.randf() * TAU})
+	# The guards' food sack by the fire.
+	loot.append({"kind": "sack", "pos": camp + Vector2(rng.randf_range(-1.2, -0.6), rng.randf_range(1.6, 2.2)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
 
 
