@@ -1,0 +1,2 @@
+Done (part): **Wear and variety: a few gear sets so no two travellers look alike** (claude/project-thread-hu76gr)
+A wool mantle on one traveller in three (`Carved.wears_mantle`, RealBody part "mantle"), near and far; with the leather tannings that makes ten looks per face before dyes. Follow-up: a mantle colour per traveller would need a dye uniform (its colour is baked in the part's paint today); and a satchel instead of the pack would vary the back, which is what the camera sees most.

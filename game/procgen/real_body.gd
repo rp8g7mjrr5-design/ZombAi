@@ -41,7 +41,7 @@ enum { SKIN, HAIR, TUNIC, TROUSERS, LEATHER, METAL, EYE, CLOTH, ZSKIN }
 ## shader draws that garment's seams, stitching, panels and weave per pixel from the rest
 ## position, detail a 2 cm vertex grid cannot hold (owner, 2026-12-03: "everything looks too
 ## smooth").
-enum { R_NONE, R_SLEEVE, R_JERKIN, R_BELT, R_BOOT, R_PACK, R_HOOD, R_SHIRT, R_TROUSER, R_CAP, R_ZSHIRT, R_BRACER, R_WRAP }
+enum { R_NONE, R_SLEEVE, R_JERKIN, R_BELT, R_BOOT, R_PACK, R_HOOD, R_SHIRT, R_TROUSER, R_CAP, R_ZSHIRT, R_BRACER, R_WRAP, R_MANTLE }
 
 ## Joints at rest (AvatarSkeleton).
 const SHOULDER := Vector3(0.235, 1.42, 0.0)
@@ -118,12 +118,15 @@ static func _m(p: Vector3, x: float) -> Vector3:
 static func shape_of(st: Dictionary) -> Dictionary:
 	var z: bool = st.get("zombai", false)
 	var build := maxi(0, Carved.BUILDS.find(float(st.get("bulk", 1.0))))
+	var hw := int(st.get("headwear", 0))
 	return {"build": build, "face": int(st.get("face", 0)), "hair": int(st.get("hair", 0)),
-		"beard": int(st.get("beard", 0)), "headwear": int(st.get("headwear", 0)), "zombai": z}
+		"beard": int(st.get("beard", 0)), "headwear": hw, "zombai": z,
+		"mantle": bool(st.get("mantle", false)) and hw != 1 and not z} # a hood has its own cowl
 
 
 static func key_of(shape: Dictionary) -> String:
-	return "%d.%d.%d.%d.%d.%d" % [shape.build, shape.face, shape.hair, shape.beard, shape.headwear, 1 if shape.zombai else 0]
+	return "%d.%d.%d.%d.%d.%d%s" % [shape.build, shape.face, shape.hair, shape.beard, shape.headwear, 1 if shape.zombai else 0,
+		".m" if shape.get("mantle", false) else ""]
 
 
 ## Girth for a build index (Lean, Average, Sturdy, Broad).
@@ -150,6 +153,8 @@ static func parts_of(shape: Dictionary) -> Array:
 		out.append("hair:%d:%d:%d:%s" % [shape.hair, face, shape.headwear, z])
 	if shape.beard >= 2:
 		out.append("beard:%d:%d" % [shape.beard, face])
+	if shape.get("mantle", false):
+		out.append("mantle:%d" % shape.build)
 	if shape.headwear == 1:
 		out.append("hood:%d" % face)
 	elif shape.headwear == 2:
@@ -353,6 +358,8 @@ static func part(key: String) -> Dictionary:
 			return _beard(int(a[1]), int(a[2]))
 		"hood":
 			return _hood(int(a[1]))
+		"mantle":
+			return _mantle(b)
 		"cap":
 			return _cap(int(a[1]))
 	return {}
@@ -794,6 +801,39 @@ static func _hood(face: int) -> Dictionary:
 		"kind": CLOTH, "region": R_HOOD, "paint": func(p: Vector3) -> Color: return Palette.WOOL.darkened(0.18 + 0.05 * _n(p, 20.0, 71.0))}
 
 
+const MANTLE_WOOL := Palette.MANTLE_WOOL ## a dark, oiled wool: reads apart from the linen tunic
+## A wool mantle over the shoulders (a gear set: Carved.style's "mantle"), for a traveller
+## without a hood: the shoulders grown 4 cm and cut off at the chest and shoulder blades, its
+## sides stopping where the arms swing, open down the front and pinned at the throat, and a
+## hem falling in folds.
+static func _mantle(b: float) -> Dictionary:
+	var ops := [S.group(_torso(b, 1.0), S.UNION, 0.0, 0.034),
+		S.plane(Vector3.DOWN, -1.285, S.CLIP, 0.008),
+		S.ell(Vector3(0, 1.44, -0.01), Vector3(0.232 * b, 0.21, 0.19 * b), S.CLIP, 0.012),
+		S.rc(Vector3(0, 1.38, -0.012), Vector3(0, 1.62, -0.005), 0.074, 0.066, S.CUT, 0.008),
+		# open down the front, pinned at the throat
+		S.box(Vector3(0, 1.3, 0.16 * b), Vector3(0.012, 0.1, 0.08), 0.004, S.CUT, 0.006,
+			Basis(Vector3.BACK, 0.0)),
+		S.sphere(Vector3(0.0, 1.415, 0.118 * b), 0.011, S.UNION, 0.004)]
+	var fn := func(p: Vector3) -> float:
+		var d := S.eval(ops, p)
+		if d > 0.03:
+			return d
+		var w := _fbm(p, 18.0, 2, 74.0)
+		d -= 0.002 * w
+		var ang := atan2(p.x, p.z)
+		d -= 0.0035 * (1.0 + sin(ang * 8.0 + 3.0 * w)) * _ss(1.4, 1.3, p.y) # folds down to the hem
+		d -= 0.003 * _ss(1.3, 1.29, p.y) # a turned hem
+		return d
+	return {"fn": fn, "lo": Vector3(-0.27, 1.25, -0.2), "hi": Vector3(0.27, 1.53, 0.19), "cell": 0.019,
+		"kind": CLOTH, "region": R_MANTLE,
+		"paint": func(p: Vector3) -> Color:
+			# a dark, oiled wool against the linen, the pin at the throat dull bronze
+			if Vector3(p.x, p.y - 1.415, p.z - 0.118 * b).length() < 0.016:
+				return Palette.IRON.lerp(Palette.LEATHER, 0.35)
+			return MANTLE_WOOL.darkened(0.06 * _n(p, 20.0, 75.0))}
+
+
 ## A felt cap on the crown with a rolled brim.
 static func _cap(face: int) -> Dictionary:
 	var ops := [S.ell(Vector3(0, 1.74, -0.014), Vector3(0.083, 0.06, 0.104)),
@@ -1028,7 +1068,7 @@ static func _hang(name: String, p: Vector3, b: float) -> Array:
 static func _limb_of(name: String, p: Vector3, lo: Dictionary) -> String:
 	if name in ["head", "hair", "beard", "hood", "cap", "eyes"]:
 		return "head" if p.y > 1.5 or name in ["head", "eyes", "beard", "cap"] else "torso"
-	if name == "pack":
+	if name in ["pack", "mantle"]:
 		return "torso"
 	if name in ["hands", "sleeves", "bracers"]:
 		return "Left" if p.x > 0.0 else "Right"
@@ -1635,6 +1675,9 @@ vec4 marks(vec3 p, int r) {
 		float e = length((p - vec3(0.0, 1.64, 0.13)) / vec3(0.062, 0.095, 0.09));
 		m.y += stitches((e - 1.22) * 0.07, p.y + p.x) * step(1.45, p.y);
 		m.y += stitches(p.y - 1.352, th * rr);
+	}
+	else if (r == 13) { // the mantle: a stitched hem
+		m.y += stitches(p.y - 1.3, th * rr);
 	}
 	else if (r == 11) { // bracers: laced up the inside of the forearm, stitched edges
 		float bx = ax - arm_x(p.y);

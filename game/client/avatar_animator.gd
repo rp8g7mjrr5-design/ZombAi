@@ -71,6 +71,15 @@ const SHOVE_OUT := 0.25 ## the share of it spent throwing them out (fast), the r
 const WINCE_HURT := 0.6 ## seconds a face stays screwed up after a hurt, easing off
 const WINCE_HEAVY := 0.7 ## how hard a face strains winding up a heavy blow (1 as it lands)
 const WINCE_LIGHT := 0.35 ## ... and as a light blow lands
+## Momentum: the whole body tilts about the feet against how it is speeding up, slowing down
+## and turning, as a runner leans into a bend, drives off forward and sits back to stop.
+const MOMENTUM_LEAN := 0.011 ## rad per m/s^2 of the body's ground acceleration
+const MOMENTUM_DEAD := 1.5 ## m/s^2 below which nothing leans (net jitter, a walk's own sway)
+const MOMENTUM_FWD := 0.14 ## rad: driving off, at most
+const MOMENTUM_BACK := 0.12 ## rad: sitting back into a hard stop, at most
+const MOMENTUM_BANK := 0.16 ## rad: leaning into a bend, at most
+const MOMENTUM_RATE := 7.0 ## 1/s the lean follows
+const MOMENTUM_HEAD := 0.55 ## share of the lean the neck takes back, so the eyes stay level
 ## Hanging gear: per bone, the spring (stiffness k 1/s^2, damping c 1/s), how far a push of
 ## 1 m/s^2 leans it (lean rad, sideways and fore-aft; bob for the steps' rise and fall), how far
 ## it may swing [min, max] on each axis (pitch: + bottom swings back; roll: + bottom swings to
@@ -153,6 +162,7 @@ static var _hips_y := AvatarSkeleton.world_rest("Hips").y ## the hips bone's joi
 var dangle := {} ## bone -> Vector2(pitch, roll), the hanging gear's swing now
 var _dangle_v := {} ## bone -> Vector2, how fast it swings
 var _accel := Vector2.ZERO ## the body's ground acceleration (x, z), m/s^2, smoothed
+var momentum := Vector2.ZERO ## the momentum lean: x pitch (+ forward), y bank (+ to the left), rad
 var _yaw_rate := 0.0 ## rad/s the body turns, smoothed
 var _bob_v := 0.0 ## m/s the hips rise and fall in the clip
 var _bob_a := 0.0 ## m/s^2
@@ -371,6 +381,7 @@ func step(delta: float, ctx: Dictionary) -> void:
 	_pos = ctx.get("pos", Vector3.ZERO)
 	_total_yaw = wrapf(float(ctx.get("yaw", 0.0)) + turn, -PI, PI)
 	_turning(delta)
+	_momentum(delta)
 	_looking(delta, ctx)
 	# Stride phase: advance with cadence, and only count footsteps while really moving.
 	var before := phase
@@ -615,7 +626,11 @@ func _compose() -> Dictionary:
 		p["Hips"] = (p.get("Hips", Vector3.ZERO) as Vector3) + Vector3(0.0, yaw, 0.0)
 		p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) - Vector3(0.0, yaw * CHEST_KEEP * 0.6, 0.0)
 		p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) - Vector3(0.0, yaw * CHEST_KEEP * 0.4, 0.0)
-	p["Root"] = Vector3(0.0, turn, 0.0)
+	# The momentum lean tilts the whole body about the feet (Root sits on the ground); the neck
+	# takes some of it back so the head stays level, as a runner's does.
+	p["Root"] = Vector3(momentum.x, turn, -momentum.y)
+	if momentum != Vector2.ZERO:
+		p["Neck"] = (p.get("Neck", Vector3.ZERO) as Vector3) - Vector3(momentum.x, 0.0, -momentum.y) * MOMENTUM_HEAD
 	return p
 
 
@@ -626,6 +641,7 @@ func _reset_settle() -> void:
 	dangle.clear()
 	_dangle_v.clear()
 	_accel = Vector2.ZERO
+	momentum = Vector2.ZERO
 	_yaw_rate = 0.0
 	twist = 0.0
 	_turn_t = -1.0
@@ -670,6 +686,23 @@ func _turning(delta: float) -> void:
 			_turn_t = -1.0
 			feet_yaw = _total_yaw
 			twist = 0.0
+
+
+## The momentum lean, one step: toward the body's acceleration, in the facing's frame. Only on
+## the feet and moving under its own steam: a swing, a guard, a dodge or the air set their own
+## balance, so the lean eases out under them.
+func _momentum(delta: float) -> void:
+	var want := Vector2.ZERO
+	var free := body == "move" and not (action in ["swing", "block"] and action_weight > 0.0)
+	if free and _accel.length() > MOMENTUM_DEAD:
+		var a := _accel * (1.0 - MOMENTUM_DEAD / _accel.length())
+		var fwd := Vector2(sin(_total_yaw), cos(_total_yaw))
+		var left := Vector2(cos(_total_yaw), -sin(_total_yaw))
+		want = Vector2(clampf(a.dot(fwd) * MOMENTUM_LEAN, -MOMENTUM_BACK, MOMENTUM_FWD),
+			clampf(a.dot(left) * MOMENTUM_LEAN, -MOMENTUM_BANK, MOMENTUM_BANK))
+	momentum = momentum.lerp(want, 1.0 - exp(-MOMENTUM_RATE * delta))
+	if momentum.length() < 0.0005:
+		momentum = Vector2.ZERO
 
 
 ## How high each foot is lifted for the turning step now (m).
