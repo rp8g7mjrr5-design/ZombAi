@@ -12,6 +12,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      SWIPE_WITHIN seconds of it rising;
 ##   4. puts it down with bare-handed haymakers, asking "/gloam status" after each, until the
 ##      answer is "Your walker N is down." within MAX_SWINGS (it is fragile: two should do).
+##      Each haymaker is aimed where the wire last showed it, the way a player turns to meet
+##      it: it rises in front of us, but the crowd (other bots' walkers shouldering it aside)
+##      can bring it in off that line, outside the bare hands' 70 degree arc.
 ## A login too short to finish is counted, not failed.
 
 const MY_SUFFIX := "_8"
@@ -31,6 +34,7 @@ var _next_at := 0.0
 var _sent_at := -1.0
 var _walker := -1
 var _face := 0.0
+var _seen_at := Vector2.INF ## where the wire last showed our sprinter (x, z)
 var _hp := -1
 var _summoned_at := 0.0
 var _first_seen_at := -1.0
@@ -46,6 +50,7 @@ var skipped := 0
 var kind_seen := "" ## the kind s2c_gloam gave our walker
 var windup_seen := false
 var closing_speed := 0.0 ## m/s from first sighting to the swipe going up
+var widest_turn := 0.0 ## degrees: the furthest one haymaker turned from the last one (the first from the summoning facing)
 
 
 func setup(net: Node) -> void:
@@ -136,6 +141,10 @@ func on_play(_delta: float) -> void:
 				return
 			_swinging = true
 			_swing_sent_at = bot.elapsed
+			var turned := aim(_face, bot.my_pos, _seen_at)
+			widest_turn = maxf(widest_turn, rad_to_deg(absf(angle_difference(_face, turned))))
+			_face = turned
+			bot.yaw = _face
 			bot.send_play("c2s_attack", ["heavy", _face])
 		Step.STATUS:
 			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
@@ -219,6 +228,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if int(w.id) != _walker:
 			continue
 		kind_seen = str(w.kind)
+		_seen_at = Vector2(float(w.x), float(w.z))
 		var d := Vector2(float(w.x) - bot.my_pos.x, float(w.z) - bot.my_pos.z).length()
 		if _first_seen_at < 0.0:
 			_first_seen_at = bot.elapsed
@@ -233,6 +243,17 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 				closing_speed = (_first_dist - Gloam.blow_start("sprinter")) / took
 
 
+## The yaw to swing at a sprinter last seen at `at` (x, z) from `from`, or `face` if it hasn't
+## been seen (or stands on top of us, where any yaw hits). Yaw 0 faces +z, as in Weapons.in_swing.
+static func aim(face: float, from: Vector3, at: Vector2) -> float:
+	if not at.is_finite():
+		return face
+	var d := at - Vector2(from.x, from.z)
+	if d.length() < 0.3:
+		return face
+	return atan2(d.x, d.y)
+
+
 func on_finish() -> void:
 	stat("summoned", summoned)
 	stat("kind_seen", kind_seen)
@@ -240,6 +261,7 @@ func on_finish() -> void:
 	stat("closing_speed", snappedf(closing_speed, 0.01))
 	stat("swipes", swipes)
 	stat("swings", swings)
+	stat("widest_turn", snappedf(widest_turn, 0.1))
 	stat("downs", downs)
 	stat("skipped", skipped)
 	if summoned == 0 or skipped > 0:
