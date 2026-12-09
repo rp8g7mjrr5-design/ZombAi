@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "fishing_village"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -43,6 +43,7 @@ const MINE_YARD := 23.5 ## metres: the old mine's hill, spoil and yard (pad is 2
 const ABBEY_YARD := 34.0 ## metres: the abbey's precinct wall and all inside it (pad is 38)
 const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground before its gate (pad is 45)
 const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
+const FISHING_YARD := 21.5 ## metres: everything in a fishing village stands inside this radius (pad is 24)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
 const TOWN_YARD := 63.0 ## metres: everything in a market town stands inside this radius (pad is 70)
@@ -101,6 +102,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return deserters_camp(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"quarry":
 			return quarry(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"fishing_village":
+			return fishing_village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_battlefield":
 			return battlefield(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_orchard":
@@ -1554,3 +1557,53 @@ static func _hut_at(hut_pos: Vector2, hut_rot: float, local: Vector2) -> Vector2
 ## A point in a piece's own frame (x along its length, z out of its front) moved to the pad.
 static func _house_side(local: Vector2, piece_rot: float) -> Vector2:
 	return local.rotated(-piece_rot)
+
+
+## A fishing village (grade 2, v4): the coast's town, facing the sea (+z). Four to five fishers'
+## huts and one cottage in a loose arc across the landward side, their doors to the water; the
+## well in the middle; the drying racks below them and three boats drawn up at the front. Loot:
+## the chest in the cottage if its roof still stands (a crate if not), a crate in two of the
+## huts, a sack under two racks, and two of the fishers by their boats.
+static func fishing_village(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var n := rng.randi_range(5, 6)
+	var cottage_at := rng.randi_range(1, n - 2)
+	var crates := 0
+	for i in n:
+		var t := (float(i) / float(n - 1)) * 2.0 - 1.0 # -1..1 across the arc
+		var pos := Vector2(t * 15.0 + rng.randf_range(-1.2, 1.2), -9.0 - (1.0 - t * t) * 4.0 + rng.randf_range(-1.0, 1.0))
+		var rot := _facing(pos, Vector2(pos.x * 0.4, 14.0)) + rng.randf_range(-0.15, 0.15)
+		if i == cottage_at:
+			var size := Vector2(rng.randf_range(5.6, 6.4), rng.randf_range(4.2, 4.6))
+			var roof := "whole" if rng.randf() < 0.6 else "half"
+			var table_side := -1.0 if rng.randf() < 0.5 else 1.0
+			pieces.append({"piece": "cottage", "pos": pos, "rot": rot, "size": size, "roof": roof,
+				"door_x": rng.randf_range(-0.4, 0.4), "table_side": table_side, "seed": rng.randi()})
+			var back := -size.y * 0.5 + 1.05
+			if roof == "whole":
+				loot.append({"kind": "chest", "pos": _hut_at(pos, rot, Vector2(-table_side * rng.randf_range(0.6, 1.4), back)), "rot": rot + rng.randf_range(-0.15, 0.15)})
+			else:
+				loot.append({"kind": "crate", "pos": _hut_at(pos, rot, Vector2(rng.randf_range(-1.0, 1.0), back)), "rot": rot + rng.randf_range(-0.3, 0.3)})
+			continue
+		var size := Vector2(rng.randf_range(3.6, 4.0), rng.randf_range(2.9, 3.2))
+		pieces.append({"piece": "hut", "pos": pos, "rot": rot, "size": size, "door_x": rng.randf_range(-0.4, 0.4) * (size.x * 0.5 - 1.0),
+			"chimney_end": -1.0 if rng.randf() < 0.5 else 1.0, "caved": rng.randf() < 0.4, "seed": rng.randi()})
+		if crates < 2 and (i % 2 == 0 or n - i <= 2 - crates):
+			crates += 1
+			loot.append({"kind": "crate", "pos": _hut_at(pos, rot, Vector2(rng.randf_range(-0.9, 0.9), -size.y * 0.5 + 0.6)), "rot": rot + rng.randf_range(-0.25, 0.25)})
+	pieces.append({"piece": "well", "pos": Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-2.0, 1.0)), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	for k in 3: # the racks, between the houses and the boats
+		var rp := Vector2((float(k) - 1.0) * 9.0 + rng.randf_range(-1.5, 1.5), rng.randf_range(4.0, 6.5))
+		var rr := rng.randf_range(-0.25, 0.25)
+		pieces.append({"piece": "rack", "pos": rp, "rot": rr, "seed": rng.randi()})
+		if k != 1:
+			loot.append({"kind": "sack", "pos": rp + _house_side(Vector2(rng.randf_range(-0.6, 0.6), 1.3), rr), "rot": rng.randf() * TAU})
+	for k in 3: # the boats drawn up at the front
+		var bp := Vector2((float(k) - 1.0) * 7.0 + rng.randf_range(-1.5, 1.5), rng.randf_range(13.5, 16.0))
+		var br := PI * 0.5 + rng.randf_range(-0.35, 0.35)
+		pieces.append({"piece": "boat", "pos": bp, "rot": br, "seed": rng.randi()})
+		if k != 1:
+			loot.append({"kind": "body", "pos": bp + _house_side(Vector2(0.0, -1.7), br), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}

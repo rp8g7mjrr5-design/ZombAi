@@ -134,6 +134,11 @@ const QUARRY_LOOK := 14
 ## flattest of a few open spots well away from the landing.
 const BATTLEFIELD := {"kind": "old_battlefield", "grade": 2, "radius": 26.0, "band": [0.2, 0.75], "ground": ["farmland", "moor"], "count": 1.0}
 const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
+## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
+## the boats drawn up below them and the racks between. Grade 2, on the map: the coast's town.
+## Placed after the battlefield with its own rng, on a shore with the sea in front of it.
+const FISHING_LOOK := 16 ## spots by the sea weighed; the one furthest back from the wet sand wins
+const FISHING_VILLAGE := {"kind": "fishing_village", "grade": 2, "radius": 24.0, "band": [0.0, 0.4], "count": 1.0}
 const QUARRY_BACK := 42.0 ## metres out where the hill behind the face is measured
 ## Version 4: deserters' camps, where soldiers who threw down the king's colours when the
 ## kingdom fell dug in: a ring of sharpened stakes, a lookout, tents round a cold fire, and
@@ -193,6 +198,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_quarries(L, seed, size)
 		_place_deserters(L, seed, size)
 		_place_battlefields(L, seed, size)
+		_place_fishing_villages(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -998,6 +1004,75 @@ static func _place_deserters(L: Dictionary, seed: int, size: float) -> void:
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 		id += 1
 		placed += 1
+
+
+## The distance from p to the nearest wet sand or sea (outline shape 0.975 and up, which v4
+## leaves as v3 made it), marched out 16 ways in 2 m steps up to `reach`.
+static func _wet_sand_gap(L: Dictionary, p: Vector2, reach: float) -> float:
+	var best := reach
+	for k in 16:
+		var u := Vector2.from_angle(TAU * k / 16.0)
+		var d := 0.0
+		while d < best:
+			var q := p + u * d
+			if shape(L, q.x, q.y) >= 0.975:
+				best = d
+				break
+			d += 2.0
+	return best
+
+
+static func _place_fishing_villages(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 3571 + 89
+	var want := maxi(1, int(round(float(FISHING_VILLAGE.count) * size * size / REF_AREA)))
+	var r: float = FISHING_VILLAGE.radius
+	var band: Array = FISHING_VILLAGE.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var reach := r + 60.0
+	var id: int = L.ruins.size()
+	for n in want:
+		# Of FISHING_LOOK spots by the sea, the one standing furthest back from the wet sand, so
+		# the pad's blend can end before it and the waterline stays v3's.
+		var best := Vector2.INF
+		var best_wet := -INF
+		var looked := 0
+		for attempt in 2000:
+			if looked >= FISHING_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if not _site_ok(L, p, r, 2, "shore", [], spacing):
+				continue
+			var wet := _wet_sand_gap(L, p, reach)
+			if wet >= reach:
+				continue # a lake's shore, not the sea's
+			looked += 1
+			if wet > best_wet:
+				best_wet = wet
+				best = p
+		if best == Vector2.INF:
+			continue
+		# Face the sea: local +z toward the nearest wet sand.
+		var sea := Vector2.DOWN
+		var near := INF
+		for k in 16:
+			var u := Vector2.from_angle(TAU * k / 16.0)
+			var d := 0.0
+			while d < near:
+				var q := best + u * d
+				if shape(L, q.x, q.y) >= 0.975:
+					near = d
+					sea = u
+					break
+				d += 2.0
+		_add_site(L, {"id": id, "kind": FISHING_VILLAGE.kind, "grade": int(FISHING_VILLAGE.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - sea.angle()})
+		var pad: Dictionary = L.pads[L.pads.size() - 1]
+		pad.blend = clampf(best_wet - r - 1.0, 2.0, float(pad.blend)) # end before the wet sand
+		id += 1
 
 
 static func _place_battlefields(L: Dictionary, seed: int, size: float) -> void:
