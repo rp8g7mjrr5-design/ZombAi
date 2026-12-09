@@ -37,6 +37,7 @@ const LABELS := {
 	"beacon_tower": "Beacon Tower",
 	"old_orchard": "Old Orchard",
 	"quarry": "Old Quarry",
+	"old_battlefield": "Old Battlefield",
 	"hunters_blind": "Hunter's Blind",
 	"charcoal_camp": "Charcoal Burner's Camp",
 }
