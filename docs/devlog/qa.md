@@ -1601,3 +1601,150 @@ Tried and dropped: checking only "solo" downs (walkers nobody else touched). The
 Results: unit 1323/1323 (JSON store), python test_night + test_fun_report OK. Night phase alone, three local WebSocket runs, all PASSED: club 1.0 / 1.22 / 1.2 blows a down (7, 9, 10 downs) against bare hands 10.0 / 7.8 / 14.5 (3, 5, 2 downs); the one solo club down took 2 blows, as 25 damage against 30 hp says. Main phase 8 x 45 s PASSED. Did not run the full 3-minute test locally; CI does.
 
 Notes to next run: the rest of the item (death, sack and walk back at night; a round boundary) is a follow-up. Main still has 0 hits outside the hunter; if Combat 6 wants it, the night phase is the place (see the gameplay request note).
+
+## 2026-12-09 — bot-flakes
+
+### two bot-test flakes that blocked merges
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay"); the
+coordinator asked for this first because it was failing other threads' PRs (410, 414) and main._
+
+1. **"[gameplay_gather_v3] cancel test: ended moved while standing still"** (bot *_3, on and off).
+   The server ends a gather "moved" for more than walking: a dodge, a raised guard, a
+   knock-down (Server.dodge_request, block_request, knock_down). Only /hurt's and
+   Return to Spawn Meadow's were forgiven. Bot *_3 also runs gameplay_gloam (dodges, guards,
+   three grabs), and any stray Zombai can knock a worn bot down. Now gameplay_gather_v3 notes its
+   own dodge (s2c_dodge), raised guard (s2c_block) and knock-down line, and forgives a "moved" or
+   "far" end within 3 s of one (`forgiven_moves`). The server ends the gather before it sends the
+   cause, so a "moved" end now waits `CAUSE_WAIT` (0.5 s) before it's judged.
+   Tried first: reading it as gameplay_brute or gameplay_bow borrowing the gather bot mid-gather.
+   They borrow only through `ready_to_lend()` (between gathers) and run on *_8 and *_2, not *_3,
+   so that wasn't it.
+
+2. **gameplay_brute: "slam landed through our dodge", "never slammed our guard"** (main at 6d87aed).
+   The brute fight runs after the sprinter and the first walker on bot *_8, so the bot can start
+   it worn down. Hunger's slow wear can also tick during the dodge window, and any drop counted as
+   the slam. Now:
+   - a new dev command, `/vitals heal`, sets full health and stamina and clears winded;
+   - `BotBehaviour.heal_for_fight()` sends it before each scripted fight (sprinter, brute,
+     crawler, hound, bow, the first walker), but never while gameplay_vitals is still checking
+     that health holds at 70;
+   - only a drop of at least half the slam counts as the slam landing;
+   - a knock-down mid-test is counted as skipped, not failed.
+
+Not mine and not touched: "players off the ground on built floors" (397d6f8) was the backlog
+thread's, fixed in its PR 412.
+
+## 2026-12-09 — ci-parallel
+
+### CI's checks run side by side (2026-12-09)
+
+- One job ran everything in a row: unit tests 317 s, protocol and watchdog 57 s, image build and test 90 s, bot test 637 s, ENet smoke 95 s, client smoke 227 s. That is about 24 minutes a PR. With up to ten PRs queued on one branch in a builder run, that wait was the bottleneck.
+- Now three jobs run side by side. `unit` runs the unit tests, protocol, watchdog, image and Python report tests (about 8.5 min). `bots` runs the 3-minute WebSocket bot test with fun and perf checks plus the ENet smoke (about 12.5 min). `smoke` runs the client smoke (about 4 min). The wall time is the longest of the three, about 13 minutes.
+- `test` keeps the job id and the exact name the main ruleset requires ("Test (unit + bot test + client smoke)", GitHub Actions), so merging works as before. It `needs` all three with `if: always()` and fails unless every one is `success`. Without that, a failed part would leave it *skipped*, and a skipped required check counts as passing. Its `code` output comes from `unit`, so `deploy` and `release` read `needs.test.outputs.code` as before.
+- Each job works out docs-only itself (1 s). A docs-only PR still spins up the bots and smoke runners, which skip every step.
+- Artifacts are now `test-output-unit`, `test-output-bots` and `test-output-smoke` (upload-artifact v4 needs unique names).
+- Billed minutes go up by about 1.5 (two more runners setting up Godot and Postgres); wall time drops by about 11.
+- The bot test's perf check still runs alone on its runner, as before.
+
+## 2026-12-09 — client-swing-hands
+
+### client_swing reads the hand bar
+
+PR 365's second bot run failed: "bot_7: [client_swing] shown with wooden_club on the press, but the
+server swung wooden_spear". Root cause: the behaviour guessed the weapon with
+`SwingPrediction.weapon_for(pack)` and no hand bar, so it fell back to the best weapon in the pack
+(club), while the server swings what is in hand (`HandBar.weapon_for`), and gameplay_hand_bar had
+put the spear in hand. client.gd passes its `hands`; the bot now keeps the same copy (s2c_hands,
+plus its own c2s_hand presses applied at once, as client.gd does). Unit test
+`test_bot_client_swing_hands.gd` fails without the fix.
+
+## 2026-12-09 — fun-answers
+
+_Owner-requested non-stop run (project thread "Keep building from the backlog")._
+
+Item: qa "Every answer the server sends counts in the fun metrics" (integrator, 2026-11-27).
+
+**Fun:** keeps the "nobody presses a key and hears nothing" gate honest, so a new feature's RPC
+can't turn `main` red after it merges.
+
+What changed (test only, nothing players see, so no changelog fragment):
+- `tests/unit/test_qa_fun_answers.gd`: reads every `func c2s_*` on `net_play.gd`; each must be in
+  `ANSWERS` with the Net signal(s) its answer arrives on, each signal must exist on `net.gd`, and
+  `qa_fun_metrics.gd` must connect it. All 13 Net/Play presses pass today (including #352's
+  `c2s_place("pickup")`, answered on `place_result`). `c2s_login`/`c2s_input`/`c2s_chat` live on
+  Net itself and aren't presses the fun metrics time.
+
+Notes: it is a source check (string match on `net.<signal>.connect(`), so a connection written
+another way would need the test updated. Cheap and catches the exact #254 failure.
+
+## 2026-12-09 — gather-payout-lend
+
+### Bot fix: ground drops dropped the stack a gather had just paid into
+
+PR 382's bot test failed with "[gameplay_gather_v3] gather done but the pack never showed more ash_wood (4 before, { "pine_wood": 4 } now)". The failing bot (*_1) also runs gameplay_ground_drops, which borrows the bot whenever `gameplay_gather_v3.ready_to_lend()` says so and drops the last stack of the first droppable item. Straight after a gather finishes, gather_v3 is back in GOTO/IDLE (so it lends) but its payout check still waits 1 s on the pack. Here ground drops borrowed the bot in that second and dropped the whole ash stack, and the check saw no ash at all. `ready_to_lend()` now also waits for the pending payout check (done + 1.1 s), so nothing borrows the bot until the pack has been checked.
+
+## 2026-12-09 — gloam-trip-clock
+
+### Bot fix: a trip that ended between two clock readings
+
+PR 380's bot test failed with "[gameplay_gloam] walker 0's trip came with 0.00 s left". Root cause: `Server._tick` read `now_seconds()` once for `_tick_gloam` (which flips a walker out of "trip" once `now >= until`) and `_send_gloam` read it again a few milliseconds later. A trip whose `until` fell between the two readings was still "trip" on the step but had 0 s left on the wire, which the bot rightly calls wrong (a client would show a walker lying down with no time left). Now the tick reads the clock once and the send uses the same reading as the step, so the wire never shows a finished trip or stumble. It is a one-tick window per trip, which is why it was rare.
+
+## 2026-12-09 — night-fun
+
+### The night's fight in the fun report (2026-12-09)
+
+- `fun_report.night_summary()` rolls the night phase's numbers (from `blows_per_down` and `night_defence`) into one dict: swings, blows that struck, walkers down, blows a down, grabs met and how each ended, and the share held (parried, blocked or dodged, of the grabs that reached the bot; "elsewhere" landed on someone else). `run_night` fills it through a new `night_out` argument, and the fun section puts it at `summary["night"]`, so it lands in `fun_metrics.json` and in the one-line `fun summary:` JSON that `tools/fun_trend.py` reads from CI logs, plus a `night:` line under the combat line in the table.
+- Reported, not gated: the night phase already checks its own rules (armed blows, wear, repair, defence). Gating the fun numbers on a 60 s fight that depends on who meets which walker would only flake.
+- `vs_sprinter` is a slice of the defence kinds, so it is left out of the totals (a test checks it isn't counted twice).
+- Next: once a week of CI runs has these numbers, `fun_trend.py` could show the night's blows a down and held share day to day.
+- Local run (8 bots, 125 s): `night: 45 swings by 4 bot(s), 40 struck, 16 walker(s) down (2.5 blows a down); 17 grabs met: 1 parried, 2 blocked, 5 dodged, 1 through` (8 landed elsewhere), PASSED.
+
+## 2026-12-09 — probe-lead
+
+### the respawn probe's node is picked as of the probe's start
+
+PR 371's bot test failed: "probe: never saw node 4 empty at login". The log says "node 4 due
+back in 4s, probe starts in 0s". `pick_probe` keeps PROBE_LEAD (8 s) between now and the node's
+respawn, but it was called before the pair bots (a second apart), the gate bots and the crafter
+were launched, about 5 s; by the time the probe started the node was 4 s from coming back, and it
+came back while the probe logged in. The runner now picks as of `now + PROBE_LAUNCH`
+(GROUP_SIZE + 1 + 3 s of slack). New pytest case in `test_gather_report.py`.
+
+## 2026-12-09 — restart-keeps
+
+_Owner-requested non-stop run (project thread "Keep building from the backlog")._
+
+Item: qa "Hard rules 1 and 6: a restart and a wipe in the middle", the restart half, as a unit
+test (the wipe half already runs end to end in `test_world_wipes.gd::test_a_monthly_wipe_end_to_end`).
+
+**Fun:** nobody loses a night's progress to an update.
+
+What changed (test only, so no changelog fragment):
+- `test_qa_restart_keeps_everything.gd`: a server on a JsonStore; Fern gets a spear (on the bar, in
+  hand, worn twice), wood, stone, berries, a moved stack, a saved look, a placed workbench, a
+  knock-down sack, needs, nights survived and old XP; `_save_all()` (shutdown's save) and a fresh
+  server on a fresh JsonStore from the same file; Fern logs in and every saved key matches, she
+  stands where she was, the sack still lies out, the bench stands again, the spear is in hand and
+  as worn. Passes on main today.
+
+Not done (left on the item): stopping and restarting the real server in the middle of the bot
+test (`run_bot_test.py`), which would also cover Postgres (`PgStore`) under the same path. The
+unit test is JsonStore only; CI's Postgres tests already round-trip each column.
+
+## 2026-12-09 — sprinter-aim
+
+### the bot test's sprinter fight aims its haymakers
+
+PR 365 (orchards) failed the long bot test in `gameplay_sprinter`: "sprinter 1 still standing after
+6 haymakers: 14/14 health, 1.5 m from you, grab", with swipes=5. Every haymaker landed and hit
+nothing. The orchard can't reach that phase (it runs on Ashgrove, not a v4 island), so this was a
+bot bug, not a game bug.
+
+Root cause: the bot swung every haymaker along `_face`, the yaw it had when it summoned. A bound
+sprinter walks straight at us, but the crowd step (`Gloam` separation, other bots' walkers about the
+same spot) can shoulder it in off that line. Bare hands have a 70 degree arc, so a sprinter that
+arrives 40-odd degrees off is in reach and out of the arc, forever. The bot now turns to where the
+wire last showed the sprinter before each haymaker, the same `atan2(dx, dz)` the night walkers use.
+New stat `widest_turn` records the biggest turn, so the next failure (if any) says whether the aim
+was the problem. Unit test: `test_bot_sprinter_aim.gd`.

@@ -1,1 +1,0 @@
-- **Dunes behind the beaches (from the 7 January wipe).** New islands have a low, grassy ridge of dunes along the back of the sand, up to about two and a half metres high, broken into humps and gaps, so the beach has an edge to climb over before the land opens up.

@@ -716,6 +716,7 @@ func _process(delta: float) -> void:
 		_look_for(id, n, anim, ctx)
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
+		RealBody.set_wince(a.skel, anim.wince()) # straining, hurt: on the near face only
 		_update_hand(id, a)
 		footsteps.step(id, n, anim, my_id, ear)
 	if not logged_in:
@@ -2594,6 +2595,8 @@ func _on_vitals(hp: int, max_hp: int, stamina: int, max_stamina: int) -> void:
 		_hurt_at = Time.get_ticks_msec() / 1000.0
 	if c.hurt:
 		hit_feel.hurt(int(c.lost), _now()) # a grab, not hunger's slow wear: jolt and red edge
+		if avatars.has(my_id):
+			(avatars[my_id].anim as AvatarAnimator).hurt() # and your traveller's face screws up
 
 
 ## s2c_swing (v7): someone in view, maybe you, started a swing. Their body plays it: the
@@ -2866,6 +2869,7 @@ func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> vo
 		return
 	if reason == "parry":
 		_guard_sound(peer_id, sfx_parry, "ParryCrack")
+		(avatars[peer_id].anim as AvatarAnimator).parry() # the forearms shove the grab off
 		if peer_id == my_id:
 			_feel_blow("heavy")
 		return

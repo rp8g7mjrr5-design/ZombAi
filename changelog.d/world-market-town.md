@@ -1,2 +1,0 @@
-- **The market town is standing.** Every island's town was an empty field until now. Find it by its church tower: three or four streets of timber-framed townhouses round a market place with a hall, stalls and a well, and the biggest haul on the island (about 30 crates, chests, sacks and bodies to search). Down one street the townsfolk built a barricade. It didn't hold.
-- **Ruins no longer vanish when you walk into them.** Villages, farmsteads, huts and shrines disappeared as soon as you stepped inside, leaving only their shadows. They stay put now.

@@ -1,1 +1,0 @@
-- **Coaching inns (from the 7 January wipe).** The king's roads get hamlets of their own. On one side of the road stand the inn and its stable, and on the other the smithy and a cottage. The innkeeper's chest is still there, and so is the inn's last guest. There are one or two on every island, on the map.
