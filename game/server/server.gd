@@ -3153,7 +3153,10 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var stagger := str(sw.kind) == "heavy"
 	var downed: Array = []
 	for wid in walkers:
+		var bolts_before := int(gloam.get("bolts", 0))
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
+		if int(gloam.get("bolts", 0)) > bolts_before:
+			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
 		if int(r.get("rescued", -1)) >= 0:
 			s.rescues = int(s.get("rescues", 0)) + 1
 			var friend: Dictionary = sessions.get(int(r.rescued), {})
@@ -3357,8 +3360,12 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No hound of your pack is standing."
 		var fid := int(best.id)
 		var cowed_before := int(gloam.get("cowed", 0))
+		var bolts_before := int(gloam.get("bolts", 0))
 		Gloam.strike(gloam, fid, id, pos, now_seconds(), Gloam.max_hp("hound") * 10.0, false)
-		return "Hound %d falls; %d of its pack back off." % [fid, int(gloam.get("cowed", 0)) - cowed_before]
+		var line := "Hound %d falls; %d of its pack back off." % [fid, int(gloam.get("cowed", 0)) - cowed_before]
+		if int(gloam.get("bolts", 0)) > bolts_before:
+			line += " The last one bolts."
+		return line
 	if arg.strip_edges().to_lower() == "rest":
 		# "/gloam pair"'s second walker and "/gloam pack"'s hounds go with "/gloam rest", whether
 		# or not the first still stands.
