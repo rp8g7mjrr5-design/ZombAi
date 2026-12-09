@@ -1213,9 +1213,11 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	# Your own blow holds the walker for the same hit-stop as your swing (HitFeel), so both
 	# ends of the blow catch together; someone else's lands at once.
 	var hold := HitFeel.stop_seconds(kind) if peer_id == my_id else 0.0
+	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack.
+	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
 	if peer_id == my_id and not events.is_empty():
-		_play_hit(Sfx.HIT_WALKER)
+		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 		_feel_blow(kind)
 
 
@@ -2676,11 +2678,15 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 var _hit_streams := {}
 
 
-func _play_hit(target: String) -> void:
+const FINISH_PITCH := 0.78 ## your smack on a walker that's down: deeper (Gloam.GROUND_HEAVY)
+
+
+func _play_hit(target: String, pitch: float = 1.0) -> void:
 	var key := HitSound.key(SwingPrediction.weapon_for(gather_prompt.pack, hands), target)
 	if not _hit_streams.has(key):
 		_hit_streams[key] = HitSound.stream(key)
 	sfx_thwack.stream = _hit_streams[key]
+	sfx_thwack.pitch_scale = pitch
 	sfx_thwack.play()
 
 
