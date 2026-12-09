@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "old_gallows"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -46,6 +46,7 @@ const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground befor
 const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
 const INN_YARD := 20.0 ## metres: everything at a coaching inn stands inside this radius (pad is 22)
 const FISHING_YARD := 21.5 ## metres: everything in a fishing village stands inside this radius (pad is 24)
+const DROWNED_YARD := 14.5 ## metres: everything at a drowned chapel stands inside this radius (pad is 16)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
 const TOWN_YARD := 63.0 ## metres: everything in a market town stands inside this radius (pad is 70)
@@ -110,6 +111,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return fishing_village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"manor_house":
 			return manor(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"drowned_chapel":
+			return drowned_chapel(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"coaching_inn":
 			return coaching_inn(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_gallows":
@@ -1744,6 +1747,41 @@ static func coaching_inn(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> 
 	pieces.append({"piece": "cart", "pos": cart, "rot": cart_rot, "seed": rng.randi()})
 	loot.append({"kind": "sack", "pos": cart + Vector2(rng.randf_range(-0.5, 0.5), 2.0), "rot": rng.randf() * TAU})
 	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-1.2, 1.2)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A drowned chapel (grade 2, v4): a marsh parish's church the water came up round. The nave
+## and its bell tower (the chapel piece, its tower drawn far) in the middle, door to the front
+## (+z); the churchyard to one side, a boardwalk of old planks on stakes running out from the
+## door across the wet ground. Loot: the parish chest by the altar, one who sheltered in the
+## aisle, someone who fell on the boardwalk, a sack by the graves and a crate by the porch.
+static func drowned_chapel(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU
+	var ch_size := Vector2(rng.randf_range(5.8, 6.4), rng.randf_range(9.5, 10.5))
+	var ch_pos := Vector2(0.0, -2.5).rotated(-rot)
+	var chx := ch_size.x * 0.5 - CHAPEL_WALL
+	var chz := ch_size.y * 0.5 - CHAPEL_WALL
+	var chest_side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "chapel", "pos": ch_pos, "rot": rot, "size": ch_size, "tower": rng.randf_range(3.4, 3.8),
+		"tower_h": rng.randf_range(11.0, 12.5), "broken": rng.randi_range(0, 3), "chest_side": chest_side, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": _hut_at(ch_pos, rot, Vector2(chest_side * rng.randf_range(1.2, chx - 0.6), -chz + 1.4)), "rot": rot + rng.randf_range(-0.2, 0.2)})
+	loot.append({"kind": "body", "pos": _hut_at(ch_pos, rot, Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(0.0, chz - 1.6))), "rot": rot + rng.randf_range(-0.25, 0.25)})
+	# The churchyard beside the nave.
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var gy := _hut_at(ch_pos, rot, Vector2(side * (ch_size.x * 0.5 + 4.0), rng.randf_range(-1.0, 1.0)))
+	pieces.append({"piece": "graves", "pos": gy, "rot": rot, "cols": 2, "rows": 3, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": gy + _house_side(Vector2(side * 2.6, rng.randf_range(-1.5, 1.5)), rot), "rot": rng.randf() * TAU})
+	# The boardwalk from the door out across the wet ground.
+	var door := _hut_at(ch_pos, rot, Vector2(0.0, ch_size.y * 0.5 + 0.6))
+	var length := rng.randf_range(7.5, 8.5)
+	pieces.append({"piece": "boardwalk", "pos": door, "rot": rot + rng.randf_range(-0.15, 0.15), "length": length, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": door + _house_side(Vector2(1.5 * (1.0 if rng.randf() < 0.5 else -1.0), length * rng.randf_range(0.45, 0.75)), rot), "rot": rng.randf() * TAU}) # fell off the boards
+	loot.append({"kind": "crate", "pos": _hut_at(ch_pos, rot, Vector2(-side * (ch_size.x * 0.5 + 1.0), ch_size.y * 0.5 - 0.8)), "rot": rot + rng.randf_range(-0.3, 0.3)})
+	# Standing water and reeds all round, the water the chapel drowned in.
+	pieces.append({"piece": "marsh_pools", "pos": Vector2.ZERO, "rot": rot, "avoid_side": side, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
 
 

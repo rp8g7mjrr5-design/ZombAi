@@ -92,6 +92,18 @@ static func floor_at(p: Vector3, from_y: float) -> float:
 	return best
 
 
+## How far `p` is off what it should stand on: the ground, or the top of a foundation, floor,
+## roof or chest under it (bots' and tests' "nobody floats" checks). 0 when standing right.
+static func off_ground(p: Vector3) -> float:
+	var off := p.y - Terrain.height(p.x, p.z)
+	if absf(off) <= 0.01:
+		return 0.0
+	var top := floor_at(p, p.y + 0.05)
+	if top > -INF and absf(p.y - top) < absf(off):
+		return p.y - top
+	return off
+
+
 ## Whether a body `radius` round at `p` overlaps solid `s` (tests and bots).
 static func overlaps(s: Dictionary, p: Vector3, radius: float = BODY_RADIUS) -> bool:
 	return _push(s, Vector2(p.x, p.z), p.y, radius - 0.001) != Vector2.ZERO

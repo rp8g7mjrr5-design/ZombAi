@@ -517,6 +517,10 @@ func place_request(id: int, item: String) -> Dictionary:
 		return drink_request(id)
 	if word in [Benches.ITEM, "bench", "work_bench"]:
 		return bench_request(id)
+	if word == "door":
+		return door_request(id)
+	if word == "unbuild":
+		return unbuild_request(id)
 	if word != Campfires.ITEM:
 		return _refuse_place("unknown")
 	if Vitals.is_dead(vitals_of(id)):
@@ -749,6 +753,7 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 	for item in need:
 		take_item(id, item, int(need[item]))
 	var p := BuildPieces.add(pieces, plan)
+	p.placed_at = now_seconds() # taken down within a minute, everything comes back
 	var at := BuildPieces.centre(BuildPieces.base_of(pieces, name), p)
 	var pos := Vector3(at.x, float(p.y), at.y)
 	if store != null:
@@ -768,7 +773,8 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 
 ## The hidden dev command /raise <kind> (bot test, dev servers only): lends you a hammer and the
 ## cost, and builds `kind` (a foundation when blank) through build_request: a foundation two
-## cells ahead of you (clear of the bench you just set down in front of you), a wall on your
+## cells to your right (clear of the bench you just set down in front of you, and with nothing
+## between you and its doorway), a wall on your
 ## newest foundation's +v edge, a doorway on its -v edge, a floor or roof over it. The loan
 ## is taken back whatever happens. Returns the reply.
 func raise_command(id: int, word: String) -> String:
@@ -785,7 +791,7 @@ func raise_command(id: int, word: String) -> String:
 			give_item(id, item, int(lent[item]))
 	var me := CharacterData.position(s.character)
 	var yaw := float(s.get("yaw", 0.0))
-	var ahead := Vector2(me.x, me.z) + Vector2(sin(yaw), cos(yaw)) * BuildPieces.CELL * 2.0
+	var ahead := Vector2(me.x, me.z) + Vector2(cos(yaw), -sin(yaw)) * BuildPieces.CELL * 2.0
 	var name := str(s.character.name)
 	var newest := {}
 	for pid in pieces.pieces:
@@ -798,7 +804,7 @@ func raise_command(id: int, word: String) -> String:
 		ahead = BuildPieces.centre(base, newest)
 		if k == "wall":
 			ahead += ax1 * BuildPieces.CELL * 0.45
-		elif k == "doorway":
+		elif k == "doorway" or k == "door":
 			ahead -= ax1 * BuildPieces.CELL * 0.45
 	var r := build_request(id, k, ahead.x, ahead.y, yaw)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
@@ -809,6 +815,64 @@ func raise_command(id: int, word: String) -> String:
 	if not r.ok:
 		return str(r.text)
 	return "You raise a %s (%d pieces standing)." % [k, pieces.pieces.size()]
+
+
+## Building 4: player `id` opens or shuts their door nearest them (BuildPieces.door_near; only
+## its builder can). Not saved: a door comes back shut after a restart. c2s_place("door").
+func door_request(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down"), "fire_id": -1}
+	var d := BuildPieces.door_near(pieces, str(s.character.name), CharacterData.position(s.character))
+	if d.is_empty():
+		return {"ok": false, "reason": "no_door", "text": BuildPieces.refusal_text("no_door"), "fire_id": -1}
+	d.open = not bool(d.get("open", false))
+	_pieces_changed()
+	return {"ok": true, "reason": "open" if d.open else "shut", "text": "You open the door." if d.open else "You shut the door.", "fire_id": -1}
+
+
+## Building 4: player `id` takes down their piece where they aim (BuildPieces.target from the
+## yaw their last input carried, as the client's build mode aims), once nothing else of theirs
+## leans on it (BuildPieces.can_remove). Everything comes back within a minute of building it,
+## half after (BuildPieces.refund); what the pack can't hold is laid on the ground. The row is
+## marked removed, never deleted. c2s_place("unbuild").
+func unbuild_request(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var name := str(s.character.name)
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down"), "fire_id": -1}
+	var me := CharacterData.position(s.character)
+	var yaw := float(s.get("yaw", 0.0))
+	var aim := Vector2(me.x + sin(yaw) * UNBUILD_AIM, me.z + cos(yaw) * UNBUILD_AIM)
+	var p := BuildPieces.target(pieces, name, aim, me.y + BuildPieces.EYE)
+	if p.is_empty():
+		return {"ok": false, "reason": "nothing", "text": BuildPieces.refusal_text("nothing"), "fire_id": -1}
+	if not BuildPieces.can_remove(pieces, int(p.id)):
+		return {"ok": false, "reason": "holds", "text": BuildPieces.refusal_text("holds"), "fire_id": -1}
+	var at := BuildPieces.middle(pieces, p)
+	var back := BuildPieces.refund(str(p.kind), now_seconds() - float(p.get("placed_at", -INF)))
+	BuildPieces.remove(pieces, int(p.id))
+	if p.has("sid") and store != null and not store.remove_structure(int(p.sid)):
+		push_error("[server] failed to take %s's %s out of the world: %s" % [name, p.kind, store.last_error])
+	var parts := PackedStringArray()
+	var dropped := false
+	for item in back:
+		var n := int(back[item])
+		var got := give_item(id, item, n)
+		if got < n:
+			GroundDrops.add(drops, item, n - got, Vector3(at.x, Terrain.height(at.x, at.z), at.z), now_seconds())
+			dropped = true
+		parts.append("%d %s" % [n, Inventory.label(item)])
+	if dropped:
+		_drops_changed()
+	print("[build] %s took down a %s (piece %d), %d standing" % [name, p.kind, int(p.id), pieces.pieces.size()])
+	_pieces_changed()
+	var got_text := " and nothing back" if parts.is_empty() else ": %s back" % ", ".join(parts)
+	return {"ok": true, "reason": "", "text": "You take down the %s%s." % [BuildPieces.LABELS.get(str(p.kind), str(p.kind)), got_text], "fire_id": -1}
+
+
+## Metres ahead of you that taking down aims at (BuildMode.AIM for a wall).
+const UNBUILD_AIM := 1.7
 
 
 ## BuildPieces.placed follows the state, and everyone online gets the whole list.
@@ -1332,6 +1396,8 @@ func _on_place(id: int, item: String) -> void:
 			word = "drink"
 		elif word in [Benches.ITEM, "bench", "work_bench"]:
 			word = Benches.ITEM
+		elif word in ["door", "unbuild"]:
+			pass
 		elif word != "cook":
 			word = Campfires.ITEM
 	_send(id, "s2c_place_result", [word, r.ok, str(r.reason), str(r.text)])

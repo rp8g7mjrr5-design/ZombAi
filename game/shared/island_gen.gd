@@ -139,6 +139,11 @@ const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
 ## map. Placed after the battlefield with their own rng, on a straight stretch of road.
 const INN := {"kind": "coaching_inn", "grade": 2, "radius": 22.0, "band": [0.12, 0.8], "count": 2.0}
 const INN_CLEAR := [Vector2(-4.0, -10.0), Vector2(8.5, -9.0), Vector2(-9.0, 8.4), Vector2(3.0, 9.0)] ## its buildings, off any other road
+## Version 4: a drowned chapel, a marsh parish's church the water came up round when the dikes
+## went untended: the nave and its bell tower standing in the reeds, the churchyard half under,
+## a boardwalk out to the door. Grade 2, on the map. Placed after the inns with its own rng, in
+## the marsh (or, on an island with too little marsh, the forest at its edge).
+const DROWNED := {"kind": "drowned_chapel", "grade": 2, "radius": 16.0, "band": [0.08, 0.9], "count": 1.0}
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -212,6 +217,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_battlefields(L, seed, size)
 		_place_fishing_villages(L, seed, size)
 		_place_inns(L, seed, size)
+		_place_drowned_chapels(L, seed, size)
 		_place_gallows(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -1111,6 +1117,33 @@ static func _place_manors(L: Dictionary, seed: int, size: float) -> void:
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 		id += 1
 		placed += 1
+
+
+static func _place_drowned_chapels(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 4441 + 113
+	var want := maxi(1, int(round(float(DROWNED.count) * size * size / REF_AREA)))
+	var r: float = DROWNED.radius
+	var band: Array = DROWNED.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for ground in [["marsh"], ["forest", "farmland"]]:
+		var placed := 0
+		for attempt in want * 1200:
+			if placed >= want:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 180.0:
+				continue
+			if not _site_ok(L, p, r, 2, "", ground, spacing):
+				continue
+			_add_site(L, {"id": id, "kind": DROWNED.kind, "grade": int(DROWNED.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			id += 1
+			placed += 1
+		if placed >= want:
+			return
 
 
 static func _place_gallows(L: Dictionary, seed: int, size: float) -> void:
