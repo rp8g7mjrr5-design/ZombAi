@@ -1,0 +1,290 @@
+extends "res://tests/bot_test/bot_behaviour.gd"
+## Bot behaviour (gameplay, combat plan milestone 2): the short bow. One bot per run (the one
+## named *_2, in long runs only), once, after the reconnect, between two of gameplay_gather_v3's
+## gathers, borrows itself (bot meta "wildlife_stalking"), stands still and:
+##   1. "/archery": a bow in hand and Server.ARCHERY_ARROWS arrows ("A short bow in hand ...");
+##   2. "/gloam": a walker bound to us rises a few metres off ("A Zombai rises ...");
+##   3. shoots it with full draws (heavy) aimed where the wire shows it, from where we stand:
+##      every shot that leaves the bow (s2c_swing with "short_bow") spends exactly one arrow
+##      (s2c_inventory), and shots land on our walker (s2c_gloam_hits names it) from where we
+##      stand; SHOTS_TO_DOWN of them put it down;
+##   4. "/archery done" hands back the bow and what is left of the arrows ("You hand back the
+##      bow ..."), and the bar goes back to what it was;
+##   5. if the walker still stands, "/gloam rest".
+## A login too short to finish is counted, not failed. Arrows that came to rest on the ground
+## (s2c_drops) are counted too: whether one survives is a roll.
+
+const MY_SUFFIX := "_2"
+const LONG_RUN := 120.0
+const LOGIN_SETTLE := 3.0
+const QUIET_BEFORE := 30.0
+const ANSWER_TIMEOUT := 4.0
+const SHOT_TIMEOUT := 3.0
+const SHOTS_TO_DOWN := 2 ## 30 hp, a full draw is 22
+const MAX_SHOTS := 5 ## a walker that closes may slip a shot: a few spares, then give up
+
+enum Step { WAIT, ARM, SUMMON, SHOOT, DISARM, REST, DONE }
+
+var _me := false
+var _step := Step.WAIT
+var _next_at := 0.0
+var _sent_at := -1.0
+var _walker := -1
+var _face := 0.0
+var _seen := Vector2.INF
+var _arrows := -1
+var _shooting := false
+var _shot_at := 0.0
+var _down := false
+var _drops_before := -1
+var armed := 0
+var summoned := 0
+var shots := 0
+var shots_seen := 0
+var arrows_spent := 0
+var hits := 0
+var longest_hit_m := 0.0
+var downed := 0
+var arrows_on_ground := 0
+var handed_back := 0
+var rested := 0
+var refusals := {}
+var skipped := 0
+
+
+func setup(net: Node) -> void:
+	net.system_message.connect(_on_system)
+	net.gloam_changed.connect(_on_gloam)
+	net.gloam_struck.connect(_on_struck)
+	net.swing_begun.connect(_on_swing)
+	net.attack_refused.connect(_on_refused)
+	net.inventory_changed.connect(_on_inventory)
+	net.drops_changed.connect(_on_drops)
+
+
+func on_login(reconnect: bool, character: Dictionary) -> void:
+	_me = str(bot.bot_name).ends_with(MY_SUFFIX) and float(bot.duration) >= LONG_RUN
+	_arrows = Inventory.count(character.get("inventory", {}), Weapons.ARROW)
+	if _step != Step.WAIT and _step != Step.DONE:
+		skipped += 1
+		_release(Step.DONE)
+	if not reconnect:
+		_step = Step.WAIT if _me else Step.DONE
+	elif _me and _step == Step.WAIT:
+		_step = Step.ARM
+		_sent_at = -1.0
+		_next_at = bot.elapsed + LOGIN_SETTLE
+
+
+func _behaviour(behaviour_name: String) -> Object:
+	for b in bot.behaviours:
+		if b.name == behaviour_name:
+			return b
+	return null
+
+
+func _lendable() -> bool:
+	var g = _behaviour("gameplay_gather_v3")
+	return g == null or g.ready_to_lend()
+
+
+func _release(next: Step) -> void:
+	_step = next
+	_sent_at = -1.0
+	_shooting = false
+	bot.set_meta("wildlife_stalking", false)
+
+
+func on_play(_delta: float) -> void:
+	if _step == Step.WAIT or _step == Step.DONE:
+		return
+	if _step != Step.ARM or _sent_at >= 0.0:
+		bot.move = Vector2.ZERO
+		bot.yaw = _face
+	match _step:
+		Step.ARM:
+			if bot.elapsed < _next_at:
+				return
+			if _sent_at < 0.0:
+				if float(bot.duration) - bot.elapsed < QUIET_BEFORE:
+					skipped += 1
+					_release(Step.DONE)
+					return
+				if bot.get_meta("wildlife_stalking", false) or not _lendable():
+					_next_at = bot.elapsed + 0.5
+					return
+				bot.set_meta("wildlife_stalking", true)
+				_face = bot.yaw
+				heal_for_fight() # start the fight whole, whatever the run did before
+				_send("/archery")
+			elif _timed_out():
+				fail("no answer to /archery")
+				_release(Step.DONE)
+		Step.SHOOT:
+			if _shooting:
+				if bot.elapsed - _shot_at > SHOT_TIMEOUT:
+					fail("a bow shot never left the bow")
+					_finish()
+				return
+			if _down or shots >= MAX_SHOTS:
+				_finish()
+				return
+			if bot.elapsed < _next_at:
+				return
+			if _seen.is_finite():
+				var d := _seen - Vector2(bot.my_pos.x, bot.my_pos.z)
+				if d.length() > 0.3:
+					_face = atan2(d.x, d.y)
+			bot.yaw = _face
+			_shooting = true
+			_shot_at = bot.elapsed
+			shots += 1
+			bot.send_play("c2s_attack", ["heavy", _face])
+		Step.SUMMON, Step.DISARM, Step.REST:
+			if _timed_out():
+				fail("no answer in step %s" % Step.keys()[_step])
+				_release(Step.DONE)
+
+
+func _timed_out() -> bool:
+	return _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT
+
+
+func _send(line: String) -> void:
+	_sent_at = bot.elapsed + 30.0
+	bot.send_command(line, func(): _sent_at = bot.elapsed)
+
+
+func _finish() -> void:
+	_shooting = false
+	_step = Step.DISARM
+	_send("/archery done")
+
+
+func _on_system(text: String) -> void:
+	if _sent_at < 0.0 or _sent_at > bot.elapsed:
+		return
+	match _step:
+		Step.ARM:
+			if text.begins_with("A short bow in hand"):
+				armed += 1
+				_step = Step.SUMMON
+				_send("/gloam")
+			elif text.begins_with("You already") or text.begins_with("No room"):
+				fail("/archery: %s" % text)
+				_release(Step.DONE)
+		Step.SUMMON:
+			if text.begins_with("A Zombai rises"):
+				var at := text.rfind("walker ")
+				_walker = int(text.substr(at + 7).trim_suffix(")."))
+				summoned += 1
+				_sent_at = -1.0
+				_step = Step.SHOOT
+				_next_at = bot.elapsed + 0.4
+		Step.DISARM:
+			if text.begins_with("You hand back the bow"):
+				handed_back += 1
+				if _down:
+					_release(Step.DONE)
+				else:
+					_step = Step.REST
+					_send("/gloam rest")
+		Step.REST:
+			if text.contains("crumbles") or text.begins_with("Your walker"):
+				rested += 1
+				_release(Step.DONE)
+
+
+func _on_gloam(entries: PackedFloat32Array) -> void:
+	if _walker < 0 or _step != Step.SHOOT:
+		return
+	for w in Gloam.from_wire(entries):
+		if int(w.id) == _walker:
+			_seen = Vector2(float(w.x), float(w.z))
+
+
+func _on_swing(peer: int, weapon: String, _kind: String, _seconds: float) -> void:
+	if peer != bot.my_id or _step != Step.SHOOT or not _shooting:
+		return
+	if weapon != Weapons.RANGED[0]:
+		fail("shot with %s, not the bow in hand" % weapon)
+		_finish()
+		return
+	shots_seen += 1
+	_shooting = false
+	_next_at = bot.elapsed + Weapons.swing_seconds(weapon, "heavy") + 0.1
+
+
+func _on_refused(_kind: String, reason: String) -> void:
+	if not _shooting or _step != Step.SHOOT:
+		return
+	_shooting = false
+	refusals[reason] = int(refusals.get(reason, 0)) + 1
+	if reason in ["busy", "tired", "winded"]:
+		shots -= 1 # not a shot: try again in a moment
+		_next_at = bot.elapsed + 0.6
+	else:
+		fail("a bow shot was refused: %s" % reason)
+		_finish()
+
+
+func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
+	if peer != bot.my_id or _walker < 0 or not _step in [Step.SHOOT, Step.DISARM]:
+		return
+	if ids.has(_walker):
+		hits += 1
+		if _seen.is_finite():
+			longest_hit_m = maxf(longest_hit_m, _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)))
+	if downs.has(_walker):
+		downed += 1
+		_down = true
+
+
+func _on_inventory(items: Dictionary) -> void:
+	var now := Inventory.count(items, Weapons.ARROW)
+	# The last shot's s2c_inventory can trail into DISARM, but always before "/archery done"
+	# is answered (the hand-back's own s2c_inventory follows the reply).
+	if _arrows >= 0 and now < _arrows and _step in [Step.SHOOT, Step.DISARM]:
+		arrows_spent += _arrows - now
+	_arrows = now
+
+
+func _on_drops(entries: PackedFloat32Array) -> void:
+	var n := 0
+	for d in GroundDrops.from_wire(entries):
+		if str(d.item) == Weapons.ARROW:
+			n += int(d.n)
+	if _drops_before < 0 or _step == Step.ARM:
+		_drops_before = n
+	elif _step in [Step.SHOOT, Step.DISARM]:
+		arrows_on_ground = maxi(arrows_on_ground, n - _drops_before)
+
+
+func on_finish() -> void:
+	stat("armed", armed)
+	stat("summoned", summoned)
+	stat("shots", shots)
+	stat("shots_seen", shots_seen)
+	stat("arrows_spent", arrows_spent)
+	stat("hits", hits)
+	stat("longest_hit_m", snappedf(longest_hit_m, 0.1))
+	stat("downed", downed)
+	stat("arrows_on_ground", arrows_on_ground)
+	stat("handed_back", handed_back)
+	stat("rested", rested)
+	stat("refusals", refusals)
+	stat("skipped", skipped)
+	if armed == 0 or skipped > 0:
+		return
+	if summoned == 0:
+		fail("never raised a walker to shoot")
+	elif hits == 0:
+		fail("no arrow ever struck our walker in %d shots" % shots_seen)
+	elif downed == 0:
+		fail("%d arrows struck our walker but it never went down" % hits)
+	elif hits < SHOTS_TO_DOWN:
+		fail("the walker went down after %d arrows, not %d" % [hits, SHOTS_TO_DOWN])
+	if arrows_spent != shots_seen:
+		fail("%d shots left the bow but %d arrows left the pack" % [shots_seen, arrows_spent])
+	if handed_back == 0:
+		fail("never handed the bow back")

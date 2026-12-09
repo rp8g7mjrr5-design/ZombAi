@@ -12,10 +12,13 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      on and starts again from 1); the bot keeps its yaw while it builds;
 ##   3. /raise wall, /raise doorway, /raise floor: a hut's first cell, each answered "You raise";
 ##      the s2c_pieces after the floor holds at least four pieces marked its own;
-##   4. /raise door hangs a door in the doorway; the bot walks up to it (a walk that runs out of
+##   4. /raise door hangs a door in the doorway; the bot walks up to it, outside (a walk that runs out of
 ##      time is counted, not failed), opens and shuts it (/place door), then faces it and takes
 ##      it down (/place unbuild): everything back, it was built a moment ago;
-##   5. after its next reconnect, the login's s2c_pieces still holds what stands.
+##   5. /raise chest sets a chest on the ground beside the doorway; the bot opens it
+##      (c2s_chest "open"), puts the door's 2 ash wood in, takes them out and shuts it, each
+##      answered by s2c_chest with what it holds (a chest out of reach is counted, not failed);
+##   6. after its next reconnect, the login's s2c_pieces still holds what stands.
 ## A login too short to finish is counted, not failed.
 
 const MY_SUFFIX := "_6"
@@ -24,11 +27,15 @@ const QUIET_BEFORE := 25.0
 const ANSWER_TIMEOUT := 4.0
 const WALK_ON := 3.0
 const WALK_LIMIT := 12.0
-const AT_DOOR := 1.3 ## metres from the door's middle the walk stops at
+const OUTSIDE := 1.0 ## metres in front of the door, outside, the walk goes to
+const ARRIVED := 0.45 ## metres from that spot that count as there
 const MAX_TRIES := 8
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
-const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown"]
+const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown",
+	"chest", "chest_open", "chest_put", "chest_take", "chest_close"]
+const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
+	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
 	"takedown": "You take down the door: 2 ash wood, 2 plant fibre back."}
 const GROUND := ["water", "steep", "node", "ruin", "bench", "far", "taken", "edge", "crowded", "fire"]
@@ -50,6 +57,8 @@ var raised := 0
 var hut_seen := 0
 var door_swung := 0
 var taken_down := 0
+var chest_moves := 0
+var chest_out_of_reach := 0
 var walk_timeouts := 0
 var back_after_login := 0
 var spot_refusals := 0
@@ -60,6 +69,8 @@ var skipped := 0
 func setup(net: Node) -> void:
 	net.system_message.connect(_on_system)
 	net.pieces_changed.connect(_on_pieces)
+	net.chest_changed.connect(_on_chest)
+	net.place_result.connect(_on_place_result)
 
 
 func on_login(reconnect: bool, _character: Dictionary) -> void:
@@ -149,11 +160,15 @@ func on_play(_delta: float) -> void:
 		"takedown":
 			_face_door()
 			_send("/place unbuild")
+		"chest_open", "chest_put", "chest_take", "chest_close":
+			_sent_at = bot.elapsed
+			bot.send_play("c2s_chest", CHEST_OPS[STEPS[_step]])
 		_:
 			_send("/raise %s" % STEPS[_step])
 
 
-## Walks straight at the door until AT_DOOR from its middle.
+## Walks to the spot OUTSIDE in front of the door (a door opens in, along its turn's +z), so
+## the walk never has to climb the foundation's side.
 func _walk() -> void:
 	var d := _my_door()
 	if d.is_empty():
@@ -162,8 +177,10 @@ func _walk() -> void:
 		return
 	if _walk_until <= 0.0:
 		_walk_until = bot.elapsed + WALK_LIMIT
-	var to := Vector2(d.pos.x - bot.my_pos.x, d.pos.z - bot.my_pos.z)
-	if to.length() <= AT_DOOR:
+	var inward := Vector2(sin(float(d.turn)), cos(float(d.turn)))
+	var spot := Vector2(d.pos.x, d.pos.z) - inward * OUTSIDE
+	var to := spot - Vector2(bot.my_pos.x, bot.my_pos.z)
+	if to.length() <= ARRIVED:
 		bot.move = Vector2.ZERO
 		_step += 1
 		return
@@ -214,8 +231,6 @@ func _on_system(text: String) -> void:
 		_step += 1
 		if step == "takedown":
 			taken_down += 1
-			_built = _mine
-			_release(STEPS.size())
 		return
 	if text.begins_with(RAISED + step):
 		raised += 1
@@ -229,6 +244,11 @@ func _on_system(text: String) -> void:
 			else:
 				fail("built a hut's first cell but s2c_pieces holds %d of its pieces" % _mine)
 		return
+	if step == "chest" and BuildPieces.REFUSALS.values().has(text):
+		chest_out_of_reach += 1 # the ground beside the door wouldn't take it: counted
+		_built = _mine
+		_release(STEPS.size())
+		return
 	for key in GROUND:
 		if text == BuildPieces.refusal_text(key):
 			if step == "foundation":
@@ -237,6 +257,51 @@ func _on_system(text: String) -> void:
 				fail("/raise %s refused on its own foundation: %s" % [step, text])
 				_release(STEPS.size())
 			return
+
+
+## s2c_chest: the answer to each chest step.
+func _on_chest(id: int, items: Dictionary) -> void:
+	if _step < 0 or _step >= STEPS.size() or not CHEST_OPS.has(STEPS[_step]) or _sent_at < 0.0:
+		return
+	var step: String = STEPS[_step]
+	var ash := int(items.get("ash_wood", 0))
+	var bad := ""
+	match step:
+		"chest_open":
+			if id < 0:
+				bad = "opened a chest but s2c_chest says none is open"
+		"chest_put":
+			if ash < 2:
+				bad = "put 2 ash wood in but the chest holds %d" % ash
+		"chest_take":
+			if ash != 0:
+				bad = "took the ash wood out but the chest still holds %d" % ash
+		"chest_close":
+			if id != -1:
+				bad = "shut the chest but s2c_chest says %d is open" % id
+	_sent_at = -1.0
+	if bad != "":
+		fail(bad)
+		_release(STEPS.size())
+		return
+	chest_moves += 1
+	_step += 1
+	_next_at = bot.elapsed + 0.3 # a click a stack, not a burst (Server.CHEST_GAP drops a burst)
+	if _step >= STEPS.size():
+		_built = _mine
+		_release(STEPS.size())
+
+
+## A chest refusal (s2c_place_result "chest"): out of reach is counted, anything else fails.
+func _on_place_result(item: String, ok: bool, reason: String, text: String) -> void:
+	if item != "chest" or ok or _step < 0 or _step >= STEPS.size() or not CHEST_OPS.has(STEPS[_step]):
+		return
+	if reason == "no_chest":
+		chest_out_of_reach += 1
+	else:
+		fail("%s refused: %s" % [STEPS[_step], text])
+	_built = _mine
+	_release(STEPS.size())
 
 
 ## The spot won't do: walk a few seconds and start again from the bench.
@@ -258,6 +323,8 @@ func on_finish() -> void:
 	stat("hut_seen", hut_seen)
 	stat("door_swung", door_swung)
 	stat("taken_down", taken_down)
+	stat("chest_moves", chest_moves)
+	stat("chest_out_of_reach", chest_out_of_reach)
 	stat("walk_timeouts", walk_timeouts)
 	stat("back_after_login", back_after_login)
 	stat("spot_refusals", spot_refusals)

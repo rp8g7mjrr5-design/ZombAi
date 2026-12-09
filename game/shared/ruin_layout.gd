@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "burning_ground"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "burning_ground"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -31,6 +31,7 @@ const VILLAGE_YARD := 26.0 ## metres: the village's houses, well and their loot 
 const VILLAGE_GAP := 0.65 ## radians either side of the plan's `gap` angle that no house takes (the landmark's side)
 const VILLAGE_CHAPEL_YARD := 35.0 ## metres: the chapel and its tower, at `gap`, stand inside this (pad is 42)
 const CHAPEL_WALL := 0.7 ## metres: the chapel's wall thickness
+const GALLOWS_YARD := 8.5 ## metres: everything at an old gallows stands inside this radius (pad is 10)
 const CART_YARD := 5.5 ## metres: a wrecked cart's spill stays inside this radius (pad is 6)
 const TOWER_YARD := 12.5 ## metres: a watchtower and its yard (pad is 14)
 const FOLD_YARD := 18.5 ## metres: a shepherd's fold, its pen and bothy (pad is 20)
@@ -45,8 +46,8 @@ const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground befor
 const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
 const INN_YARD := 20.0 ## metres: everything at a coaching inn stands inside this radius (pad is 22)
 const FISHING_YARD := 21.5 ## metres: everything in a fishing village stands inside this radius (pad is 24)
-const DROWNED_YARD := 14.5 ## metres: everything at a drowned chapel stands inside this radius (pad is 16)
 const BURNING_YARD := 16.0 ## metres: everything at a burning ground stands inside this radius (pad is 18)
+const DROWNED_YARD := 14.5 ## metres: everything at a drowned chapel stands inside this radius (pad is 16)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
 const TOWN_YARD := 63.0 ## metres: everything in a market town stands inside this radius (pad is 70)
@@ -107,16 +108,18 @@ static func plan(r: Dictionary) -> Dictionary:
 			return deserters_camp(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"quarry":
 			return quarry(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
-		"burning_ground":
-			return burning_ground(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"fishing_village":
 			return fishing_village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"manor_house":
 			return manor(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"burning_ground":
+			return burning_ground(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"drowned_chapel":
 			return drowned_chapel(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"coaching_inn":
 			return coaching_inn(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"old_gallows":
+			return old_gallows(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_battlefield":
 			return battlefield(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_orchard":
@@ -1701,38 +1704,6 @@ static func manor(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Diction
 	return {"pieces": pieces, "loot": loot}
 
 
-## A burning ground (grade 2, v4): where the dead were burned and limed in the first days of the
-## Dimming. The pyre in the middle, burned down to a charred stack in a ring of ash; the lime pit
-## beside it with its spoil heap and a spade left standing; the death cart that brought them;
-## and the cleansers' tent at the edge, one of them fallen in. Loot: the cleansers' chest in the
-## standing tent, a crate of their stores by it, a sack on the cart, and two who did not get
-## away: one at the pit's edge, one by the pyre.
-static func burning_ground(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
-	var rng := _seeded(layout_seed, site_pos)
-	var pieces: Array = []
-	var loot: Array = []
-	var rot := rng.randf() * TAU
-	var pyre := Vector2(rng.randf_range(-1.5, 1.5), rng.randf_range(-1.5, 1.5))
-	pieces.append({"piece": "pyre", "pos": pyre, "rot": rot, "seed": rng.randi()})
-	loot.append({"kind": "body", "pos": pyre + _house_side(Vector2(rng.randf_range(-1.0, 1.0), 4.2), rot), "rot": rng.randf() * TAU})
-	var pit := pyre + _house_side(Vector2(-7.5, rng.randf_range(-1.5, 1.5)), rot)
-	pieces.append({"piece": "lime_pit", "pos": pit, "rot": rot, "seed": rng.randi()})
-	pieces.append({"piece": "spade", "pos": pit + _house_side(Vector2(2.8, 2.2), rot), "rot": rot + rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
-	loot.append({"kind": "body", "pos": pit + _house_side(Vector2(rng.randf_range(-1.5, 1.5), -2.9), rot), "rot": rng.randf() * TAU})
-	var cart := pyre + _house_side(Vector2(7.0, rng.randf_range(-3.0, -1.0)), rot)
-	var cart_rot := rot + PI * 0.5 + rng.randf_range(-0.4, 0.4)
-	pieces.append({"piece": "cart", "pos": cart, "rot": cart_rot, "seed": rng.randi()})
-	loot.append({"kind": "sack", "pos": cart + _house_side(Vector2(0.0, -2.2), cart_rot), "rot": rng.randf() * TAU})
-	var tent := pyre + _house_side(Vector2(rng.randf_range(-2.0, 2.0), -9.5), rot)
-	var trot := _facing(tent, pyre) + PI * 0.5
-	pieces.append({"piece": "tent", "pos": tent, "rot": trot, "fallen": false, "cloth": rng.randi() % 8, "seed": rng.randi()})
-	loot.append({"kind": "chest", "pos": _hut_at(tent, trot, Vector2(rng.randf_range(-0.3, 0.3), -0.2)), "rot": trot + rng.randf_range(-0.2, 0.2)})
-	loot.append({"kind": "crate", "pos": _hut_at(tent, trot, Vector2(rng.randf_range(-0.4, 0.4), 2.4)), "rot": trot + rng.randf_range(-0.3, 0.3)})
-	var tent2 := pyre + _house_side(Vector2(rng.randf_range(5.0, 7.0), 8.5), rot)
-	pieces.append({"piece": "tent", "pos": tent2, "rot": _facing(tent2, pyre) + PI * 0.5, "fallen": true, "cloth": rng.randi() % 8, "seed": rng.randi()})
-	return {"pieces": pieces, "loot": loot, "bare": [{"pos": pyre, "rot": rot, "half": Vector2(5.5, 5.5)}, {"pos": pit, "rot": rot, "half": Vector2(3.5, 3.0)}]}
-
-
 ## A coaching inn (grade 2, v4): a hamlet on the king's road, which runs along local x through
 ## the middle. On one side (-z) the inn, a two-storey townhouse with its door to the road, and
 ## its stable; on the other (+z) the smithy with the smith's bench out front, and a cottage;
@@ -1815,3 +1786,57 @@ static func drowned_chapel(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -
 	# Standing water and reeds all round, the water the chapel drowned in.
 	pieces.append({"piece": "marsh_pools", "pos": Vector2.ZERO, "rot": rot, "avoid_side": side, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
+
+
+## An old gallows (grade 1, v4): the hundred's hanging place beside a road (the road runs past
+## its +z side). A gallows on a timber stage facing the road, cut ropes still on the beam; a
+## gibbet post to one side with its iron cage; and behind them, outside any churchyard, the
+## graves of the hanged, dug up from below. Bodies under the stage and the cage, a sack by
+## the graves.
+static func old_gallows(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var g := Vector2(-side * rng.randf_range(0.8, 1.4), rng.randf_range(1.0, 2.0))
+	pieces.append({"piece": "gallows", "pos": g, "rot": rng.randf_range(-0.1, 0.1), "ropes": rng.randi_range(2, 3), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": g + Vector2(rng.randf_range(-1.0, 1.0), 2.0), "rot": rng.randf() * TAU}) # cut down, left where it fell
+	var gb := Vector2(side * rng.randf_range(4.6, 5.4), rng.randf_range(0.5, 2.0))
+	pieces.append({"piece": "gibbet", "pos": gb, "rot": PI * 0.5 * side + rng.randf_range(-0.3, 0.3), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": gb + Vector2(side * 1.4, rng.randf_range(0.8, 1.4)), "rot": rng.randf() * TAU})
+	var gy := Vector2(rng.randf_range(-1.0, 1.0), -rng.randf_range(4.8, 5.4))
+	pieces.append({"piece": "graves", "pos": gy, "rot": rng.randf_range(-0.2, 0.2), "cols": 3, "rows": 1, "open": rng.randf() < 0.5, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": gy + Vector2(side * rng.randf_range(3.0, 3.6), rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A burning ground (grade 2, v4): where the dead were burned and limed in the first days of the
+## Dimming. The pyre in the middle, burned down to a charred stack in a ring of ash; the lime pit
+## beside it with its spoil heap and a spade left standing; the death cart that brought them;
+## and the cleansers' tent at the edge, one of them fallen in. Loot: the cleansers' chest in the
+## standing tent, a crate of their stores by it, a sack on the cart, and two who did not get
+## away: one at the pit's edge, one by the pyre.
+static func burning_ground(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU
+	var pyre := Vector2(rng.randf_range(-1.5, 1.5), rng.randf_range(-1.5, 1.5))
+	pieces.append({"piece": "pyre", "pos": pyre, "rot": rot, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": pyre + _house_side(Vector2(rng.randf_range(-1.0, 1.0), 4.2), rot), "rot": rng.randf() * TAU})
+	var pit := pyre + _house_side(Vector2(-7.5, rng.randf_range(-1.5, 1.5)), rot)
+	pieces.append({"piece": "lime_pit", "pos": pit, "rot": rot, "seed": rng.randi()})
+	pieces.append({"piece": "spade", "pos": pit + _house_side(Vector2(2.8, 2.2), rot), "rot": rot + rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": pit + _house_side(Vector2(rng.randf_range(-1.5, 1.5), -2.9), rot), "rot": rng.randf() * TAU})
+	var cart := pyre + _house_side(Vector2(7.0, rng.randf_range(-3.0, -1.0)), rot)
+	var cart_rot := rot + PI * 0.5 + rng.randf_range(-0.4, 0.4)
+	pieces.append({"piece": "cart", "pos": cart, "rot": cart_rot, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": cart + _house_side(Vector2(0.0, -2.2), cart_rot), "rot": rng.randf() * TAU})
+	var tent := pyre + _house_side(Vector2(rng.randf_range(-2.0, 2.0), -9.5), rot)
+	var trot := _facing(tent, pyre) + PI * 0.5
+	pieces.append({"piece": "tent", "pos": tent, "rot": trot, "fallen": false, "cloth": rng.randi() % 8, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": _hut_at(tent, trot, Vector2(rng.randf_range(-0.3, 0.3), -0.2)), "rot": trot + rng.randf_range(-0.2, 0.2)})
+	loot.append({"kind": "crate", "pos": _hut_at(tent, trot, Vector2(rng.randf_range(-0.4, 0.4), 2.4)), "rot": trot + rng.randf_range(-0.3, 0.3)})
+	var tent2 := pyre + _house_side(Vector2(rng.randf_range(5.0, 7.0), 8.5), rot)
+	pieces.append({"piece": "tent", "pos": tent2, "rot": _facing(tent2, pyre) + PI * 0.5, "fallen": true, "cloth": rng.randi() % 8, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot, "bare": [{"pos": pyre, "rot": rot, "half": Vector2(5.5, 5.5)}, {"pos": pit, "rot": rot, "half": Vector2(3.5, 3.0)}]}

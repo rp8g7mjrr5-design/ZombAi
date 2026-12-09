@@ -96,6 +96,7 @@ var loot_ruins: Array = []
 var loot_rng := RandomNumberGenerator.new()
 ## A swing landing is a noise this loud (m), a finished gather this loud.
 const SWING_NOISE := Gloam.NOISE_RADIUS
+const BOW_NOISE_SHARE := 0.4 ## a bow shot draws the Gloam from this share of a blow's radius
 const GATHER_NOISE := Gloam.NOISE_RADIUS
 
 
@@ -155,6 +156,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.hand_requested.connect(_on_hand)
 	net.hand_set_requested.connect(_on_hand_set)
 	net.build_requested.connect(_on_build)
+	net.chest_requested.connect(_on_chest)
 	get_tree().set_auto_accept_quit(false)
 	print("[server] listening on port %d via %s, protocol v%d" % [port, transport, GameConfig.PROTOCOL_VERSION])
 	print("[server] world clock: ", WorldClock.describe(world_seconds()))
@@ -669,6 +671,8 @@ func load_structures() -> void:
 		if p.is_empty():
 			continue
 		p.sid = int(st.id)
+		if str(st.kind) == "chest":
+			p.items = BuildPieces.items_from_save(str(st.get("contents", "")))
 		k += 1
 	print("[structures] world %d: %d built piece%s standing" % [int(w[0]), k, "" if k == 1 else "s"])
 	if k > 0:
@@ -746,7 +750,7 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 	if aim.distance_to(Vector2(me.x, me.z)) > BUILD_REACH:
 		return {"ok": false, "reason": "reach", "text": BuildPieces.refusal_text("reach")}
 	var name := str(s.character.name)
-	var plan := BuildPieces.plan(pieces, name, k, aim, yaw, Benches.owned_by(benches, name), Benches.list(benches))
+	var plan := BuildPieces.plan(pieces, name, k, aim, yaw, Benches.owned_by(benches, name), Benches.list(benches), me.y)
 	if not plan.ok:
 		return {"ok": false, "reason": str(plan.reason), "text": BuildPieces.refusal_text(str(plan.reason))}
 	var need: Dictionary = BuildPieces.COST[k]
@@ -775,7 +779,8 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 ## cost, and builds `kind` (a foundation when blank) through build_request: a foundation two
 ## cells to your right (clear of the bench you just set down in front of you, and with nothing
 ## between you and its doorway), a wall on your
-## newest foundation's +v edge, a doorway on its -v edge, a floor or roof over it. The loan
+## newest foundation's +v edge, a doorway (and its door) on its -v edge, a floor or roof over
+## it, a chest on the ground outside beside the doorway. The loan
 ## is taken back whatever happens. Returns the reply.
 func raise_command(id: int, word: String) -> String:
 	var s: Dictionary = sessions[id]
@@ -806,6 +811,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += ax1 * BuildPieces.CELL * 0.45
 		elif k == "doorway" or k == "door":
 			ahead -= ax1 * BuildPieces.CELL * 0.45
+		elif k == "chest": # on the ground outside, beside the doorway
+			ahead += -ax1 * 2.7 - BuildPieces.axes(float(base.turn))[0] * 1.4
 	var r := build_request(id, k, ahead.x, ahead.y, yaw)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
 	if int(lent[BuildPieces.HAMMER]) > 0:
@@ -831,8 +838,8 @@ func door_request(id: int) -> Dictionary:
 	return {"ok": true, "reason": "open" if d.open else "shut", "text": "You open the door." if d.open else "You shut the door.", "fire_id": -1}
 
 
-## Building 4: player `id` takes down their piece where they aim (BuildPieces.target from the
-## yaw their last input carried, as the client's build mode aims), once nothing else of theirs
+## Building 4: player `id` takes down their piece they look at (BuildPieces.target along the
+## yaw their last input carried, as the client's build mode does), once nothing else of theirs
 ## leans on it (BuildPieces.can_remove). Everything comes back within a minute of building it,
 ## half after (BuildPieces.refund); what the pack can't hold is laid on the ground. The row is
 ## marked removed, never deleted. c2s_place("unbuild").
@@ -842,11 +849,11 @@ func unbuild_request(id: int) -> Dictionary:
 	if Vitals.is_dead(vitals_of(id)):
 		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down"), "fire_id": -1}
 	var me := CharacterData.position(s.character)
-	var yaw := float(s.get("yaw", 0.0))
-	var aim := Vector2(me.x + sin(yaw) * UNBUILD_AIM, me.z + cos(yaw) * UNBUILD_AIM)
-	var p := BuildPieces.target(pieces, name, aim, me.y + BuildPieces.EYE)
+	var p := BuildPieces.target(pieces, name, me, float(s.get("yaw", 0.0)))
 	if p.is_empty():
 		return {"ok": false, "reason": "nothing", "text": BuildPieces.refusal_text("nothing"), "fire_id": -1}
+	if str(p.kind) == "chest" and not (p.get("items", {}) as Dictionary).is_empty():
+		return {"ok": false, "reason": "not_empty", "text": BuildPieces.refusal_text("not_empty"), "fire_id": -1}
 	if not BuildPieces.can_remove(pieces, int(p.id)):
 		return {"ok": false, "reason": "holds", "text": BuildPieces.refusal_text("holds"), "fire_id": -1}
 	var at := BuildPieces.middle(pieces, p)
@@ -871,8 +878,82 @@ func unbuild_request(id: int) -> Dictionary:
 	return {"ok": true, "reason": "", "text": "You take down the %s%s." % [BuildPieces.LABELS.get(str(p.kind), str(p.kind)), got_text], "fire_id": -1}
 
 
-## Metres ahead of you that taking down aims at (BuildMode.AIM for a wall).
-const UNBUILD_AIM := 1.7
+func _on_chest(id: int, op: String, item: String, n: int) -> void:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return
+	var s: Dictionary = sessions[id]
+	var now := now_seconds()
+	if now - float(s.get("_last_chest", -1000.0)) < CHEST_GAP:
+		return
+	s._last_chest = now
+	var r := chest_request(id, op, item, n)
+	if not r.ok:
+		_send(id, "s2c_place_result", ["chest", false, str(r.reason), str(r.text)])
+
+
+## Seconds between two chest requests per player: one click moves one stack.
+const CHEST_GAP := 0.08
+
+
+## Building 4b: player `id` opens their chest nearest them, moves `n` of `item` between their
+## pack and the chest they have open ("put", "take"), or shuts it ("close"). Only its builder
+## can, in reach. Tools and weapons stay in the pack (their wear is yours). The chest's items
+## are saved with its row at once, and the player gets s2c_chest. Returns {ok, reason, text}.
+func chest_request(id: int, op: String, item: String, n: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var name := str(s.character.name)
+	var me := CharacterData.position(s.character)
+	var word := op.strip_edges().to_lower()
+	if word == "close":
+		s.chest = -1
+		_send(id, "s2c_chest", [-1, {}])
+		return {"ok": true, "reason": "", "text": ""}
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down")}
+	var c: Dictionary = {}
+	if word == "open":
+		c = BuildPieces.chest_near(pieces, name, me)
+	elif pieces.pieces.has(int(s.get("chest", -1))):
+		c = pieces.pieces[int(s.chest)]
+		var m := BuildPieces.middle(pieces, c)
+		if Vector2(m.x, m.z).distance_to(Vector2(me.x, me.z)) > BuildPieces.CHEST_REACH + 0.5:
+			c = {} # walked off
+	if c.is_empty() or str(c.kind) != "chest":
+		s.chest = -1
+		return {"ok": false, "reason": "no_chest", "text": BuildPieces.refusal_text("no_chest")}
+	var items: Dictionary = c.items
+	var k := item.strip_edges().to_lower()
+	match word:
+		"open":
+			s.chest = int(c.id)
+		"put":
+			if not BuildPieces.chest_takes(k):
+				return {"ok": false, "reason": "keep", "text": BuildPieces.refusal_text("keep")}
+			var q := mini(mini(n, Inventory.count(s.character.inventory, k)), BuildPieces.chest_room(items, k))
+			if q <= 0:
+				return {"ok": false, "reason": "chest_full", "text": BuildPieces.refusal_text("chest_full")}
+			if not take_item(id, k, q):
+				return {"ok": false, "reason": "chest_full", "text": BuildPieces.refusal_text("chest_full")}
+			items[k] = int(items.get(k, 0)) + q
+			_save_chest(c)
+		"take":
+			var q := mini(n, int(items.get(k, 0)))
+			var got := give_item(id, k, q) if q > 0 else 0
+			if got <= 0:
+				return {"ok": false, "reason": "full", "text": GroundDrops.text("full")}
+			items[k] = int(items[k]) - got
+			if int(items[k]) <= 0:
+				items.erase(k)
+			_save_chest(c)
+		_:
+			return {"ok": false, "reason": "kind", "text": BuildPieces.refusal_text("kind")}
+	_send(id, "s2c_chest", [int(c.id), Inventory.to_wire(items)])
+	return {"ok": true, "reason": "", "text": ""}
+
+
+func _save_chest(c: Dictionary) -> void:
+	if store != null and c.has("sid") and not store.set_structure_contents(int(c.sid), BuildPieces.items_to_save(c.items)):
+		push_error("[server] failed to save chest %d: %s" % [int(c.id), store.last_error])
 
 
 ## BuildPieces.placed follows the state, and everyone online gets the whole list.
@@ -1291,6 +1372,10 @@ func _on_chat(id: int, text: String) -> void:
 	if ChatCommands.is_raise(clean):
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
 		_send(id, "s2c_system", [raise_command(id, ChatCommands.argument(clean))])
+		return
+	if ChatCommands.is_archery(clean):
+		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
+		_send(id, "s2c_system", [archery_command(id, ChatCommands.argument(clean))])
 		return
 	if ChatCommands.is_lure(clean):
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
@@ -2477,6 +2562,8 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 		why = "busy"
 	elif GatherChannel.is_active(s.channel):
 		why = "gathering"
+	elif Weapons.ranged(weapon) and Inventory.count(s.character.inventory, Weapons.ARROW) <= 0:
+		why = "arrows" # a bow with no arrows: nothing spent, the pack says what to make
 	else:
 		var r := Vitals.spend_cost(vitals_of(id), kind, Weapons.stamina_cost(weapon, kind), now)
 		why = str(r.reason)
@@ -2690,15 +2777,57 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	# Striking a walker ends your safe first minute ashore: you picked the fight.
 	if not walkers.is_empty():
 		end_ashore_grace(id)
+	var bow := Weapons.ranged(str(sw.weapon))
+	if bow:
+		_loose_arrow(id, pos, float(sw.yaw), str(sw.kind), all_hits)
 	# Fighting is loud: every swing draws the Gloam, hit or miss (not in your first minute ashore).
+	# A bow's twang is quieter than a blow: the one way to start a fight from far off.
 	if not in_ashore_grace(id, now):
-		Gloam.noise(gloam, pos, now, SWING_NOISE)
+		Gloam.noise(gloam, pos, now, SWING_NOISE * (BOW_NOISE_SHARE if bow else 1.0))
 	for other in players_in_view(pos):
 		if other == id or not hits.is_empty():
 			_send(other, "s2c_swing_hits", [id, str(sw.kind), hits])
 		if not walkers.is_empty():
 			_send(other, "s2c_gloam_hits", [id, str(sw.kind), walkers.duplicate(), downed.duplicate()])
 	return hits
+
+
+## A bow shot by player `id` (Weapons.RANGED) from `pos` heading `yaw` just loosed: one arrow
+## leaves the pack. It lies where it ended (in what it hit, or at the end of its flight on the
+## ground) for anyone to pick up (GroundDrops, E), unless it splintered (Weapons.ARROW_KEPT_*).
+## Returns the drop's id, or -1 when it broke.
+func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> int:
+	if not take_item(id, Weapons.ARROW, 1):
+		return -1
+	var s: Dictionary = sessions[id]
+	s.arrows_loosed = int(s.get("arrows_loosed", 0)) + 1
+	var kept := Weapons.ARROW_KEPT_HIT if not hit_keys.is_empty() else Weapons.ARROW_KEPT_MISS
+	if loot_rng.randf() >= kept:
+		return -1
+	var at := arrow_rest(pos, yaw, kind, hit_keys)
+	var drop_id := GroundDrops.add(drops, Weapons.ARROW, 1, at, now_seconds())
+	if drop_id >= 0:
+		_drops_changed()
+	return drop_id
+
+
+## Where a loosed arrow comes to rest: under the first thing it hit, else at the end of its
+## flight (Weapons.reach) on the ground, kept inside the world.
+func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> Vector3:
+	var at := Vector3.INF
+	if not hit_keys.is_empty():
+		var key = hit_keys[0]
+		if typeof(key) == TYPE_STRING:
+			at = gloam_walker_pos(Gloam.id_of_key(key))
+		else:
+			var c := Wildlife.get_by_id(wildlife, int(key))
+			if not c.is_empty():
+				at = c.pos
+	if not at.is_finite():
+		var far := Weapons.reach(Weapons.RANGED[0], kind)
+		at = Vector3(pos.x + sin(yaw) * far, 0.0, pos.z + cos(yaw) * far)
+	at = Terrain.clamp_to_world(at)
+	return Vector3(at.x, Terrain.height(at.x, at.z), at.z)
 
 
 ## Fighting pays into crafting (2026-11-30): player `id` just put a walker down, and it may
@@ -2738,6 +2867,43 @@ func _hunted(id: int, cid: int) -> Dictionary:
 	s.hunted = int(s.get("hunted", 0)) + 1
 	print("[hunt] %s brought down %s %d: %s" % [s.character.name, Wildlife.KINDS.get(str(c.get("kind", "grazer")), {}).get("label", "creature"), cid, ", ".join(words) if not words.is_empty() else "pack full"])
 	return got
+
+
+## The hidden dev command /archery (bot test only, ChatCommands.ARCHERY_NAMES): lends player
+## `id` a short bow, in hand on the bar's last slot, and ARCHERY_ARROWS arrows, remembering their
+## bar. "/archery done" takes back the bow if it was lent and as many arrows as are left of the
+## loan, and puts the bar back as it was. Returns the reply.
+const ARCHERY_ARROWS := 6
+func archery_command(id: int, arg: String) -> String:
+	var s: Dictionary = sessions[id]
+	var bow: String = Weapons.RANGED[0]
+	if arg.strip_edges().to_lower() == "done":
+		if not s.has("archery"):
+			return "No bow on loan."
+		var loan: Dictionary = s.archery
+		s.erase("archery")
+		var back := mini(int(loan.arrows), Inventory.count(s.character.inventory, Weapons.ARROW))
+		if back > 0:
+			take_item(id, Weapons.ARROW, back)
+		if bool(loan.bow):
+			take_item(id, bow, 1)
+		s.character.hands = str(loan.hands)
+		_send_hands(id)
+		return "You hand back the bow (%d arrows back)." % back
+	if s.has("archery"):
+		return "You already have a bow on loan."
+	var had_bow := Inventory.count(s.character.inventory, bow) > 0
+	var loan := {"hands": str(s.character.get("hands", "")), "bow": not had_bow, "arrows": 0}
+	if not had_bow and give_item(id, bow, 1, true) <= 0:
+		return "No room for a bow."
+	loan.arrows = give_item(id, Weapons.ARROW, ARCHERY_ARROWS, true)
+	s.archery = loan
+	var bar := hands_of(id)
+	HandBar.assign(bar, HandBar.SLOTS - 1, bow, s.character.inventory)
+	bar.held = HandBar.SLOTS - 1
+	_set_hands(id, bar)
+	_send_hands(id)
+	return "A short bow in hand and %d arrows (/archery done gives them back)." % int(loan.arrows)
 
 
 ## The hidden dev command /lure (bot test only): the nearest standing grazer lies down drowsy
@@ -2824,6 +2990,15 @@ func vitals_command(id: int, line: String) -> String:
 				_set_wear(id, w)
 				_send_wear(id)
 			return "Wear: %s" % JSON.stringify(Wear.to_wire(wear_of(id), sessions[id].character.inventory))
+		if arg.size() >= 1 and arg[0] == "heal":
+			# "/vitals heal" (bots, dev servers): full health and stamina, so a bot's scripted
+			# fight starts the same whatever the run did to it before.
+			var v := vitals_of(id)
+			v.hp = float(v.get("max_hp", Vitals.MAX_HP))
+			v.stamina = float(v.get("max_stamina", Vitals.MAX_STAMINA))
+			v.winded_until = -INF
+			_send_vitals_if_changed(id)
+			return Vitals.describe(v, now_seconds())
 		if arg.size() >= 1 and arg[0] == "thirst":
 			# "/vitals thirst" reads thirst, "/vitals thirst 30" sets it (bots, dev servers).
 			if arg.size() == 2 and arg[1].is_valid_float():

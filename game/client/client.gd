@@ -122,6 +122,7 @@ var controls_overlay: ControlsOverlay
 var pack_window: PackWindow
 var pack_button: Button
 var players_panel: PlayersPanel
+var chest_window: ChestWindow ## your chest, open beside it (Building 4b, protocol v25)
 var map_window: MapWindow ## the world map (M)
 var players_button: Button
 var controls_button: Button
@@ -157,6 +158,7 @@ var _pieces: Array = [] ## the last s2c_pieces, from_wire form
 var _my_build := BuildPieces.new_state() ## your own pieces as a BuildPieces state, for the ghost's snap
 var _unbuild_sent := -10.0
 var _door_sent := -10.0
+var _chest_sent := -10.0
 var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
 
 
@@ -221,6 +223,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.campfires_changed.connect(_on_campfires)
 	net.benches_changed.connect(_on_benches)
 	net.pieces_changed.connect(_on_pieces)
+	net.chest_changed.connect(_on_chest)
 	net.sack_changed.connect(_on_sack)
 	net.drops_changed.connect(func(entries: PackedFloat32Array): ground_drops.sync(entries))
 	net.held_changed.connect(_on_held)
@@ -463,6 +466,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			pack_window.close()
 		elif players_panel.visible:
 			players_panel.close()
+		elif chest_window.visible:
+			chest_window.close()
 		elif map_window.visible:
 			map_window.close()
 		elif craft_window.visible:
@@ -514,7 +519,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_map()
 		get_viewport().set_input_as_handled()
 		return
-	if controls_overlay.visible or pack_window.visible or players_panel.visible or map_window.visible:
+	if controls_overlay.visible or pack_window.visible or players_panel.visible or map_window.visible or chest_window.visible:
 		return
 	if craft_window.visible:
 		if event is InputEventKey and event.pressed and not event.echo and event.is_action("interact"):
@@ -619,7 +624,7 @@ func _apply_settings(s: ClientSettings) -> void:
 
 ## True while a window that frees the cursor is open (Settings, the workbench, the F1 controls).
 func window_open() -> bool:
-	return settings_menu.visible or pause_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible
+	return settings_menu.visible or pause_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible or chest_window.visible
 
 
 ## I or the Pack button: open or shut the pack window (not over another window).
@@ -758,6 +763,7 @@ func _process(delta: float) -> void:
 		_update_drink(me.position)
 		_update_place(delta, me.position)
 		_update_door(me.position)
+		_update_chest(me.position)
 		_follow_fires(delta, me.position)
 		hud_label.text = hud_text(WorldGen.world_name(), avatars.size())
 		perf_overlay.where = "%.0f, %.0f" % [me.position.x, me.position.z]
@@ -823,7 +829,7 @@ func _update_bench(delta: float, my_pos: Vector3) -> void:
 	# A door of yours within reach takes E first (_update_door), and build mode keeps E for
 	# taking pieces down.
 	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty() and building == "" \
-		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty()
+		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty() and BuildPieces.chest_near(_my_build, "me", my_pos).is_empty()
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
@@ -1158,6 +1164,7 @@ func _on_server_disconnected() -> void:
 	pack_window.reset()
 	pack_button.visible = false
 	players_panel.reset()
+	chest_window.on_chest(-1, {})
 	map_window.reset()
 	settings_menu.set_in_game(false)
 	pause_menu.reset()
@@ -1242,6 +1249,8 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
+	if not walker_ids.is_empty() and Weapons.ranged(hand_kit.weapon_of(peer_id)):
+		_cut_arrow(peer_id, zombai.position(int(walker_ids[0]), _now()))
 	if peer_id == my_id and not events.is_empty():
 		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 		_feel_blow(kind)
@@ -1753,7 +1762,7 @@ func _update_build(my_pos: Vector3) -> void:
 	built_pieces.show_ghost(shown, ok)
 	# E takes down the piece of yours you aim at (Building 4); the server finds it the same way.
 	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
-	var target := BuildPieces.target(_my_build, "me", BuildMode.aim(my_pos, yaw, "wall"), my_pos.y + BuildPieces.EYE)
+	var target := BuildPieces.target(_my_build, "me", my_pos, yaw)
 	var hint := BuildMode.hint_text(building, str(plan.reason) if not plan.ok else ("" if ok else "cost"))
 	var down := BuildMode.take_down_text(target, NeedsIcon.key_name("interact", "E"))
 	if down != "":
@@ -1762,6 +1771,40 @@ func _update_build(my_pos: Vector3) -> void:
 	if not target.is_empty() and Input.is_action_just_pressed("interact") and _now() - _unbuild_sent > 0.3:
 		_unbuild_sent = _now()
 		net.play.c2s_place.rpc_id(1, "unbuild")
+
+
+## s2c_chest: the chest you opened, and what it holds after each move (-1 when it shut).
+func _on_chest(id: int, items: Dictionary) -> void:
+	var was := chest_window.visible
+	chest_window.on_pack(_pack)
+	chest_window.on_chest(id, items)
+	if chest_window.visible and not was:
+		chest_edit_release()
+		sfx_open.play()
+
+
+func chest_edit_release() -> void:
+	chat_edit.release_focus()
+
+
+## Building 4b: by a chest of yours, "[E] Open your chest"; E sends c2s_chest("open") and the
+## window opening is the answer. With it open, E shuts it; walking off shuts it too.
+func _update_chest(my_pos: Vector3) -> void:
+	if chest_window.visible:
+		var mine := BuildPieces.chest_near(_my_build, "me", my_pos)
+		if mine.is_empty() or (Input.is_action_just_pressed("interact") and not chat_edit.has_focus()):
+			chest_window.close()
+		return
+	var free := not chat_edit.has_focus() and not window_open() and not placing
+	if not free or not gather_prompt.current_target().is_empty():
+		return
+	var c := BuildPieces.chest_near(_my_build, "me", my_pos)
+	if c.is_empty():
+		return
+	gather_prompt.show_hint(BuildMode.chest_text(c, NeedsIcon.key_name("interact", "E")))
+	if Input.is_action_just_pressed("interact") and _now() - _chest_sent > 0.3:
+		_chest_sent = _now()
+		net.play.c2s_chest.rpc_id(1, "open", "", 0)
 
 
 ## Building 4: by a door of yours, "[E] Open the door"; E sends c2s_place("door") and the
@@ -1838,6 +1881,7 @@ func _update_place(delta: float, my_pos: Vector3) -> void:
 
 func _on_inventory(items: Dictionary) -> void:
 	_pack = items
+	chest_window.on_pack(items)
 	gather_prompt.pack = items
 	craft_window.seed_pack(items)
 	pack_window.seed_pack(items)
@@ -2329,6 +2373,15 @@ func _build_ui() -> void:
 	players_panel.setup(theme)
 	players_panel.closed.connect(func(): sfx_close.play())
 	ui.add_child(players_panel)
+	chest_window = ChestWindow.new()
+	chest_window.setup(theme)
+	chest_window.closed.connect(func():
+		sfx_close.play()
+		if net != null and net.play != null and logged_in:
+			net.play.c2s_chest.rpc_id(1, "close", "", 0))
+	chest_window.move_requested.connect(func(op: String, item: String, n: int):
+		net.play.c2s_chest.rpc_id(1, op, item, n))
+	ui.add_child(chest_window)
 
 	# The M world map, over the whole screen (it dims the world behind its sheet).
 	map_window = MapWindow.new()
@@ -2504,6 +2557,12 @@ func _build_audio() -> void:
 	sfx_whoosh_heavy.stream = Sfx.whoosh(true)
 	sfx_whoosh_heavy.volume_db = -8.0
 	add_child(sfx_whoosh_heavy)
+	for heavy in [false, true]:
+		var tw := AudioStreamPlayer.new()
+		tw.stream = Sfx.twang(heavy)
+		tw.volume_db = -5.0
+		add_child(tw)
+		sfx_twang[heavy] = tw
 	sfx_thwack = AudioStreamPlayer.new()
 	sfx_thwack.stream = Sfx.thwack()
 	sfx_thwack.volume_db = -6.0
@@ -2557,6 +2616,8 @@ func _predict_swing(kind: String) -> void:
 	var weapon := SwingPrediction.weapon_for(gather_prompt.pack, hands)
 	if not SwingPrediction.predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until, weapon, kind):
 		return
+	if Weapons.ranged(weapon) and Inventory.count(gather_prompt.pack, Weapons.ARROW) <= 0:
+		return # no arrows: the server says so (Weapons.REFUSALS "arrows")
 	var secs := swing_prediction.start(weapon, kind, _now())
 	if secs > 0.0:
 		_show_swing(my_id, weapon, kind, secs)
@@ -2574,14 +2635,81 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 		return
 	var total := float(a.windup) + float(a.active) + float(a.recovery)
 	var k := seconds / total if seconds > 0.0 and total > 0.0 else 1.0
-	(avatars[peer_id].anim as AvatarAnimator).swing(kind, float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
+	(avatars[peer_id].anim as AvatarAnimator).swing(swing_clip(kind, peer_id, weapon), float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
 	hand_kit.swung(peer_id, weapon, _now(), seconds if seconds > 0.0 else total)
 	if peer_id == my_id:
 		_swing_until = _now() + (seconds if seconds > 0.0 else total)
 	# The whoosh comes with the blow, not the wind-up: the wind-up is the quiet telegraph.
 	var token := int(avatars[peer_id].get("swing_token", 0)) + 1
 	avatars[peer_id].swing_token = token
-	get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+	var release := get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout
+	if Weapons.ranged(weapon):
+		release.connect(_loose.bind(peer_id, weapon, kind, token)) # a bow twangs and the arrow flies
+	else:
+		release.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+
+
+## Which body clip a swing plays: a haymaker at a Zombai down on the ground in front of the
+## swinger is a downward finishing chop ("finish", AvatarClips.swing), so the killing blow on
+## a crawler or a tripped walker looks like one. A bow always plays "shoot". Everything else
+## plays as swung.
+func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
+	if Weapons.ranged(weapon):
+		return "shoot" # a bow is drawn and loosed, whatever the click
+	if kind != "heavy" or not avatars.has(peer_id):
+		return kind
+	var n: Node3D = avatars[peer_id].node
+	if zombai.grounded_in_swing(n.position, float(avatars[peer_id].yaw), weapon, _now()):
+		return "finish"
+	return kind
+
+
+var sfx_twang := {} ## heavy (bool) -> AudioStreamPlayer: your own bow loosing (Sfx.twang)
+var arrows_in_flight := {} ## peer id -> their last ArrowFlight, while it flies
+var arrows_loosed := 0 ## arrows drawn leaving a bow (tests, bot test)
+
+
+## A bow shot looses (Weapons.RANGED), unless a dodge cut the draw short since: the twang (yours
+## in your ears, anyone else's from where they stand) and the arrow flying its full range along
+## their facing, until a hit cuts it short (_cut_arrow).
+func _loose(peer_id: int, weapon: String, kind: String, token: int) -> void:
+	if not avatars.has(peer_id) or int(avatars[peer_id].get("swing_token", 0)) != token:
+		return
+	var node: Node3D = avatars[peer_id].node
+	if node == null or not is_instance_valid(node):
+		return
+	var heavy := kind == "heavy"
+	if peer_id == my_id:
+		if sfx_twang.has(heavy):
+			(sfx_twang[heavy] as AudioStreamPlayer).play()
+	elif node.is_inside_tree():
+		var p := node.get_node_or_null("Twang") as AudioStreamPlayer3D
+		if p == null:
+			p = AudioStreamPlayer3D.new()
+			p.name = "Twang"
+			p.unit_size = 4.0
+			p.max_distance = Footsteps.HEAR_RANGE
+			node.add_child(p)
+		p.stream = Sfx.twang(heavy)
+		p.play()
+	var flight := ArrowFlight.new()
+	flight.name = "Arrow"
+	if node.get_parent() != null:
+		node.get_parent().add_child(flight)
+	flight.launch(node.position, float(avatars[peer_id].get("yaw", node.rotation.y)), Weapons.reach(weapon, kind))
+	arrows_in_flight[peer_id] = flight
+	arrows_loosed += 1
+
+
+## A shot from `peer_id` struck something at `target`: their arrow in the air stops there.
+func _cut_arrow(peer_id: int, target: Vector3) -> void:
+	var f = arrows_in_flight.get(peer_id)
+	if f == null or not is_instance_valid(f):
+		arrows_in_flight.erase(peer_id)
+		return
+	var flight := f as ArrowFlight
+	var flat := Vector2(target.x - flight.from.x, target.z - flight.from.z)
+	flight.cut(flat.length())
 
 
 ## The blow's whoosh, unless a dodge cut that swing short since (its token moved on).
@@ -2808,6 +2936,8 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 	for id in creature_ids:
 		if herd.has(int(id)):
 			grazers.bolt(int(id), herd, now)
+	if not creature_ids.is_empty() and herd.has(int(creature_ids[0])) and Weapons.ranged(hand_kit.weapon_of(peer_id)):
+		_cut_arrow(peer_id, herd.position(int(creature_ids[0]), now))
 	if peer_id == my_id and not creature_ids.is_empty():
 		_play_hit(Sfx.HIT_GRAZER)
 		_feel_blow(kind)
@@ -2893,3 +3023,5 @@ func _on_attack_refused(_kind: String, reason: String) -> void:
 	if reason == "winded" or reason == "tired":
 		vitals_bar.flash_stamina()
 		sfx_nope.play()
+	elif reason == "arrows":
+		sfx_nope.play() # no words mid-fight (owner direction): the empty quiver is the nope

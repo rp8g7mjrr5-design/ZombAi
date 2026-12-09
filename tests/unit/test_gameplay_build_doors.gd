@@ -125,10 +125,14 @@ func test_refunds_and_aiming() -> void:
 	var h := _hut(st, at, bench)
 	var ax := BuildPieces.axes(0.0)
 	var y := float(h.f.y)
-	check_eq(BuildPieces.target(st, "fern", at + ax[1] * 1.3, y + BuildPieces.EYE).get("id", -1), h.wall.id, "aimed at the wall: the wall")
-	check_eq(BuildPieces.target(st, "fern", at + ax[1] * 0.3, y).get("id", -1), h.f.id, "aimed low at the middle: the foundation")
-	check(BuildPieces.target(st, "ash", at, y).is_empty(), "never somebody else's")
-	check(BuildPieces.target(st, "fern", at + ax[0] * 9.0, y).is_empty(), "nothing there")
+	var inside := Vector3(at.x, y, at.y)
+	check_eq(BuildPieces.target(st, "fern", inside, 0.0).get("id", -1), h.wall.id, "inside, facing the wall: the wall")
+	check_eq(BuildPieces.target(st, "fern", inside, PI).get("id", -1), h.doorway.id, "facing the open doorway: its lintel")
+	var out: Vector2 = at - ax[0] * 2.5
+	check_eq(BuildPieces.target(st, "fern", Vector3(out.x, Terrain.height(out.x, out.y), out.y), PI * 0.5).get("id", -1), h.f.id,
+		"outside, facing its bare side: the foundation, at your knees")
+	check(BuildPieces.target(st, "ash", inside, 0.0).is_empty(), "never somebody else's")
+	check(BuildPieces.target(st, "fern", Vector3(out.x, y, out.y), -PI * 0.5).is_empty(), "facing away: nothing")
 	_clear()
 
 
@@ -188,6 +192,7 @@ func test_the_server_opens_doors_and_takes_pieces_down() -> void:
 	check_eq(r.text, "You take down the door: 2 ash wood, 2 plant fibre back.", "all back within a minute")
 	check_eq(Inventory.count(ch.inventory, "ash_wood"), 2, "in the pack")
 	srv.test_now = 1000.0
+	ch.x = m.x + 1.0 # facing one of the doorway's posts, not the gap where the door was
 	var r2: Dictionary = srv.unbuild_request(1)
 	check_eq(r2.text, "You take down the doorway: 1 pine wood back.", "half after a minute")
 	# A restart: what came down stays down.

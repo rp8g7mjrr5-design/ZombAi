@@ -146,6 +146,10 @@ signal held_changed(peer_id: int, item: String, how: String)
 signal build_requested(peer_id: int, kind: String, x: float, z: float, yaw: float)
 signal pieces_changed(entries: PackedFloat32Array)
 
+# --- protocol v25, carried by Net/Play: the chest (BuildPieces, Building 4b) ---
+signal chest_requested(peer_id: int, op: String, item: String, n: int)
+signal chest_changed(chest_id: int, items: Dictionary)
+
 var last_ack_seq := -1
 var play: Node
 

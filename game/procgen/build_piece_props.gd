@@ -73,6 +73,18 @@ static func parts(p: Dictionary) -> Array:
 				hang.call(Vector3(-dw * 0.5 + bw * (i + 0.5), 0.02 + dh * 0.5, 0), Vector3(bw - 0.015, dh, BuildPieces.DOOR_T), BOARD.darkened(0.05 * ((i * 2) % 3)))
 			for y in [0.45, dh - 0.45]:
 				hang.call(Vector3(0, y, 0.05), Vector3(dw - 0.1, 0.14, 0.04), BEAM)
+		"chest":
+			# A plank chest: boards round a squared frame, a lid a shade darker, two dark
+			# straps over it. Turned to face whoever set it down (+z).
+			var hx := BuildPieces.CHEST_HALF.x
+			var hz := BuildPieces.CHEST_HALF.y
+			var body := BuildPieces.CHEST_H - 0.12
+			for i in 3:
+				var bh := body / 3.0
+				put.call(Vector3(0, bh * (i + 0.5), 0), Vector3(hx * 2.0, bh - 0.015, hz * 2.0), BOARD.darkened(0.05 * ((i * 2) % 3)))
+			put.call(Vector3(0, body + 0.06, 0), Vector3(hx * 2.0 + 0.04, 0.12, hz * 2.0 + 0.04), BEAM)
+			for x in [-1.0, 1.0]:
+				put.call(Vector3(x * (hx - 0.18), BuildPieces.CHEST_H * 0.5, 0), Vector3(0.06, BuildPieces.CHEST_H + 0.01, hz * 2.0 + 0.03), Palette.LEATHER_DARK)
 		"roof":
 			# Boards running along x, the whole lid tilted to fall towards +z.
 			var a := atan2(BuildPieces.ROOF_RISE, c)
