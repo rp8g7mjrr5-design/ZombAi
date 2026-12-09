@@ -61,6 +61,7 @@ static var STREET_EARTH := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.3).darkened(0
 static var STREET_COBBLE := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.6).darkened(0.08) ## the market place: earth and worn cobbles
 static var AWNING_FADE := 0.45 ## how far a stall's dyed awning has faded toward undyed wool
 static var BELL := Palette.IRON.lerp(Palette.MOSS, 0.4).darkened(0.1) ## the fallen bell: old bronze gone dull green-brown
+static var QUARRY_STONE := STONE.lerp(Palette.LINEN, 0.22) ## the quarry's worked face: paler than field stone, the kingdom's walls
 
 
 ## Every part of one ruin in world space: Array of {name, layer, xform, color, far}.
@@ -110,6 +111,10 @@ static func parts(r: Dictionary) -> Array:
 			"spade": _spade(out, r, piece)
 			"cairn": _cairn(out, r, piece)
 			"blind": _blind(out, r, piece)
+			"quarry_face": _quarry_face(out, r, piece)
+			"treadwheel": _treadwheel(out, r, piece)
+			"block_stack": _block_stack(out, r, piece)
+			"stone_sledge": _stone_sledge(out, r, piece)
 			"windmill": _windmill(out, r, piece)
 			"beacon": _beacon(out, r, piece)
 			"fruit_tree": _fruit_tree(out, r, piece)
@@ -1790,6 +1795,162 @@ static func _beacon(out: Array, r: Dictionary, piece: Dictionary) -> void:
 
 
 ## The beacon's iron fire basket, thrown down: a tipped iron drum on its side, charcoal spilled.
+## A basis that stands a part's y axis along `d` (a pole from one point to another).
+static func _along(d: Vector3) -> Basis:
+	return Basis(Quaternion(Vector3.UP, d.normalized()))
+
+
+## The quarry's worked face: tiers of pale cut stone stepping up and back in a horseshoe round
+## the floor (the piece's +z is into the hill), each tier a course of big blocks, some cut out,
+## some cut low where work stopped, with damp moss on the lowest; spoil chips at the foot.
+## Drawn far: from across the hills it is a pale scar in the green.
+static func _quarry_face(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var put := func(n: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, float(piece.rot), n, "RuinStone", local, sz, c, tilt, far)
+	var centre := Vector2(0.0, -4.0)
+	var depth := 2.6
+	var lift := 2.3
+	for t in int(piece.tiers):
+		var rad := 7.0 + float(t) * depth
+		var top := lift * float(t + 1)
+		var arc := PI * (0.82 - 0.06 * float(t))
+		var n := maxi(5, int(round(rad * arc / 2.4)))
+		var w := rad * arc / float(n)
+		for i in n:
+			var a := PI * 0.5 - arc * 0.5 + arc * (float(i) + 0.5) / float(n)
+			# The face is cut into a slope: full height at the back, falling away to the mouth.
+			var tall := top * lerpf(0.3, 1.0, sin(a))
+			var roll := rng.randf()
+			if roll < 0.08 and t > 0:
+				continue # a block cut out and carted away
+			if roll < 0.3:
+				tall -= minf(tall * 0.4, rng.randf_range(0.5, 1.2)) # cut low where the work stopped
+			var at := centre + Vector2(cos(a), sin(a)) * (rad + depth * 0.5)
+			var c := QUARRY_STONE.darkened(rng.randf_range(0.0, 0.1))
+			if t == 0:
+				c = c.lerp(MOSS, rng.randf_range(0.12, 0.3))
+			# Two courses, the upper set back a hand and a shade apart, so the face reads as
+			# worked beds of stone and not one slab.
+			var low := tall * rng.randf_range(0.45, 0.6)
+			var turn := Basis(Vector3.UP, PI * 0.5 - a)
+			put.call("quarry_tier", Vector3(at.x, low * 0.5, at.y), Vector3(w + 0.06, low, depth + 0.1), c, turn, true)
+			var back := at + Vector2(cos(a), sin(a)) * 0.12
+			put.call("quarry_tier", Vector3(back.x, low + (tall - low) * 0.5, back.y), Vector3(w - 0.04, tall - low, depth - 0.14),
+				c.darkened(rng.randf_range(-0.04, 0.06)), turn * Basis(Vector3.UP, rng.randf_range(-0.03, 0.03)), true)
+	# Spoil at the foot of the face: chips and broken blocks.
+	for k in 14:
+		var a := rng.randf_range(PI * 0.15, PI * 0.85)
+		var at := centre + Vector2(cos(a), sin(a)) * rng.randf_range(4.0, 6.6)
+		var e := rng.randf_range(0.25, 0.7)
+		put.call("quarry_spoil", Vector3(at.x, e * 0.3, at.y), Vector3(e * rng.randf_range(0.9, 1.6), e * 0.7, e), QUARRY_STONE.darkened(rng.randf_range(0.05, 0.18)),
+			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3)))
+
+
+## The masons' treadwheel crane: a man-high wheel of planks on its axle between two trestles,
+## and a two-legged jib leaning out over the floor toward the face (+z) with a block still on
+## its rope. The wheel and jib are drawn far.
+static func _treadwheel(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var wood := OLD_TIMBER
+	var rad := 2.2
+	var hub := Vector3(0.0, rad + 0.35, -1.2)
+	var width := 1.2
+	# The treads: boards across between the rims, a couple gone.
+	var treads := 18
+	var chord := TAU * rad / float(treads)
+	for i in treads:
+		var a := TAU * float(i) / float(treads)
+		if rng.randf() < 0.1:
+			continue
+		var at := hub + Vector3(0.0, cos(a) * rad, sin(a) * rad)
+		put.call("wheel_tread", "RuinWood", at, Vector3(width, 0.08, chord * 0.92), OLD_PLANK.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.RIGHT, a), true)
+	for sx in [-1.0, 1.0]:
+		for i in treads:
+			var a := TAU * (float(i) + 0.5) / float(treads)
+			var at := hub + Vector3(sx * width * 0.5, cos(a) * (rad + 0.08), sin(a) * (rad + 0.08))
+			put.call("wheel_rim", "RuinWood", at, Vector3(0.1, 0.16, chord + 0.04), wood, Basis(Vector3.RIGHT, a), true)
+		for k in 3:
+			put.call("wheel_spoke", "RuinWood", hub + Vector3(sx * width * 0.5, 0.0, 0.0), Vector3(0.1, rad * 2.0, 0.12), wood, Basis(Vector3.RIGHT, PI * float(k) / 3.0 + 0.2))
+	put.call("wheel_axle", "RuinRound", hub, Vector3(0.24, width + 1.6, 0.24), wood, Basis(Vector3.BACK, PI * 0.5))
+	# Trestles each side: two legs splayed fore and aft up to the axle, a foot beam.
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * (width * 0.5 + 0.45)
+		for sz in [-1.0, 1.0]:
+			var foot := Vector3(x, 0.0, hub.z + sz * 1.3)
+			var d := Vector3(x, hub.y, hub.z) - foot
+			put.call("crane_leg", "RuinWood", foot + d * 0.5, Vector3(0.2, d.length() + 0.2, 0.2), wood, _along(d))
+		put.call("crane_sill", "RuinWood", Vector3(x, 0.1, hub.z), Vector3(0.24, 0.2, 3.2), wood.darkened(0.05))
+	# The jib: two poles from the frame's front foot out and up over the floor, lashed at the top.
+	var head := Vector3(0.0, 7.6, 4.6)
+	for sx in [-1.0, 1.0]:
+		var foot := Vector3(sx * 1.3, 0.0, 0.3)
+		var d := head - foot
+		put.call("crane_jib", "RuinWood", foot + d * 0.5, Vector3(0.24, d.length(), 0.24), wood, _along(d), true)
+	put.call("crane_head", "RuinWood", head + Vector3(0.0, 0.1, 0.0), Vector3(0.9, 0.3, 0.3), wood, Basis.IDENTITY, true)
+	# Back stay to the ground behind, and the hoist rope from the head to the axle.
+	var stay_foot := Vector3(rng.randf_range(-0.4, 0.4), 0.0, -5.0)
+	var sd := head - stay_foot
+	put.call("crane_stay", "RuinWood", stay_foot + sd * 0.5, Vector3(0.05, sd.length(), 0.05), ROPE, _along(sd))
+	var hd := head - hub
+	put.call("crane_rope", "RuinWood", hub + hd * 0.5, Vector3(0.05, hd.length(), 0.05), ROPE, _along(hd))
+	# The block left hanging, a little turned on its rope.
+	var hang := rng.randf_range(2.6, 3.6)
+	var drop := head.y - hang - 0.35
+	put.call("crane_rope", "RuinWood", Vector3(head.x, head.y - drop * 0.5, head.z), Vector3(0.05, drop, 0.05), ROPE)
+	put.call("crane_block", "RuinStone", Vector3(head.x, hang, head.z), Vector3(1.0, 0.7, 0.75), QUARRY_STONE.darkened(0.05),
+		Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)), true)
+
+
+## Cut blocks stacked on skids for the carts, `rows` courses high; rows 0 is one block that
+## came off the face, half sunk and tilted where it landed.
+static func _block_stack(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var rows := int(piece.rows)
+	if rows == 0:
+		put.call("fallen_block", "RuinStone", Vector3(0.0, 0.35, 0.0), Vector3(1.5, 0.95, 1.1), QUARRY_STONE.darkened(rng.randf_range(0.02, 0.1)),
+			Basis(Vector3.BACK, rng.randf_range(0.15, 0.3)) * Basis(Vector3.RIGHT, rng.randf_range(-0.2, 0.2)))
+		return
+	for sx in [-0.7, 0.7]:
+		put.call("stack_skid", "RuinWood", Vector3(sx, 0.07, 0.0), Vector3(0.18, 0.14, 2.6), OLD_TIMBER.darkened(0.1))
+	var bh := 0.62
+	for row in rows:
+		var n := 3 - (row % 2)
+		for i in n:
+			if row == rows - 1 and rng.randf() < 0.3:
+				continue
+			var z := (float(i) - float(n - 1) * 0.5) * 0.82
+			put.call("stack_block", "RuinStone", Vector3(rng.randf_range(-0.05, 0.05), 0.14 + bh * (float(row) + 0.5), z),
+				Vector3(1.7, bh - 0.02, 0.78), QUARRY_STONE.darkened(rng.randf_range(0.0, 0.12)), Basis(Vector3.UP, rng.randf_range(-0.05, 0.05)))
+
+
+## A stone sledge: two runners turned up at the front, cross bars, one block roped on, and its
+## hauling rope trailing in the dirt.
+static func _stone_sledge(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	for sx in [-0.5, 0.5]:
+		put.call("sledge_runner", "RuinWood", Vector3(sx, 0.09, 0.0), Vector3(0.16, 0.18, 2.4), OLD_TIMBER)
+		put.call("sledge_nose", "RuinWood", Vector3(sx, 0.24, -1.4), Vector3(0.16, 0.16, 0.6), OLD_TIMBER, Basis(Vector3.RIGHT, 0.55))
+	for z in [-0.8, 0.0, 0.8]:
+		put.call("sledge_bar", "RuinWood", Vector3(0.0, 0.22, z), Vector3(1.2, 0.08, 0.16), OLD_PLANK)
+	put.call("sledge_block", "RuinStone", Vector3(0.0, 0.62, 0.1), Vector3(0.95, 0.72, 1.4), QUARRY_STONE.darkened(rng.randf_range(0.0, 0.08)),
+		Basis(Vector3.UP, rng.randf_range(-0.08, 0.08)))
+	put.call("sledge_rope", "RuinWood", Vector3(rng.randf_range(-0.3, 0.3), 0.03, -2.4), Vector3(0.05, 0.05, 1.8), ROPE, Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)))
+
+
 static func _brazier(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var rng := _rng(piece)
 	var o: Vector2 = piece.pos
