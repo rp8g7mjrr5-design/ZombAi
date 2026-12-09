@@ -1249,6 +1249,8 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
+	if not walker_ids.is_empty() and Weapons.ranged(hand_kit.weapon_of(peer_id)):
+		_cut_arrow(peer_id, zombai.position(int(walker_ids[0]), _now()))
 	if peer_id == my_id and not events.is_empty():
 		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 		_feel_blow(kind)
@@ -2555,6 +2557,12 @@ func _build_audio() -> void:
 	sfx_whoosh_heavy.stream = Sfx.whoosh(true)
 	sfx_whoosh_heavy.volume_db = -8.0
 	add_child(sfx_whoosh_heavy)
+	for heavy in [false, true]:
+		var tw := AudioStreamPlayer.new()
+		tw.stream = Sfx.twang(heavy)
+		tw.volume_db = -5.0
+		add_child(tw)
+		sfx_twang[heavy] = tw
 	sfx_thwack = AudioStreamPlayer.new()
 	sfx_thwack.stream = Sfx.thwack()
 	sfx_thwack.volume_db = -6.0
@@ -2608,6 +2616,8 @@ func _predict_swing(kind: String) -> void:
 	var weapon := SwingPrediction.weapon_for(gather_prompt.pack, hands)
 	if not SwingPrediction.predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until, weapon, kind):
 		return
+	if Weapons.ranged(weapon) and Inventory.count(gather_prompt.pack, Weapons.ARROW) <= 0:
+		return # no arrows: the server says so (Weapons.REFUSALS "arrows")
 	var secs := swing_prediction.start(weapon, kind, _now())
 	if secs > 0.0:
 		_show_swing(my_id, weapon, kind, secs)
@@ -2632,19 +2642,74 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 	# The whoosh comes with the blow, not the wind-up: the wind-up is the quiet telegraph.
 	var token := int(avatars[peer_id].get("swing_token", 0)) + 1
 	avatars[peer_id].swing_token = token
-	get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+	var release := get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout
+	if Weapons.ranged(weapon):
+		release.connect(_loose.bind(peer_id, weapon, kind, token)) # a bow twangs and the arrow flies
+	else:
+		release.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
 
 
 ## Which body clip a swing plays: a haymaker at a Zombai down on the ground in front of the
 ## swinger is a downward finishing chop ("finish", AvatarClips.swing), so the killing blow on
-## a crawler or a tripped walker looks like one. Everything else plays as swung.
+## a crawler or a tripped walker looks like one. A bow always plays "shoot". Everything else
+## plays as swung.
 func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
+	if Weapons.ranged(weapon):
+		return "shoot" # a bow is drawn and loosed, whatever the click
 	if kind != "heavy" or not avatars.has(peer_id):
 		return kind
 	var n: Node3D = avatars[peer_id].node
 	if zombai.grounded_in_swing(n.position, float(avatars[peer_id].yaw), weapon, _now()):
 		return "finish"
 	return kind
+
+
+var sfx_twang := {} ## heavy (bool) -> AudioStreamPlayer: your own bow loosing (Sfx.twang)
+var arrows_in_flight := {} ## peer id -> their last ArrowFlight, while it flies
+var arrows_loosed := 0 ## arrows drawn leaving a bow (tests, bot test)
+
+
+## A bow shot looses (Weapons.RANGED), unless a dodge cut the draw short since: the twang (yours
+## in your ears, anyone else's from where they stand) and the arrow flying its full range along
+## their facing, until a hit cuts it short (_cut_arrow).
+func _loose(peer_id: int, weapon: String, kind: String, token: int) -> void:
+	if not avatars.has(peer_id) or int(avatars[peer_id].get("swing_token", 0)) != token:
+		return
+	var node: Node3D = avatars[peer_id].node
+	if node == null or not is_instance_valid(node):
+		return
+	var heavy := kind == "heavy"
+	if peer_id == my_id:
+		if sfx_twang.has(heavy):
+			(sfx_twang[heavy] as AudioStreamPlayer).play()
+	elif node.is_inside_tree():
+		var p := node.get_node_or_null("Twang") as AudioStreamPlayer3D
+		if p == null:
+			p = AudioStreamPlayer3D.new()
+			p.name = "Twang"
+			p.unit_size = 4.0
+			p.max_distance = Footsteps.HEAR_RANGE
+			node.add_child(p)
+		p.stream = Sfx.twang(heavy)
+		p.play()
+	var flight := ArrowFlight.new()
+	flight.name = "Arrow"
+	if node.get_parent() != null:
+		node.get_parent().add_child(flight)
+	flight.launch(node.position, float(avatars[peer_id].get("yaw", node.rotation.y)), Weapons.reach(weapon, kind))
+	arrows_in_flight[peer_id] = flight
+	arrows_loosed += 1
+
+
+## A shot from `peer_id` struck something at `target`: their arrow in the air stops there.
+func _cut_arrow(peer_id: int, target: Vector3) -> void:
+	var f = arrows_in_flight.get(peer_id)
+	if f == null or not is_instance_valid(f):
+		arrows_in_flight.erase(peer_id)
+		return
+	var flight := f as ArrowFlight
+	var flat := Vector2(target.x - flight.from.x, target.z - flight.from.z)
+	flight.cut(flat.length())
 
 
 ## The blow's whoosh, unless a dodge cut that swing short since (its token moved on).
@@ -2871,6 +2936,8 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 	for id in creature_ids:
 		if herd.has(int(id)):
 			grazers.bolt(int(id), herd, now)
+	if not creature_ids.is_empty() and herd.has(int(creature_ids[0])) and Weapons.ranged(hand_kit.weapon_of(peer_id)):
+		_cut_arrow(peer_id, herd.position(int(creature_ids[0]), now))
 	if peer_id == my_id and not creature_ids.is_empty():
 		_play_hit(Sfx.HIT_GRAZER)
 		_feel_blow(kind)
@@ -2956,3 +3023,5 @@ func _on_attack_refused(_kind: String, reason: String) -> void:
 	if reason == "winded" or reason == "tired":
 		vitals_bar.flash_stamina()
 		sfx_nope.play()
+	elif reason == "arrows":
+		sfx_nope.play() # no words mid-fight (owner direction): the empty quiver is the nope

@@ -56,6 +56,7 @@ var _thud: AudioStreamWAV
 var _figs := {}
 var drawn := 0 ## walkers and bodies drawn last sync (tests and the F3 panel)
 var poses := {} ## id -> the pose last drawn (tests)
+var ground := Callable(Terrain, "height") ## the turf under a foot (tests may clear it)
 
 
 ## Builds the walker bodies and the sounds. Call once.
@@ -178,7 +179,8 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		var node: Node3D = f.node
 		node.position = pos
 		node.rotation = Vector3(0.0, view.facing(id, now), 0.0)
-		AvatarAnimator.apply_pose(f.sk, _with_gear(f, st, pos, node.rotation.y, view.since_flinch(id, now), delta))
+		var drawn_pose := _with_gear(f, st, pos, node.rotation.y, view.since_flinch(id, now), delta)
+		AvatarAnimator.apply_pose(f.sk, _on_ground(f, drawn_pose, st, pos, node.rotation.y, node.scale.y, delta))
 		if st != str(f.get("st", st)):
 			f.thudded = false # a new fall gets its own thud
 			if f.kind == "brute" and st == "recover" and str(f.get("st", "")) == "grab":
@@ -326,6 +328,25 @@ func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 	var first := 0.3 + fposmod(float(id) * 0.71, 1.0) * 0.5 if kind == "sprinter" else 1.0 + fposmod(float(id) * 0.71, 1.0) * 4.0
 	return {"node": node, "sk": sk, "voice": voice, "last": pos, "phase": fposmod(float(id) * 0.37, 1.0),
 		"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + first, "thudded": false, "kind": kind}
+
+
+## Its feet onto the turf, tilted to the slope, the hips sunk so the lower one reaches (the
+## traveller's AvatarAnimator.ground_feet), easing in and out over PLANT_RATE: a walker on a
+## hillside stands on it instead of one foot in the air and one in the hill. Not while it is
+## falling or down. The sprinter's legs are the traveller's stretched (SprinterBody.LEG_STRETCH),
+## thigh and shin alike, so its feet plant the same way at that scale.
+func _on_ground(f: Dictionary, p: Dictionary, st: String, pos: Vector3, yaw: float, leg_scale: float, delta: float) -> Dictionary:
+	var want := 0.0 if st in ["down", "trip", "stumble"] or not ground.is_valid() else 1.0
+	if f.kind == "sprinter":
+		leg_scale *= SprinterBody.LEG_STRETCH
+	var pl := move_toward(float(f.get("plant", want)), want, AvatarAnimator.PLANT_RATE * delta)
+	f.plant = pl
+	if pl <= 0.01:
+		return p
+	if p == f.pose:
+		p = p.duplicate()
+	AvatarAnimator.ground_feet(p, pos, yaw, ground, leg_scale, pl)
+	return p
 
 
 ## The pose to draw: f's pose with its hanging gear swung (ZombaiGear), kicked by a new flinch;

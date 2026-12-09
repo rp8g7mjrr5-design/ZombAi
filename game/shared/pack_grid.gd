@@ -36,6 +36,8 @@ const SHAPES := {
 	"wooden_spear": [1, 4, 1],
 	"stone_maul": [2, 3, 1],
 	"hammer": [1, 2, 1],
+	"short_bow": [1, 4, 1],
+	"arrow": [1, 2, 20],
 	"stone_spear": [1, 4, 1],
 	"bandage": [1, 1, 10],
 	"cloth": [1, 1, 10],

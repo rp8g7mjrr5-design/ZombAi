@@ -23,7 +23,7 @@ const LONG_RUN := 120.0
 const LOGIN_SETTLE := 4.0
 const QUIET_BEFORE := 30.0
 const ANSWER_TIMEOUT := 4.0
-const CLAW_WITHIN := 16.0 ## the fall and lie (1.75 s), 7 m at 1 m/s, the lunge, slack
+const CLAW_WITHIN := 22.0 ## the fall and lie (1.75 s), 7 m at 1 m/s weaving round whatever stands in the way, the lunge, slack
 const SPEED_SLACK := 0.35
 
 const FINISH_SWINGS := 2 ## 30 hp, bare haymaker 9, doubled on the ground
@@ -121,6 +121,7 @@ func on_play(_delta: float) -> void:
 					return
 				bot.set_meta("wildlife_stalking", true)
 				_face = bot.yaw
+				heal_for_fight() # start the fight whole, whatever the run did before
 				_send("/gloam")
 			elif _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
 				fail("no answer to /gloam")

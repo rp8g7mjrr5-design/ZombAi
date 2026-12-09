@@ -714,8 +714,22 @@ func _settle(p: Dictionary) -> void:
 ## lower one reaches. Without a ground (tests, previews) only the turning step's lift shows.
 func _plant_feet(p: Dictionary) -> void:
 	var lift := {"Left": _turn_lift("Left"), "Right": _turn_lift("Right")}
+	var gr := _ground if _ground.is_valid() and plant > 0.01 else Callable()
+	ground_offsets = ground_feet(p, _pos, _total_yaw, gr, leg_scale, plant, lift)
+
+
+## The feet of pose `p` onto `ground` (a Callable(x, z) -> height; invalid for none) for a body
+## standing at `pos` facing `yaw`: each foot lifted or dropped to the turf under it (at most
+## GROUND_MAX), tilted to its slope, the hips sunk so the lower one reaches. `leg_scale` is the
+## figure's leg length against the traveller's, `plant` how much the feet follow (0..1), `lift`
+## any extra lift per side ("Left"/"Right", a turning step). Standing on something that isn't
+## the turf (further than ON_TURF from it) the feet stay as they are. Writes `p`; returns the
+## offsets used per side. Used by travellers and the Zombai (ZombaiFigures) alike.
+static func ground_feet(p: Dictionary, pos: Vector3, yaw: float, ground: Callable, leg_scale := 1.0,
+		plant := 1.0, lift := {}) -> Dictionary:
 	var g := {"Left": 0.0, "Right": 0.0}
 	var tilt := {"Left": 0.0, "Right": 0.0}
+	var up := {"Left": float(lift.get("Left", 0.0)), "Right": float(lift.get("Right", 0.0))}
 	var root: Vector3 = p.get("root_pos", Vector3.ZERO)
 	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
 	var hip := Vector2(root.z, AvatarClips.HIP + root.y)
@@ -724,30 +738,29 @@ func _plant_feet(p: Dictionary) -> void:
 		var ul: Vector3 = p.get(s + "UpperLeg", Vector3.ZERO)
 		var ll: Vector3 = p.get(s + "LowerLeg", Vector3.ZERO)
 		ankles[s] = AvatarClips.leg_fk(hip, ul.x + hips.x, ll.x)
-	var here := float(_ground.call(_pos.x, _pos.z)) if _ground.is_valid() and plant > 0.01 else INF
+	var here := float(ground.call(pos.x, pos.z)) if ground.is_valid() else INF
 	# standing on something that isn't the turf (a floor, a raft): the feet stay as they are
-	if absf(_pos.y - here) < ON_TURF:
-		var yaw_b := Basis(Vector3.UP, _total_yaw)
+	if absf(pos.y - here) < ON_TURF:
+		var yaw_b := Basis(Vector3.UP, yaw)
 		var fwd := yaw_b * Vector3(0, 0, 1)
 		for s in AvatarClips.SIDES:
-			var w := _pos + yaw_b * (_ankle_at(p, s) * leg_scale)
-			var gy := float(_ground.call(w.x, w.z)) - here
+			var w := pos + yaw_b * (_ankle_at(p, s) * leg_scale)
+			var gy := float(ground.call(w.x, w.z)) - here
 			g[s] = clampf(gy, -GROUND_MAX, GROUND_MAX) * plant / leg_scale
 			var ahead := w + fwd * 0.12
-			var rise := float(_ground.call(ahead.x, ahead.z)) - (here + gy)
+			var rise := float(ground.call(ahead.x, ahead.z)) - (here + gy)
 			tilt[s] = clampf(-atan2(rise, 0.12), -FOOT_TILT_MAX, FOOT_TILT_MAX) * plant
-	ground_offsets = g
 	var lowest := minf(float(g.Left), float(g.Right))
 	var sink := clampf(-lowest, 0.0, SINK_MAX)
 	if sink == 0.0 and absf(float(g.Left)) < 0.0005 and absf(float(g.Right)) < 0.0005 \
-			and lift.Left == 0.0 and lift.Right == 0.0:
-		return
+			and up.Left == 0.0 and up.Right == 0.0:
+		return g
 	root.y -= sink
 	p["root_pos"] = root
 	var hip2 := Vector2(root.z, AvatarClips.HIP + root.y)
 	for s in AvatarClips.SIDES:
 		var an: Vector2 = ankles[s]
-		var target := an + Vector2(0.0, float(g[s]) + float(lift[s]))
+		var target := an + Vector2(0.0, float(g[s]) + float(up[s]))
 		var ul: Vector3 = p.get(s + "UpperLeg", Vector3.ZERO)
 		var ll: Vector3 = p.get(s + "LowerLeg", Vector3.ZERO)
 		var ft: Vector3 = p.get(s + "Foot", Vector3.ZERO)
@@ -757,6 +770,7 @@ func _plant_feet(p: Dictionary) -> void:
 		p[s + "LowerLeg"] = Vector3(a.y, ll.y, ll.z)
 		# the foot keeps its angle to the world, then lies along the slope
 		p[s + "Foot"] = Vector3(ft.x + old_sum - (a.x + a.y) + float(tilt[s]), ft.y, ft.z)
+	return g
 
 
 ## Where foot `s`'s ankle is in pose `p`, in the body's own space (the root's turn left out):

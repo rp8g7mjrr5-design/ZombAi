@@ -96,6 +96,7 @@ var loot_ruins: Array = []
 var loot_rng := RandomNumberGenerator.new()
 ## A swing landing is a noise this loud (m), a finished gather this loud.
 const SWING_NOISE := Gloam.NOISE_RADIUS
+const BOW_NOISE_SHARE := 0.4 ## a bow shot draws the Gloam from this share of a blow's radius
 const GATHER_NOISE := Gloam.NOISE_RADIUS
 
 
@@ -1372,6 +1373,10 @@ func _on_chat(id: int, text: String) -> void:
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
 		_send(id, "s2c_system", [raise_command(id, ChatCommands.argument(clean))])
 		return
+	if ChatCommands.is_archery(clean):
+		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
+		_send(id, "s2c_system", [archery_command(id, ChatCommands.argument(clean))])
+		return
 	if ChatCommands.is_lure(clean):
 		print("[chat] %s ran %s" % [s.character.name, clean.substr(0, 40)])
 		_send(id, "s2c_system", [lure_command(id)])
@@ -2557,6 +2562,8 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 		why = "busy"
 	elif GatherChannel.is_active(s.channel):
 		why = "gathering"
+	elif Weapons.ranged(weapon) and Inventory.count(s.character.inventory, Weapons.ARROW) <= 0:
+		why = "arrows" # a bow with no arrows: nothing spent, the pack says what to make
 	else:
 		var r := Vitals.spend_cost(vitals_of(id), kind, Weapons.stamina_cost(weapon, kind), now)
 		why = str(r.reason)
@@ -2770,15 +2777,57 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	# Striking a walker ends your safe first minute ashore: you picked the fight.
 	if not walkers.is_empty():
 		end_ashore_grace(id)
+	var bow := Weapons.ranged(str(sw.weapon))
+	if bow:
+		_loose_arrow(id, pos, float(sw.yaw), str(sw.kind), all_hits)
 	# Fighting is loud: every swing draws the Gloam, hit or miss (not in your first minute ashore).
+	# A bow's twang is quieter than a blow: the one way to start a fight from far off.
 	if not in_ashore_grace(id, now):
-		Gloam.noise(gloam, pos, now, SWING_NOISE)
+		Gloam.noise(gloam, pos, now, SWING_NOISE * (BOW_NOISE_SHARE if bow else 1.0))
 	for other in players_in_view(pos):
 		if other == id or not hits.is_empty():
 			_send(other, "s2c_swing_hits", [id, str(sw.kind), hits])
 		if not walkers.is_empty():
 			_send(other, "s2c_gloam_hits", [id, str(sw.kind), walkers.duplicate(), downed.duplicate()])
 	return hits
+
+
+## A bow shot by player `id` (Weapons.RANGED) from `pos` heading `yaw` just loosed: one arrow
+## leaves the pack. It lies where it ended (in what it hit, or at the end of its flight on the
+## ground) for anyone to pick up (GroundDrops, E), unless it splintered (Weapons.ARROW_KEPT_*).
+## Returns the drop's id, or -1 when it broke.
+func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> int:
+	if not take_item(id, Weapons.ARROW, 1):
+		return -1
+	var s: Dictionary = sessions[id]
+	s.arrows_loosed = int(s.get("arrows_loosed", 0)) + 1
+	var kept := Weapons.ARROW_KEPT_HIT if not hit_keys.is_empty() else Weapons.ARROW_KEPT_MISS
+	if loot_rng.randf() >= kept:
+		return -1
+	var at := arrow_rest(pos, yaw, kind, hit_keys)
+	var drop_id := GroundDrops.add(drops, Weapons.ARROW, 1, at, now_seconds())
+	if drop_id >= 0:
+		_drops_changed()
+	return drop_id
+
+
+## Where a loosed arrow comes to rest: under the first thing it hit, else at the end of its
+## flight (Weapons.reach) on the ground, kept inside the world.
+func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> Vector3:
+	var at := Vector3.INF
+	if not hit_keys.is_empty():
+		var key = hit_keys[0]
+		if typeof(key) == TYPE_STRING:
+			at = gloam_walker_pos(Gloam.id_of_key(key))
+		else:
+			var c := Wildlife.get_by_id(wildlife, int(key))
+			if not c.is_empty():
+				at = c.pos
+	if not at.is_finite():
+		var far := Weapons.reach(Weapons.RANGED[0], kind)
+		at = Vector3(pos.x + sin(yaw) * far, 0.0, pos.z + cos(yaw) * far)
+	at = Terrain.clamp_to_world(at)
+	return Vector3(at.x, Terrain.height(at.x, at.z), at.z)
 
 
 ## Fighting pays into crafting (2026-11-30): player `id` just put a walker down, and it may
@@ -2818,6 +2867,43 @@ func _hunted(id: int, cid: int) -> Dictionary:
 	s.hunted = int(s.get("hunted", 0)) + 1
 	print("[hunt] %s brought down %s %d: %s" % [s.character.name, Wildlife.KINDS.get(str(c.get("kind", "grazer")), {}).get("label", "creature"), cid, ", ".join(words) if not words.is_empty() else "pack full"])
 	return got
+
+
+## The hidden dev command /archery (bot test only, ChatCommands.ARCHERY_NAMES): lends player
+## `id` a short bow, in hand on the bar's last slot, and ARCHERY_ARROWS arrows, remembering their
+## bar. "/archery done" takes back the bow if it was lent and as many arrows as are left of the
+## loan, and puts the bar back as it was. Returns the reply.
+const ARCHERY_ARROWS := 6
+func archery_command(id: int, arg: String) -> String:
+	var s: Dictionary = sessions[id]
+	var bow: String = Weapons.RANGED[0]
+	if arg.strip_edges().to_lower() == "done":
+		if not s.has("archery"):
+			return "No bow on loan."
+		var loan: Dictionary = s.archery
+		s.erase("archery")
+		var back := mini(int(loan.arrows), Inventory.count(s.character.inventory, Weapons.ARROW))
+		if back > 0:
+			take_item(id, Weapons.ARROW, back)
+		if bool(loan.bow):
+			take_item(id, bow, 1)
+		s.character.hands = str(loan.hands)
+		_send_hands(id)
+		return "You hand back the bow (%d arrows back)." % back
+	if s.has("archery"):
+		return "You already have a bow on loan."
+	var had_bow := Inventory.count(s.character.inventory, bow) > 0
+	var loan := {"hands": str(s.character.get("hands", "")), "bow": not had_bow, "arrows": 0}
+	if not had_bow and give_item(id, bow, 1, true) <= 0:
+		return "No room for a bow."
+	loan.arrows = give_item(id, Weapons.ARROW, ARCHERY_ARROWS, true)
+	s.archery = loan
+	var bar := hands_of(id)
+	HandBar.assign(bar, HandBar.SLOTS - 1, bow, s.character.inventory)
+	bar.held = HandBar.SLOTS - 1
+	_set_hands(id, bar)
+	_send_hands(id)
+	return "A short bow in hand and %d arrows (/archery done gives them back)." % int(loan.arrows)
 
 
 ## The hidden dev command /lure (bot test only): the nearest standing grazer lies down drowsy
@@ -2904,6 +2990,15 @@ func vitals_command(id: int, line: String) -> String:
 				_set_wear(id, w)
 				_send_wear(id)
 			return "Wear: %s" % JSON.stringify(Wear.to_wire(wear_of(id), sessions[id].character.inventory))
+		if arg.size() >= 1 and arg[0] == "heal":
+			# "/vitals heal" (bots, dev servers): full health and stamina, so a bot's scripted
+			# fight starts the same whatever the run did to it before.
+			var v := vitals_of(id)
+			v.hp = float(v.get("max_hp", Vitals.MAX_HP))
+			v.stamina = float(v.get("max_stamina", Vitals.MAX_STAMINA))
+			v.winded_until = -INF
+			_send_vitals_if_changed(id)
+			return Vitals.describe(v, now_seconds())
 		if arg.size() >= 1 and arg[0] == "thirst":
 			# "/vitals thirst" reads thirst, "/vitals thirst 30" sets it (bots, dev servers).
 			if arg.size() == 2 and arg[1].is_valid_float():
