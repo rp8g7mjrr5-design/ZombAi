@@ -130,6 +130,8 @@ static func parts(r: Dictionary) -> Array:
 			"war_banner": _war_banner(out, r, piece)
 			"war_graves": _war_graves(out, r, piece)
 			"dovecote": _dovecote(out, r, piece)
+			"gallows": _gallows(out, r, piece)
+			"gibbet": _gibbet(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1660,6 +1662,67 @@ static func _graves(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			else:
 				put.call("headstone", "RuinStone", Vector3(x, 0.38, z - 0.7), Vector3(0.5, 0.85, 0.14), stone, Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15)))
 				put.call("grave_mound", "RuinThatch", Vector3(x, 0.06, z + 0.2), Vector3(0.8, 0.2, 1.6), earth.lerp(MOSS, 0.4))
+
+
+## A gallows on its stage: a timber platform with the drop's dark trap, two posts and the
+## beam across them braced at the corners, the cut ropes still hanging, and steps up the back.
+## The posts and beam are the far landmark: a square frame against the sky beside the road.
+static func _gallows(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var wood := OLD_TIMBER.darkened(rng.randf_range(0.0, 0.08))
+	var stage := 0.9
+	put.call("gallows_stage", "RuinWood", Vector3(0.0, stage * 0.5, 0.0), Vector3(4.4, stage, 2.6), OLD_PLANK.darkened(0.1))
+	put.call("gallows_trap", "RuinWood", Vector3(0.0, stage + 0.01, 0.2), Vector3(1.6, 0.04, 1.0), CHAR.lerp(OLD_PLANK, 0.3))
+	var top := stage + 3.4
+	for x in [-1.8, 1.8]:
+		put.call("gallows_post", "RuinWood", Vector3(x, stage + 1.7, 0.2), Vector3(0.28, 3.4, 0.28), wood, Basis.IDENTITY, true)
+		put.call("gallows_brace", "RuinWood", Vector3(x * 0.78, top - 0.45, 0.2), Vector3(0.14, 1.0, 0.14), wood.darkened(0.05),
+			Basis(Vector3.BACK, 0.75 * signf(x)))
+	put.call("gallows_beam", "RuinWood", Vector3(0.0, top, 0.2), Vector3(4.2, 0.3, 0.3), wood, Basis.IDENTITY, true)
+	var ropes: int = piece.ropes
+	for k in ropes:
+		var x := (float(k) - float(ropes - 1) * 0.5) * 1.1 + rng.randf_range(-0.15, 0.15)
+		var length := rng.randf_range(0.5, 1.4) # cut, every one
+		put.call("gallows_rope", "RuinWood", Vector3(x, top - 0.15 - length * 0.5, 0.2), Vector3(0.05, length, 0.05), ROPE.darkened(0.25),
+			Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+	for k in 3: # steps up the back of the stage
+		var h := stage * float(k + 1) / 4.0
+		put.call("gallows_step", "RuinWood", Vector3(1.4, h * 0.5, -1.3 - 0.45 * float(3 - k)), Vector3(1.0, h, 0.45), OLD_PLANK.darkened(0.15))
+	if rng.randf() < 0.7: # the hangman's ladder, fallen against the stage
+		put.call("gallows_ladder", "RuinWood", Vector3(-2.6, 0.9, 0.6), Vector3(0.5, 2.6, 0.08), OLD_PLANK.darkened(0.2),
+			Basis(Vector3.BACK, -0.5) * Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+
+
+## A gibbet: a tall post with an arm out from its top, and the iron cage hanging off the arm on
+## a short chain, empty and tipped, the bars rusted dull. The cage is a box of bars and bands.
+static func _gibbet(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var wood := OLD_TIMBER.darkened(rng.randf_range(0.02, 0.1))
+	var h := rng.randf_range(4.6, 5.2)
+	put.call("gibbet_post", "RuinWood", Vector3(0.0, h * 0.5, 0.0), Vector3(0.3, h, 0.3), wood, Basis.IDENTITY, true)
+	put.call("gibbet_arm", "RuinWood", Vector3(0.75, h - 0.2, 0.0), Vector3(1.6, 0.22, 0.22), wood, Basis.IDENTITY, true)
+	put.call("gibbet_strut", "RuinWood", Vector3(0.38, h - 0.7, 0.0), Vector3(0.12, 0.9, 0.12), wood.darkened(0.05), Basis(Vector3.BACK, -0.8))
+	put.call("gibbet_chain", "RuinWood", Vector3(1.4, h - 0.6, 0.0), Vector3(0.06, 0.6, 0.06), IRON)
+	var cage_h := 1.5
+	var cy := h - 0.9 - cage_h * 0.5
+	var tip := Basis(Vector3.BACK, rng.randf_range(-0.18, 0.18)) * Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15))
+	var c := Vector3(1.4, cy, 0.0)
+	var bar := IRON.lerp(Palette.BARE_EARTH, 0.25)
+	for k in 4:
+		var a := TAU * (float(k) + 0.5) / 4.0
+		var off := tip * Vector3(cos(a) * 0.28, 0.0, sin(a) * 0.28)
+		put.call("gibbet_bar", "RuinWood", c + off, Vector3(0.05, cage_h, 0.05), bar, tip)
+	for y in [-cage_h * 0.5, 0.0, cage_h * 0.5]:
+		put.call("gibbet_band", "RuinWood", c + tip * Vector3(0.0, y, 0.0), Vector3(0.62, 0.05, 0.62), bar.darkened(0.08), tip)
+	put.call("gibbet_foot", "RuinStone", Vector3(0.0, 0.15, 0.0), Vector3(0.9, 0.35, 0.9), STONE.lerp(MOSS, 0.2).darkened(0.08))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
