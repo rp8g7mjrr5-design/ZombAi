@@ -1247,6 +1247,14 @@ static func parried(state: Dictionary, id: int, now: float, from: Variant = null
 	w.until = now + PARRY_STAGGER
 	w.parried = int(w.get("parried", 0)) + 1
 	w.riposte_until = now + PARRY_STAGGER
+	if str(w.kind) == "sprinter":
+		# Tumbled (2026-12-09): a sprinter's whole body is in its swipe, so a parry throws it
+		# off its feet: down on the ground for TRIP_SECONDS, open to the finish (GROUND_HEAVY).
+		w.state = "trip"
+		w.tripped_at = now
+		w.until = now + TRIP_SECONDS
+		state.tumbles = int(state.get("tumbles", 0)) + 1
+		return true
 	if from is Vector3 and not steady(str(w.kind)):
 		_shove(w, from, now, PARRY_SHOVE)
 	return true
