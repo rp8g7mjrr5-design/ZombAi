@@ -1,1 +1,1 @@
-- **The old windmills creak round.** On fresh islands (from the 7 January wipe), a derelict mill's three remaining sails still turn in the wind: slow, uneven, nearly stopping in the lulls and pushed on by the gusts. Something on the skyline is moving now.
+- **The old windmills creak round.** On fresh islands (from the 7 January wipe), a derelict mill's three remaining sails still turn in the wind: slow, uneven, nearly stopping in the lulls and pushed on by the gusts. Something on the skyline is moving now. Stand near one and you'll hear the old shaft creak.

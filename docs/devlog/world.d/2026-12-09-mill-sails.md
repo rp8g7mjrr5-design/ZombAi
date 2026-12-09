@@ -10,5 +10,11 @@ slow sines, floored at 12% so it never quite stops; each mill has its own phase 
 was would lie. Server and generator untouched; parts() still lists every part, so the windmill
 tests and budgets are unchanged. Test: `test_world_mill_sails.gd`.
 
+Sound: `Sfx.mill_creak(variant)` is a stick-slip creak, a train of friction catches at 30 to 55
+a second ringing a damped two-pole resonance near 380 Hz over a low sawtooth groan, low-passed
+(peak about 0.4, rms 0.075). `MillSails` plays one on its own AudioStreamPlayer3D (55 m, -9 dB)
+every 4 to 9 s, sooner in gusts, never while the sails crawl in a lull (`creak_due`). The two
+variants are generated once and shared by every mill.
+
 Not tried: per-vertex shader rotation (cheaper, but the sails are MultiMesh instances of the
 shared box mesh, so a node is simpler and costs one transform per mill).

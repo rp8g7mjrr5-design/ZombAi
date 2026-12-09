@@ -72,3 +72,36 @@ func test_the_sails_are_not_camera_solids() -> void:
 		checked += 1
 	check(checked > 20, "the mill's parts were checked (%d)" % checked)
 	WorldGen.reset()
+
+
+func test_the_shaft_creaks_now_and_then_but_not_in_a_lull() -> void:
+	var ms := MillSails.new()
+	ms.axis = Vector3.BACK
+	var t := 0.0
+	while t < 600.0:
+		ms.advance(0.1)
+		t += 0.1
+	var per_min := float(ms.creaks) / 10.0
+	check(per_min >= 4.0 and per_min <= 14.0, "a creak every few seconds, not a constant grind (%.1f a minute)" % per_min)
+	var lull := -1.0
+	t = 0.0
+	while t < 600.0 and lull < 0.0:
+		if MillSails.speed_at(t) / MillSails.DRIFT < MillSails.CREAK_QUIET:
+			lull = t
+		t += 0.5
+	check(lull >= 0.0, "the wind has lulls")
+	check_eq(MillSails.creak_due(lull, 0.0), -1.0, "and in a lull the sails are too slow to creak")
+	ms.free()
+
+
+func test_the_creak_is_generated_quiet_and_short() -> void:
+	for v in Sfx.CREAK_VARIANTS:
+		var w := Sfx.mill_creak(v)
+		var peak := 0
+		for i in range(0, w.data.size(), 2):
+			peak = maxi(peak, absi(w.data.decode_s16(i)))
+		var secs := float(w.data.size()) / 2.0 / float(Sfx.RATE)
+		check(secs > 0.8 and secs <= Sfx.CREAK_LENGTH + 0.01, "about a second (%.2f s)" % secs)
+		check(float(peak) / 32767.0 < 0.5, "quiet: peak under half scale")
+		check(float(peak) / 32767.0 > 0.1, "but there")
+	check(Sfx.mill_creak(0).data != Sfx.mill_creak(1).data, "two variants, not one copied")
