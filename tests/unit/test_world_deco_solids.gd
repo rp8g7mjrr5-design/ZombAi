@@ -158,3 +158,26 @@ func test_deterministic_and_scatter_unchanged() -> void:
 	var items := Props.scatter()
 	for i in range(0, items.size(), 53):
 		check_eq(a[i].size(), counts[items[i].kind], "%s has its usual parts" % items[i].kind)
+
+
+func test_placed_workbenches_keep_the_camera_out() -> void:
+	var was := Benches.placed.duplicate()
+	var at := Crafting.workbench_pos() + Vector3(30.0, 0.0, 12.0)
+	at.y = Terrain.height(at.x, at.z)
+	Benches.publish([{"id": 4, "pos": at, "rot": 0.7}])
+	var near := WorldSolids.near_placed(at + Vector3(1.0, 0.0, 0.0), 2.0)
+	check_eq(near.size(), 1, "a bench a player set down has a solid")
+	var s: Dictionary = near[0]
+	check_eq(str(s.source), "workbench")
+	check(s.reach < Workbench.FOOTPRINT + 0.3, "inside its footprint (reach %.2f)" % s.reach)
+	check(WorldSolids.inside(at + Vector3(0.0, 0.8, 0.0), s, 0.0), "the bench top is solid")
+	# Every vertex of every part the bench draws is inside its solid.
+	var meshes := Workbench._meshes()
+	for part in Workbench.parts({"pos": at, "rot": 0.7}):
+		for v in WorldSolids._unique_verts(meshes[part.layer]):
+			check(WorldSolids.inside(part.xform * v, s, 0.01), "vertex of %s inside" % part.name)
+	check(WorldSolids.near_placed(at + Vector3(40.0, 0.0, 0.0), 2.0).is_empty(), "nothing far away")
+	check(ActionCamera.camera_solids(at).has(s), "the action camera keeps out of it")
+	Benches.publish([])
+	check(WorldSolids.near_placed(at, 2.0).is_empty(), "a bench taken away takes its solid")
+	Benches.publish(was)
