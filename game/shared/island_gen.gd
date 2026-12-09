@@ -121,6 +121,14 @@ const BEACON_LOOK := 16 ## good spots weighed; the highest wins
 ## cider press, so the open fields have something to walk to and some shade. Grade 1, on the
 ## map. Placed after the beacon with their own rng.
 const ORCHARD := {"kind": "old_orchard", "grade": 1, "radius": 24.0, "band": [0.08, 0.5], "ground": ["farmland"], "count": 2.0}
+## Version 4: an old stone quarry cut into a hillside, the kingdom's walls came out of it: a
+## stepped face of pale worked stone, the masons' treadwheel crane still standing over it, cut
+## blocks stacked for carts that never came. Grade 2, on the map. Placed after the orchards
+## with its own rng; of QUARRY_LOOK good spots, the one with the steepest hill behind it wins,
+## and the face is turned into that hill.
+const QUARRY := {"kind": "quarry", "grade": 2, "radius": 20.0, "band": [0.35, 0.9], "ground": ["pine_hills", "moor", "stone_hills", "forest"], "count": 1.0}
+const QUARRY_LOOK := 14
+const QUARRY_BACK := 42.0 ## metres out where the hill behind the face is measured
 ## Placed after the roads, on them.
 const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
 ## Version 4: small finds in the open land between the places, so a walk across the island
@@ -171,6 +179,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_windmills(L, seed, size)
 		_place_beacons(L, seed, size)
 		_place_orchards(L, seed, size)
+		_place_quarries(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -909,6 +918,47 @@ static func _place_orchards(L: Dictionary, seed: int, size: float) -> void:
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 		id += 1
 		placed += 1
+
+
+static func _place_quarries(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 2741 + 59
+	var want := maxi(1, int(round(float(QUARRY.count) * size * size / REF_AREA)))
+	var r: float = QUARRY.radius
+	var band: Array = QUARRY.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_rise := -INF
+		var best_up := Vector2.UP
+		var looked := 0
+		for attempt in 600:
+			if looked >= QUARRY_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if not _site_ok(L, p, r, 2, "", QUARRY.ground, spacing):
+				continue
+			looked += 1
+			# The hill it is cut into: the steepest rise QUARRY_BACK out, of 12 ways round.
+			var h := land(L, p.x, p.y)
+			for k in 12:
+				var u := Vector2.from_angle(TAU * k / 12.0)
+				var q := p + u * QUARRY_BACK
+				var rise := land(L, q.x, q.y) - h
+				if rise > best_rise:
+					best_rise = rise
+					best = p
+					best_up = u
+		if best == Vector2.INF:
+			continue
+		# Local +z (the face) into the hill: (0, 1).rotated(-rot) == best_up.
+		_add_site(L, {"id": id, "kind": QUARRY.kind, "grade": int(QUARRY.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - best_up.angle()})
+		id += 1
 
 
 static func _place_finds(L: Dictionary, seed: int, size: float) -> void:

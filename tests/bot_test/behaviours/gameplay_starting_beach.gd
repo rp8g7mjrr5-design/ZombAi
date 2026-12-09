@@ -59,8 +59,8 @@ func _on_world(config: Dictionary) -> void:
 				return
 		return
 	var all := ResourceNodes.all()
-	var first := all.size() - BeachGen.nodes().size()
-	for i in range(first, all.size()):
+	var beach := ResourceNodes.beach_range()
+	for i in range(beach.x, beach.y):
 		if not ResourceNodes.BEACH_KINDS.has(all[i].kind):
 			fail("node %d should be a beach node, is %s" % [i, all[i].kind])
 			return
@@ -85,7 +85,8 @@ func on_play(_delta: float) -> void:
 		var list := ResourceNodes.all()
 		var best_id := -1
 		var best_d := INF
-		for i in range(list.size() - BeachGen.nodes().size(), list.size()):
+		var beach := ResourceNodes.beach_range()
+		for i in range(beach.x, beach.y):
 			var d := Vector2(list[i].pos.x - me.x, list[i].pos.z - me.z).length()
 			if d > ResourceNodes.GATHER_RANGE + 3.0 and d < best_d:
 				best_d = d

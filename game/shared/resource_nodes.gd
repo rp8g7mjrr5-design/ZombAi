@@ -306,6 +306,36 @@ static func _generate_kingdom() -> Array:
 	# them is exactly as before.
 	for spot in BeachGen.nodes():
 		_append(out, grid, str(spot.kind), spot.pos, float(spot.rot), float(spot.scale), 1)
+	# Generator v4's quarries (appended 2026-12-09, after every older pass): rich seams along
+	# the foot of the worked face, so the quarry is where you go for stone once you have a
+	# stone pickaxe.
+	for spot in quarry_seam_spots():
+		_append(out, grid, "stone", spot.pos, float(spot.rot), 1.0, 2)
+	return out
+
+
+## The ids of the starting beaches' pickings: [first, end) in all(). They were the last pass
+## until the quarry seams (v4) were appended after them, so read them from here, not off the end.
+static func beach_range() -> Vector2i:
+	var end := all().size() - quarry_seam_spots().size()
+	return Vector2i(end - BeachGen.nodes().size(), end)
+
+
+## The quarry's rich seams, in the site's own frame: along the foot of its face (+z).
+const QUARRY_SEAMS := [Vector2(-3.8, 7.4), Vector2(0.0, 8.9), Vector2(3.8, 7.4)]
+
+
+## Where generator v4's quarry seams stand: [{pos, rot}], site by site. Empty before v4.
+static func quarry_seam_spots() -> Array:
+	var out: Array = []
+	if not WorldGen.is_island() or WorldGen.gen_version() < WorldGen.ISLAND_FINDS:
+		return out
+	for s in WorldGen.ruin_sites():
+		if str(s.kind) != "quarry":
+			continue
+		for i in QUARRY_SEAMS.size():
+			var local: Vector2 = QUARRY_SEAMS[i]
+			out.append({"pos": RuinLayout.to_world(s, local), "rot": float(s.get("rot", 0.0)) + float(i) * 1.3})
 	return out
 
 
