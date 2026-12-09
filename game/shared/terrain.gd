@@ -11,13 +11,13 @@ static func _ensure() -> void:
 	if _noise != null:
 		return
 	_noise = FastNoiseLite.new()
-	_noise.seed = GameConfig.WORLD_SEED
+	_noise.seed = WorldDefaults.WORLD_SEED
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 0.006
 	_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_noise.fractal_octaves = 4
 	_ridge = FastNoiseLite.new()
-	_ridge.seed = GameConfig.WORLD_SEED + 1
+	_ridge.seed = WorldDefaults.WORLD_SEED + 1
 	_ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_ridge.frequency = 0.0025
 

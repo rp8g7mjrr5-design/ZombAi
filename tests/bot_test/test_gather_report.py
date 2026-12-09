@@ -109,6 +109,14 @@ class GatherReport(unittest.TestCase):
         self.assertIsNone(gr.pick_probe(rows, now=1175.0), "due in 5 s is too soon, the seep is night-only")
         self.assertEqual(gr.pick_probe(rows, now=1100.0), (2, 1180.0))
 
+    def test_probe_picked_as_of_its_launch_skips_a_node_back_before_it_logs_in(self):
+        # PR 371's run: picked 8 s out as of the pick, but the other bots took about 5 s to
+        # launch, so the probe logged in as node 4 came back. Picking as of the launch passes
+        # it over for the next one.
+        rows = {"a": bot(depleted=[(4, 1000.0, 180.0, False), (5, 1000.0, 200.0, False)])}
+        self.assertEqual(gr.pick_probe(rows, now=1170.0), (4, 1180.0), "as of the pick, node 4 is 10 s out")
+        self.assertEqual(gr.pick_probe(rows, now=1170.0 + 7.0), (5, 1200.0), "as of the launch it is too close")
+
     def test_summary_mentions_counts(self):
         s = gr.summary(self.good())
         self.assertIn("by 8 bots", s)

@@ -120,7 +120,7 @@ const STARTER_KINDS := ["ash", "pine", "stone", "ash", "pine", "stone", "scrub"]
 const STARTER_MIN := 16.0
 const STARTER_MAX := 34.0
 
-static var _seed: int = GameConfig.WORLD_SEED
+static var _seed: int = WorldDefaults.WORLD_SEED
 static var _size: float = ASHGROVE_SIZE
 static var _gen: int = ASHGROVE
 static var _L: Dictionary = {} ## the kingdom's layout, built on first use
@@ -137,7 +137,7 @@ static func configure(seed: int, size_m: float, gen_version: int) -> void:
 	var gen := clampi(gen_version, ASHGROVE, LATEST)
 	_gen = gen
 	if gen == ASHGROVE:
-		_seed = GameConfig.WORLD_SEED
+		_seed = WorldDefaults.WORLD_SEED
 		_size = ASHGROVE_SIZE
 	elif gen >= ISLAND:
 		_seed = seed
@@ -151,7 +151,7 @@ static func configure(seed: int, size_m: float, gen_version: int) -> void:
 
 ## Back to the default: today's Ashgrove.
 static func reset() -> void:
-	configure(GameConfig.WORLD_SEED, ASHGROVE_SIZE, ASHGROVE)
+	configure(WorldDefaults.WORLD_SEED, ASHGROVE_SIZE, ASHGROVE)
 
 
 static func config() -> Dictionary:
@@ -161,14 +161,14 @@ static func config() -> Dictionary:
 ## Applies a config Dictionary as config() returns it (and as the login reply will carry it).
 ## Missing or bad fields fall back to Ashgrove.
 static func apply(cfg: Dictionary) -> void:
-	configure(int(cfg.get("seed", GameConfig.WORLD_SEED)), float(cfg.get("size_m", ASHGROVE_SIZE)),
+	configure(int(cfg.get("seed", WorldDefaults.WORLD_SEED)), float(cfg.get("size_m", ASHGROVE_SIZE)),
 		int(cfg.get("gen_version", ASHGROVE)))
 
 
 ## Parses "seed:gen:size" (the client's `--world=` dev flag and the server's environment).
 ## "1234:1" means size 1200; "" or junk gives Ashgrove's config.
 static func parse(spec: String) -> Dictionary:
-	var out := {"seed": GameConfig.WORLD_SEED, "size_m": ASHGROVE_SIZE, "gen_version": ASHGROVE}
+	var out := {"seed": WorldDefaults.WORLD_SEED, "size_m": ASHGROVE_SIZE, "gen_version": ASHGROVE}
 	var parts := spec.strip_edges().split(":")
 	if parts.size() < 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
 		return out
@@ -406,7 +406,7 @@ static func coast_at(a: float) -> Dictionary:
 ## The spawn point, on the ground in the middle of the spawn plot.
 static func spawn_point() -> Vector3:
 	if _gen == ASHGROVE:
-		return GameConfig.SPAWN_POINT
+		return WorldDefaults.SPAWN_POINT
 	_ensure()
 	var s: Vector2 = _L.spawn
 	return Vector3(s.x, height(s.x, s.y), s.y)

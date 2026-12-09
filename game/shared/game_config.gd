@@ -7,9 +7,9 @@ const DEFAULT_PORT := 7777
 const TICK_RATE := 20
 const TICK_DT := 1.0 / TICK_RATE
 
-const WORLD_SEED := 20261127
-const WORLD_HALF_SIZE := 256.0 ## The playable world is a square from -256 to +256 metres.
-const SPAWN_POINT := Vector3(0, 0, 0)
+const WORLD_SEED := WorldDefaults.WORLD_SEED ## (WorldDefaults: kept out of the island cache's key)
+const WORLD_HALF_SIZE := WorldDefaults.WORLD_HALF_SIZE ## The playable world is a square from -256 to +256 metres.
+const SPAWN_POINT := WorldDefaults.SPAWN_POINT
 const UNSTUCK_COOLDOWN := 60.0 ## seconds between "Return to Spawn Meadow" uses, per player
 const UNSTUCK_NEAR := 12.0 ## metres: closer than this to spawn, the button says you are already there
 
