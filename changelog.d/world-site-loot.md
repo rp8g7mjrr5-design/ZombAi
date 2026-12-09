@@ -1,0 +1,1 @@
+- **Loot that fits the place, part two (from the 7 January wipe).** Sacks in an old orchard are full of apples now, and the dead on the old battlefield still carry their spears, mauls and field dressings.

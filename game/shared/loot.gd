@@ -98,10 +98,11 @@ const PLACES := {
 	"charcoal_camp": [["torch", 1, 3, 16], ["ash_wood", 2, 4, 8]],
 	"windmill": [["plant_fibre", 3, 5, 12], ["cloth", 1, 1, 6]],
 	"beacon_tower": [["torch", 2, 3, 16], ["pine_wood", 2, 4, 8]],
-	"old_orchard": [["berries", 3, 5, 16]],
+	"old_orchard": [["apples", 3, 6, 18], ["berries", 3, 5, 10]],
 	"quarry": [["stone", 4, 8, 22], ["stone_pickaxe", 1, 1, 8], ["stone_maul", 1, 1, 4]],
 	"deserters_camp": [["wooden_spear", 1, 1, 8], ["stone_spear", 1, 1, 6], ["cooked_meat", 1, 2, 8]],
 	"travellers_rest": [["cooked_meat", 1, 2, 8], ["waterskin", 1, 1, 6]],
+	"old_battlefield": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 8], ["stone_maul", 1, 1, 5], ["bandage", 1, 2, 10], ["cloth_bandage", 1, 1, 5]],
 }
 
 ## A washed-up crate (ResourceNodes "wreck_crate") gives its pine wood and one draw from here.
