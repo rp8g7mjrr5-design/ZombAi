@@ -1,0 +1,1 @@
+- **Drop one, the pack flinches.** Put a hound down and the rest of its pack breaks off. Any hound darting in for a bite turns back out to its ring, and none comes in again for a few seconds. Focus them down one at a time and you'll get a breath between each.
