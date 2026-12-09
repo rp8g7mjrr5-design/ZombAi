@@ -85,6 +85,8 @@ var breached := 0
 var claimed := 0
 var stoned := 0
 var stone_missed := 0
+var mend_missed := 0
+var _mend_tries := 0
 var _stone_tries := 0
 var claim_refused := 0
 var palisaded := 0
@@ -348,6 +350,16 @@ func _on_system(text: String) -> void:
 		return
 	if step == "mend":
 		_sent_at = -1.0
+		if text == BuildPieces.refusal_text("nothing"):
+			# The aim drifted a hair off the post after the blow: face it again and ask once
+			# more, then count the miss (and skip the stone, which needs it in its sights too).
+			_mend_tries += 1
+			if _mend_tries < 2:
+				_post_faced = ""
+			else:
+				mend_missed += 1
+				_step += 2
+			return
 		if not text.begins_with("You mend the "):
 			fail("/place repair: %s" % text)
 			_release(STEPS.size())
@@ -490,6 +502,7 @@ func on_finish() -> void:
 	stat("claimed", claimed)
 	stat("stoned", stoned)
 	stat("stone_missed", stone_missed)
+	stat("mend_missed", mend_missed)
 	stat("claim_refused", claim_refused)
 	stat("palisaded", palisaded)
 	stat("palisade_refused", palisade_refused)
