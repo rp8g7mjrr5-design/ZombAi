@@ -116,6 +116,10 @@ const WINDMILL_LOOK := 12 ## spots weighed for each windmill; the one standing h
 ## windmills with its own rng; it takes the highest good spot over the cliffs.
 const BEACON := {"kind": "beacon_tower", "grade": 2, "radius": 12.0, "count": 1.0, "cliff": 0.55, "band": [0.86, 0.95]}
 const BEACON_LOOK := 16 ## good spots weighed; the highest wins
+## Version 4: old orchards in the farmland, rows of gnarled fruit trees gone wild round a
+## cider press, so the open fields have something to walk to and some shade. Grade 1, on the
+## map. Placed after the beacon with their own rng.
+const ORCHARD := {"kind": "old_orchard", "grade": 1, "radius": 24.0, "band": [0.08, 0.5], "ground": ["farmland"], "count": 2.0}
 ## Placed after the roads, on them.
 const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
 ## Version 4: small finds in the open land between the places, so a walk across the island
@@ -165,6 +169,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 	if int(L.get("v", 2)) >= 4:
 		_place_windmills(L, seed, size)
 		_place_beacons(L, seed, size)
+		_place_orchards(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -864,6 +869,30 @@ static func _place_beacons(L: Dictionary, seed: int, size: float) -> void:
 		_add_site(L, {"id": id, "kind": BEACON.kind, "grade": int(BEACON.grade), "pos": best, "radius": r,
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - inward}) # the pad's +z inland
 		id += 1
+
+
+static func _place_orchards(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 3571 + 17
+	var want := maxi(1, int(round(float(ORCHARD.count) * size * size / REF_AREA)))
+	var r: float = ORCHARD.radius
+	var band: Array = ORCHARD.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 300:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 120.0:
+			continue
+		if not _site_ok(L, p, r, 1, "", ORCHARD.ground, spacing):
+			continue
+		_add_site(L, {"id": id, "kind": ORCHARD.kind, "grade": int(ORCHARD.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+		placed += 1
 
 
 static func _place_finds(L: Dictionary, seed: int, size: float) -> void:

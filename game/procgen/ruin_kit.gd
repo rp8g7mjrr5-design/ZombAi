@@ -112,6 +112,8 @@ static func parts(r: Dictionary) -> Array:
 			"blind": _blind(out, r, piece)
 			"windmill": _windmill(out, r, piece)
 			"beacon": _beacon(out, r, piece)
+			"fruit_tree": _fruit_tree(out, r, piece)
+			"orchard_ladder": _orchard_ladder(out, r, piece)
 			"brazier": _brazier(out, r, piece)
 			"fallen_sail": _fallen_sail(out, r, piece)
 			"clamp": _clamp(out, r, piece)
@@ -1648,6 +1650,66 @@ static func _cairn(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		y += sz * 0.6
 		radius *= 0.72
 	_put(out, r, o, rot, "cairn_top", "RuinStone", Vector3(0.0, y + 0.3, 0.0), Vector3(0.22, 0.6, 0.18), STONE.darkened(0.05), Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+
+
+## An old fruit tree: a short leaning trunk forking into three limbs under a low, wide crown of
+## dull leaf blocks ("live"); the same limbs bare and grey ("dead"); or a low stump ("stump").
+## Crowns and trunks are drawn far, so the rows read across a field.
+static func _fruit_tree(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var k: float = piece.size
+	var state: String = piece.state
+	var bark := Palette.TRUNK.lerp(Palette.OLD_ASH_BARK, rng.randf_range(0.2, 0.7)) if state == "live" else Palette.OLD_ASH_BARK.lerp(Palette.ROCK, 0.3)
+	if state == "stump":
+		_put(out, r, o, rot, "tree_stump", "RuinRound", Vector3(0.0, 0.25, 0.0), Vector3(0.45 * k, 0.5, 0.45 * k), bark.darkened(0.1))
+		return
+	var lean := Basis(Vector3.BACK, rng.randf_range(-0.18, 0.18)) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12))
+	var trunk_h := 1.5 * k
+	_put(out, r, o, rot, "tree_trunk", "RuinRound", lean * Vector3(0.0, trunk_h * 0.5, 0.0), Vector3(0.34 * k, trunk_h, 0.34 * k), bark, lean, true)
+	var fork := lean * Vector3(0.0, trunk_h, 0.0)
+	var tips: Array = []
+	for i in 3:
+		var a := TAU * (float(i) + rng.randf_range(-0.2, 0.2)) / 3.0
+		var out_dir := Vector3(cos(a), 0.0, sin(a))
+		var limb_len := rng.randf_range(1.3, 1.9) * k
+		var up := rng.randf_range(0.5, 0.8)
+		var dir := (out_dir * (1.0 - up) + Vector3.UP * up).normalized()
+		var tilt := Basis(Vector3.UP, -a) * Basis(Vector3.BACK, -acos(clampf(dir.y, -1.0, 1.0)))
+		_put(out, r, o, rot, "tree_limb", "RuinRound", fork + dir * limb_len * 0.5, Vector3(0.18 * k, limb_len, 0.18 * k), bark.darkened(0.04), tilt, true)
+		tips.append(fork + dir * limb_len)
+	if state == "dead":
+		for t in tips:
+			_put(out, r, o, rot, "tree_twig", "RuinRound", t + Vector3(0.0, 0.35 * k, 0.0), Vector3(0.08, 0.8 * k, 0.08), bark, Basis(Vector3.BACK, rng.randf_range(-0.5, 0.5)))
+		return
+	var leaf := Palette.SCRUB_LEAF.lerp(Palette.PALM_FROND, rng.randf_range(0.0, 0.6)).darkened(rng.randf_range(0.0, 0.1))
+	var centre := fork + Vector3(0.0, 1.2 * k, 0.0)
+	# Leaf blocks turned up on their corners, so the crown is a faceted clump, not a box.
+	var facet := func() -> Basis:
+		return Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.55, 0.75)) * Basis(Vector3.BACK, rng.randf_range(0.55, 0.75))
+	_put(out, r, o, rot, "tree_crown", "RuinThatch", centre, Vector3(2.5, 2.0, 2.5) * k, leaf, facet.call(), true)
+	for t in tips:
+		var c: Vector3 = (t as Vector3).lerp(centre, 0.25) + Vector3(0.0, 0.2 * k, 0.0)
+		_put(out, r, o, rot, "tree_crown", "RuinThatch", c, Vector3(1.6, 1.3, 1.6) * k * rng.randf_range(0.85, 1.1),
+			leaf.darkened(rng.randf_range(0.0, 0.08)), facet.call(), true)
+
+
+## A picking ladder leaning on a tree, its foot here, leaning toward -z.
+static func _orchard_ladder(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var len := 3.0
+	var tilt := Basis(Vector3.RIGHT, -0.35)
+	var mid := tilt * Vector3(0.0, len * 0.5, 0.0)
+	for sx in [-0.25, 0.25]:
+		_put(out, r, o, rot, "ladder_rail", "RuinWood", mid + Vector3(sx, 0.0, 0.0), Vector3(0.06, len, 0.06), OLD_TIMBER, tilt)
+	for i in range(1, 7):
+		if rng.randf() < 0.12:
+			continue
+		var c := tilt * Vector3(0.0, len * float(i) / 7.0, 0.0)
+		_put(out, r, o, rot, "ladder_rung", "RuinWood", c, Vector3(0.5, 0.04, 0.05), OLD_PLANK, tilt)
 
 
 ## A beacon tower: a round tower of field stone, a dark doorway on the inland side (+z), arrow
