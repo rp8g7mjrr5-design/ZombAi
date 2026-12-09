@@ -10,6 +10,7 @@ const Doors := preload("res://tests/unit/test_gameplay_build_doors.gd")
 
 func _clear() -> void:
 	BuildPieces.publish([])
+	BuildPieces.wards = []
 	Benches.publish([])
 	WorldGen.reset()
 
@@ -96,6 +97,7 @@ func test_feeding_lights_it_and_the_walkers_keep_off() -> void:
 	ch.x = (placed.at as Vector2).x + 1.5
 	ch.z = (placed.at as Vector2).y
 	ch.y = Terrain.height(ch.x, ch.z)
+	check_eq(srv.raise_command(1, "ward"), "Warded here: no", "cold, it wards nothing")
 	Inventory.remove(ch.inventory, "pine_wood", Inventory.count(ch.inventory, "pine_wood"))
 	check_eq(srv.feed_request(1).reason, "feed_cost", "no pine wood")
 	srv.give_item(1, "pine_wood", 8)
@@ -107,6 +109,10 @@ func test_feeding_lights_it_and_the_walkers_keep_off() -> void:
 	check(not fire.is_empty(), "it burns")
 	check(Campfires.positions(srv.campfires).has(BuildPieces.brazier_fire(placed)), "the walkers' fires hold it")
 	check(absf(float(fire.out_at) - srv.now_seconds() - BuildPieces.BRAZIER_BURN) < 0.01, "for a feed's time")
+	# The hearth ward: lit on your own land, nothing rises inside your claim.
+	check_eq(srv.raise_command(1, "ward"), "Warded here: yes", "lit, it wards the claim")
+	check(BuildPieces.warded(at.x + 2.0 + BuildPieces.CLAIM_RADIUS - 1.0, at.y), "out to the claim's edge")
+	check(not BuildPieces.warded(at.x + 2.0 + BuildPieces.CLAIM_RADIUS + 1.0, at.y), "not past it")
 	check(srv.feed_request(1).ok and srv.feed_request(1).ok, "fed twice more")
 	check(absf(float(fire.out_at) - srv.now_seconds() - BuildPieces.BRAZIER_MAX) < 0.01, "up to its most")
 	check_eq(srv.feed_request(1).reason, "burning", "no more than that")
@@ -114,5 +120,25 @@ func test_feeding_lights_it_and_the_walkers_keep_off() -> void:
 	srv.pieces.pieces.erase(int(placed.id))
 	srv._pieces_changed()
 	check(srv.brazier_fire_of(int(placed.id)).is_empty(), "doused with it")
+	check(BuildPieces.ward_centres(srv.pieces, srv.lit_braziers()).is_empty(), "and its ward")
 	srv.free()
+	_clear()
+
+
+func test_nothing_rises_inside_a_ward() -> void:
+	WorldGen.reset()
+	var c: TestCase = Claim.new()
+	var at: Vector2 = c._open()
+	var sp := WorldGen.spawn_point()
+	var spot := Vector2.INF
+	for i in 60:
+		var q := at + Vector2(cos(i * 0.7), sin(i * 0.7)) * (4.0 + float(i % 5) * 4.0)
+		if Gloam.may_rise_at(q.x, q.y, [], sp):
+			spot = q
+			break
+	check(spot != Vector2.INF, "found ground one may rise on")
+	BuildPieces.wards = [spot + Vector2(BuildPieces.CLAIM_RADIUS * 0.5, 0.0)]
+	check(not Gloam.may_rise_at(spot.x, spot.y, [], sp), "warded: nothing rises there")
+	BuildPieces.wards = []
+	check(Gloam.may_rise_at(spot.x, spot.y, [], sp), "the fire out, they rise again")
 	_clear()

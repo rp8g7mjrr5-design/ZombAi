@@ -180,6 +180,9 @@ const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land roun
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
 const REFUGE := {"kind": "mountain_refuge", "grade": 1, "radius": 8.0, "ground": ["stone_hills", "pine_hills"], "count": 1.0}
 const REFUGE_LOOK := 24 ## good spots weighed; the highest wins, the last shelter below the snow
+const ROADBLOCK := {"kind": "roadblock", "grade": 2, "radius": 12.0, "band": [0.15, 0.85], "count": 1.5}
+const ROADBLOCK_GAP := 90.0 ## metres to any other pad's edge: roads run between the places, so the full SPACING leaves no stretch free
+const ROADBLOCK_BEND := 0.35 ## radians: the road may turn at most this much across the barricade (a straight stretch)
 const LANDING := {"kind": "lake_landing", "grade": 1, "radius": 9.0, "count": 1.0}
 const LANDING_LOOK := 12 ## tries per landing round the lakes' shores
 const LANDING_SPACING := 0.5 ## of SPACING: a landing is small, and a lake's shore draws its neighbours close
@@ -269,6 +272,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_mottes(L, seed, size)
 		_place_refuges(L, seed, size)
 		_place_holy_wells(L, seed, size)
+		_place_roadblocks(L, seed, size)
 		_place_landings_v4(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -1296,6 +1300,43 @@ static func _downhill(L: Dictionary, p: Vector2) -> float:
 	var gz := land(L, p.x, p.y + e) - land(L, p.x, p.y - e)
 	var g := Vector2(-gx, -gz)
 	return g.angle() if g.length() > 0.001 else 0.0
+## Roadblocks: a barricade thrown across a road on a straight stretch, the road running through
+## the site's heart along its local +x, the guards' camp on the -z verge.
+static func _place_roadblocks(L: Dictionary, seed: int, size: float) -> void:
+	if L.roads.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5443 + 167
+	var want := maxi(1, int(round(float(ROADBLOCK.count) * size * size / REF_AREA)))
+	var r: float = ROADBLOCK.radius
+	var band: Array = ROADBLOCK.band
+	var spacing := ROADBLOCK_GAP * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 600:
+		if placed >= want:
+			break
+		var line: PackedVector2Array = L.roads[rng.randi() % L.roads.size()]
+		if line.size() < 5:
+			continue
+		var i := rng.randi_range(2, line.size() - 3)
+		var d := (line[i + 1] - line[i - 1]).normalized()
+		var d_wide := (line[i + 2] - line[i - 2]).normalized()
+		if absf(d.angle_to(d_wide)) > ROADBLOCK_BEND or absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i])) > ROADBLOCK_BEND:
+			continue
+		var p := line[i]
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 250.0:
+			continue
+		if not _site_ok(L, p, r, 2, "", [], spacing):
+			continue
+		var rot := -d.angle() # local +x along the road
+		if rng.randf() < 0.5:
+			rot += PI
+		_add_site(L, {"id": id, "kind": ROADBLOCK.kind, "grade": int(ROADBLOCK.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rot})
+		id += 1
+		placed += 1
 
 
 ## Lake landings: a fisher's boathouse on a lake's shore, its jetty (the pad's +z) running out

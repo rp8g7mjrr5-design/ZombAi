@@ -37,6 +37,7 @@ var fallen := {}
 var updates := 0
 var windups := 0 ## raised grabs seen since the last clear()
 var downs := 0 ## walkers seen put down since the last clear()
+var bolts := 0 ## hounds seen turn tail, the last of a broken pack (Gloam.HOUND_BOLT_DOWNS)
 var swats := 0 ## hounds seen swatted off their bite (Gloam.HOUND_SWAT)
 
 
@@ -88,6 +89,12 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 				events.append({"id": id, "event": "windup"})
 			elif st == "hunt" and not str(c.state) in ["grab", "recover", "stagger"]:
 				events.append({"id": id, "event": "hunt"})
+			elif st == "drawn" and str(w.kind) == "hound" and str(c.state) in ["hunt", "grab", "recover", "stagger"]:
+				# The broken pack (Gloam.HOUND_BOLT_DOWNS): a hound off the hunt straight to a run
+				# is the last of its pack turning tail (or, rarely, one giving up on prey that
+				# outran it: the whine fits that too).
+				bolts += 1
+				events.append({"id": id, "event": "bolt"})
 			if st == "stagger":
 				c.stagger_at = now
 			if st in ["stumble", "trip"]:

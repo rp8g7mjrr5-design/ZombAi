@@ -10,7 +10,7 @@ extends RefCounted
 
 ## Metres ahead of you that each kind aims at: a foundation a whole cell ahead (so it never
 ## lands on you), the rest about half a cell, so the edge or the cell you look at is the one.
-const AIM := {"foundation": 3.2, "wall": 1.7, "doorway": 1.7, "floor": 1.7, "roof": 1.7, "door": 1.7, "chest": 1.5, "claim": 2.0, "palisade": 2.2, "gate": 2.2, "brazier": 2.0, "bedroll": 1.6}
+const AIM := {"foundation": 3.2, "wall": 1.7, "doorway": 1.7, "floor": 1.7, "roof": 1.7, "door": 1.7, "chest": 1.5, "claim": 2.0, "palisade": 2.2, "gate": 2.2, "brazier": 2.0, "bedroll": 1.6, "barricade": 2.0, "pit": 2.2}
 
 
 static func has_hammer(pack: Dictionary) -> bool:
@@ -18,7 +18,7 @@ static func has_hammer(pack: Dictionary) -> bool:
 
 
 ## The order the wheel and B go through the pieces: the way a hut goes up.
-const WHEEL := ["foundation", "wall", "doorway", "door", "floor", "roof", "chest", "claim", "palisade", "gate", "brazier", "bedroll"]
+const WHEEL := ["foundation", "wall", "doorway", "door", "floor", "roof", "chest", "claim", "palisade", "gate", "brazier", "bedroll", "barricade", "pit"]
 
 
 ## The piece build mode opens on: a foundation.

@@ -26,6 +26,7 @@ const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a f
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
 const CHAPEL_WALL_HEIGHT := 4.2 ## metres: the chapel's nave walls where they still stand full
 const HUT_LOG := 0.26 ## metres: the hut's wall logs (diameter); a course is a little less, they sit notched
+const RAG_TWIG_UP := Vector2(0.35, 0.6) ## how much a rag tree's twigs climb as they reach out (0 flat, 1 straight up)
 const JETTY_LIFT := 0.35 ## metres: the jetty's deck over the ground where it starts on the shore
 const JETTY_FREEBOARD := 0.5 ## metres: its deck over the water past the shore
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
@@ -2314,9 +2315,15 @@ static func _rag_tree(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var tilt := Basis(Vector3.UP, -a) * Basis(Vector3.BACK, -acos(clampf(dir.y, -1.0, 1.0)))
 		_put(out, r, o, rot, "tree_limb", "RuinRound", fork + dir * limb_len * 0.5, Vector3(0.16, limb_len, 0.16), bark.darkened(0.04), tilt, true)
 		limbs.append([fork, dir, limb_len])
+		# Two twigs fork off each limb's tip, on outward and up, so the crown spreads like a thorn's.
 		var tip := fork + dir * limb_len
-		_put(out, r, o, rot, "tree_twig", "RuinRound", tip + Vector3(0.0, 0.3, 0.0), Vector3(0.07, 0.7, 0.07), bark,
-			Basis(Vector3.BACK, rng.randf_range(-0.6, 0.6)))
+		for side in [-1.0, 1.0]:
+			var ta: float = a + side * rng.randf_range(0.3, 0.6)
+			var t_up := rng.randf_range(RAG_TWIG_UP.x, RAG_TWIG_UP.y)
+			var tdir := (Vector3(cos(ta), 0.0, sin(ta)) * (1.0 - t_up) + Vector3.UP * t_up).normalized()
+			var t_len := rng.randf_range(0.55, 0.85)
+			var t_tilt := Basis(Vector3.UP, -ta) * Basis(Vector3.BACK, -acos(clampf(tdir.y, -1.0, 1.0)))
+			_put(out, r, o, rot, "tree_twig", "RuinRound", tip + tdir * t_len * 0.5, Vector3(0.07, t_len, 0.07), bark, t_tilt)
 	# The rags: knotted along the limbs, hanging straight down, faded.
 	for i in int(piece.get("rags", 10)):
 		var limb: Array = limbs[i % limbs.size()]
