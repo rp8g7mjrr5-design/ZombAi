@@ -8,8 +8,8 @@ extends TestCase
 func test_the_wheel_goes_round_the_pieces() -> void:
 	check_eq(BuildMode.first_kind({}), "foundation", "it opens on a foundation")
 	check_eq(BuildMode.step("foundation", 1), "wall", "next")
-	check_eq(BuildMode.step("foundation", -1), "palisade", "back wraps round")
-	check_eq(BuildMode.step("palisade", 1), "foundation", "forward wraps round")
+	check_eq(BuildMode.step("foundation", -1), "gate", "back wraps round")
+	check_eq(BuildMode.step("gate", 1), "foundation", "forward wraps round")
 	check(BuildMode.has_hammer({"hammer": 1}) and not BuildMode.has_hammer({}), "needs a hammer")
 
 
