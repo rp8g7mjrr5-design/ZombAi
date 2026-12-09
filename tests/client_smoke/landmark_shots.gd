@@ -80,6 +80,18 @@ func _views(_r: Dictionary) -> Dictionary:
 		if FAR.has(kind):
 			var far := c + best * float(FAR[kind][0])
 			v[kind + "-far"] = [Vector3(far.x, Terrain.height(far.x, far.y) + 2.2, far.y), Vector3(c.x, r.pos.y + float(FAR[kind][1]), c.y)]
+	# v4's field walls: from beside the longest run, looking along it and over the fields.
+	var longest := {}
+	for run in FieldWalls.runs():
+		if longest.is_empty() or run.a.distance_to(run.b) > longest.a.distance_to(longest.b):
+			longest = run
+	if not longest.is_empty():
+		var a: Vector2 = longest.a
+		var b: Vector2 = longest.b
+		var side := (b - a).normalized().orthogonal()
+		var eye := a + (b - a) * 0.1 + side * 6.0
+		var at := a + (b - a) * 0.6
+		v["field-walls"] = [Vector3(eye.x, Terrain.height(eye.x, eye.y) + 2.2, eye.y), Vector3(at.x, Terrain.height(at.x, at.y) + 0.8, at.y)]
 	return v
 
 
