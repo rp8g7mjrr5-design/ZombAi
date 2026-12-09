@@ -66,6 +66,7 @@ const QUIET_BEFORE_DISCONNECT := 5.0
 enum Step { WAIT_FIRST, GATE, GOTO, START, RUNNING, IDLE, WAIT_RESPAWN }
 enum Test { WALK_AWAY, CANCEL, HOLD, FARM, DONE }
 
+var _payout_check_until := -INF ## a gather's payout check is pending until then (ready_to_lend)
 var _step := Step.IDLE
 var _test := Test.WALK_AWAY
 var _targets: Array = []
@@ -160,8 +161,10 @@ func _on_ack(ack: int) -> void:
 
 
 ## gameplay_wildlife may borrow the bot now: no gather is being started or running.
+## Not while a payout check is still waiting on the pack: a borrower (gameplay_ground_drops)
+## that drops the very stack just gathered would make it look as if the gather never paid.
 func ready_to_lend() -> bool:
-	return _step in [Step.GOTO, Step.IDLE, Step.WAIT_RESPAWN]
+	return _step in [Step.GOTO, Step.IDLE, Step.WAIT_RESPAWN] and bot.elapsed >= _payout_check_until
 
 
 func _gathering() -> Object:
@@ -467,6 +470,7 @@ func _check_payout() -> void:
 	var item := _item
 	var before := _pack_before
 	var done_at: float = bot.elapsed
+	_payout_check_until = done_at + 1.1
 	bot.get_tree().create_timer(1.0).timeout.connect(func():
 		# A knock-down in this window (gameplay_vitals' /hurt 1000, or a walker) drops part of
 		# the pack in a sack (Sacks.pick), so the stack can shrink below `before`: skip.

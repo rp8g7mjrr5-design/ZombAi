@@ -97,6 +97,9 @@ const CLOTH := [
 ## The painted map of a generated kingdom (WorldMap): an old surveyor's sheet, not a satellite.
 ## Ground colours reuse the terrain tokens above; these are only the marks drawn on top.
 const MAP_ROAD := Color(0.62, 0.54, 0.40) ## the king's roads: pale worn track, lighter than BARE_EARTH
+const ROAD_TRACK := Color(0.44, 0.38, 0.28) ## a king's road on the ground: packed earth and old straw, between BARE_EARTH and DRY_GRASS
+const ROAD_WEAR := 0.75 ## how far the track's colour takes over the turf on the road itself
+const ROAD_VERGE := 1.5 ## metres past the road's edge the wear fades out over
 const MAP_HEATH := Color(0.42, 0.36, 0.32) ## moor heather and bracken, a dull brown-violet
 const MAP_INK := Color(0.17, 0.14, 0.12) ## outlines and the spawn mark: old iron-gall ink
 ## Ruin marks by grade (1 Quiet to 4 Deadly): pale stone warming to deep ember red.
@@ -114,6 +117,8 @@ const FIBRE := Color(0.55, 0.53, 0.36) ## pulled plant fibre: dry nettle and fla
 const SCRUB_LEAF := Color(0.33, 0.37, 0.23) ## low scrub bushes: dull olive, darker than MEADOW so a patch reads
 const SCRUB_DRY := Color(0.48, 0.43, 0.29) ## the dead, tawny stems in a scrub patch, and a picked-over one
 const LINEN := Color(0.78, 0.73, 0.62) ## a bandage roll: undyed, slightly grubby linen, never hospital white
+const APPLE := Color(0.46, 0.33, 0.26) ## windfall apples: a dull russet, never a shiny red
+const APPLE_GREEN := Color(0.45, 0.43, 0.27) ## the greener windfalls among them, gone yellowish
 const BERRY := Color(0.30, 0.16, 0.22) ## wild bramble berries: dark plum going black, dull, never candy red or purple
 const BERRY_SHINE := Color(0.52, 0.38, 0.42) ## the small dull highlight on a berry
 ## The starting beaches (BeachGen / BeachProps, 2026-11-26): salt-bleached, sea-dark, never postcard.
@@ -356,6 +361,12 @@ static func _kingdom_ground_at(x: float, z: float, h: float, slope: float, jitte
 	c = c.lerp(_jittered(MOSS, jitter), moss)
 	c = c.lerp(_jittered(DRY_GRASS, jitter), dry)
 	c = c.lerp(_jittered(BARE_EARTH, jitter), earth)
+	# The king's roads: a worn track of packed earth and old straw where the turf gave up, fading
+	# out over its verge. They were only flattened, never painted, so a road you walked along was
+	# invisible underfoot (2026-12-09).
+	var road := road_wear(x, z)
+	if road > 0.0:
+		c = c.lerp(_jittered(ROAD_TRACK, jitter), road)
 	if WorldGen.is_island() and biome != "marsh":
 		# The back of the beach: sand blown into the first metres of turf, so the beach meets
 		# the grass in a soft fringe, not a hard 4 m staircase (owner, 2026-11-27).
@@ -371,6 +382,17 @@ static func _kingdom_ground_at(x: float, z: float, h: float, slope: float, jitte
 static func dune_weight(x: float, z: float, h: float) -> float:
 	var up := smoothstep(Terrain.water_level() + DUNE_LOW, Terrain.water_level() + DUNE_LOW + 0.6, h)
 	return up * smoothstep(DUNE_FROM, DUNE_FULL, WorldGen.beach_depth(x, z))
+
+
+## How worn the ground at (x, z) is by a king's road: ROAD_WEAR on the track, fading to nothing
+## ROAD_VERGE past its edge. 0 off the roads and on Ashgrove.
+static func road_wear(x: float, z: float) -> float:
+	if not WorldGen.is_kingdom():
+		return 0.0
+	var d := WorldGen.road_distance(x, z)
+	if d >= WorldGen.ROAD_HALF_WIDTH + ROAD_VERGE:
+		return 0.0
+	return ROAD_WEAR * (1.0 - smoothstep(WorldGen.ROAD_HALF_WIDTH - 1.0, WorldGen.ROAD_HALF_WIDTH + ROAD_VERGE, d))
 
 
 static func _jittered(c: Color, jitter: float) -> Color:

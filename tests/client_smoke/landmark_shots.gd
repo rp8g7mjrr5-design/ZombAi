@@ -91,6 +91,16 @@ func _views(_r: Dictionary) -> Dictionary:
 			var at := RuinLayout.to_world(vr, (piece.pos as Vector2) + Vector2(0.0, hz + 7.0).rotated(-float(piece.rot)))
 			var door := RuinLayout.to_world(vr, (piece.pos as Vector2) + Vector2(0.0, hz).rotated(-float(piece.rot)))
 			v["chapel-door"] = [at + Vector3(0.0, 1.8, 0.0), door + Vector3(0.0, 2.6, 0.0)]
+	# v4's road dressing: the first of each kind, from across the road.
+	for dkind in RoadDressing.KINDS:
+		var found := RoadDressing.spots().filter(func(x): return x.kind == dkind)
+		if found.is_empty():
+			continue
+		var d: Dictionary = found[0]
+		var at: Vector2 = d.pos
+		var toward := Vector2(0.0, 1.0).rotated(-float(d.yaw)) # its front, toward the road
+		var eye := at + toward * 9.0 + toward.orthogonal() * 3.0
+		v["road-" + dkind] = [Vector3(eye.x, Terrain.height(eye.x, eye.y) + 1.9, eye.y), Vector3(at.x, Terrain.height(at.x, at.y) + 0.6, at.y)]
 	# v4's field walls: from beside the longest run, looking along it and over the fields.
 	var longest := {}
 	for run in FieldWalls.runs():
