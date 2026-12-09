@@ -71,6 +71,30 @@ def summarise(rows: dict) -> dict:
     }
 
 
+def night_summary(bots: int, tally: dict, defence: dict) -> dict:
+    """The night phase's fight in one dict for the fun report (qa follow-up from #328: the day
+    bots' combat line is mostly swings at air). `tally` is run_bot_test.blows_per_down's
+    {weapon: {swings, blows, downs, ...}}, `defence` its night_defence ({kind: {tries, outcome:
+    n}}, plus "vs_sprinter"). Reported, not gated: the night phase checks its own rules."""
+    out = {"bots": bots, "swings": 0, "struck": 0, "downs": 0, "guards": 0,
+           "parried": 0, "blocked": 0, "dodged": 0, "through": 0, "elsewhere": 0}
+    for t in tally.values():
+        out["swings"] += int(t.get("swings", 0))
+        out["struck"] += int(t.get("blows", 0))
+        out["downs"] += int(t.get("downs", 0))
+    for kind, t in defence.items():
+        if kind == "vs_sprinter":
+            continue
+        out["guards"] += int(t.get("tries", 0))
+        for k in ("parried", "blocked", "dodged", "through", "elsewhere"):
+            out[k] += int(t.get(k, 0))
+    out["blows_per_down"] = round(out["struck"] / out["downs"], 2) if out["downs"] else None
+    # Held: the grab met by a parry, block or dodge (elsewhere: it landed on someone else).
+    met = out["parried"] + out["blocked"] + out["dodged"]
+    out["held_share"] = round(met / (met + out["through"]), 2) if met + out["through"] else None
+    return out
+
+
 def load_baseline(path: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
@@ -136,4 +160,10 @@ def table(rows: dict, summary: dict) -> str:
     lines.append(f"[bot-test]   combat: {summary.get('swings', 0)} swings by {summary.get('bots_swung', 0)} bot(s), "
                  f"{summary.get('swings_hit', 0)} struck, {summary.get('swings_refused', 0)} more presses refused{why_txt}, "
                  f"{summary.get('kills', 0)} kill(s); {summary.get('swing_probes', 0)} busy probe(s) refused on purpose")
+    n = summary.get("night")
+    if n:
+        lines.append(f"[bot-test]   night: {n['swings']} swings by {n['bots']} bot(s), {n['struck']} struck, "
+                     f"{n['downs']} walker(s) down ({f(n['blows_per_down'])} blows a down); "
+                     f"{n['guards']} grabs met: {n['parried']} parried, {n['blocked']} blocked, "
+                     f"{n['dodged']} dodged, {n['through']} through, {n.get('elsewhere', 0)} landed elsewhere")
     return "\n".join(lines)

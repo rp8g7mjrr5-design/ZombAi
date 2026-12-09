@@ -1,0 +1,9 @@
+## Windfall apples in the orchards (generator v4)
+
+- New item `apples` (appended to `Inventory.ITEMS` and the end of `ITEM_ORDER`, so no drop index moves): pack shape 1x1 stacking 20, burden 0.03, food 14 hunger (berries 10), eaten after cooked meat and before berries. Procedural icon: a russet apple in front of a yellowing green one, stalks, a leaf, a bruise.
+- New node kind `windfall` in `ResourceNodes.ORCHARD_KINDS` (chained into `kind_info` after the beach kinds): 2 apples a gather, 2 charges, back in 300 s, by hand, 1.2 s bar ("Picking up Windfall Apples"), collect swing, a leaf flick for bits and the scrub rustle for shake.
+- Placement: `ResourceNodes.windfall_spots()`, v4 islands only, appended after the quarry seams. Every other live fruit tree of each orchard in plan order, at most 4 an orchard, 1.3 m (x tree size) off the trunk on a side picked from the tree's own seed. `beach_range()` now subtracts the windfalls too, and the quarry test's "appended after" bound counts them.
+- Look (`NodeProps._windfalls`): ten small apples on the NodeStones lumps, two colours plus one bruised dark, four fallen leaves; picked over, two brown cores. First pass used 9-12 cm apples and they vanished in the grass at noon; 12-16 cm reads (shot: `/mnt/project-files/world/windfalls-close.png`).
+- No protocol bump: apples only exist on v4 islands, which go live with the 7 January wipe; whatever wipe build ships v4 should check that every client in the field knows the new item (an older client would see an unknown item name in s2c_pack).
+- No bot behaviour: the bot test runs on the live v3 island, which has no orchards. The unit test covers placement, the item and the look.
+- Next: the orchard's sack could roll apples (`Loot` sack table), and a few apples in the live crowns would read from further off.

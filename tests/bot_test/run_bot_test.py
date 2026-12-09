@@ -681,7 +681,7 @@ def run_island_wave(islands: list, base_env: dict, transport: str, work: Path, r
     return problems
 
 
-def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
+def run_night(base_env: dict, transport: str, work: Path, run_tag: str, night_out: dict | None = None) -> list:
     """The night phase: a server at midnight with natural rising, NIGHT_BOTS bots fighting walkers."""
     night = work / "night"
     night.mkdir()
@@ -761,6 +761,8 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
             for k, t in sorted(d.items()) if k != "vs_sprinter")
             + "; against sprinters: " + ", ".join(f"{o} {d['vs_sprinter'][o]}" for o in DEFENCE_OUTCOMES))
         problems += defence_problems(night_rows)
+        if night_out is not None:  # the fight's numbers for the fun report (qa follow-up from #328)
+            night_out.update(fun_report.night_summary(len(night_rows), tally, d))
     return [f"night: {p}" for p in problems]
 
 
@@ -1006,13 +1008,16 @@ def main() -> int:
         problems += run_chat_gate(env, a.transport, work, run_tag)
     if a.duration >= gather_report.LONG_RUN and not a.no_player_cap:
         problems += run_player_cap(env, a.transport, work, run_tag)
+    night = {}  # filled by the night phase: its fight goes in the fun report
     if a.duration >= gather_report.LONG_RUN and not a.no_night:
-        problems += run_night(env, a.transport, work, run_tag)
+        problems += run_night(env, a.transport, work, run_tag, night)
     if a.duration >= gather_report.LONG_RUN and not a.no_island:
         problems += run_island(env, a.transport, work, run_tag)
 
     if fun_rows:
         summary = fun_report.summarise(fun_rows)
+        if night:
+            summary["night"] = night
         print(fun_report.table(fun_rows, summary))
         # One machine-readable line for tools/fun_trend.py (the director reads CI job logs, not artifacts).
         print("[bot-test] fun summary: " + json.dumps(summary, separators=(",", ":")))

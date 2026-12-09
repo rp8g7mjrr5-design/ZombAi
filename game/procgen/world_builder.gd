@@ -33,6 +33,7 @@ static func build() -> Node3D:
 	for n in _props():
 		root.add_child(n)
 	root.add_child(Flora.build())
+	root.add_child(RoadDressing.build()) # v4 islands: milestones, wayside crosses and the like
 	root.add_child(FieldWalls.build()) # v4 islands: the farmland's old walls and hedgerows
 	root.add_child(Grass.build()) # tufts near the camera only, one draw call
 	root.add_child(NodeProps.build())

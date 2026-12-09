@@ -159,6 +159,31 @@ static func snort() -> AudioStreamWAV:
 	return wav
 
 
+## A grazer that has turned alert on you: one soft, low huff out through the nose (dark
+## filtered noise that swells fast and trails off, with a faint chest note under it). Quieter
+## and shorter than the bolt's snort, so it says "it's seen you, freeze" without a fright.
+const HUFF_LENGTH := 0.32
+
+
+static func huff() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4243
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	for i in int(RATE * HUFF_LENGTH):
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * 0.16
+		lp2 += (lp - lp2) * 0.3
+		var env := minf(t / 0.03, 1.0) * exp(-maxf(t - 0.03, 0.0) * 11.0)
+		var v := lp2 * env * 2.4 + sin(TAU * 80.0 * t) * env * 0.12
+		var s16 := int(clampf(v * 0.35, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## A footstep on meadow turf: a soft low thud of the heel, then a short brush of dark,
 ## filtered noise as the grass gives under the foot. Quiet and about 0.15 s, so a steady walk
 ## (about three steps a second) is a gentle patter under everything else. Each variant has

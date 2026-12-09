@@ -113,6 +113,25 @@ class FunReport(unittest.TestCase):
         self.assertIn("never", t)
         self.assertIn("gathering: median", t)
 
+    def test_the_night_fight_goes_in_the_report(self):
+        tally = {"wooden_club": {"swings": 9, "blows": 6, "downs": 4},
+                 "fists": {"swings": 20, "blows": 14, "downs": 2}}
+        defence = {"walker": {"tries": 10, "parried": 3, "blocked": 2, "dodged": 1, "through": 4, "elsewhere": 0},
+                   "vs_sprinter": {"parried": 1, "blocked": 0, "dodged": 0, "through": 1, "elsewhere": 0}}
+        n = fun_report.night_summary(4, tally, defence)
+        self.assertEqual((n["swings"], n["struck"], n["downs"], n["blows_per_down"]), (29, 20, 6, 3.33))
+        self.assertEqual((n["guards"], n["parried"], n["through"], n["held_share"]), (10, 3, 4, 0.6),
+                         "vs_sprinter is a slice of the kinds, so it isn't counted twice")
+        s = fun_report.summarise({"a": row()})
+        s["night"] = n
+        self.assertEqual(fun_report.check(s, BASE), [], "the night is reported, not gated")
+        self.assertIn("night: 29 swings by 4 bot(s), 20 struck, 6 walker(s) down (3.33 blows a down); "
+                      "10 grabs met: 3 parried, 2 blocked, 1 dodged, 4 through, 0 landed elsewhere", fun_report.table({"a": row()}, s))
+        quiet = fun_report.night_summary(4, {}, {"vs_sprinter": {}})
+        self.assertIsNone(quiet["blows_per_down"])
+        self.assertIsNone(quiet["held_share"])
+        self.assertNotIn("night:", fun_report.table({"a": row()}, fun_report.summarise({"a": row()})))
+
 
 if __name__ == "__main__":
     unittest.main()
