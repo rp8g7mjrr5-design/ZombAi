@@ -38,7 +38,7 @@ func test_second_visit_reads_the_same_world_back() -> void:
 		check(read[k] == rolled[k], "%s come back exactly as rolled" % k)
 	check(ResourceNodes.all() == nodes, "the resource nodes stand where they did")
 	check(NodeParts.world_layout() == NodeParts.layout(nodes), "the trees' and stones' parts are the ones these nodes lay out")
-	check(Flora.world_ranked() == Flora.ranked_layout(Flora.spots()), "and the wildflowers the ones these spots lay out")
+	check(FloraParts.world_ranked() == FloraParts.ranked_layout(FloraParts.spots()), "and the wildflowers the ones these spots lay out")
 	_end()
 
 
@@ -108,10 +108,10 @@ func test_only_the_newest_files_are_kept() -> void:
 func test_flora_draws_the_same_instances_without_the_flowers_plain_layout() -> void:
 	_begin()
 	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	var all := Flora.layout(Flora.spots())
-	var trimmed := Flora.layout(Flora.spots().filter(func(sp): return sp.kind != "flowers"))
-	for l in Flora.LAYERS:
-		if Flora.THINNED.has(l):
+	var all := FloraParts.layout(FloraParts.spots())
+	var trimmed := FloraParts.layout(FloraParts.spots().filter(func(sp): return sp.kind != "flowers"))
+	for l in FloraParts.LAYERS:
+		if FloraParts.THINNED.has(l):
 			check((trimmed[l] as Array).is_empty(), "%s: only flowers draw here (ranked_layout has them)" % l)
 		else:
 			check(trimmed[l] == all[l], "%s: the same instances as before" % l)
@@ -146,6 +146,10 @@ func test_every_script_the_rolls_reach_is_hashed() -> void:
 	# GameConfig (the protocol number, tick rate, ports) rolls nothing: a protocol day keeps
 	# everyone's island (client follow-up from #326; Ashgrove's numbers are in WorldDefaults).
 	check(not src.has(named["GameConfig"]), "GameConfig is not island-rolling code")
+	# Nor does the drawing: Flora's build lives apart from its roll (FloraParts), so a shader,
+	# chunking, ruin or sound change keeps everyone's island (client follow-up from #326).
+	for c in ["Flora", "Chunks", "Emberlight", "SurfaceTex", "RuinKit", "FieldWalls", "MillSails", "Sfx", "NodeProps"]:
+		check(not src.has(named[c]), "%s draws, it rolls nothing: not hashed" % c)
 	# And the closure is closed: every script any hashed one names or preloads is hashed too.
 	var loads := RegEx.create_from_string("load\\(\\s*\"(res://[^\"]+\\.gd)\"")
 	var words := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
@@ -204,10 +208,10 @@ func _forget() -> void:
 	BeachGen.reset()
 	ResourceNodes.reset()
 	Props._cache_key = []
-	Flora._built_for = {}
+	FloraParts._built_for = {}
 	CoastDress._built_for = {}
 	NodeParts._world_for = {}
-	Flora._ranked_for = {}
+	FloraParts._ranked_for = {}
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 

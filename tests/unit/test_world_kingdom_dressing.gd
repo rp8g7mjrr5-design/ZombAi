@@ -30,14 +30,14 @@ func _flat(a: Vector3, b: Vector3) -> float:
 
 func test_ashgrove_dressing_is_bit_identical() -> void:
 	_kingdom()
-	Flora.spots() # visit a kingdom first: the caches must not leak back
+	FloraParts.spots() # visit a kingdom first: the caches must not leak back
 	_ashgrove()
 	check_eq(var_to_str(Props.scatter()).hash(), ASHGROVE_PROPS, "Ashgrove's forest, tree for tree")
-	check_eq(var_to_str(Flora.spots()).hash(), ASHGROVE_FLORA, "Ashgrove's birches, boulders and flowers")
+	check_eq(var_to_str(FloraParts.spots()).hash(), ASHGROVE_FLORA, "Ashgrove's birches, boulders and flowers")
 	check_eq(var_to_str(Lamps.positions()).hash(), ASHGROVE_LAMPS, "Ashgrove's lantern ring")
 	check_eq(var_to_str(Workbench.spot()).hash(), ASHGROVE_BENCH, "Ashgrove's workbench")
 	check_eq(Props.count_for_world(), 1800)
-	check_eq(Flora.scale_for_world(), 1.0)
+	check_eq(FloraParts.scale_for_world(), 1.0)
 
 
 func test_lanterns_and_bench_follow_the_spawn_plot() -> void:
@@ -80,14 +80,14 @@ func test_the_forest_follows_the_biomes() -> void:
 
 func test_flora_follows_the_kingdom() -> void:
 	_ashgrove()
-	var ash_count := Flora.spots().size()
+	var ash_count := FloraParts.spots().size()
 	WorldGen.configure(SEED, 1200.0, WorldGen.KINGDOM) # no reset: the cache follows on its own
-	var spots := Flora.spots()
+	var spots := FloraParts.spots()
 	check(spots.size() > ash_count, "a bigger world grows more flora (%d vs %d)" % [spots.size(), ash_count])
 	var sp := WorldGen.spawn_point()
 	var kinds := {}
 	for s in spots:
-		check(_flat(s.pos, sp) >= Flora.SPAWN_CLEAR, "the meadow round the kingdom's spawn stays open")
+		check(_flat(s.pos, sp) >= FloraParts.SPAWN_CLEAR, "the meadow round the kingdom's spawn stays open")
 		check(WorldGen.road_distance(s.pos.x, s.pos.z) >= WorldGen.ROAD_HALF_WIDTH, "nothing grows on a road")
 		var b := WorldGen.biome_at(s.pos.x, s.pos.z)
 		if s.kind == "flowers":
@@ -97,7 +97,7 @@ func test_flora_follows_the_kingdom() -> void:
 		kinds[s.kind] = true
 	check(kinds.has("flowers") and kinds.has("boulder") and kinds.has("birch"), "every kind grows: %s" % str(kinds.keys()))
 	_ashgrove()
-	check_eq(Flora.spots().size(), ash_count, "back on Ashgrove, Ashgrove's flora")
+	check_eq(FloraParts.spots().size(), ash_count, "back on Ashgrove, Ashgrove's flora")
 
 
 func test_kingdom_ground_reads_by_biome_not_height() -> void:

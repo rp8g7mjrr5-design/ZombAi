@@ -29,7 +29,7 @@ func test_no_trees_on_the_sand() -> void:
 	for it in Props.scatter():
 		if _on_sand(it.pos):
 			bad["scatter " + str(it.kind)] = bad.get("scatter " + str(it.kind), 0) + 1
-	for s in Flora.spots():
+	for s in FloraParts.spots():
 		if s.kind != "palm" and _on_sand(s.pos):
 			bad[str(s.kind)] = bad.get(str(s.kind), 0) + 1
 	for n in ResourceNodes.all():
@@ -64,7 +64,7 @@ func test_moved_tree_nodes_keep_their_ids_and_stay_near_their_landing() -> void:
 
 func test_palms_grow_on_the_beaches() -> void:
 	_island()
-	var palms := Flora.spots().filter(func(s): return s.kind == "palm")
+	var palms := FloraParts.spots().filter(func(s): return s.kind == "palm")
 	check(palms.size() >= 40, "palm groves along the coast (%d)" % palms.size())
 	var wl := Terrain.water_level()
 	var lands := WorldGen.landings()
@@ -90,20 +90,20 @@ func test_palms_grow_on_the_beaches() -> void:
 
 func test_palm_parts_look_right() -> void:
 	_island()
-	var palm: Dictionary = Flora.spots().filter(func(s): return s.kind == "palm")[0]
-	var parts := Flora.parts(palm)
+	var palm: Dictionary = FloraParts.spots().filter(func(s): return s.kind == "palm")[0]
+	var parts := FloraParts.parts(palm)
 	var layers := parts.map(func(p): return p.layer)
-	check_eq(layers.count("PalmTrunks"), Flora.PALM_SEGMENTS, "a trunk in pieces")
-	check_eq(layers.count("PalmRings"), Flora.PALM_SEGMENTS, "a leaf-scar ring at every joint")
-	check_eq(layers.count("PalmFronds"), Flora.PALM_FRONDS, "a full crown")
+	check_eq(layers.count("PalmTrunks"), FloraParts.PALM_SEGMENTS, "a trunk in pieces")
+	check_eq(layers.count("PalmRings"), FloraParts.PALM_SEGMENTS, "a leaf-scar ring at every joint")
+	check_eq(layers.count("PalmFronds"), FloraParts.PALM_FRONDS, "a full crown")
 	check_eq(layers.count("PalmNuts"), 3, "a nut cluster")
 	var top := -INF
 	for p in parts:
 		check(p.xform.origin.y > palm.pos.y - 0.3, "no part sinks into the sand")
 		top = maxf(top, p.xform.origin.y)
 	check(top > palm.pos.y + 4.5 and top < palm.pos.y + 9.0, "a palm is a tall tree (%.1f m)" % (top - palm.pos.y))
-	var lay := Flora.layout(Flora.spots())
-	check_eq(lay.PalmFronds.size(), Flora.count("palm") * Flora.PALM_FRONDS, "layout has every frond")
+	var lay := FloraParts.layout(FloraParts.spots())
+	check_eq(lay.PalmFronds.size(), FloraParts.count("palm") * FloraParts.PALM_FRONDS, "layout has every frond")
 	_done()
 
 
@@ -132,6 +132,6 @@ func test_ashgrove_is_untouched() -> void:
 	WorldGen.reset()
 	ResourceNodes.reset()
 	check(not WorldGen.near_sand(GameConfig.SPAWN_POINT.x, GameConfig.SPAWN_POINT.z, 500.0), "Ashgrove's hand-tuned shores keep their trees")
-	check_eq(Flora.count("palm"), 0, "no palms in Ashgrove")
+	check_eq(FloraParts.count("palm"), 0, "no palms in Ashgrove")
 	check_eq(WorldGen.sand_margin(0.0, 0.0, 0.0), 1.0, "no dune fringe off an island")
 	check(WorldGen.coast_at(0.0).is_empty(), "no sea coast in Ashgrove")

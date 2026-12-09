@@ -25,10 +25,10 @@ func _sources() -> Array:
 		out.append([all[i], per_item[k], sm])
 		i += 1
 	var fm := Flora._meshes()
-	for spot in Flora.spots():
-		if not Flora.is_solid(spot.kind):
+	for spot in FloraParts.spots():
+		if not FloraParts.is_solid(spot.kind):
 			continue
-		out.append([all[i], Flora.parts(spot), fm])
+		out.append([all[i], FloraParts.parts(spot), fm])
 		i += 1
 	var lm := Lamps._meshes()
 	for lamp in Lamps.positions():
@@ -45,8 +45,8 @@ func test_every_decoration_has_a_solid() -> void:
 		by[s.source] = by.get(s.source, 0) + 1
 	var scatter := Props.scatter()
 	check_eq(by.get("ash", 0) + by.get("pine", 0) + by.get("rock", 0), scatter.size(), "one solid per scatter tree or rock")
-	check_eq(by.get("birch", 0), Flora.count("birch"), "one solid per birch")
-	check_eq(by.get("boulder", 0), Flora.count("boulder"), "one solid per boulder")
+	check_eq(by.get("birch", 0), FloraParts.count("birch"), "one solid per birch")
+	check_eq(by.get("boulder", 0), FloraParts.count("boulder"), "one solid per boulder")
 	check_eq(by.get("lantern", 0), Lamps.COUNT, "one solid per meadow lantern")
 	check_eq(by.get("workbench", 0), 1, "the workbench has one")
 	check(not by.has("flowers"), "wildflowers have none")

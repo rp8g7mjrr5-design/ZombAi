@@ -212,16 +212,16 @@ func test_hundreds_of_avatars_have_limbs_a_pack_and_real_colours() -> void:
 
 func test_every_flora_spot_stands_on_open_ground_and_has_parts() -> void:
 	for k in ["birch", "boulder", "flowers"]:
-		check(Flora.count(k) > 0, "some %s in the world" % k)
-	for s in Flora.spots():
+		check(FloraParts.count(k) > 0, "some %s in the world" % k)
+	for s in FloraParts.spots():
 		var p: Vector3 = s.pos
 		if absf(p.y - Terrain.height(p.x, p.z)) > 0.05:
 			check(false, "%s at %s floats or sinks" % [s.kind, p])
 			return
-		if not ResourceNodes.near(p, Flora.NODE_CLEARANCE).is_empty():
+		if not ResourceNodes.near(p, FloraParts.NODE_CLEARANCE).is_empty():
 			check(false, "%s at %s stands on a resource node" % [s.kind, p])
 			return
-		if Flora.parts(s).is_empty():
+		if FloraParts.parts(s).is_empty():
 			check(false, "%s at %s has no parts" % [s.kind, p])
 			return
 

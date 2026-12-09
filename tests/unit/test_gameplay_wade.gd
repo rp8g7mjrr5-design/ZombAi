@@ -17,7 +17,7 @@ func _done() -> void:
 func _marsh_pool() -> Vector3:
 	WorldGen.configure(SEED, SIZE, WorldGen.ISLAND_HILLS)
 	ResourceNodes.reset()
-	for s in Flora.spots():
+	for s in FloraParts.spots():
 		if s.kind == "lilies":
 			var p: Vector3 = s.pos
 			var g := Vector3(p.x, Terrain.height(p.x, p.z), p.z)

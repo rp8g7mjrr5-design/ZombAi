@@ -64,8 +64,8 @@ func test_scatter_forest_is_chunked_without_moving_a_prop() -> void:
 
 func test_flora_is_chunked_without_moving_a_prop() -> void:
 	var flora := Flora.build()
-	var lay := Flora.layout(Flora.spots())
-	for l in Flora.LAYERS:
+	var lay := FloraParts.layout(FloraParts.spots())
+	for l in FloraParts.LAYERS:
 		var n := flora.get_node(l)
 		if (l as String).begins_with("Palm"):
 			check_eq(lay[l].size(), 0, "%s: palms grow only on an island's beaches, not in Ashgrove" % l)
