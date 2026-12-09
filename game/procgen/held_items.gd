@@ -32,6 +32,14 @@ const BONE := "RightHand"
 ## m below the wrist).
 const GRIP := Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, -0.078, 0.012))
 ## Everything that can be held, in the pack's order (Crafting.RECIPE_ORDER).
+const FROM_BACK := ["wooden_spear", "stone_spear"] ## carried across the back, drawn over the shoulder
+
+
+## Whether `id` is drawn from the back (over the shoulder) rather than the hip.
+static func drawn_from_back(id: String) -> bool:
+	return FROM_BACK.has(id)
+
+
 const IDS := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "torch",
 	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "short_bow"]
 

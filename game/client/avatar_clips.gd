@@ -519,7 +519,9 @@ static func swing(kind: String, t: float, windup: float, active: float, recovery
 const DRAW := 0.5
 const DRAW_SWAP := 0.2
 const DRAW_BONES := ["Spine", "Chest", "Neck", "Head", "RightUpperArm", "RightLowerArm", "RightHand"]
-static func draw(t: float) -> Dictionary:
+const DRAW_BACK_X := -2.3 ## the upper arm raised for an over-the-shoulder draw (a long weapon)
+const DRAW_BACK_ELBOW := -2.25 ## ... the forearm folded back so the hand is behind the shoulder
+static func draw(t: float, back := false) -> Dictionary:
 	var hang := make({
 		"armRight": {"x": 0.05, "z": 0.06, "elbow": -0.25, "hand": 0.0},
 	})
@@ -530,6 +532,16 @@ static func draw(t: float) -> Dictionary:
 		"Head": Vector3(0.14, -0.1, 0.0),
 		"armRight": {"x": 0.5, "z": 0.24, "elbow": -0.8, "hand": -0.25},
 	})
+	if back:
+		# a long weapon comes off the back: the hand goes up over the right shoulder for the
+		# shaft, the chest turning into it and the head dipping away
+		reach = make({
+			"Spine": Vector3(-0.02, -0.12, 0.0),
+			"Chest": Vector3(-0.04, -0.16, 0.06),
+			"Neck": Vector3(0.08, 0.1, 0.0),
+			"Head": Vector3(0.1, 0.12, 0.0),
+			"armRight": {"x": DRAW_BACK_X, "z": 0.42, "elbow": DRAW_BACK_ELBOW, "hand": -0.35},
+		})
 	var grip := reach.duplicate()
 	grip["RightHand"] = Vector3(0.1, 0.0, 0.0) # the wrist closes on it
 	var present := make({
