@@ -10,6 +10,7 @@ var port := GameConfig.DEFAULT_PORT
 ## peer_id -> session Dictionary
 var sessions := {}
 var tick := 0
+var _pieces_tick := -1 ## the tick a piece last changed in (the snapshot settles players again then)
 var _accum := 0.0
 var _autosave_timer := 0.0
 var _stop_file := ""
@@ -380,7 +381,7 @@ func _process(delta: float) -> void:
 
 func _tick() -> void:
 	tick += 1
-	var entries: Array = []
+	var entries: Array
 	for id in sessions:
 		var s: Dictionary = sessions[id]
 		if not s.logged_in:
@@ -396,7 +397,6 @@ func _tick() -> void:
 		ch.y = p.y
 		ch.z = p.z
 		ch.yaw = s.yaw
-		entries.append_array([id, p.x, p.y, p.z, s.yaw])
 	_tick_channels(now_seconds())
 	_tick_searches(now_seconds())
 	if tick % GameConfig.TICK_RATE == 0 and GroundDrops.expire(drops, now_seconds()):
@@ -414,11 +414,33 @@ func _tick() -> void:
 		_send_gloam(gloam_now)
 	_flush_inventories()
 	_flush_roster()
+	entries = snapshot_entries()
 	if entries.is_empty():
 		return
 	for id in sessions:
 		if sessions[id].logged_in:
 			_send(id, "s2c_snapshot", [tick, entries, int(sessions[id].seq)])
+
+
+## The snapshot's [id, x, y, z, yaw] for every logged-in player, read after the tick's walkers
+## and blows. A piece that broke or came down this tick (a walker's blow, a siege) went out in
+## s2c_pieces already: whoever stood on it is settled again first, so the snapshot never
+## shows them on a floor the clients no longer have.
+func snapshot_entries() -> Array:
+	var entries: Array = []
+	var settle := _pieces_tick == tick
+	for id in sessions:
+		var s: Dictionary = sessions[id]
+		if not s.logged_in:
+			continue
+		var ch: Dictionary = s.character
+		if settle:
+			var q := MoveSolids.settle(CharacterData.position(ch), float(ch.y))
+			ch.x = q.x
+			ch.y = q.y
+			ch.z = q.z
+		entries.append_array([id, float(ch.x), float(ch.y), float(ch.z), s.yaw])
+	return entries
 
 
 ## Every logged-in player's position, for the grazers to watch.
@@ -793,6 +815,8 @@ func raise_command(id: int, word: String) -> String:
 		k = "foundation"
 	if k == "batter":
 		return batter_command(id)
+	if k == "siege":
+		return siege_command(id)
 	if not BuildPieces.is_kind(k):
 		return BuildPieces.refusal_text("kind")
 	var lent: Dictionary = BuildPieces.COST[k].duplicate()
@@ -905,6 +929,67 @@ func bash_piece(pid: int, amount: float, by: String) -> Dictionary:
 		_hp_dirty[pid] = true
 	_pieces_changed()
 	return r
+
+
+## The hidden dev command "/raise siege" (bot test, dev servers only; Building 6): your newest
+## wall, and the foundation under it (on a slope its raised side is what a walker meets first),
+## are battered down to SIEGE_BLOWS blows from breaking, and a walker bound
+## to you rises SIEGE_OUTSIDE metres outside it, so it walks into the wall on its way to you,
+## beats on it and breaks through in seconds, the whole breach a real walker would make. It
+## crumbles once it is through (`_siege_through`): a test, not a fight. Returns the reply.
+func siege_command(id: int) -> String:
+	var s: Dictionary = sessions[id]
+	var name := str(s.character.name)
+	var wall := {}
+	for pid in pieces.pieces:
+		var p: Dictionary = pieces.pieces[pid]
+		if str(p.owner) == name.to_lower() and str(p.kind) == "wall" and (wall.is_empty() or int(p.id) > int(wall.id)):
+			wall = p
+	if wall.is_empty():
+		return "No wall of yours to lay siege to."
+	var base := BuildPieces.base_of(pieces, name)
+	var at := BuildPieces.centre(base, wall)
+	var fid := _foundation_near(name, at)
+	var c: Vector2 = BuildPieces.centre(base, pieces.pieces[fid]) if fid >= 0 else at # out is away from it
+	var out := (at - c).normalized() if at.distance_to(c) > 0.01 else Vector2(1, 0)
+	wall.hp = minf(BuildPieces.hp_of(wall), BuildPieces.BASH_DAMAGE * SIEGE_BLOWS)
+	_hp_dirty[int(wall.id)] = true
+	var under: Dictionary = pieces.pieces.get(_foundation_near(name, at), {})
+	if not under.is_empty(): # on a slope the walker meets the foundation's raised side first
+		under.hp = minf(BuildPieces.hp_of(under), BuildPieces.BASH_DAMAGE * SIEGE_BLOWS)
+		_hp_dirty[int(under.id)] = true
+	_pieces_changed()
+	var spot := at + out * SIEGE_OUTSIDE
+	var w := Gloam.rise(gloam, Vector3(spot.x, 0.0, spot.y), now_seconds(), id)
+	w.siege = true
+	return "A Zombai rises outside your wall (walker %d)." % int(w.id)
+
+
+## `owner`'s foundation nearest the flat point `at` (the one a wall there stands on), or -1.
+func _foundation_near(owner: String, at: Vector2) -> int:
+	var base := BuildPieces.base_of(pieces, owner)
+	var best := -1
+	var best_d := INF
+	for pid in pieces.pieces:
+		var f: Dictionary = pieces.pieces[pid]
+		if str(f.owner) == owner.to_lower() and str(f.kind) == "foundation":
+			var d := BuildPieces.centre(base, f).distance_to(at)
+			if d < best_d:
+				best_d = d
+				best = int(pid)
+	return best
+
+
+const SIEGE_BLOWS := 3.0
+const SIEGE_OUTSIDE := 1.4
+
+
+## A /raise siege walker that broke through crumbles.
+func _siege_through(wid: int) -> void:
+	var w := Gloam.get_by_id(gloam, wid)
+	if not w.is_empty() and bool(w.get("siege", false)):
+		gloam.walkers.erase(w)
+		print("[gloam] siege walker %d is through and crumbles" % wid)
 
 
 ## Seconds between saves of the hit points pieces lost: a wall under blows writes once in a
@@ -1058,6 +1143,7 @@ func _save_chest(c: Dictionary) -> void:
 ## BuildPieces.placed follows the state, and everyone online gets the whole list.
 func _pieces_changed() -> void:
 	BuildPieces.publish(BuildPieces.list(pieces))
+	_pieces_tick = tick
 	for pid in sessions:
 		if sessions[pid].logged_in:
 			_send(pid, "s2c_pieces", [BuildPieces.to_wire(pieces, str(sessions[pid].character.name))])
@@ -1136,7 +1222,9 @@ func _tick_gloam(now: float) -> Dictionary:
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
 	for b in r.bashes:
-		bash_piece(int(b.piece), BuildPieces.BASH_DAMAGE, "walker %d" % int(b.walker))
+		var hit := bash_piece(int(b.piece), BuildPieces.BASH_DAMAGE, "walker %d" % int(b.walker))
+		if bool(hit.get("broken", false)):
+			_siege_through(int(b.walker))
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:
 		_save_piece_hp()
 		_hp_saved_at = now
@@ -3059,15 +3147,24 @@ func gloam_command(id: int, arg: String) -> String:
 	var word := arg.strip_edges().to_lower()
 	var kind := word if word in ["sprinter", "brute", "hound"] else "walker"
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
-	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test.
-	var far := word == "far"
-	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind,
-		Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if far:
+	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
+	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
+	# well within its sight but out of its view (Gloam.FRONT_HALF); by night, when the dead
+	# sense all round, it is "/gloam far".
+	var yaw := float(s.get("yaw", 0.0))
+	var back := word == "behind" and not WorldClock.is_night(world_seconds())
+	var far := word == "far" or (word == "behind" and not back)
+	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
+	var w := Gloam.summon(gloam, id, pos, yaw, now_seconds(), kind, dist)
+	if far or back:
 		w.bound = -1
+	if back:
+		w.yaw = yaw
+		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
+		w.until = now_seconds() + Gloam.BEHIND_LINGER
 	s.gloam_summoned = int(w.id)
-	return "A %s rises %d m in front of you (walker %d)." % [kind if kind != "walker" else "Zombai",
-		roundi(Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE), int(w.id)]
+	return "A %s rises %d m in front of you%s (walker %d)." % [kind if kind != "walker" else "Zombai",
+		roundi(dist), ", its back to you" if back else "", int(w.id)]
 
 
 ## The hidden dev commands /hurt N (1 to 1000 damage, default 10) and /vitals. Returns the

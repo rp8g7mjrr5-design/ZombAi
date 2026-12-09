@@ -1,0 +1,1 @@
+- **Sneak up on them.** By day a Zombai only sees what's in front of it. Come at one from behind and you can walk right up and swing before it knows you're there, and that first blow is the ambush: double damage. Watch which way they shamble, circle round, and pick your moment. At night the dead are restless and sense you all round, and sprinters and hounds never miss a thing.

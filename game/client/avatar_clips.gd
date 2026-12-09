@@ -198,7 +198,57 @@ static func idle(t: float) -> Dictionary:
 		p[s + "UpperLeg"] = Vector3(ul.x, 0.05 * sg, sg * 0.05 - roll) # feet a little apart, legs plumb
 		var ft: Vector3 = p[s + "Foot"]
 		p[s + "Foot"] = Vector3(ft.x, 0.1 * sg, -sg * 0.05 + roll)
+	_fidget(p, t)
 	return p
+
+
+## Now and then a traveller standing about does something small with the upper body: glances
+## back over a shoulder, rolls the shoulders loose, or stretches the neck. One every
+## FIDGET_PERIOD seconds, at a varying moment, eased in and out over FIDGET seconds, so a
+## crowd round a fire never moves as one and nobody stands frozen.
+const FIDGET_PERIOD := 13.0
+const FIDGET := 1.8
+const FIDGETS := 3
+static func fidget_at(t: float) -> Array:
+	var n := floorf(t / FIDGET_PERIOD)
+	var r := sin(n * 78.233 + 1.7) * 43758.5453
+	r -= floorf(r)
+	var start := n * FIDGET_PERIOD + 3.0 + r * (FIDGET_PERIOD - FIDGET - 4.0)
+	var u := (t - start) / FIDGET
+	if n < 1.0 or u < 0.0 or u > 1.0:
+		return [-1, 0.0, 0.0] # none in the first period: a fresh idle settles first
+	var env := smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.7, 1.0, u))
+	return [int(floorf(r * 97.0)) % FIDGETS, env, u]
+
+
+static func _fidget(p: Dictionary, t: float) -> void:
+	var f := fidget_at(t)
+	var e: float = f[1]
+	if int(f[0]) < 0 or e <= 0.0:
+		return
+	var u: float = f[2]
+	match int(f[0]):
+		0: # a glance back over one shoulder (which one alternates)
+			var sg := 1.0 if int(floorf(t / FIDGET_PERIOD)) % 2 == 0 else -1.0
+			_add(p, "Chest", Vector3(0.0, 0.14 * sg, 0.0) * e)
+			_add(p, "Neck", Vector3(-0.02, 0.32 * sg, 0.0) * e)
+			_add(p, "Head", Vector3(-0.04, 0.42 * sg, 0.02 * sg) * e)
+		1: # the shoulders rolled loose: up, back and down
+			var roll := sin(u * TAU) * e
+			var lift := sin(u * PI) * e
+			_add(p, "Chest", Vector3(-0.06 * roll, 0.0, 0.0))
+			_add(p, "Neck", Vector3(0.05 * roll, 0.0, 0.0))
+			for s in SIDES:
+				_add(p, s + "UpperArm", Vector3(0.1 * roll, 0.0, side(s) * 0.06 * lift))
+		2: # the neck stretched: the head tipped to one shoulder, then the other
+			var sway := sin(u * TAU) * e
+			_add(p, "Neck", Vector3(0.04 * e, 0.0, 0.2 * sway))
+			_add(p, "Head", Vector3(0.06 * e, 0.0, 0.14 * sway))
+			_add(p, "Chest", Vector3(0.0, 0.0, -0.03 * sway))
+
+
+static func _add(p: Dictionary, k: String, v: Vector3) -> void:
+	p[k] = (p.get(k, Vector3.ZERO) as Vector3) + v
 
 
 ## Which leg an idle traveller stands on at `t`: holds one side for several seconds, then shifts

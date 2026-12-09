@@ -164,6 +164,13 @@ const NOISE_RADIUS := 25.0
 const SIGHT_DAY := 9.0
 const SIGHT_NIGHT := 14.0
 const LOSE_RADIUS := 22.0 ## a hunted player this far off is lost; it goes to where it last saw them
+## Behind its back (2026-12-09, the sneak): by day a walker, brute or crawler that hasn't seen
+## anyone looks ahead. Someone more than FRONT_HALF off its facing is noticed only within
+## SIGHT_BEHIND, under every melee weapon's reach (bare hands 1.4), so you can creep up and
+## swing first: the ambush (AMBUSH). By night the dead are restless and sense all round (the
+## waves keep their bite), and sprinters and hounds always do (they hunt by ear and nose).
+const FRONT_HALF := deg_to_rad(75.0)
+const SIGHT_BEHIND := 1.2
 
 ## The grab, metres and seconds.
 const GRAB_START := 1.5 ## starts the windup this close (centre to centre)
@@ -208,6 +215,8 @@ const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to af
 const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
 const SUMMON_DISTANCE := 7.0 ## /gloam raises a walker this far in front of you
 const SUMMON_FAR := 16.0 ## "/gloam far" raises one this far off, past any walker's sight, unbound and unaware
+const SUMMON_BEHIND := 4.0 ## "/gloam behind" (by day) raises one this far off with its back to you, unaware
+const BEHIND_LINGER := 6.0 ## ... ambling straight away from you this long before it wanders as it likes
 
 ## Night rounds (see the header). With WorldClock's 40-minute day a night is 1056 s: rounds
 ## 1 to 4 are a full wave and lull each (240 s), round 5 a short last wave cut off by dawn.
@@ -680,7 +689,7 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 	# Not hunting: anyone close enough to see? (Not someone in their first minute ashore,
 	# unless this is a bound test walker.)
 	var noticed := cands if int(w.bound) >= 0 else cands.filter(func(p): return not ashore(p))
-	var seen := _nearest(w.pos, noticed, INF if int(w.bound) >= 0 else sight_of(w, night))
+	var seen := _nearest_seen(w, noticed, night)
 	if not seen.is_empty():
 		w.state = "hunt"
 		w.prey = int(seen.id)
@@ -732,6 +741,40 @@ static func _dart_gap(w: Dictionary, now: float) -> float:
 
 
 ## The nearest of `players` within `radius` of `pos`, or {}.
+## The nearest of `players` that walker `w` (not hunting) notices: anyone within its sight
+## ahead (sight_of), only those within SIGHT_BEHIND behind it (sees), anyone at all for a
+## bound test walker.
+static func _nearest_seen(w: Dictionary, players: Array, night: bool) -> Dictionary:
+	if int(w.bound) >= 0:
+		return _nearest(w.pos, players, INF)
+	var best: Dictionary = {}
+	var best_d := INF
+	for p in players:
+		var d := _flat(w.pos).distance_to(_flat(p.pos))
+		if d < best_d and sees(w, p.pos, night):
+			best_d = d
+			best = p
+	return best
+
+
+## Whether walker `w` would notice someone standing at `pos` (the sneak, FRONT_HALF): within
+## sight_of ahead of it, by day within SIGHT_BEHIND behind. At night, and for sprinters and
+## hounds, all round.
+static func sees(w: Dictionary, pos: Vector3, night: bool) -> bool:
+	var d := _flat(w.pos).distance_to(_flat(pos))
+	if d > sight_of(w, night):
+		return false
+	if night or str(w.kind) in ["sprinter", "hound"] or d <= SIGHT_BEHIND:
+		return true
+	return not behind(w, pos)
+
+
+## Whether `pos` is behind walker `w`: more than FRONT_HALF off the way it faces.
+static func behind(w: Dictionary, pos: Vector3) -> bool:
+	var off := absf(angle_difference(float(w.yaw), _yaw_to(w.pos, pos)))
+	return off > FRONT_HALF
+
+
 static func _nearest(pos: Vector3, players: Array, radius: float) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d := INF

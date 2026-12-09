@@ -106,6 +106,7 @@ const PLACES := {
 	"fishing_village": [["plant_fibre", 2, 4, 12], ["cooked_meat", 1, 3, 12], ["wooden_spear", 1, 1, 4]],
 	"barrow_tomb": [["stone_maul", 1, 1, 8], ["cloth", 1, 2, 10], ["torch", 1, 1, 8]],
 	"old_gallows": [["plant_fibre", 2, 3, 12], ["cloth", 1, 1, 8], ["wooden_club", 1, 1, 4]],
+	"plague_hamlet": [["bandage", 2, 3, 16], ["cloth_bandage", 1, 2, 12], ["cloth", 1, 3, 10], ["cooked_meat", 1, 2, 6]],
 	"wayside_smithy": [["stone_pickaxe", 1, 1, 10], ["stone_axe", 1, 1, 10], ["stone_maul", 1, 1, 6], ["stone_spear", 1, 1, 6], ["torch", 1, 1, 6]],
 	"drowned_chapel": [["bandage", 1, 2, 12], ["cloth", 1, 2, 10], ["torch", 1, 2, 10], ["waterskin", 1, 1, 4]],
 	"coaching_inn": [["cooked_meat", 1, 3, 12], ["waterskin", 1, 1, 8], ["torch", 1, 2, 8], ["stone_maul", 1, 1, 4]],
