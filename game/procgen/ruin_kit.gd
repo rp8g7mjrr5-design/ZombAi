@@ -112,6 +112,8 @@ static func parts(r: Dictionary) -> Array:
 			"blind": _blind(out, r, piece)
 			"windmill": _windmill(out, r, piece)
 			"beacon": _beacon(out, r, piece)
+			"fruit_tree": _fruit_tree(out, r, piece)
+			"orchard_ladder": _orchard_ladder(out, r, piece)
 			"brazier": _brazier(out, r, piece)
 			"fallen_sail": _fallen_sail(out, r, piece)
 			"clamp": _clamp(out, r, piece)
@@ -124,11 +126,33 @@ static func parts(r: Dictionary) -> Array:
 static func layout(r: Dictionary) -> Dictionary:
 	var layers := {}
 	for part in parts(r):
+		if part.has("spin"):
+			continue # drawn on its own turning node (spin_layout)
 		var key: String = part.layer + ("Far" if part.far else "")
 		if not layers.has(key):
 			layers[key] = []
 		layers[key].append([part.xform, part.color])
 	return layers
+
+
+## A ruin's turning parts (a windmill's sails), grouped by what they turn about: Array of
+## {pivot, axis, seed, layers}, with each layer's [xform, color] relative to the pivot.
+static func spin_layout(r: Dictionary) -> Array:
+	var groups := {}
+	for part in parts(r):
+		if not part.has("spin"):
+			continue
+		var sp: Dictionary = part.spin
+		var k := str(sp.pivot)
+		if not groups.has(k):
+			groups[k] = {"pivot": sp.pivot, "axis": sp.axis, "seed": int(sp.seed), "layers": {}}
+		var key: String = part.layer + ("Far" if part.far else "")
+		var layers: Dictionary = groups[k].layers
+		if not layers.has(key):
+			layers[key] = []
+		var xf: Transform3D = part.xform
+		layers[key].append([Transform3D(xf.basis, xf.origin - (sp.pivot as Vector3)), part.color])
+	return groups.values()
 
 
 ## The "Ruins" node the client adds to the world: every set piece on the map (none on Ashgrove),
@@ -230,6 +254,20 @@ static func build_ruin(r: Dictionary) -> Node3D:
 		# (walk into a village and only its shadows stayed), so a ruin just pops at its range.
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		root.add_child(mmi)
+	for group in spin_layout(r):
+		var sails := MillSails.new()
+		sails.name = "MillSails"
+		sails.position = group.pivot
+		sails.axis = (group.axis as Vector3).normalized()
+		sails.phase = float(int(group.seed) % 997) * 0.37
+		for key in group.layers:
+			var layer: String = key.trim_suffix("Far")
+			var mmi := _multimesh(key, meshes[layer], group.layers[key])
+			mmi.visibility_range_end = FAR_RANGE if key.ends_with("Far") else NEAR_RANGE
+			mmi.visibility_range_end_margin = 20.0
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+			sails.add_child(mmi)
+		root.add_child(sails)
 	return root
 
 
@@ -782,6 +820,7 @@ static func _chapel(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	for side in [-1.0, 1.0]:
 		block.call("chapel_front", side * (door + fw) * 0.5, fz, fw, true, 0.0, wall_h)
 	block.call("chapel_front", 0.0, fz, door + 0.2, true, 2.9, wall_h)
+	_chapel_front_dress(out, r, piece, fz, door, wall_h)
 	# Eight thin courses so it reads as a gable, not a stepped heap; its top course or two fell.
 	var pitch := 0.7
 	var rise := hx * tan(pitch)
@@ -1650,6 +1689,66 @@ static func _cairn(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	_put(out, r, o, rot, "cairn_top", "RuinStone", Vector3(0.0, y + 0.3, 0.0), Vector3(0.22, 0.6, 0.18), STONE.darkened(0.05), Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
 
 
+## An old fruit tree: a short leaning trunk forking into three limbs under a low, wide crown of
+## dull leaf blocks ("live"); the same limbs bare and grey ("dead"); or a low stump ("stump").
+## Crowns and trunks are drawn far, so the rows read across a field.
+static func _fruit_tree(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var k: float = piece.size
+	var state: String = piece.state
+	var bark := Palette.TRUNK.lerp(Palette.OLD_ASH_BARK, rng.randf_range(0.2, 0.7)) if state == "live" else Palette.OLD_ASH_BARK.lerp(Palette.ROCK, 0.3)
+	if state == "stump":
+		_put(out, r, o, rot, "tree_stump", "RuinRound", Vector3(0.0, 0.25, 0.0), Vector3(0.45 * k, 0.5, 0.45 * k), bark.darkened(0.1))
+		return
+	var lean := Basis(Vector3.BACK, rng.randf_range(-0.18, 0.18)) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12))
+	var trunk_h := 1.5 * k
+	_put(out, r, o, rot, "tree_trunk", "RuinRound", lean * Vector3(0.0, trunk_h * 0.5, 0.0), Vector3(0.34 * k, trunk_h, 0.34 * k), bark, lean, true)
+	var fork := lean * Vector3(0.0, trunk_h, 0.0)
+	var tips: Array = []
+	for i in 3:
+		var a := TAU * (float(i) + rng.randf_range(-0.2, 0.2)) / 3.0
+		var out_dir := Vector3(cos(a), 0.0, sin(a))
+		var limb_len := rng.randf_range(1.3, 1.9) * k
+		var up := rng.randf_range(0.5, 0.8)
+		var dir := (out_dir * (1.0 - up) + Vector3.UP * up).normalized()
+		var tilt := Basis(Vector3.UP, -a) * Basis(Vector3.BACK, -acos(clampf(dir.y, -1.0, 1.0)))
+		_put(out, r, o, rot, "tree_limb", "RuinRound", fork + dir * limb_len * 0.5, Vector3(0.18 * k, limb_len, 0.18 * k), bark.darkened(0.04), tilt, true)
+		tips.append(fork + dir * limb_len)
+	if state == "dead":
+		for t in tips:
+			_put(out, r, o, rot, "tree_twig", "RuinRound", t + Vector3(0.0, 0.35 * k, 0.0), Vector3(0.08, 0.8 * k, 0.08), bark, Basis(Vector3.BACK, rng.randf_range(-0.5, 0.5)))
+		return
+	var leaf := Palette.SCRUB_LEAF.lerp(Palette.PALM_FROND, rng.randf_range(0.0, 0.6)).darkened(rng.randf_range(0.0, 0.1))
+	var centre := fork + Vector3(0.0, 1.2 * k, 0.0)
+	# Leaf blocks turned up on their corners, so the crown is a faceted clump, not a box.
+	var facet := func() -> Basis:
+		return Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.55, 0.75)) * Basis(Vector3.BACK, rng.randf_range(0.55, 0.75))
+	_put(out, r, o, rot, "tree_crown", "RuinThatch", centre, Vector3(2.5, 2.0, 2.5) * k, leaf, facet.call(), true)
+	for t in tips:
+		var c: Vector3 = (t as Vector3).lerp(centre, 0.25) + Vector3(0.0, 0.2 * k, 0.0)
+		_put(out, r, o, rot, "tree_crown", "RuinThatch", c, Vector3(1.6, 1.3, 1.6) * k * rng.randf_range(0.85, 1.1),
+			leaf.darkened(rng.randf_range(0.0, 0.08)), facet.call(), true)
+
+
+## A picking ladder leaning on a tree, its foot here, leaning toward -z.
+static func _orchard_ladder(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var len := 3.0
+	var tilt := Basis(Vector3.RIGHT, -0.35)
+	var mid := tilt * Vector3(0.0, len * 0.5, 0.0)
+	for sx in [-0.25, 0.25]:
+		_put(out, r, o, rot, "ladder_rail", "RuinWood", mid + Vector3(sx, 0.0, 0.0), Vector3(0.06, len, 0.06), OLD_TIMBER, tilt)
+	for i in range(1, 7):
+		if rng.randf() < 0.12:
+			continue
+		var c := tilt * Vector3(0.0, len * float(i) / 7.0, 0.0)
+		_put(out, r, o, rot, "ladder_rung", "RuinWood", c, Vector3(0.5, 0.04, 0.05), OLD_PLANK, tilt)
+
+
 ## A beacon tower: a round tower of field stone, a dark doorway on the inland side (+z), arrow
 ## slits up its sides, smoke-blackened under a broken crown of wall stubs where the beacon
 ## fire burned. Body and crown drawn out to FAR_RANGE.
@@ -1753,6 +1852,7 @@ static func _windmill(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	put.call("mill_shaft", "RuinRound", lean * Vector3(0.0, post_top + bh * 0.72, -bd * 0.5 - 0.3), Vector3(0.4, 1.0, 0.4), wood, lean * Basis(Vector3.RIGHT, PI * 0.5), true)
 	var spin: float = piece.spin
 	var lost := int(piece.lost)
+	var first_sail := out.size()
 	for k in 4:
 		if k == lost:
 			continue
@@ -1771,6 +1871,13 @@ static func _windmill(out: Array, r: Dictionary, piece: Dictionary) -> void:
 				continue
 			var t := 1.6 + (reach - 1.8) * float(b) / float(bars - 1)
 			put.call("mill_bar", "RuinWood", hub + dir * t + across * 0.9, Vector3(0.06, 1.4, 0.06), OLD_PLANK.darkened(0.04), Basis(Vector3.BACK, phi))
+	# The sails still creak round in the wind: tag them to turn about the windshaft (build_ruin
+	# hangs them on a MillSails node; WorldSolids leaves them out).
+	var pad := o + Vector2(hub.x, hub.z).rotated(-rot)
+	var g := RuinLayout.to_world(r, pad)
+	var axis := Basis(Vector3.UP, float(r.rot) + rot) * Vector3.BACK
+	for i in range(first_sail, out.size()):
+		out[i].spin = {"pivot": Vector3(g.x, g.y + hub.y, g.z), "axis": axis, "seed": int(piece.get("seed", 0))}
 	# The tail pole down the back to the ground, and the ladder beside it.
 	var foot := 5.6
 	var top := Vector3(0.0, post_top + 0.4, bd * 0.5)
@@ -1874,6 +1981,59 @@ static func _clamp(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var a := TAU * float(i) / float(n)
 		_put(out, r, o, rot, "clamp_sod", "RuinThatch", Vector3(cos(a) * (radius + 0.3), 0.1, sin(a) * (radius + 0.3)), Vector3(0.5, 0.2, 0.3),
 			earth.lerp(MOSS, rng.randf_range(0.3, 0.6)), Basis(Vector3.UP, -a + PI * 0.5))
+
+
+## The chapel's front, dressed so it reads as laid stone, not one slab each side of the door:
+## a plinth course along its foot, quoins up both corners, a jamb either side of the door and
+## a proud lintel over it, and a few darker courses across the wall. All a hand's width proud
+## of the wall's face. Its own rng (the piece's seed + 1), so the rest of the chapel is drawn
+## exactly as before.
+static func _chapel_front_dress(out: Array, r: Dictionary, piece: Dictionary, fz: float, door: float, wall_h: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(piece.get("seed", 0)) + 1
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var t := RuinLayout.CHAPEL_WALL
+	var face := fz + t * 0.5 # the front face, outward is +z
+	var proud := 0.07
+	var put := func(n: String, local: Vector3, sz: Vector3, c: Color) -> void:
+		_put(out, r, o, rot, n, "RuinStone", local, sz, c, Basis.IDENTITY, false)
+	# The plinth, either side of the door.
+	var fw := (size.x - door) * 0.5
+	for side in [-1.0, 1.0]:
+		put.call("chapel_plinth", Vector3(side * (door + fw) * 0.5, 0.2, face + proud * 0.5), Vector3(fw, 0.45, proud * 2.0), DRESSED.lerp(MOSS, 0.25).darkened(0.12))
+	# Quoins: long and short stones turn by turn up each corner.
+	for side in [-1.0, 1.0]:
+		var y := 0.45
+		var k := 0
+		while y < wall_h - 0.3:
+			var hgt := rng.randf_range(0.42, 0.55)
+			var long := 0.75 if k % 2 == 0 else 0.45
+			put.call("chapel_quoin", Vector3(side * (hx - long * 0.5), y + hgt * 0.5, face + proud * 0.5), Vector3(long, hgt - 0.03, proud * 2.0),
+				DRESSED.lightened(0.04).darkened(rng.randf_range(0.0, 0.1)))
+			y += hgt
+			k += 1
+	# The door: a jamb of dressed blocks either side and a proud lintel over.
+	for side in [-1.0, 1.0]:
+		var y := 0.0
+		while y < 2.8:
+			var hgt := minf(rng.randf_range(0.5, 0.7), 2.9 - y)
+			put.call("chapel_jamb", Vector3(side * (door * 0.5 + 0.14), y + hgt * 0.5, face + proud * 0.5), Vector3(0.3, hgt - 0.03, proud * 2.0 + 0.04),
+				DRESSED.lightened(0.06).darkened(rng.randf_range(0.0, 0.08)))
+			y += hgt
+	put.call("chapel_door_lintel", Vector3(0.0, 3.08, face + proud * 0.5), Vector3(door + 0.8, 0.36, proud * 2.0 + 0.06), DRESSED.lightened(0.05))
+	# A few courses across the wall, a shade darker, broken off where the stones are gone.
+	for side in [-1.0, 1.0]:
+		var y := rng.randf_range(0.9, 1.2)
+		while y < wall_h - 0.6:
+			if rng.randf() > 0.25:
+				var w := maxf(0.6, (fw - 1.0) * rng.randf_range(0.5, 0.95))
+				var start := door * 0.5 + 0.35 + rng.randf_range(0.0, maxf(0.0, fw - 1.0 - w))
+				var cx: float = side * (start + w * 0.5)
+				put.call("chapel_course", Vector3(cx, y, face + 0.02), Vector3(w, 0.07, 0.06), DRESSED.darkened(0.22))
+			y += rng.randf_range(0.8, 1.1)
 
 
 ## Rails out of the mine: two iron rails on sleepers, along z.
