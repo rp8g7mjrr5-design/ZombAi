@@ -1,0 +1,1 @@
+- **Something by the road.** On fresh islands (from the 7 January wipe), the king's roads pass old milestones, wayside crosses on their worn steps (some with their heads broken off), signposts snapped and lying in the grass, cart wheels left against a stone, and bundles someone dropped when they ran. There's something to pass every minute or two of walking.
