@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -97,6 +97,10 @@ static func plan(r: Dictionary) -> Dictionary:
 			return lone_grave(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"cairn_cache":
 			return cairn_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"hunters_blind":
+			return hunters_blind(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"charcoal_camp":
+			return charcoal_camp(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"watermill":
 			return watermill(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO), _river_side(r))
 	return {"pieces": [], "loot": []}
@@ -1230,6 +1234,37 @@ static func cairn_cache(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> D
 	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
 
 
+## A hunter's blind (a small find, v4): a stand of poles with a plank floor head high, a
+## ladder up, where someone waited for deer and something came for them instead. Loot: the
+## hunter, fallen from the stand, and their game bag at the ladder's foot.
+static func hunters_blind(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var pieces: Array = [{"piece": "blind", "pos": Vector2.ZERO, "rot": rot, "height": rng.randf_range(2.2, 2.7), "seed": rng.randi()}]
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var loot: Array = [
+		{"kind": "body", "pos": _hut_at(Vector2.ZERO, rot, Vector2(side * rng.randf_range(1.9, 2.4), rng.randf_range(-0.8, 0.6))), "rot": rng.randf() * TAU},
+		{"kind": "sack", "pos": _hut_at(Vector2.ZERO, rot, Vector2(-side * rng.randf_range(0.5, 0.9), 1.9)), "rot": rng.randf() * TAU},
+	]
+	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
+
+
+## A charcoal burner's camp (a small find, v4): the earth-covered clamp still breathing a
+## little smoke-black, the cord of wood waiting to go in, the burner's cold fire. Loot: the
+## burner and the crate they kept their pay and tools in.
+static func charcoal_camp(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var pieces: Array = [{"piece": "clamp", "pos": Vector2(0.0, -0.6), "rot": rot, "radius": rng.randf_range(1.4, 1.8), "seed": rng.randi()}]
+	pieces.append({"piece": "logpile", "pos": _hut_at(Vector2.ZERO, rot, Vector2(side * 2.6, 0.4)), "rot": rot + PI * 0.5 + rng.randf_range(-0.2, 0.2),
+		"length": 1.8, "rows": 3, "seed": rng.randi()})
+	pieces.append({"piece": "spade", "pos": _hut_at(Vector2.ZERO, rot, Vector2(-side * 1.9, -1.2)), "rot": rot + rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
+	var loot: Array = [
+		{"kind": "body", "pos": _hut_at(Vector2.ZERO, rot, Vector2(-side * rng.randf_range(1.6, 2.2), rng.randf_range(1.0, 1.8))), "rot": rng.randf() * TAU},
+		{"kind": "crate", "pos": _hut_at(Vector2.ZERO, rot, Vector2(side * rng.randf_range(0.4, 0.9), 2.1)), "rot": rot + rng.randf_range(-0.3, 0.3)},
+	]
+	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
 
 ## The trodden patch round a small find, kept clear of grass (is_bare) so you can spot it.
 static func _find_clearing(rot: float) -> Array:
