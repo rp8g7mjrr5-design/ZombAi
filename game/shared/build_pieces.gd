@@ -20,7 +20,10 @@ class_name BuildPieces
 ##   can (factions come later). Shut it is solid; open it swings in against the frame.
 ## Taking a piece down (Building 4, `can_remove`, `refund`): your own, and only once nothing
 ## else of yours leans on it; everything back within REFUND_FULL_SECONDS of building it, half
-## after. Chests are next; stone and iron tiers come later.
+## after. Stone and iron tiers come later.
+## - chest (Building 4b): set down freely (not on the grid) where you aim, on the ground or on
+##   your floor, turned your way; CHEST_SLOTS stacks, opened with E by its builder only, its
+##   `items` saved with it. It comes down only when empty.
 ##
 ## A state is {pieces: {id: piece}, bases: {owner: {origin: Vector2, turn: float}}, next_id}.
 ## A piece is {id, owner, kind, cell: Vector2i, side: int, y: float, legs: float}: `side` is the
@@ -50,7 +53,7 @@ const NODE_CLEARANCE := 1.0 ## metres a resource node keeps clear of a foundatio
 const HP := 400 ## timber
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -58,13 +61,19 @@ const COST := {
 	"floor": {"pine_wood": 3},
 	"roof": {"pine_wood": 3, "plant_fibre": 2},
 	"door": {"ash_wood": 2, "plant_fibre": 2},
+	"chest": {"ash_wood": 4},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest"}
+const CHEST_HALF := Vector2(0.5, 0.32) ## a chest's footprint, half length and half depth
+const CHEST_H := 0.62
+const CHEST_SLOTS := 20 ## stacks (PackGrid.stack_size each) a chest holds
+const CHEST_REACH := 2.2 ## metres from a chest's middle you open it from
+const MAX_CHESTS := 6 ## each
 const DOOR_T := 0.08 ## a door's thickness
 const DOOR_REACH := 2.5 ## metres from a door's middle you open it from
 const REFUND_FULL_SECONDS := 60.0 ## a piece taken down this soon gives everything back; later, half
-const TARGET_REACH := 2.2 ## metres from where you aim to the middle of a piece you take down
-const EYE := 1.2 ## metres above your feet that taking down aims from
+const TARGET_REACH := 2.6 ## metres ahead of you that taking down reaches
+const EYE := 1.2 ## metres above your feet that taking down looks from first
 const HAMMER := "hammer" ## the item build mode opens with
 const REFUSALS := {
 	"no_hammer": "You need a hammer to build.",
@@ -86,6 +95,11 @@ const REFUSALS := {
 	"nothing": "Nothing of yours to take down there.",
 	"holds": "Something stands on it: take that down first.",
 	"no_door": "No door of yours to open here.",
+	"no_chest": "No chest of yours here.",
+	"chest_full": "Your chest is full.",
+	"not_empty": "Empty the chest first.",
+	"keep": "Tools and weapons stay in your pack.",
+	"chests": "You have as many chests as you can keep.",
 }
 
 static var placed: Array = []
@@ -109,6 +123,11 @@ static func is_edge(kind: String) -> bool:
 
 static func is_lid(kind: String) -> bool:
 	return kind == "floor" or kind == "roof"
+
+
+## Set down freely, off the grid (a chest).
+static func is_free(kind: String) -> bool:
+	return kind == "chest"
 
 
 # ------------------------------------------------------------------ the grid
@@ -197,12 +216,14 @@ static func key_of(kind: String, cell: Vector2i, side: int) -> String:
 ## `yaw`: {ok, reason, piece}. `benches` the standing workbenches (Benches.list form, so
 ## owners are needed: [{pos, owner}]); `own_bench` the owner's own (or {}). Changes nothing.
 static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, yaw: float, own_bench: Dictionary,
-		benches: Array = []) -> Dictionary:
+		benches: Array = [], feet_y: float = NAN) -> Dictionary:
 	var who := owner.to_lower()
 	if not is_kind(kind):
 		return _no("kind")
 	if own_bench.is_empty():
 		return _no("no_bench")
+	if is_free(kind):
+		return _plan_chest(state, who, aim, yaw, own_bench, feet_y)
 	var base := base_of(state, who)
 	if base.is_empty():
 		if kind != "foundation":
@@ -238,11 +259,41 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 	return {"ok": true, "reason": "", "piece": piece, "base": base}
 
 
+## A chest at `aim`, turned to face whoever set it down: on the highest of the ground and your
+## floors under it that feet at `feet_y` reach (the ground when NAN).
+static func _plan_chest(state: Dictionary, who: String, aim: Vector2, yaw: float, own_bench: Dictionary, feet_y: float) -> Dictionary:
+	if aim.distance_to(_flat((own_bench.pos as Vector3))) > BUILD_RANGE:
+		return _no("far")
+	var mine := 0
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.kind) != "chest":
+			continue
+		if str(p.owner) == who:
+			mine += 1
+		if (p.at as Vector2).distance_to(aim) < CHEST_HALF.x * 2.0:
+			return _no("taken")
+	if mine >= MAX_CHESTS:
+		return _no("chests")
+	var ground := Terrain.height(aim.x, aim.y)
+	var y := ground
+	if not is_nan(feet_y):
+		y = maxf(ground, MoveSolids.floor_at(Vector3(aim.x, feet_y, aim.y), feet_y))
+	if y < Terrain.water_level() + DRY_ABOVE_WATER:
+		return _no("water")
+	var at := Vector3(aim.x, y + 0.05, aim.y)
+	if MoveSolids.push_out(at, CHEST_HALF.x).distance_to(at) > 0.01:
+		return _no("taken") # in a wall, a bench or another chest
+	var piece := {"owner": who, "kind": "chest", "cell": Vector2i.ZERO, "side": 0, "y": y, "legs": 0.0,
+		"at": aim, "rot": wrapf(yaw, -PI, PI), "items": {}}
+	return {"ok": true, "reason": "", "piece": piece, "base": {}}
+
+
 ## Sets down what `plan` said yes to. Returns the piece (with its id).
 static func add(state: Dictionary, planned: Dictionary) -> Dictionary:
 	var piece: Dictionary = planned.piece.duplicate()
 	var who: String = piece.owner
-	if not state.bases.has(who):
+	if not state.bases.has(who) and not (planned.base as Dictionary).is_empty():
 		state.bases[who] = planned.base
 	piece.id = int(state.next_id)
 	state.next_id = int(state.next_id) + 1
@@ -257,6 +308,9 @@ static func restore(state: Dictionary, owner: String, kind: String, pos: Vector3
 	var who := owner.to_lower()
 	if not is_kind(kind):
 		return {}
+	if is_free(kind):
+		return add(state, {"piece": {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": pos.y, "legs": 0.0,
+			"at": _flat(pos), "rot": wrapf(turn, -PI, PI), "items": {}}, "base": {}})
 	var base := base_of(state, who)
 	if base.is_empty():
 		if kind != "foundation":
@@ -299,24 +353,44 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += WALL_H * 0.5
 		"door":
 			y += DOOR_H * 0.5
+		"chest":
+			y += CHEST_H * 0.5
 	return Vector3(c.x, y, c.y)
 
 
-## `owner`'s piece nearest the point `aim` (on the flat) at the height `eye`, within
-## TARGET_REACH: what E takes down in build mode. {} for none.
-static func target(state: Dictionary, owner: String, aim: Vector2, eye: float) -> Dictionary:
+## `owner`'s piece you look at standing at `from` facing `yaw`: the first one a line from
+## your eye straight ahead meets within TARGET_REACH (each of its solid boxes, a little
+## wider), then the same at your knees (a chest, a foundation's edge), then over your head (a
+## floor or roof above you). What E takes down in build mode. {} for none.
+static func target(state: Dictionary, owner: String, from: Vector3, yaw: float) -> Dictionary:
 	var who := owner.to_lower()
-	var best := {}
-	var best_d := TARGET_REACH
-	for id in state.pieces:
-		var p: Dictionary = state.pieces[id]
-		if str(p.owner) != who:
-			continue
-		var d := middle(state, p).distance_to(Vector3(aim.x, eye, aim.y))
-		if d < best_d:
-			best_d = d
-			best = p
-	return best
+	var mine: Array = []
+	for p in list(state):
+		if str(p.owner) == who:
+			mine.append(p)
+	if mine.is_empty():
+		return {}
+	var dir := Vector2(sin(yaw), cos(yaw))
+	for h in [EYE, 0.3, WALL_H - 0.1]:
+		var d := 0.0
+		while d <= TARGET_REACH:
+			var at := Vector2(from.x, from.z) + dir * d
+			var y := from.y + float(h)
+			for p in mine:
+				for b in boxes(p):
+					if _inside(b, at, y, 0.12):
+						return state.pieces.get(int(p.id), {})
+			d += 0.1
+	return {}
+
+
+static func _inside(b: Dictionary, at: Vector2, y: float, margin: float) -> bool:
+	if y < float(b.y0) - margin or y > float(b.y1) + margin:
+		return false
+	var ax: Vector2 = b.ax
+	var rel := at - (b.c as Vector2)
+	var half: Vector2 = b.half
+	return absf(rel.dot(ax)) <= half.x + margin and absf(rel.dot(Vector2(-ax.y, ax.x))) <= half.y + margin
 
 
 ## Whether taking piece `id` down leaves everything else of its owner's standing: walls on a
@@ -388,12 +462,62 @@ static func remove(state: Dictionary, id: int) -> Dictionary:
 
 ## `owner`'s door nearest `pos` within DOOR_REACH of its middle, or {}.
 static func door_near(state: Dictionary, owner: String, pos: Vector3) -> Dictionary:
+	return _near(state, owner, pos, "door", DOOR_REACH)
+
+
+## `owner`'s chest nearest `pos` within CHEST_REACH of its middle, or {}.
+static func chest_near(state: Dictionary, owner: String, pos: Vector3) -> Dictionary:
+	return _near(state, owner, pos, "chest", CHEST_REACH)
+
+
+## How many stacks `items` fill (PackGrid.stack_size each).
+static func chest_slots(items: Dictionary) -> int:
+	var n := 0
+	for item in items:
+		var q := int(items[item])
+		if q > 0:
+			n += ceili(float(q) / float(PackGrid.stack_size(str(item))))
+	return n
+
+
+## How many more of `item` fit in a chest holding `items`.
+static func chest_room(items: Dictionary, item: String) -> int:
+	var stack := PackGrid.stack_size(item)
+	var have := int(items.get(item, 0))
+	var others := chest_slots(items) - (ceili(float(have) / float(stack)) if have > 0 else 0)
+	return maxi(0, (CHEST_SLOTS - others) * stack - have)
+
+
+## Whether `item` may go in a chest: not tools or weapons (they keep their wear on you).
+static func chest_takes(item: String) -> bool:
+	return Inventory.is_item(item) and not Inventory.ONE_ONLY.has(item) and not Wear.wears(item)
+
+
+## A chest's items as the store keeps them (JSON text), and back.
+static func items_to_save(items: Dictionary) -> String:
+	return JSON.stringify(Inventory.to_wire(items))
+
+
+static func items_from_save(text: String) -> Dictionary:
+	var json := JSON.new()
+	if text == "" or json.parse(text) != OK or not (json.data is Dictionary):
+		return {}
+	var parsed: Dictionary = json.data
+	var out := {}
+	for item in parsed:
+		var q := int(parsed[item]) if (parsed[item] is float or parsed[item] is int) else 0
+		if q > 0 and Inventory.is_item(str(item)):
+			out[str(item)] = q
+	return out
+
+
+static func _near(state: Dictionary, owner: String, pos: Vector3, kind: String, reach: float) -> Dictionary:
 	var who := owner.to_lower()
 	var best := {}
-	var best_d := DOOR_REACH
+	var best_d := reach
 	for id in state.pieces:
 		var p: Dictionary = state.pieces[id]
-		if str(p.owner) != who or str(p.kind) != "door":
+		if str(p.owner) != who or str(p.kind) != kind:
 			continue
 		var m := middle(state, p)
 		var d := Vector2(m.x, m.z).distance_to(Vector2(pos.x, pos.z))
@@ -405,6 +529,8 @@ static func door_near(state: Dictionary, owner: String, pos: Vector3) -> Diction
 
 ## The piece's centre on the flat.
 static func centre(base: Dictionary, piece: Dictionary) -> Vector2:
+	if is_free(str(piece.kind)):
+		return piece.at
 	var c := cell_centre(base, piece.cell)
 	if is_edge(str(piece.kind)):
 		var ax := axes(float(base.turn))
@@ -414,6 +540,8 @@ static func centre(base: Dictionary, piece: Dictionary) -> Vector2:
 
 ## The way the piece faces, as a yaw (a wall runs along its edge; a roof falls towards `side`).
 static func turn_of(base: Dictionary, piece: Dictionary) -> float:
+	if is_free(str(piece.kind)):
+		return float(piece.rot)
 	var t := float(base.turn)
 	match str(piece.kind):
 		"wall", "doorway", "door":
@@ -527,6 +655,8 @@ static func boxes(p: Dictionary) -> Array:
 			]
 		"floor", "roof":
 			return [_box(c, ax, Vector2(CELL, CELL) * 0.5, y - LID_T, y, true)]
+		"chest":
+			return [_box(c, ax, CHEST_HALF, y, y + CHEST_H, true)]
 		"door":
 			if not bool(p.get("open", false)):
 				return [_box(c, ax, Vector2(DOOR_W * 0.5, DOOR_T * 0.5), y, y + DOOR_H, false)]

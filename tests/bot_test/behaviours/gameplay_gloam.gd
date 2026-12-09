@@ -202,6 +202,7 @@ func on_play(_delta: float) -> void:
 				bot.set_meta("wildlife_stalking", true)
 				bot.move = Vector2.ZERO
 				_face = bot.yaw
+				heal_for_fight() # start the fight whole, whatever the run did before
 				_send("/gloam")
 			elif bot.elapsed - _sent_at > ANSWER_TIMEOUT:
 				fail("no answer to /gloam")

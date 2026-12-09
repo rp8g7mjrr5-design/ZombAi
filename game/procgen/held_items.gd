@@ -33,7 +33,7 @@ const BONE := "RightHand"
 const GRIP := Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, -0.078, 0.012))
 ## Everything that can be held, in the pack's order (Crafting.RECIPE_ORDER).
 const IDS := ["wooden_axe", "wooden_pickaxe", "wooden_club", "wooden_spear", "torch",
-	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear"]
+	"stone_axe", "stone_pickaxe", "stone_maul", "stone_spear", "short_bow"]
 
 ## Colours, all from Palette (no literals here; art bible section 8).
 static var HANDLE := Palette.WORKED_WOOD.lerp(Palette.DRIFTWOOD, 0.35) ## a pale ash handle, worn by the hand
@@ -48,6 +48,10 @@ static var LASHING := Palette.FIBRE.darkened(0.35) ## plant-fibre lashing, the s
 static var WRAP := Palette.LINEN.darkened(0.3) ## a torch's rag wrap, grubby with pitch
 static var CHAR := Palette.FIRE_CHAR ## the burned top of the wrap
 static var FLAME := Palette.EMBER ## the torch's flame: fire, the one thing that glows
+
+
+const BOW_HALF := 0.55 ## m from the grip to each tip of the short bow
+const BOW_SWEEP := 0.12 ## m the tips sit back from the grip: the brace height of its string
 
 
 static func has(id: String) -> bool:
@@ -176,6 +180,19 @@ static func parts(id: String) -> Array:
 				_seg(out, Vector3(0, 1.1, 0), Vector3(0, 1.23, 0), 0.016, 0.0, STONE_EDGE, 4, 1.0, 0.7)
 				_lash(out, 1.04, 0.019, LASHING)
 			_lash(out, -0.05, 0.019, LASHING.darkened(0.1))
+		"short_bow":
+			# A bent ash stave about 1.1 m tip to tip, held at the middle: the limbs sweep back
+			# toward the archer (-Z) and the fibre string runs straight between the tips, a hand's
+			# width behind the grip. With the arm out at the target the stave stands upright.
+			var prev := Vector3(0, -BOW_HALF, -BOW_SWEEP)
+			for i in range(1, 9):
+				var y := lerpf(-BOW_HALF, BOW_HALF, float(i) / 8.0)
+				var p := Vector3(0, y, -BOW_SWEEP * pow(y / BOW_HALF, 2.0))
+				var thick := lerpf(0.02, 0.011, absf(y) / BOW_HALF)
+				_seg(out, prev, p, thick, thick, HANDLE, 5, 0.75, 1.0)
+				prev = p
+			_seg(out, Vector3(0, -BOW_HALF, -BOW_SWEEP - 0.004), Vector3(0, BOW_HALF, -BOW_SWEEP - 0.004), 0.003, 0.003, LASHING.lightened(0.25), 3)
+			_seg(out, Vector3(0, -0.06, 0), Vector3(0, 0.06, 0), 0.024, 0.024, GRIP_WRAP, 6)
 		"torch":
 			# A stick with a rag wrapped round the top, charred where it burns, and the flame.
 			_seg(out, Vector3(0, -0.13, 0), Vector3(0, 0.4, 0), 0.02, 0.024, HANDLE.darkened(0.08), 6)

@@ -10,7 +10,7 @@ extends RefCounted
 
 ## Metres ahead of you that each kind aims at: a foundation a whole cell ahead (so it never
 ## lands on you), the rest about half a cell, so the edge or the cell you look at is the one.
-const AIM := {"foundation": 3.2, "wall": 1.7, "doorway": 1.7, "floor": 1.7, "roof": 1.7, "door": 1.7}
+const AIM := {"foundation": 3.2, "wall": 1.7, "doorway": 1.7, "floor": 1.7, "roof": 1.7, "door": 1.7, "chest": 1.5}
 
 
 static func has_hammer(pack: Dictionary) -> bool:
@@ -18,7 +18,7 @@ static func has_hammer(pack: Dictionary) -> bool:
 
 
 ## The order the wheel and B go through the pieces: the way a hut goes up.
-const WHEEL := ["foundation", "wall", "doorway", "door", "floor", "roof"]
+const WHEEL := ["foundation", "wall", "doorway", "door", "floor", "roof", "chest"]
 
 
 ## The piece build mode opens on: a foundation.
@@ -63,6 +63,8 @@ static func ghost_piece(plan: Dictionary, kind: String, state: Dictionary) -> Di
 		return {"kind": kind, "pos": Vector3(at.x, float(plan.piece.y), at.y), "turn": BuildPieces.turn_of(base, plan.piece),
 			"legs": float(plan.piece.legs)}
 	var aimed: Vector2 = plan.aim
+	if BuildPieces.is_free(kind):
+		return {"kind": kind, "pos": Vector3(aimed.x, Terrain.height(aimed.x, aimed.y), aimed.y), "turn": float(plan.yaw), "legs": 0.0}
 	var base := BuildPieces.base_of(state, "me")
 	if base.is_empty():
 		base = {"origin": aimed, "turn": float(plan.yaw)}
@@ -99,6 +101,13 @@ static func take_down_text(target: Dictionary, key: String = "E") -> String:
 	if target.is_empty():
 		return ""
 	return "[%s] Take down the %s" % [key, str(BuildPieces.LABELS.get(str(target.kind), target.kind))]
+
+
+## The prompt by one of your chests ("" when none is in reach).
+static func chest_text(chest: Dictionary, key: String = "E") -> String:
+	if chest.is_empty():
+		return ""
+	return "[%s] Open your chest" % key
 
 
 ## The prompt by one of your doors ("" when none is in reach).

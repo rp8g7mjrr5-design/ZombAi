@@ -193,14 +193,15 @@ func wipe_archive(character_id: int) -> Array:
 
 
 func load_structures(world_id: int, world: String) -> Array:
-	var rows: Variant = _q("SELECT id, owner, kind, tier, pos_x, pos_y, pos_z, turn, hp FROM world_structures WHERE world_id = $1 AND world = $2 AND removed_at IS NULL ORDER BY id",
+	var rows: Variant = _q("SELECT id, owner, kind, tier, pos_x, pos_y, pos_z, turn, hp, contents FROM world_structures WHERE world_id = $1 AND world = $2 AND removed_at IS NULL ORDER BY id",
 		[world_id, world])
 	if rows == null:
 		return []
 	var out: Array = []
 	for r in rows:
 		out.append({"id": int(r.id), "owner": str(r.owner), "kind": str(r.kind), "tier": int(r.tier),
-			"pos": Vector3(float(r.pos_x), float(r.pos_y), float(r.pos_z)), "turn": float(r.turn), "hp": int(r.hp)})
+			"pos": Vector3(float(r.pos_x), float(r.pos_y), float(r.pos_z)), "turn": float(r.turn), "hp": int(r.hp),
+			"contents": str(r.contents)})
 	return out
 
 
@@ -211,6 +212,10 @@ func add_structure(world_id: int, world: String, st: Dictionary) -> int:
 	if rows == null or rows.is_empty():
 		return -1
 	return int(rows[0].id)
+
+
+func set_structure_contents(id: int, contents: String) -> bool:
+	return _q("UPDATE world_structures SET contents = $2 WHERE id = $1", [id, contents]) != null
 
 
 func remove_structure(id: int) -> bool:
