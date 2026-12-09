@@ -117,7 +117,12 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 		"trip":
 			p = ZombaiBody.trip(minf(since_trip, Gloam.TRIP_SECONDS), sd)
 		_:
-			p = SprinterBody.lope(phase, speed, t, sd) if sprinter else ZombaiBody.shamble(phase, speed, t, sd)
+			if sprinter:
+				p = SprinterBody.lope(phase, speed, t, sd)
+			elif brute:
+				p = ZombaiBody.lumber(phase, speed, t, sd)
+			else:
+				p = ZombaiBody.shamble(phase, speed, t, sd)
 	return _flinch(p, since_flinch)
 
 
