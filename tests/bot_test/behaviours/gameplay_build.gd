@@ -22,6 +22,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   5. /raise chest sets a chest on the ground beside the doorway; the bot opens it
 ##      (c2s_chest "open"), puts the door's 2 ash wood in, takes them out and shuts it, each
 ##      answered by s2c_chest with what it holds (a chest out of reach is counted, not failed);
+##   5b. /raise claim sets its boundary stone behind the hut (milestone 2: claimed land), and the
+##      list holds it as its own (a spot too near spawn, a road or another camp is counted);
 ##   6. Building 6, a walker's breach: /raise siege batters its wall to three blows from
 ##      breaking and raises a walker bound to it just outside; the walker walks into the wall,
 ##      beats it down (s2c_pieces without the wall) and crumbles (a slow breach is counted);
@@ -43,7 +45,7 @@ const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the se
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "siege", "breach"]
+	"batter", "mend", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "siege", "breach"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -76,6 +78,8 @@ var taken_down := 0
 var chest_moves := 0
 var battered := 0
 var breached := 0
+var claimed := 0
+var claim_refused := 0
 var siege_timeouts := 0
 var mended := 0
 var batter_missed := 0
@@ -339,6 +343,13 @@ func _on_system(text: String) -> void:
 		raised += 1
 		_sent_at = -1.0
 		_step += 1
+		if step == "claim":
+			if _list.any(func(p): return bool(p.mine) and str(p.kind) == "claim"):
+				claimed += 1
+			else:
+				fail("raised a boundary stone but s2c_pieces holds none of its own")
+				_release(STEPS.size())
+			return
 		if step == "floor":
 			# The list that went out before this line holds the hut.
 			_built = _mine
@@ -346,6 +357,11 @@ func _on_system(text: String) -> void:
 				hut_seen += 1
 			else:
 				fail("built a hut's first cell but s2c_pieces holds %d of its pieces" % _mine)
+		return
+	if step == "claim" and BuildPieces.REFUSALS.values().has(text):
+		claim_refused += 1 # too near spawn, a road or another bot's camp: counted, and on to the siege
+		_sent_at = -1.0
+		_step += 1
 		return
 	if step == "chest" and BuildPieces.REFUSALS.values().has(text):
 		chest_out_of_reach += 1 # the ground beside the door wouldn't take it: counted
@@ -393,7 +409,7 @@ func _on_chest(id: int, items: Dictionary) -> void:
 	if _step >= STEPS.size():
 		_built = _mine
 		_release(STEPS.size())
-	elif STEPS[_step] == "siege":
+	elif STEPS[_step] in ["claim", "siege"]:
 		_built = _mine # if the run ends here, what stands now is what comes back
 
 
@@ -431,6 +447,8 @@ func on_finish() -> void:
 	stat("chest_moves", chest_moves)
 	stat("battered", battered)
 	stat("breached", breached)
+	stat("claimed", claimed)
+	stat("claim_refused", claim_refused)
 	stat("siege_timeouts", siege_timeouts)
 	stat("mended", mended)
 	stat("batter_missed", batter_missed)
