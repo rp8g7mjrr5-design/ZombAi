@@ -1,0 +1,1 @@
+- **Shipwrecks on the beaches.** A merchantman lies heeled over on the sand where a storm drove it ashore, its ribs bare against the sky and its mast snapped beside it. The master's chest is by the stern, cargo is washed up the beach and one of the crew lies at the waterline. They show on the map.
