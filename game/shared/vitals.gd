@@ -152,13 +152,14 @@ static func spend_cost(v: Dictionary, action: String, cost: float, now: float) -
 ## A hit of `amount` damage lands at `now`. Blocking takes BLOCK_SHARE off it for stamina;
 ## if the bar can't pay in full, the block still holds for this hit and you end winded.
 ## Returns {taken, blocked, dead}. Starts (or extends) combat either way.
-static func hit(v: Dictionary, amount: float, now: float, blocking: bool = false) -> Dictionary:
+## `share` is the part a guard takes (BLOCK_SHARE; a brute's crushing slam less, Gloam.CRUSH_SHARE).
+static func hit(v: Dictionary, amount: float, now: float, blocking: bool = false, share: float = BLOCK_SHARE) -> Dictionary:
 	if is_dead(v) or amount <= 0.0:
 		return {"taken": 0.0, "blocked": 0.0, "dead": is_dead(v)}
 	v.hit_at = now
 	var blocked := 0.0
 	if blocking and float(v.stamina) > 0.0 and not is_winded(v, now):
-		blocked = amount * BLOCK_SHARE
+		blocked = amount * clampf(share, 0.0, 1.0)
 		_drain(v, minf(blocked * BLOCK_COST, float(v.stamina)), now)
 	var taken := amount - blocked
 	v.hp = maxf(float(v.hp) - taken, 0.0)

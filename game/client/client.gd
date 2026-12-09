@@ -2573,7 +2573,9 @@ func _update_guard() -> void:
 ## Yours follows GuardInput (the press already showed it); a blow on any guard in view is a
 ## dull knock on the forearms and the body rocks back. A parry (reason "parry", Combat 2) is a
 ## hard crack instead, and yours holds the frame and kicks the camera like a landed heavy blow
-## while the walker reels (its stagger comes in s2c_gloam). No words (owner direction 10).
+## while the walker reels (its stagger comes in s2c_gloam). A brute's slam crushing a guard
+## (reason "crush") knocks it like any blow, kicks your own camera, and the guard comes down
+## (s2c_block raised false follows). No words (owner direction 10).
 func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> void:
 	if peer_id == my_id:
 		guard_input.on_server(raised, _now())
@@ -2588,6 +2590,8 @@ func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> vo
 		return
 	(avatars[peer_id].anim as AvatarAnimator).block_hit()
 	_guard_knock(peer_id)
+	if reason == "crush" and peer_id == my_id:
+		_feel_blow("heavy") # a brute's slam beat your guard down: the frame holds and the camera kicks
 
 
 func _show_guard(peer_id: int, up: bool) -> void:

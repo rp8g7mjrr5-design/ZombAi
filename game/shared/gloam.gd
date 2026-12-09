@@ -59,6 +59,19 @@ class_name Gloam
 ##   its swipe (poise 0). It is the night's: at dawn every sprinter not bound to a test
 ##   crumbles where it stands.
 ##
+## - **The brute** (combat plan milestone 2, "the brute"; 2026-12-09). Deep in the night (from
+##   BRUTE_ROUND, in a wave) one of what rises near you may be a brute, never more than
+##   BRUTE_NEAR about a player; a grim ruin (BRUTE_GRADE and worse) keeps one among its night
+##   guards. Big and slow (BRUTE_*_SPEED: you can always walk away, though not backpedal far),
+##   it takes a lot of putting down (KINDS.brute.hp: about five club haymakers) and no blow
+##   rocks it back or breaks its slam (steady, poise past any weapon). Its blow is a two-armed
+##   overhead slam with a long, plain tell (KINDS.brute.windup), 30 damage from further off
+##   (reach), and a held guard does little against it: unless parried, the slam crushes the
+##   guard (crushes: only CRUSH_SHARE blocked, the guard knocked down). So it asks for a new
+##   answer: read the tell and dodge, or time the parry, then punish the long recovery
+##   (KINDS.brute.recover) after it slams the ground. A trip still drops it like any walker.
+##   In the open it is the night's and crumbles at dawn like a sprinter.
+##
 ## - **Clumsy dead** (owner, 2026-12-07: "zombies shouldn't walk in a straight line and they
 ##   should trip and fall and trip over each other"). A walker on the move never beelines: its
 ##   heading weaves either side of the line to its target (WEAVE_ANGLE, two slow sines of its
@@ -95,9 +108,15 @@ const KINDS := {
 		"windup": 0.9, "start": 1.5, "reach": 2.0, "recover": 1.2, "poise": 12.0},
 	"sprinter": {"label": "Sprinter", "hp": 14.0, "radius": 0.4, "grab_damage": 8.0,
 		"windup": 0.45, "start": 1.6, "reach": 2.1, "recover": 0.7, "poise": 0.0},
+	# The brute (see the header): nothing breaks its slam (poise past any blow) and no blow
+	# staggers it (steady); its slam crushes a held guard (crush).
+	"brute": {"label": "Brute", "hp": 110.0, "radius": 0.6, "grab_damage": 30.0,
+		"windup": 1.3, "start": 1.9, "reach": 2.6, "recover": 2.0, "poise": 1000.0,
+		"steady": true, "crush": true},
 }
-## Kinds on the wire (protocol v21), by index.
-const KIND_ORDER := ["walker", "sprinter"]
+## Kinds on the wire (protocol v21), by index. The brute (index 2) needs no bump: a client
+## that doesn't know an index draws a walker, timed by the server's windup_left all the same.
+const KIND_ORDER := ["walker", "sprinter", "brute"]
 
 ## Movement, m/s. GameConfig.WALK_SPEED is 6.
 const DAY_SPEED := 1.8
@@ -177,6 +196,19 @@ const SPRINTER_CHANCE := 0.35 ## of a wave's rises near a player, when the round
 const SPRINTER_PAIR := 0.5 ## chance a second rises beside the first
 const SPRINTER_NEAR := 2 ## never more sprinters than this about one player
 const SPRINTER_PAIR_GAP := 2.5 ## metres between a pair as they rise
+
+## The brute (see the header).
+const BRUTE_DAY_SPEED := 1.4 ## m/s: slower than a walker by day (1.8) ...
+const BRUTE_NIGHT_SPEED := 2.6 ## ... and by night (3.4), but past a guarded walk (2.3)
+const BRUTE_ROUND := 4 ## from this round of the night, in a wave
+const BRUTE_CHANCE := 0.25 ## of a wave's rises near a player, when the round allows
+const BRUTE_NEAR := 1 ## never more than one about a player
+const BRUTE_GRADE := 3 ## a ruin of this grade or worse keeps one among its night guards
+## A crushed guard (the slam on a raised guard, not parried) takes only this share of the blow
+## (Vitals.BLOCK_SHARE is 0.75 for anything else) and is knocked down.
+const CRUSH_SHARE := 0.35
+const CRUSH_LOCK := 0.9 ## seconds before a crushed guard can come up again
+const WEAVE_BRUTE := 0.22 ## rad: it lumbers nearly straight at you
 
 ## Clumsy dead (see the header).
 const WEAVE_ANGLE := 0.5 ## rad a walker's heading swings either side of its target
@@ -343,7 +375,28 @@ static func poise(kind: String) -> float:
 
 ## How fast walker `w` closes on a player or a noise.
 static func speed_of(w: Dictionary, night: bool) -> float:
-	return SPRINTER_SPEED if str(w.kind) == "sprinter" else speed(night)
+	match str(w.kind):
+		"sprinter":
+			return SPRINTER_SPEED
+		"brute":
+			return BRUTE_NIGHT_SPEED if night else BRUTE_DAY_SPEED
+	return speed(night)
+
+
+## Whether no blow staggers kind (the brute): a heavy only turns it on you.
+static func steady(kind: String) -> bool:
+	return bool(_kind(kind).get("steady", false))
+
+
+## Whether kind's blow crushes a raised guard (the brute's slam): CRUSH_SHARE blocked, guard down.
+static func crushes(kind: String) -> bool:
+	return bool(_kind(kind).get("crush", false))
+
+
+## Whether kind is the night's own and crumbles at dawn (sprinters and brutes in the open; a
+## ruin's guard stays with its ruin).
+static func of_the_night(w: Dictionary) -> bool:
+	return str(w.kind) in ["sprinter", "brute"] and int(w.bound) < 0 and int(w.get("ruin", -1)) < 0
 
 
 ## How far off walker `w` notices someone.
@@ -361,9 +414,14 @@ static func kind_index(kind: String) -> int:
 
 ## Sprinters within CRUMBLE_RADIUS of `pos`.
 static func sprinters_near(state: Dictionary, pos: Vector3) -> int:
+	return kind_near(state, pos, "sprinter")
+
+
+## Walkers of `kind` within CRUMBLE_RADIUS of `pos`.
+static func kind_near(state: Dictionary, pos: Vector3, kind: String) -> int:
 	var n := 0
 	for w in state.walkers:
-		if str(w.kind) == "sprinter" and _flat(w.pos).distance_to(_flat(pos)) <= CRUMBLE_RADIUS:
+		if str(w.kind) == kind and _flat(w.pos).distance_to(_flat(pos)) <= CRUMBLE_RADIUS:
 			n += 1
 	return n
 
@@ -416,8 +474,8 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 	var out := {"grabs": [], "missed": [], "crumbled": []}
 	var keep: Array = []
 	for w in state.walkers:
-		if _crumbles(w, players, now) or (not night and str(w.kind) == "sprinter" and int(w.bound) < 0):
-			out.crumbled.append(int(w.id)) # (a sprinter is the night's: gone at dawn)
+		if _crumbles(w, players, now) or (not night and of_the_night(w)):
+			out.crumbled.append(int(w.id)) # (a sprinter or a brute in the open is the night's: gone at dawn)
 			continue
 		keep.append(w)
 		_think(w, players, now, night, out)
@@ -596,7 +654,7 @@ static func weave(w: Dictionary, now: float, dist: float) -> float:
 	if int(w.get("bound", -1)) >= 0:
 		return 0.0
 	var id := int(w.id)
-	var amp := WEAVE_SPRINTER if str(w.kind) == "sprinter" else WEAVE_ANGLE
+	var amp := WEAVE_SPRINTER if str(w.kind) == "sprinter" else (WEAVE_BRUTE if str(w.kind) == "brute" else WEAVE_ANGLE)
 	var fade := smoothstep(blow_start(str(w.kind)), WEAVE_NEAR, dist)
 	var period := lerpf(WEAVE_PERIOD.x, WEAVE_PERIOD.y, fposmod(float(id) * 0.6180339, 1.0))
 	var ph := float(id) * 2.399963
@@ -776,7 +834,11 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.steady_until = -INF
 		stumble(state, w, now, true) # caught off balance: a heavy blow puts it over
 	elif stagger and winding and damage < poise(str(w.kind)):
-		pass # bare hands: it shrugs the haymaker off and the grab still closes
+		pass # bare hands (or any blow on a brute): it shrugs the haymaker off and the blow still comes
+	elif stagger and steady(str(w.kind)):
+		if not str(w.state) in ["grab", "recover"]:
+			w.state = "hunt" # a brute doesn't rock back: it only turns on you
+			w.target = from
 	elif stagger:
 		broke = winding
 		w.state = "stagger"
@@ -869,6 +931,8 @@ static func rise_near_players(state: Dictionary, players: Array, now: float, nig
 		var kind := "walker"
 		if wave and n >= SPRINTER_ROUND and sprinters_near(state, p.pos) < SPRINTER_NEAR and rng.randf() < SPRINTER_CHANCE:
 			kind = "sprinter"
+		elif wave and n >= BRUTE_ROUND and kind_near(state, p.pos, "brute") < BRUTE_NEAR and rng.randf() < BRUTE_CHANCE:
+			kind = "brute"
 		risen.append(int(rise(state, spot, now, -1, kind).id))
 		if kind == "sprinter" and rng.randf() < SPRINTER_PAIR and sprinters_near(state, p.pos) < SPRINTER_NEAR \
 				and count(state) < MAX_WALKERS and count_near(state, p.pos) < cap_near(p, players, night) + bonus:
@@ -890,6 +954,15 @@ static func rise_near_players(state: Dictionary, players: Array, now: float, nig
 
 
 ## --- Ruin guards ---
+
+## Brutes guarding ruin `ruin_id`.
+static func _brutes_of(state: Dictionary, ruin_id: int) -> int:
+	var n := 0
+	for w in state.walkers:
+		if int(w.get("ruin", -1)) == ruin_id and str(w.kind) == "brute":
+			n += 1
+	return n
+
 
 ## How many guards a ruin of `grade` keeps (GUARD_DAY / GUARD_NIGHT).
 static func guard_cap(grade: int, night: bool) -> int:
@@ -937,7 +1010,9 @@ static func rise_at_ruins(state: Dictionary, players: Array, now: float, night: 
 			var spot := guard_spot(r, players, state.rng)
 			if spot == Vector3.INF:
 				break
-			var w := rise(state, spot, now)
+			# A grim ruin's night guard includes one brute (BRUTE_GRADE), the first to rise.
+			var brute := night and int(r.grade) >= BRUTE_GRADE and _brutes_of(state, key) == 0
+			var w := rise(state, spot, now, -1, "brute" if brute else "walker")
 			w.ruin = key
 			w.ruin_pos = r.pos
 			w.wake = float(r.radius) + GUARD_WAKE

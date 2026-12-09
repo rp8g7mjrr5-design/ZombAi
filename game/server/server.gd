@@ -702,14 +702,22 @@ func _tick_gloam(now: float) -> Dictionary:
 			_send_block(pid, float(g.damage), "parry") # the hard crack, for everyone in view
 			print("[gloam] walker %d's grab on %s was parried" % [int(g.walker), s.character.name])
 			continue
-		var hit := hurt(pid, float(g.damage), guarded)
+		var kind := _walker_kind(int(g.walker))
+		var crush := guarded and Gloam.crushes(kind)
+		var hit := hurt(pid, float(g.damage), guarded, Gloam.CRUSH_SHARE if crush else Vitals.BLOCK_SHARE)
 		if float(hit.get("blocked", 0.0)) > 0.0:
 			s.blocked_grabs = int(s.get("blocked_grabs", 0)) + 1
 			if not bool(hit.get("knocked_down", false)):
-				_send_block(pid, float(hit.blocked)) # the thud on the guard, for everyone in view
-		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), "swiped" if _walker_kind(int(g.walker)) == "sprinter" else "grabbed",
+				# The thud on the guard, for everyone in view; a brute's slam crushes it
+				# ("crush": a v23 client that doesn't know the word still hears a knock).
+				_send_block(pid, float(hit.blocked), "crush" if crush else "")
+		if crush and not bool(hit.get("knocked_down", false)):
+			s.crushed_guards = int(s.get("crushed_guards", 0)) + 1
+			_lower_guard(pid) # the arms are beaten down for CRUSH_LOCK (the client keeps asking while held)
+			s.guard_beaten_until = now + Gloam.CRUSH_LOCK
+		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), {"sprinter": "swiped", "brute": "slammed"}.get(kind, "grabbed"),
 			s.character.name, roundi(float(hit.get("taken", 0.0))),
-			" through a block" if float(hit.get("blocked", 0.0)) > 0.0 else "",
+			(" through a crushed guard" if crush else " through a block") if float(hit.get("blocked", 0.0)) > 0.0 else "",
 			" and knocked them down" if bool(hit.get("knocked_down", false)) else ""])
 	return r
 
@@ -1949,11 +1957,11 @@ func cook_request(id: int) -> Dictionary:
 ## stamina). At 0 health they are knocked down (knock_down). The only source today is the
 ## hidden /hurt dev command; creatures call this once they fight. Returns Vitals.hit's
 ## {taken, blocked, dead} plus "knocked_down", or {} for a player who is not here.
-func hurt(id: int, amount: float, blocking: bool = false) -> Dictionary:
+func hurt(id: int, amount: float, blocking: bool = false, share: float = Vitals.BLOCK_SHARE) -> Dictionary:
 	var v := vitals_of(id)
 	if v.is_empty() or not is_finite(amount):
 		return {}
-	var r := Vitals.hit(v, amount, now_seconds(), blocking)
+	var r := Vitals.hit(v, amount, now_seconds(), blocking, share)
 	r.knocked_down = false
 	if bool(r.dead):
 		knock_down(id)
@@ -2295,6 +2303,8 @@ func block_request(id: int, raised: bool) -> Dictionary:
 	var now := now_seconds()
 	var sw: Dictionary = s.get("swing", {})
 	var why := Guard.check(vitals_of(id), not sw.is_empty() and now < float(sw.done_at), Dodge.is_dashing(s.get("dodge", {}), now))
+	if why == "" and now < float(s.get("guard_beaten_until", -INF)):
+		why = "busy" # a brute's slam just beat the arms down (Gloam.CRUSH_LOCK)
 	if why != "":
 		_send(id, "s2c_block", [id, false, 0.0, why])
 		return {"ok": false, "reason": why}
@@ -2476,19 +2486,24 @@ func gloam_command(id: int, arg: String) -> String:
 		if Gloam.trip(gloam, int(mine.id), now_seconds()):
 			return "%s %d trips." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id)]
 		return "%s %d can't trip now (%s)." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id), str(mine.state)]
+	if not mine.is_empty() and arg.strip_edges().to_lower() == "rest":
+		# "/gloam rest" (bots, dev servers): yours crumbles where it stands (a test that is done with it).
+		gloam.walkers.erase(mine)
+		return "%s %d crumbles." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id)]
 	if not mine.is_empty():
 		return Gloam.describe_walker(mine, pos)
-	if arg.strip_edges().to_lower() == "status":
+	if arg.strip_edges().to_lower() in ["status", "rest"]:
 		if int(s.get("gloam_summoned", -1)) >= 0:
 			return "Your walker %d is down." % int(s.gloam_summoned)
 		var left := ashore_grace_left(id)
 		if left > 0.0:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
-	var kind := "sprinter" if arg.strip_edges().to_lower() == "sprinter" else "walker"
+	var word := arg.strip_edges().to_lower()
+	var kind := word if word in ["sprinter", "brute"] else "walker"
 	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind)
 	s.gloam_summoned = int(w.id)
-	return "A %s rises %d m in front of you (walker %d)." % ["sprinter" if kind == "sprinter" else "Zombai",
+	return "A %s rises %d m in front of you (walker %d)." % [kind if kind != "walker" else "Zombai",
 		roundi(Gloam.SUMMON_DISTANCE), int(w.id)]
 
 

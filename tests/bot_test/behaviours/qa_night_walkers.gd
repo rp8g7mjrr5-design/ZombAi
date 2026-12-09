@@ -468,6 +468,12 @@ func _on_block(peer: int, raised: bool, blocked: float, reason: String) -> void:
 		_try.parried = true
 		_settle()
 		return
+	if reason == "crush":
+		# A brute's slam crushed the guard (Gloam.crushes): still a blow on it, counted as blocked.
+		if blocked > 0.0 and not _try.is_empty():
+			_try.blocked = true
+			_settle()
+		return
 	if reason != "":
 		block_refusals[reason] = int(block_refusals.get(reason, 0)) + 1
 		if not reason in ["busy", "dead"]:
