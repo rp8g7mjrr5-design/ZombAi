@@ -1,0 +1,7 @@
+### The island's ground reads with fewer calls (scatter speed, part of the way)
+
+- Profiled a 3 km v3 island. The forest scatter takes about 1.5 s; of that, `near_sand_at` takes 0.65 s (its 16-point ring), the 25k tries' heights 0.35 s, and `biome_for` 0.17 s. Flora takes about 3 s, nearly all of it `Terrain.height`. So the lever is the cost of one height read.
+- `IslandGen._land3` now inlines `shape`, `cliff` (sharing one `atan2`), `_mount`, `hill_weight` and `WorldGen._uplift`. It skips `marsh_weight` where the fen noise is ≤ 0.08, which is that function's own early return. It reads the lakes' wobble once, and only when a lake is within `LAKE_REACH` (radius × 1.4 + 6 m, past the widest a wobble can reach).
+- `land()` alone went from about 9 µs to 7 to 8 µs (10 to 25%). It's noisy on this 4-core box, and the full `Terrain.height` path gains less. This is a modest win, not the half the backlog asked for.
+- `test_world_land_speed.gd` holds it bit-for-bit to a frozen copy of the old `_land3` at 40k random spots on three v3 islands. The speed check only asks for "no slower than +20%", so a busy CI box can't flake it.
+- Next for real speed: the sand ring in `near_sand_at` (16 height reads for each low spot). A coarse cached "lowest ground within r" raster would let most spots skip it, but it has to give the same answers as now. Or move height to a compiled path when GDExtension is on the table.
