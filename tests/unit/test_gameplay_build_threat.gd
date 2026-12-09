@@ -30,6 +30,8 @@ func test_size_light_and_wealth_score_the_threat() -> void:
 	check_eq(BuildPieces.threat_tier(0), 0, "a camp of nothing draws nothing extra")
 	check_eq(BuildPieces.threat_tier(BuildPieces.THREAT_STEPS[0]), 1, "a hut draws one")
 	check_eq(BuildPieces.threat_tier(999), BuildPieces.THREAT_STEPS.size(), "never more than the steps")
+	check(not BuildPieces.tolls(BuildPieces.TOLLING_THREAT - 1, 0.0), "a small camp never hears the bell")
+	check(BuildPieces.tolls(BuildPieces.TOLLING_THREAT, 0.0) and not BuildPieces.tolls(999, 0.99), "a big one sometimes does")
 
 
 func test_a_wave_comes_to_your_walls() -> void:
@@ -78,5 +80,21 @@ func test_a_wave_comes_to_your_walls() -> void:
 	ch.x = at.x + srv.THREAT_HOME + 20.0
 	check(srv._threat_rise({"round": 3, "wave": true, "left": 60.0}, 300.0, srv.gloam_players()).is_empty(), "not while you're away")
 	check(srv.raise_command(1, "threat").begins_with("Threat: "), srv.raise_command(1, "threat"))
+	# The Tolling: the bell tolls for the camp, and the next wave comes doubled and more, from
+	# the side it tolled from.
+	ch.x = at.x
+	var line: String = srv.raise_command(1, "tolling")
+	check(line.begins_with("A far bell tolls from the "), line)
+	var toll: Dictionary = srv._tolling["fern"]
+	var big: Array = srv._threat_rise({"round": 4, "wave": true, "left": 60.0}, 400.0, srv.gloam_players())
+	check_eq(big.size(), BuildPieces.tolling_tier(2), "a Tolling wave: twice the threat's and one more")
+	var side := Vector2(cos(float(toll.angle)), sin(float(toll.angle)))
+	for id in big:
+		var w := Gloam.get_by_id(srv.gloam, int(id))
+		var off := (Vector2(w.pos.x, w.pos.z) - (stone.at as Vector2)).normalized()
+		check(off.dot(side) > cos(srv.TOLLING_SPREAD) - 0.01, "from the side the bell tolled from")
+	# Dawn clears it.
+	srv._tolling_check(0.0) # world second 0 is sunrise
+	check(srv._tolling.is_empty(), "gone by dawn")
 	srv.free()
 	_clear()
