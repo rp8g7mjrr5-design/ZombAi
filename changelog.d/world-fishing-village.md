@@ -1,0 +1,1 @@
+- **Fishing villages (from the 7 January wipe).** The coast gets a town of its own. Look for a huddle of fishers' huts and a cottage facing the sea, with drying racks below them and the boats drawn up on the shore. It's on the map. The cottage chest is worth the walk, and the fishers who stayed by their boats didn't leave empty-handed either.
