@@ -1,0 +1,1 @@
+- [x] Arrows in the loot of hunter's blinds, the deserters' camp and watchtowers (also the old battlefield). Done by the arrow-loot PR.
