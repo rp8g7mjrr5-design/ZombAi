@@ -1458,6 +1458,8 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 	if ok:
 		if item == Vitals.BANDAGE_ITEM:
 			sfx_craft.play()
+			if avatars.has(my_id): # the strip wound round the forearm (AvatarClips.bandage)
+				(avatars[my_id].anim as AvatarAnimator).bandage()
 		elif item == "eat":
 			sfx_eat.play()
 		elif item == "drink":

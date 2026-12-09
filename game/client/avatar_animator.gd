@@ -116,7 +116,7 @@ var phase := 0.0 ## stride phase 0..1, the left foot strikes at 0
 var clock := 0.0 ## seconds alive, for idle breathing
 var body := "move"
 var body_t := 0.0 ## seconds in the current body state
-var action := "" ## "", "gather", "craft", "swing", "block", "draw"
+var action := "" ## "", "gather", "craft", "swing", "block", "draw", "bandage"
 var action_t := 0.0
 var action_weight := 0.0
 var action_args := {}
@@ -249,6 +249,17 @@ func block(up: bool) -> void:
 func block_hit() -> void:
 	if action == "block":
 		jolt = 1.0
+
+
+## A bandage going on (AvatarClips.bandage): over an idle upper body or a draw, standing or
+## walking; never over a swing, a gather, a block or the bench, nor lying, sitting or mid-dodge.
+## Returns whether it plays.
+func bandage() -> bool:
+	if not body in ["move", "land"] or not action in ["", "draw"]:
+		return false
+	action = "bandage"
+	action_t = 0.0
+	return true
 
 
 func craft() -> void:
@@ -444,6 +455,8 @@ func _actions(delta: float, ctx: Dictionary) -> void:
 			action = ""
 		elif action == "draw" and action_t >= AvatarClips.DRAW:
 			action = ""
+		elif action == "bandage" and action_t >= AvatarClips.BANDAGE:
+			action = ""
 	var suppressed := body in ["down", "getup", "sit", "stand", "dodge"]
 	var want := 0.0 if action == "" or suppressed else 1.0
 	var rate := ACTION_IN if want > action_weight else ACTION_OUT
@@ -515,6 +528,8 @@ func action_pose() -> Dictionary:
 			return AvatarClips.block(jolt)
 		"draw":
 			return AvatarClips.draw(action_t)
+		"bandage":
+			return AvatarClips.bandage(action_t)
 		"swing":
 			var a := action_args
 			return AvatarClips.swing(str(a.kind), action_t, float(a.windup), float(a.active), float(a.recovery))
