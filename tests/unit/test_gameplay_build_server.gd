@@ -47,11 +47,12 @@ func _open() -> Vector2:
 	return Vector2.ZERO
 
 
-## Stands `id` 3 m short of `at` facing it (yaw 0 faces +z), with their own bench 6 m aside.
+## Stands `id` two cells to the -x side of `at` facing +z (yaw 0; /raise builds to your right,
+## +x), with their own bench 6 m to the other side of it.
 func _ready_to_build(srv: Node, id: int, at: Vector2) -> void:
 	var ch: Dictionary = srv.sessions[id].character
-	ch.x = at.x
-	ch.z = at.y - BuildPieces.CELL * 2.0
+	ch.x = at.x - BuildPieces.CELL * 2.0
+	ch.z = at.y
 	ch.y = Terrain.height(ch.x, ch.z)
 	srv.sessions[id].yaw = 0.0
 	var b := Vector3(at.x + 6.0, 0.0, at.y)
