@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -129,6 +129,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return hermitage(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"stone_circle":
 			return stone_circle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"old_motte":
+			return motte(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"shipwreck":
 			return shipwreck(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"tithe_barn":
@@ -690,6 +692,7 @@ static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 
 
 ## Pieces with walls round a floor: grass doesn't grow inside them (is_bare).
+const MOTTE_RING := 11.0 ## metres: the stakes round the motte's top, inside its 13 m pad
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
 
@@ -2020,6 +2023,34 @@ static func hermitage(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 			var local := Vector2(rng.randf_range(-hx, hx), -(hz + rng.randf_range(0.4, 1.0)))
 			stones.append({"pos": _hut_at(cell, cell_rot, local), "size": rng.randf_range(0.3, 0.55), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": cell, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## An old motte (grade 2, v4): the kingdom's first castles were earth. A steep mound (the pad,
+## lifted; IslandGen.MOTTE_LIFT) with a ring of stakes round its flat top, the gate to +z, and a
+## squat stone keep in the middle where the timber one burned. The last of the garrison by the gate.
+static func motte(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var ring := MOTTE_RING + rng.randf_range(-0.4, 0.3)
+	pieces.append({"piece": "palisade", "pos": Vector2.ZERO, "rot": 0.0, "radius": ring, "gate": PI * 0.5, "seed": rng.randi()})
+	# The keep, a little back from the centre, its door to the gate.
+	var keep := Vector2(rng.randf_range(-1.0, 1.0), -rng.randf_range(1.5, 2.5))
+	var size := 5.2
+	pieces.append({"piece": "watchtower", "pos": keep, "rot": rng.randf_range(-0.15, 0.15), "size": size, "wall": 0.8,
+		"height": rng.randf_range(7.5, 9.0), "broken": rng.randi_range(0, 3), "seed": rng.randi()})
+	var inner := size * 0.5 - 0.8
+	loot.append({"kind": "chest", "pos": keep + Vector2(rng.randf_range(-0.6, 0.6), -inner + 0.5), "rot": rng.randf_range(-0.2, 0.2)})
+	# The last of the garrison, just inside the gate.
+	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-1.5, 1.5), ring - rng.randf_range(1.6, 2.4)), "rot": rng.randf() * TAU})
+	# Stores against the stakes on either side of the keep.
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	loot.append({"kind": "crate", "pos": Vector2(side * rng.randf_range(6.0, 7.0), rng.randf_range(-2.0, 2.0)), "rot": rng.randf() * TAU})
+	loot.append({"kind": "sack", "pos": Vector2(-side * rng.randf_range(5.5, 6.5), rng.randf_range(-1.0, 3.0)), "rot": rng.randf() * TAU})
+	# A cold fire by the gate where the watch sat.
+	pieces.append({"piece": "firering", "pos": Vector2(side * rng.randf_range(2.6, 3.4), ring - rng.randf_range(3.2, 4.0)),
+		"rot": rng.randf() * TAU, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
 
 
