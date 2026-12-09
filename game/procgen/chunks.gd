@@ -195,16 +195,38 @@ static func first_geometry(n: Node) -> GeometryInstance3D:
 	return null
 
 
+## A MultiMesh buffer (TRANSFORM_3D with colours: 12 floats of a 3x4 row-major transform,
+## then the linear colour) for [[Transform3D, Color, ...], ...], each origin taken relative to
+## `at` (where the chunk's node sits). Written in one go: a set_instance_transform and a
+## set_instance_color call a part were most of a big island's layer builds.
+static func instance_buffer(instances: Array, at: Vector3 = Vector3.ZERO) -> PackedFloat32Array:
+	var buf := PackedFloat32Array()
+	buf.resize(instances.size() * 16)
+	var o := 0
+	for e in instances:
+		var t: Transform3D = e[0]
+		put(buf, o, t.basis, t.origin - at, e[1])
+		o += 16
+	return buf
+
+
+## One instance into `buf` at float `o`: basis `b` and origin `p` (3x4 row-major), then colour
+## `col` (sRGB, written linear).
+static func put(buf: PackedFloat32Array, o: int, b: Basis, p: Vector3, col: Color) -> void:
+	var c := col.srgb_to_linear()
+	buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = p.x
+	buf[o + 4] = b.x.y; buf[o + 5] = b.y.y; buf[o + 6] = b.z.y; buf[o + 7] = p.y
+	buf[o + 8] = b.x.z; buf[o + 9] = b.y.z; buf[o + 10] = b.z.z; buf[o + 11] = p.z
+	buf[o + 12] = c.r; buf[o + 13] = c.g; buf[o + 14] = c.b; buf[o + 15] = c.a
+
+
 static func _multimesh(mesh: Mesh, instances: Array, material: Material, at: Vector3) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = mesh
 	mm.instance_count = instances.size()
-	for i in instances.size():
-		var t: Transform3D = instances[i][0]
-		mm.set_instance_transform(i, Transform3D(t.basis, t.origin - at)) # the node sits at `at`
-		mm.set_instance_color(i, (instances[i][1] as Color).srgb_to_linear())
+	mm.buffer = instance_buffer(instances, at) # the node sits at `at`
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = material

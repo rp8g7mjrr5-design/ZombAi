@@ -61,7 +61,19 @@ const DOOR_HP := 250 ## a door gives first (the plan: "doors and timber first")
 ## A walker's blow on a piece in its way (Gloam.bash_damage): a timber wall falls to one
 ## walker in about 40 s, a door in about 26 s (a blow every Gloam windup plus recover, 2.1 s).
 const BASH_DAMAGE := 20.0
-const WIRE_STRIDE := 9 ## floats per piece in s2c_pieces (protocol v26: hp joined)
+## The stone tier (milestone 2): a timber piece built up in stone with the hammer has STONE_HP;
+## walkers, sprinters, crawlers and hounds can't hurt it at all, only a brute (BRUTE_BASH a
+## blow, about 50 s for one brute on a stone wall). What building up costs, by kind:
+const STONE_HP := 1500
+const BRUTE_BASH := 60.0
+const STONE_COST := {
+	"foundation": {"stone": 8},
+	"wall": {"stone": 8},
+	"doorway": {"stone": 6},
+	"floor": {"stone": 6},
+	"roof": {"stone": 6},
+}
+const WIRE_STRIDE := 10 ## floats per piece in s2c_pieces (protocol v26: hp joined; v27: tier)
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
@@ -128,6 +140,9 @@ const REFUSALS := {
 	"chests": "You have as many chests as you can keep.",
 	"whole": "It needs no mending.",
 	"claimed": "This land is claimed by someone else.",
+	"no_stone": "That can't be built up in stone.",
+	"mend_first": "Mend it before you build it up.",
+	"stone_cost": "You don't have the stone.",
 	"claims": "You already have a claim: take its boundary stone down to move it.",
 	"claim_near": "Too close to someone else's land.",
 	"road": "Not on the king's road.",
@@ -591,19 +606,51 @@ static func _unsupported(state: Dictionary, who: String) -> Array:
 
 # ------------------------------------------------------------------ bashing and mending (Building 5)
 
-## A piece's hit points when whole (the plan's timber tier: 400; a door gives first).
-static func max_hp(kind: String) -> int:
+## A piece's hit points when whole (the plan's timber tier: 400; a door gives first; built up
+## in stone, STONE_HP).
+static func max_hp(kind: String, tier: int = 0) -> int:
+	if tier >= 1:
+		return STONE_HP
 	return DOOR_HP if kind == "door" else HP
+
+
+## Piece `p`'s hit points when whole, at its tier.
+static func full_hp(p: Dictionary) -> int:
+	return max_hp(str(p.kind), int(p.get("tier", 0)))
 
 
 ## Piece `p`'s hit points now (whole when it never took a blow).
 static func hp_of(p: Dictionary) -> float:
-	return clampf(float(p.get("hp", max_hp(str(p.kind)))), 0.0, float(max_hp(str(p.kind))))
+	return clampf(float(p.get("hp", full_hp(p))), 0.0, float(full_hp(p)))
 
 
 ## Piece `p`'s hit points as a share of whole, 0 to 1 (the wire's ninth value).
 static func hp_share(p: Dictionary) -> float:
-	return hp_of(p) / float(max_hp(str(p.kind)))
+	return hp_of(p) / float(full_hp(p))
+
+
+# ------------------------------------------------------------------ the stone tier (milestone 2)
+
+## Whether piece `p` can be built up in stone: a timber foundation, wall, doorway, floor or roof.
+static func can_upgrade(p: Dictionary) -> bool:
+	return not p.is_empty() and STONE_COST.has(str(p.kind)) and int(p.get("tier", 0)) == 0
+
+
+## What a blow from a walker of `walker_kind` (Gloam.KINDS) takes off piece `p` (list or state
+## form): timber gives to everything; stone only to a brute.
+static func bash_damage(walker_kind: String, p: Dictionary) -> float:
+	var brute := walker_kind == "brute"
+	if int(p.get("tier", 0)) >= 1 and not brute:
+		return 0.0
+	return BRUTE_BASH if brute else BASH_DAMAGE
+
+
+## The piece with id `id` in `placed`, or {}.
+static func placed_piece(id: int) -> Dictionary:
+	for p in placed:
+		if int(p.id) == id:
+			return p
+	return {}
 
 
 ## Whether a walker beats on a piece of `kind` in its way: the grid pieces; a chest it walks round.
@@ -684,10 +731,11 @@ static func damage(state: Dictionary, id: int, amount: float) -> Dictionary:
 	return {"hp": 0.0, "broken": true, "gone": gone}
 
 
-## What mending a piece of `kind` costs: half of building it, each item rounded up.
-static func repair_cost(kind: String) -> Dictionary:
+## What mending a piece of `kind` costs: half of building it (in stone, of building it up), each
+## item rounded up.
+static func repair_cost(kind: String, tier: int = 0) -> Dictionary:
 	var out := {}
-	var need: Dictionary = COST.get(kind, {})
+	var need: Dictionary = STONE_COST.get(kind, {}) if tier >= 1 else COST.get(kind, {})
 	for item in need:
 		out[item] = (int(need[item]) + 1) >> 1
 	return out
@@ -695,19 +743,25 @@ static func repair_cost(kind: String) -> Dictionary:
 
 ## Whether piece `p` has taken a blow worth mending.
 static func needs_mending(p: Dictionary) -> bool:
-	return not p.is_empty() and hp_of(p) < float(max_hp(str(p.kind)))
+	return not p.is_empty() and hp_of(p) < float(full_hp(p))
 
 
 ## What taking `kind` down gives back: all of COST within REFUND_FULL_SECONDS of building it
 ## (`age` seconds ago), half of each (rounded down) after. A piece from before a restart has
 ## no age (INF): half.
-static func refund(kind: String, age: float) -> Dictionary:
+static func refund(kind: String, age: float, tier: int = 0) -> Dictionary:
 	var out := {}
 	var need: Dictionary = COST.get(kind, {})
 	for item in need:
 		var n := int(need[item]) if age <= REFUND_FULL_SECONDS else int(need[item]) >> 1
 		if n > 0:
 			out[item] = n
+	if tier >= 1: # and half the stone it was built up with
+		var stone: Dictionary = STONE_COST.get(kind, {})
+		for item in stone:
+			var n := int(stone[item]) >> 1
+			if n > 0:
+				out[item] = int(out.get(item, 0)) + n
 	return out
 
 
@@ -821,7 +875,8 @@ static func list(state: Dictionary) -> Array:
 		var base := base_of(state, str(p.owner))
 		var c := centre(base, p)
 		out.append({"id": int(p.id), "kind": str(p.kind), "pos": Vector3(c.x, float(p.y), c.y), "turn": turn_of(base, p),
-			"legs": float(p.legs), "owner": str(p.owner), "open": bool(p.get("open", false)), "hp": hp_share(p)})
+			"legs": float(p.legs), "owner": str(p.owner), "open": bool(p.get("open", false)), "hp": hp_share(p),
+			"tier": int(p.get("tier", 0))})
 	out.sort_custom(func(a, b): return a.id < b.id)
 	return out
 
@@ -836,7 +891,7 @@ static func count_of(state: Dictionary, owner: String) -> int:
 
 
 ## s2c_pieces' payload for the player named `viewer`: [id, kind index, x, y, z, turn, legs,
-## mine (1 or 0), hp] per piece (WIRE_STRIDE values), by id. `mine` lets the client's build
+## mine (1 or 0), hp, tier] per piece (WIRE_STRIDE values), by id. `mine` lets the client's build
 ## ghost snap to its own grid. A door has no legs: that value is 1 when it stands open. `hp` is
 ## the share of whole, 0 to 1 (Building 5, protocol v26): the breaking look and mending.
 static func to_wire(state: Dictionary, viewer: String = "") -> PackedFloat32Array:
@@ -846,7 +901,7 @@ static func to_wire(state: Dictionary, viewer: String = "") -> PackedFloat32Arra
 		var pos: Vector3 = p.pos
 		var legs := (1.0 if bool(p.open) else 0.0) if str(p.kind) == "door" else float(p.legs)
 		out.append_array([float(p.id), float(KINDS.find(p.kind)), pos.x, pos.y, pos.z, float(p.turn), legs,
-			1.0 if who != "" and str(p.owner) == who else 0.0, float(p.hp)])
+			1.0 if who != "" and str(p.owner) == who else 0.0, float(p.hp), float(p.tier)])
 	return out
 
 
@@ -861,7 +916,7 @@ static func from_wire(data: PackedFloat32Array) -> Array:
 		var door: bool = KINDS[k] == "door"
 		out.append({"id": int(data[i]), "kind": KINDS[k], "pos": Vector3(data[i + 2], data[i + 3], data[i + 4]),
 			"turn": data[i + 5], "legs": 0.0 if door else data[i + 6], "mine": data[i + 7] > 0.5,
-			"open": door and data[i + 6] > 0.5, "hp": clampf(data[i + 8], 0.0, 1.0)})
+			"open": door and data[i + 6] > 0.5, "hp": clampf(data[i + 8], 0.0, 1.0), "tier": clampi(int(data[i + 9]), 0, 1)})
 	return out
 
 
@@ -873,14 +928,16 @@ static func mine_state(pieces: Array) -> Dictionary:
 		if bool(p.get("mine", false)) and str(p.kind) == "foundation":
 			var f := restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
 			if not f.is_empty():
-				f.hp = float(p.get("hp", 1.0)) * max_hp(str(p.kind))
+				f.tier = int(p.get("tier", 0))
+				f.hp = float(p.get("hp", 1.0)) * full_hp(f)
 	for p in pieces:
 		if bool(p.get("mine", false)) and str(p.kind) != "foundation":
 			var back := restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
 			if not back.is_empty() and bool(p.get("open", false)):
 				back.open = true
 			if not back.is_empty():
-				back.hp = float(p.get("hp", 1.0)) * max_hp(str(p.kind))
+				back.tier = int(p.get("tier", 0))
+				back.hp = float(p.get("hp", 1.0)) * full_hp(back)
 	return st
 
 

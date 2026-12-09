@@ -547,6 +547,8 @@ func place_request(id: int, item: String) -> Dictionary:
 		return unbuild_request(id)
 	if word == "repair":
 		return mend_request(id)
+	if word == "upgrade":
+		return upgrade_request(id)
 	if word != Campfires.ITEM:
 		return _refuse_place("unknown")
 	if Vitals.is_dead(vitals_of(id)):
@@ -701,8 +703,10 @@ func load_structures() -> void:
 		p.sid = int(st.id)
 		if str(st.kind) == "chest":
 			p.items = BuildPieces.items_from_save(str(st.get("contents", "")))
+		if int(st.get("tier", 0)) >= 1 and BuildPieces.STONE_COST.has(str(st.kind)):
+			p.tier = 1
 		if int(st.get("hp", 0)) > 0: # 0: a row from before Building 5, whole
-			p.hp = float(mini(int(st.hp), BuildPieces.max_hp(str(st.kind))))
+			p.hp = float(mini(int(st.hp), BuildPieces.full_hp(p)))
 		k += 1
 	print("[structures] world %d: %d built piece%s standing" % [int(w[0]), k, "" if k == 1 else "s"])
 	if k > 0:
@@ -821,6 +825,8 @@ func raise_command(id: int, word: String) -> String:
 		return batter_command(id)
 	if k == "siege":
 		return siege_command(id)
+	if k == "stone":
+		return stone_command(id)
 	if not BuildPieces.is_kind(k):
 		return BuildPieces.refusal_text("kind")
 	var lent: Dictionary = BuildPieces.COST[k].duplicate()
@@ -893,7 +899,7 @@ func unbuild_request(id: int) -> Dictionary:
 	if not BuildPieces.can_remove(pieces, int(p.id)):
 		return {"ok": false, "reason": "holds", "text": BuildPieces.refusal_text("holds"), "fire_id": -1}
 	var at := BuildPieces.middle(pieces, p)
-	var back := BuildPieces.refund(str(p.kind), now_seconds() - float(p.get("placed_at", -INF)))
+	var back := BuildPieces.refund(str(p.kind), now_seconds() - float(p.get("placed_at", -INF)), int(p.get("tier", 0)))
 	BuildPieces.remove(pieces, int(p.id))
 	if p.has("sid") and store != null and not store.remove_structure(int(p.sid)):
 		push_error("[server] failed to take %s's %s out of the world: %s" % [name, p.kind, store.last_error])
@@ -1032,13 +1038,13 @@ func mend_request(id: int) -> Dictionary:
 		return {"ok": false, "reason": "nothing", "text": BuildPieces.refusal_text("nothing"), "fire_id": -1}
 	if not BuildPieces.needs_mending(p):
 		return {"ok": false, "reason": "whole", "text": BuildPieces.refusal_text("whole"), "fire_id": -1}
-	var need := BuildPieces.repair_cost(str(p.kind))
+	var need := BuildPieces.repair_cost(str(p.kind), int(p.get("tier", 0)))
 	for item in need:
 		if Inventory.count(inv, item) < int(need[item]):
 			return {"ok": false, "reason": "mend_cost", "text": BuildPieces.refusal_text("mend_cost"), "fire_id": -1}
 	for item in need:
 		take_item(id, item, int(need[item]))
-	p.hp = float(BuildPieces.max_hp(str(p.kind)))
+	p.hp = float(BuildPieces.full_hp(p))
 	_hp_dirty[int(p.id)] = true
 	_save_piece_hp()
 	if gloam_on:
@@ -1046,6 +1052,58 @@ func mend_request(id: int) -> Dictionary:
 	print("[build] %s mended their %s (piece %d)" % [name, p.kind, int(p.id)])
 	_pieces_changed()
 	return {"ok": true, "reason": "", "text": "You mend the %s." % BuildPieces.LABELS.get(str(p.kind), str(p.kind)), "fire_id": -1}
+
+
+## Milestone 2, the stone tier: player `id` builds their whole timber piece they look at
+## (BuildPieces.target) up in stone with the hammer, for BuildPieces.STONE_COST: STONE_HP, and
+## only a brute can hurt it. Mend it first if it is battered. Noise, like building; the tier
+## is saved with its row at once. c2s_place("upgrade").
+func upgrade_request(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var name := str(s.character.name)
+	var inv: Dictionary = s.character.inventory
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down"), "fire_id": -1}
+	if not Inventory.has(inv, BuildPieces.HAMMER):
+		return {"ok": false, "reason": "no_hammer", "text": BuildPieces.refusal_text("no_hammer"), "fire_id": -1}
+	var p := BuildPieces.target(pieces, name, CharacterData.position(s.character), float(s.get("yaw", 0.0)))
+	if p.is_empty():
+		return {"ok": false, "reason": "nothing", "text": BuildPieces.refusal_text("nothing"), "fire_id": -1}
+	if not BuildPieces.can_upgrade(p):
+		return {"ok": false, "reason": "no_stone", "text": BuildPieces.refusal_text("no_stone"), "fire_id": -1}
+	if BuildPieces.needs_mending(p):
+		return {"ok": false, "reason": "mend_first", "text": BuildPieces.refusal_text("mend_first"), "fire_id": -1}
+	var need: Dictionary = BuildPieces.STONE_COST[str(p.kind)]
+	for item in need:
+		if Inventory.count(inv, item) < int(need[item]):
+			return {"ok": false, "reason": "stone_cost", "text": BuildPieces.refusal_text("stone_cost"), "fire_id": -1}
+	for item in need:
+		take_item(id, item, int(need[item]))
+	p.tier = 1
+	p.hp = float(BuildPieces.full_hp(p))
+	if store != null and p.has("sid") and not (store.set_structure_tier(int(p.sid), 1) and store.set_structure_hp(int(p.sid), BuildPieces.full_hp(p))):
+		push_error("[server] failed to save %s's stone %s: %s" % [name, p.kind, store.last_error])
+	if gloam_on:
+		Gloam.noise(gloam, BuildPieces.middle(pieces, p), now_seconds(), BUILD_NOISE)
+	print("[build] %s built their %s (piece %d) up in stone" % [name, p.kind, int(p.id)])
+	_pieces_changed()
+	return {"ok": true, "reason": "", "text": "You build the %s up in stone." % BuildPieces.LABELS.get(str(p.kind), str(p.kind)), "fire_id": -1}
+
+
+## The hidden dev command "/raise stone" (bot test, dev servers only): lends you the stone and
+## builds your piece you look at up in stone through upgrade_request (every rule applies; the
+## loan is taken back if it refuses). Returns the reply.
+func stone_command(id: int) -> String:
+	var s: Dictionary = sessions[id]
+	var p := BuildPieces.target(pieces, str(s.character.name), CharacterData.position(s.character), float(s.get("yaw", 0.0)))
+	var lent: Dictionary = BuildPieces.STONE_COST.get(str(p.get("kind", "")), {}).duplicate()
+	for item in lent:
+		give_item(id, item, int(lent[item]))
+	var r := upgrade_request(id)
+	if not r.ok:
+		for item in lent:
+			take_item(id, item, int(lent[item]))
+	return str(r.text)
 
 
 ## The hidden dev command "/raise batter" (bot test, dev servers only): your piece you look at
@@ -1060,12 +1118,12 @@ func batter_command(id: int) -> String:
 	var r := bash_piece(int(p.id), BuildPieces.BASH_DAMAGE, str(s.character.name))
 	if bool(r.broken):
 		return "Your %s breaks." % p.kind
-	var need := BuildPieces.repair_cost(str(p.kind))
+	var need := BuildPieces.repair_cost(str(p.kind), int(p.get("tier", 0)))
 	if not Inventory.has(s.character.inventory, BuildPieces.HAMMER):
 		need[BuildPieces.HAMMER] = 1
 	for item in need:
 		give_item(id, item, int(need[item]))
-	return "Your %s takes a blow (%d of %d)." % [p.kind, roundi(float(r.hp)), BuildPieces.max_hp(str(p.kind))]
+	return "Your %s takes a blow (%d of %d)." % [p.kind, roundi(float(r.hp)), BuildPieces.full_hp(p)]
 
 
 func _on_chest(id: int, op: String, item: String, n: int) -> void:
@@ -1228,7 +1286,8 @@ func _tick_gloam(now: float) -> Dictionary:
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
 	for b in r.bashes:
-		var hit := bash_piece(int(b.piece), BuildPieces.BASH_DAMAGE, "walker %d" % int(b.walker))
+		var struck: Dictionary = pieces.pieces.get(int(b.piece), {})
+		var hit := bash_piece(int(b.piece), BuildPieces.bash_damage(_walker_kind(int(b.walker)), struck), "walker %d" % int(b.walker))
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:
@@ -1679,7 +1738,7 @@ func _on_place(id: int, item: String) -> void:
 			word = "drink"
 		elif word in [Benches.ITEM, "bench", "work_bench"]:
 			word = Benches.ITEM
-		elif word in ["door", "unbuild", "repair"]:
+		elif word in ["door", "unbuild", "repair", "upgrade"]:
 			pass
 		elif word != "cook":
 			word = Campfires.ITEM

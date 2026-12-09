@@ -268,7 +268,7 @@ static func _chunked(l: String, mesh: Mesh, lay: Dictionary, where: Array, index
 				hidden_keys[_part_key(l, i)] = true
 			else:
 				shown += 1
-			_put(buf, o, b, t.origin - at, all[i][1])
+			Chunks.put(buf, o, b, t.origin - at, all[i][1])
 			o += 16
 		var mmi := _multimesh_from("c%d_%d" % [k.x, k.y], mesh, idx.size(), buf, l)
 		mmi.position = at
@@ -471,28 +471,9 @@ static func layer_material(layer: String) -> ShaderMaterial:
 			return Emberlight.material("solid")
 
 
-## A MultiMesh buffer (TRANSFORM_3D with colours: 12 floats of a 3x4 row-major transform,
-## then the linear colour) for [[Transform3D, Color], ...], written in one go: one
-## set_instance_* call a part was most of a big island's node build.
+## A MultiMesh buffer for [[Transform3D, Color], ...] (Chunks.instance_buffer).
 static func instance_buffer(instances: Array) -> PackedFloat32Array:
-	var buf := PackedFloat32Array()
-	buf.resize(instances.size() * 16)
-	var o := 0
-	for e in instances:
-		var t: Transform3D = e[0]
-		_put(buf, o, t.basis, t.origin, e[1])
-		o += 16
-	return buf
-
-
-## One instance into `buf` at float `o`: basis `b` and origin `at` (3x4 row-major), then colour
-## `col` (sRGB, written linear).
-static func _put(buf: PackedFloat32Array, o: int, b: Basis, at: Vector3, col: Color) -> void:
-	var c := col.srgb_to_linear()
-	buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = at.x
-	buf[o + 4] = b.x.y; buf[o + 5] = b.y.y; buf[o + 6] = b.z.y; buf[o + 7] = at.y
-	buf[o + 8] = b.x.z; buf[o + 9] = b.y.z; buf[o + 10] = b.z.z; buf[o + 11] = at.z
-	buf[o + 12] = c.r; buf[o + 13] = c.g; buf[o + 14] = c.b; buf[o + 15] = c.a
+	return Chunks.instance_buffer(instances)
 
 
 static func _multimesh_from(node_name: String, mesh: Mesh, count: int, buf: PackedFloat32Array, layer: String) -> MultiMeshInstance3D:
