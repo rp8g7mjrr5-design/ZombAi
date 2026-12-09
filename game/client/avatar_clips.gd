@@ -386,17 +386,20 @@ static func guard() -> Dictionary:
 ## The block (protocol v18, Guard): forearms up and across in front of the face, elbows in,
 ## chin tucked behind them, hips sunk and the lead foot forward, braced for a grab. `jolt`
 ## (1 the instant a blow lands on it, easing to 0) rocks the chest back and the forearms in.
-static func block(jolt: float = 0.0) -> Dictionary:
+static func block(jolt: float = 0.0, shove: float = 0.0) -> Dictionary:
 	var j := clampf(jolt, 0.0, 1.0)
+	# a parry's shove: the crossed forearms thrown out from the face, the chest
+	# driving in behind them (the grab is thrown off, not just stopped)
+	var s := clampf(shove, 0.0, 1.0)
 	var out := make({
-		"Spine": Vector3(0.14 - 0.12 * j, 0.04, 0.0),
-		"Chest": Vector3(0.12 - 0.1 * j, 0.03, 0.0),
-		"Neck": Vector3(0.12, -0.04, 0.0),
-		"Head": Vector3(0.16 + 0.06 * j, -0.02, 0.0),
-		"armLeft": {"x": -1.15 + 0.2 * j, "z": 0.42, "elbow": -2.05 - 0.1 * j, "hand": 0.25},
-		"armRight": {"x": -1.0 + 0.2 * j, "z": 0.36, "elbow": -2.2 - 0.1 * j, "hand": 0.25},
+		"Spine": Vector3(0.14 - 0.12 * j + 0.1 * s, 0.04 - 0.06 * s, 0.0),
+		"Chest": Vector3(0.12 - 0.1 * j + 0.08 * s, 0.03 - 0.08 * s, 0.0),
+		"Neck": Vector3(0.12 - 0.06 * s, -0.04, 0.0),
+		"Head": Vector3(0.16 + 0.06 * j - 0.08 * s, -0.02, 0.0),
+		"armLeft": {"x": -1.15 + 0.2 * j - 0.15 * s, "z": 0.42 - 0.12 * s, "elbow": -2.05 - 0.1 * j + 0.9 * s, "hand": 0.25 - 0.2 * s},
+		"armRight": {"x": -1.0 + 0.2 * j - 0.2 * s, "z": 0.36 - 0.1 * s, "elbow": -2.2 - 0.1 * j + 0.95 * s, "hand": 0.25 - 0.2 * s},
 	})
-	out.crouch = 0.1 + 0.04 * j
+	out.crouch = 0.1 + 0.04 * j + 0.03 * s
 	out.feet = Vector2(0.24, -0.18)
 	return out
 

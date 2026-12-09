@@ -66,6 +66,8 @@ const BACK_FROM := 1.9 ## rad off your facing past which a move is a backpedal (
 const GETUP_BREAK := 1.2 ## m/s: walking off while getting up cuts it short (after GETUP_MIN)
 const GETUP_MIN := 0.45
 const JOLT_EASE := 5.0 ## 1/s: a blow on the guard settles in a fifth of a second
+const SHOVE_SECONDS := 0.32 ## a parry's shove: the forearms thrown out and back to the guard
+const SHOVE_OUT := 0.25 ## the share of it spent throwing them out (fast), the rest easing back
 ## Hanging gear: per bone, the spring (stiffness k 1/s^2, damping c 1/s), how far a push of
 ## 1 m/s^2 leans it (lean rad, sideways and fore-aft; bob for the steps' rise and fall), how far
 ## it may swing [min, max] on each axis (pitch: + bottom swings back; roll: + bottom swings to
@@ -140,6 +142,7 @@ var _raw := {} ## the clips' pose before _settle (what a cross-fade starts from)
 var _sit_hold := false
 var hold := 0.0 ## seconds a connecting blow still holds the swing (hit_stop)
 var jolt := 0.0 ## 1 when a blow lands on a raised guard, easing to 0 (block_hit)
+var shove_t := INF ## seconds since a parry threw the grab off (parry), INF when none
 var dodge_rel := 0.0 ## the dash's heading against the body's facing, rad (0 ahead, +-PI back)
 var dodge_kind := "medium" ## the load's dodge (Burden): "light" rolls, "medium" dashes, "heavy" hops
 static var _hips_y := AvatarSkeleton.world_rest("Hips").y ## the hips bone's joint at rest
@@ -249,6 +252,21 @@ func block(up: bool) -> void:
 func block_hit() -> void:
 	if action == "block":
 		jolt = 1.0
+
+
+## The guard raised in the last instant threw a grab off (s2c_block reason "parry"): the
+## forearms shove out from the face and come back to the guard.
+func parry() -> void:
+	if action == "block":
+		shove_t = 0.0
+
+
+## How far out a parry's shove is right now, 0..1: out fast, back easier.
+func shove() -> float:
+	if shove_t >= SHOVE_SECONDS:
+		return 0.0
+	var u := shove_t / SHOVE_SECONDS
+	return u / SHOVE_OUT if u < SHOVE_OUT else 1.0 - smoothstep(SHOVE_OUT, 1.0, u)
 
 
 ## A bandage going on (AvatarClips.bandage): over an idle upper body or a draw, standing or
@@ -431,6 +449,7 @@ func _body_transitions() -> void:
 func _actions(delta: float, ctx: Dictionary) -> void:
 	var node: Dictionary = ctx.get("gather", {})
 	jolt = maxf(jolt - delta * JOLT_EASE, 0.0)
+	shove_t += delta
 	if not node.is_empty() and action in ["", "gather", "draw"] and body == "move":
 		var st := GatherSwing.style_for(str(node.get("kind", "")))
 		if action == "" or st != gather_style:
@@ -525,7 +544,7 @@ func action_pose() -> Dictionary:
 		"craft":
 			return AvatarClips.craft(action_t)
 		"block":
-			return AvatarClips.block(jolt)
+			return AvatarClips.block(jolt, shove())
 		"draw":
 			return AvatarClips.draw(action_t)
 		"bandage":
