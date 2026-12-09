@@ -154,7 +154,9 @@ var my_bench := Vector3.INF ## where your own workbench stands, if you set one d
 var built_pieces: BuiltPieces ## the timber pieces players built (s2c_pieces, protocol v24), and the build ghost
 var building := "" ## build mode (Building 3): the BuildPieces kind the ghost shows, "" when not building
 var _pieces: Array = [] ## the last s2c_pieces, from_wire form
-var _my_build := {} ## your own pieces as a BuildPieces state, for the ghost's snap
+var _my_build := BuildPieces.new_state() ## your own pieces as a BuildPieces state, for the ghost's snap
+var _unbuild_sent := -10.0
+var _door_sent := -10.0
 var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
 
 
@@ -755,6 +757,7 @@ func _process(delta: float) -> void:
 		_update_search(me.position)
 		_update_drink(me.position)
 		_update_place(delta, me.position)
+		_update_door(me.position)
 		_follow_fires(delta, me.position)
 		hud_label.text = hud_text(WorldGen.world_name(), avatars.size())
 		perf_overlay.where = "%.0f, %.0f" % [me.position.x, me.position.z]
@@ -817,7 +820,10 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 ## The workbench: "[E] Use Workbench" when you stand at it (and no node is in reach), E opens
 ## the crafting window. Its Craft presses go out as c2s_craft (see _setup_ui).
 func _update_bench(delta: float, my_pos: Vector3) -> void:
-	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty()
+	# A door of yours within reach takes E first (_update_door), and build mode keeps E for
+	# taking pieces down.
+	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty() and building == "" \
+		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty()
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
@@ -1239,6 +1245,8 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	if peer_id == my_id and not events.is_empty():
 		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 		_feel_blow(kind)
+	elif peer_id != my_id and not events.is_empty():
+		_play_hit_at(peer_id, Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 
 
 ## Vitals.KNOCKED_DOWN_TEXT arrived: you were knocked down and the server moved you to Spawn
@@ -1476,6 +1484,14 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 		if ok:
 			sfx_craft.play() # the knock of the hammer, and the piece standing there, are the answer
 			return
+	if item == "door" and ok:
+		sfx_craft.play() # the door swinging is the answer
+		return
+	if item == "unbuild" and ok:
+		sfx_craft.play()
+		if not in_fight():
+			notice_line.show_notice(text, false) # what came back
+		return
 	if item == "search":
 		if str(_search.get("key", "")) == Sacks.SPOT_KEY:
 			pass # your own sack is never "searched": s2c_sack says whether anything is left
@@ -1735,7 +1751,32 @@ func _update_build(my_pos: Vector3) -> void:
 	var ok := bool(plan.ok) and BuildPieces.can_pay(gather_prompt.pack, building)
 	var shown := BuildMode.ghost_piece(plan, building, _my_build)
 	built_pieces.show_ghost(shown, ok)
-	gather_prompt.show_hint("" if in_fight() else BuildMode.hint_text(building, str(plan.reason) if not plan.ok else ("" if ok else "cost")), true)
+	# E takes down the piece of yours you aim at (Building 4); the server finds it the same way.
+	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
+	var target := BuildPieces.target(_my_build, "me", BuildMode.aim(my_pos, yaw, "wall"), my_pos.y + BuildPieces.EYE)
+	var hint := BuildMode.hint_text(building, str(plan.reason) if not plan.ok else ("" if ok else "cost"))
+	var down := BuildMode.take_down_text(target, NeedsIcon.key_name("interact", "E"))
+	if down != "":
+		hint += "  ·  " + down
+	gather_prompt.show_hint("" if in_fight() else hint, true)
+	if not target.is_empty() and Input.is_action_just_pressed("interact") and _now() - _unbuild_sent > 0.3:
+		_unbuild_sent = _now()
+		net.play.c2s_place.rpc_id(1, "unbuild")
+
+
+## Building 4: by a door of yours, "[E] Open the door"; E sends c2s_place("door") and the
+## door swinging (s2c_pieces) and its knock are the answer.
+func _update_door(my_pos: Vector3) -> void:
+	var free := not chat_edit.has_focus() and not window_open() and not placing
+	if not free or not gather_prompt.current_target().is_empty():
+		return
+	var d := BuildPieces.door_near(_my_build, "me", my_pos)
+	if d.is_empty():
+		return
+	gather_prompt.show_hint(BuildMode.door_text(d, NeedsIcon.key_name("interact", "E")))
+	if Input.is_action_just_pressed("interact") and _now() - _door_sent > 0.3:
+		_door_sent = _now()
+		net.play.c2s_place.rpc_id(1, "door")
 
 
 ## The spot the server will use: in front of you, the way you face (you turn to the camera
@@ -2770,6 +2811,8 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 	if peer_id == my_id and not creature_ids.is_empty():
 		_play_hit(Sfx.HIT_GRAZER)
 		_feel_blow(kind)
+	elif peer_id != my_id and not creature_ids.is_empty():
+		_play_hit_at(peer_id, Sfx.HIT_GRAZER)
 
 
 ## Your blow's smack, per weapon in hand and per target (Sfx.hit): built once per pair, then
@@ -2777,7 +2820,36 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 var _hit_streams := {}
 
 
+var hits_heard_from_others := 0 ## others' landed blows played on their bodies (tests, bot test)
 const FINISH_PITCH := 0.78 ## your smack on a walker that's down: deeper (Gloam.GROUND_HEAVY)
+
+
+## Someone else's blow landed (s2c_gloam_hits, s2c_swing_hits): the same smack per weapon and
+## target as yours (HitSound), from where they stand, so a friend's maul across the camp sounds
+## like a maul. Their weapon is the one their last s2c_swing named (HandKit.weapon_of).
+func _play_hit_at(peer_id: int, target: String, pitch: float = 1.0) -> void:
+	if not avatars.has(peer_id):
+		return
+	var node: Node3D = avatars[peer_id].node
+	if node == null or not is_instance_valid(node):
+		return
+	var key := HitSound.key(hand_kit.weapon_of(peer_id), target)
+	if not _hit_streams.has(key):
+		_hit_streams[key] = HitSound.stream(key)
+	var p := node.get_node_or_null("HitSmack") as AudioStreamPlayer3D
+	if p == null:
+		p = AudioStreamPlayer3D.new()
+		p.name = "HitSmack"
+		p.unit_size = 3.0
+		p.max_distance = Footsteps.HEAR_RANGE
+		p.volume_db = -3.0
+		p.position = Vector3(0.0, 1.2, 0.6) # out at the end of their arm, where the blow lands
+		node.add_child(p)
+	p.stream = _hit_streams[key]
+	p.pitch_scale = pitch
+	if p.is_inside_tree():
+		p.play()
+	hits_heard_from_others += 1
 
 
 func _play_hit(target: String, pitch: float = 1.0) -> void:

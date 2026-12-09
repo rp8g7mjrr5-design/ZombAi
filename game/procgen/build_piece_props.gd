@@ -59,6 +59,20 @@ static func parts(p: Dictionary) -> Array:
 				put.call(Vector3(x * (half + POST * 0.5), BuildPieces.WALL_H * 0.5, 0), Vector3(POST, BuildPieces.WALL_H, BuildPieces.WALL_T + 0.06), BEAM)
 				put.call(Vector3(x * (c * 0.5 - POST * 0.5), BuildPieces.WALL_H * 0.5, 0), Vector3(POST, BuildPieces.WALL_H, BuildPieces.WALL_T + 0.06), BEAM)
 			put.call(Vector3(0, BuildPieces.DOOR_H + 0.09, 0), Vector3(BuildPieces.DOOR_W + POST * 2.0, 0.18, BuildPieces.WALL_T + 0.08), BEAM)
+		"door":
+			# Four ledged boards and two battens, hung on the frame's -x side. Open, it swings
+			# a quarter turn in round that hinge, to lie along +z.
+			var dw := BuildPieces.DOOR_W - 0.06
+			var dh := BuildPieces.DOOR_H - 0.04
+			var hinge := Vector3(-BuildPieces.DOOR_W * 0.5, 0, 0)
+			var swing := Basis(Vector3.UP, -PI * 0.5) if bool(p.get("open", false)) else Basis.IDENTITY
+			var hang := func(local: Vector3, size: Vector3, color: Color) -> void:
+				put.call(hinge + swing * (local - hinge), size, color, swing)
+			var bw := dw / 4.0
+			for i in 4:
+				hang.call(Vector3(-dw * 0.5 + bw * (i + 0.5), 0.02 + dh * 0.5, 0), Vector3(bw - 0.015, dh, BuildPieces.DOOR_T), BOARD.darkened(0.05 * ((i * 2) % 3)))
+			for y in [0.45, dh - 0.45]:
+				hang.call(Vector3(0, y, 0.05), Vector3(dw - 0.1, 0.14, 0.04), BEAM)
 		"roof":
 			# Boards running along x, the whole lid tilted to fall towards +z.
 			var a := atan2(BuildPieces.ROOF_RISE, c)

@@ -52,8 +52,8 @@ func on_snapshot(_tick: int, entries: Array) -> void:
 	while i + 4 < entries.size():
 		var p := Vector3(entries[i + 1], entries[i + 2], entries[i + 3])
 		ground_checks += 1
-		if absf(p.y - Terrain.height(p.x, p.z)) > GROUND_EPS:
-			fail("player %s at %s is %.2f m off the ground" % [entries[i], p, p.y - Terrain.height(p.x, p.z)])
+		if absf(MoveSolids.off_ground(p)) > GROUND_EPS: # standing on a built floor counts (BuildPieces)
+			fail("player %s at %s is %.2f m off the ground" % [entries[i], p, MoveSolids.off_ground(p)])
 			return
 		i += 5
 

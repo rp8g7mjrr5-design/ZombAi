@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "ash_ring", "pit_dark", "pit_lime"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "ash_ring", "pit_dark", "pit_lime"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -109,6 +109,8 @@ static func parts(r: Dictionary) -> Array:
 			"curtain": _curtain(out, r, piece)
 			"cloister": _cloister(out, r, piece)
 			"graves": _graves(out, r, piece)
+			"boardwalk": _boardwalk(out, r, piece)
+			"marsh_pools": _marsh_pools(out, r, piece)
 			"bedroll": _bedroll(out, r, piece)
 			"spade": _spade(out, r, piece)
 			"cairn": _cairn(out, r, piece)
@@ -1680,6 +1682,65 @@ static func _cloister(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		put.call("cloister_sill", "RuinStone", Vector3(m.x, 0.25, m.y), Vector3(step - 0.42, 0.6, 0.35), DRESSED.darkened(rng.randf_range(0.04, 0.14)), yaw)
 		if ring[k][1] and nxt[1] and rng.randf() > 0.2:
 			put.call("arcade", "RuinStone", Vector3(m.x, 2.75, m.y), Vector3(step + 0.4, 0.45, 0.45), DRESSED.darkened(rng.randf_range(0.0, 0.08)), yaw)
+
+
+## A marsh boardwalk along the piece's +z: pairs of grey planks laid crosswise on stringers just
+## off the wet ground, a stake at every other span, some planks gone or sunk askew.
+static func _boardwalk(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.length
+	var wood := OLD_PLANK.lerp(Palette.ROCK, 0.25)
+	var n := int(length / 0.45)
+	for k in n:
+		var z := 0.2 + float(k) * 0.45
+		if rng.randf() < 0.1:
+			continue # a plank gone
+		var sunk := rng.randf() < 0.12
+		_put(out, r, o, rot, "boardwalk_plank", "RuinWood", Vector3(rng.randf_range(-0.05, 0.05), 0.02 if sunk else 0.16, z), Vector3(1.4, 0.06, 0.38),
+			wood.darkened(rng.randf_range(0.0, 0.12) + (0.1 if sunk else 0.0)), Basis(Vector3.UP, rng.randf_range(-0.06, 0.06) + (0.4 if sunk else 0.0)))
+	for sx in [-0.55, 0.55]:
+		_put(out, r, o, rot, "boardwalk_stringer", "RuinWood", Vector3(sx, 0.08, length * 0.5), Vector3(0.12, 0.1, length), OLD_TIMBER)
+	for k in int(length / 2.0) + 1:
+		for sx in [-0.8, 0.8]:
+			if rng.randf() < 0.3:
+				continue
+			_put(out, r, o, rot, "boardwalk_stake", "RuinRound", Vector3(sx, 0.3, float(k) * 2.0 + 0.3), Vector3(0.1, 0.6, 0.1), OLD_TIMBER.darkened(0.1),
+				Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15)))
+
+
+## The standing water round a drowned chapel: dark, still pools of peaty water on the pad (flat
+## parts, no solid) with clumps of reed at their edges, kept off the nave, the boardwalk (+z)
+## and the churchyard's side (`avoid_side`).
+static func _marsh_pools(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var avoid: float = piece.avoid_side
+	var pool := Palette.MARSH.lerp(Color(Palette.WATER.r, Palette.WATER.g, Palette.WATER.b), 0.5).darkened(0.25)
+	var placed := 0
+	for attempt in 40:
+		if placed >= 7:
+			break
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(7.5, 12.5)
+		var at := Vector2(cos(a), sin(a)) * d
+		if at.y > 3.0 and absf(at.x) < 3.5:
+			continue # the boardwalk
+		if at.x * avoid > 3.0 and absf(at.y) < 7.0:
+			continue # the churchyard
+		var w := rng.randf_range(2.2, 4.2)
+		_put(out, r, o, rot, "marsh_pool", "RuinRound", Vector3(at.x, 0.03, at.y), Vector3(w, 0.03, w * rng.randf_range(0.6, 1.0)),
+			pool.darkened(rng.randf_range(0.0, 0.06)), Basis(Vector3.UP, rng.randf() * TAU))
+		for k in rng.randi_range(2, 4): # reeds round its edge
+			var e := at + Vector2.from_angle(rng.randf() * TAU) * w * 0.5
+			for j in 3:
+				var tall := rng.randf_range(0.9, 1.5)
+				var c := Palette.REED.lerp(Palette.REED_DRY, rng.randf_range(0.0, 0.7))
+				_put(out, r, o, rot, "reed", "RuinThatch", Vector3(e.x + rng.randf_range(-0.2, 0.2), tall * 0.5, e.y + rng.randf_range(-0.2, 0.2)), Vector3(0.05, tall, 0.05), c,
+					Basis(Vector3.BACK, rng.randf_range(-0.15, 0.15)))
+		placed += 1
 
 
 ## A graveyard of `rows` by `cols` plots: headstones (some leaning, some fallen flat) on low

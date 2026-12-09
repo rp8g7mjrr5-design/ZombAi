@@ -10,23 +10,27 @@ extends RefCounted
 
 ## Metres ahead of you that each kind aims at: a foundation a whole cell ahead (so it never
 ## lands on you), the rest about half a cell, so the edge or the cell you look at is the one.
-const AIM := {"foundation": 3.2, "wall": 1.7, "doorway": 1.7, "floor": 1.7, "roof": 1.7}
+const AIM := {"foundation": 3.2, "wall": 1.7, "doorway": 1.7, "floor": 1.7, "roof": 1.7, "door": 1.7}
 
 
 static func has_hammer(pack: Dictionary) -> bool:
 	return int(pack.get(BuildPieces.HAMMER, 0)) > 0
 
 
+## The order the wheel and B go through the pieces: the way a hut goes up.
+const WHEEL := ["foundation", "wall", "doorway", "door", "floor", "roof"]
+
+
 ## The piece build mode opens on: a foundation.
 static func first_kind(_state: Dictionary) -> String:
-	return BuildPieces.KINDS[0]
+	return WHEEL[0]
 
 
 ## The kind `dir` steps (1 next, -1 back) from `kind`, wrapping round.
 static func step(kind: String, dir: int) -> String:
-	var n := BuildPieces.KINDS.size()
-	var i := BuildPieces.KINDS.find(kind)
-	return BuildPieces.KINDS[posmod(i + dir, n)]
+	var n := WHEEL.size()
+	var i := WHEEL.find(kind)
+	return WHEEL[posmod(i + dir, n)]
 
 
 ## The flat point you aim `kind` at, standing at `pos` facing `yaw`.
@@ -88,3 +92,17 @@ static func hint_text(kind: String, why: String) -> String:
 	if why != "":
 		return "%s  ·  %s" % [head, BuildPieces.refusal_text(why)]
 	return "%s  ·  Left click: build  ·  Wheel: next piece  ·  Right click: put the hammer away" % head
+
+
+## The line that says what E takes down in build mode ("" when nothing of yours is there).
+static func take_down_text(target: Dictionary, key: String = "E") -> String:
+	if target.is_empty():
+		return ""
+	return "[%s] Take down the %s" % [key, str(BuildPieces.LABELS.get(str(target.kind), target.kind))]
+
+
+## The prompt by one of your doors ("" when none is in reach).
+static func door_text(door: Dictionary, key: String = "E") -> String:
+	if door.is_empty():
+		return ""
+	return "[%s] %s the door" % [key, "Shut" if bool(door.get("open", false)) else "Open"]
