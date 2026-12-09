@@ -1299,7 +1299,8 @@ func _tick_gloam(now: float) -> Dictionary:
 		_save_piece_hp()
 		_hp_saved_at = now
 	for wid in r.missed:
-		_close_call(int(wid), now)
+		if _close_call(int(wid), now) and Gloam.overreach(gloam, int(wid), now):
+			print("[gloam] walker %d overreached and stumbles" % int(wid))
 	for g in r.grabs:
 		var pid := int(g.player)
 		if not sessions.has(pid) or not sessions[pid].logged_in:
@@ -3034,6 +3035,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 			s.rescues = int(s.get("rescues", 0)) + 1
 			var friend: Dictionary = sessions.get(int(r.rescued), {})
 			print("[gloam] %s pulled walker %d off %s" % [s.character.name, int(wid), friend.character.name if friend.get("logged_in", false) else "someone"])
+		if bool(r.get("riposte", false)):
+			s.ripostes = int(s.get("ripostes", 0)) + 1
+			print("[gloam] %s's riposte struck walker %d (x%.1f)" % [s.character.name, int(wid), Gloam.RIPOSTE])
 		if bool(r.get("ambush", false)):
 			s.ambushes = int(s.get("ambushes", 0)) + 1
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])

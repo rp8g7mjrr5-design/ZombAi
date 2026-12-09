@@ -28,7 +28,7 @@ const MIN_SIZE_M := 1000.0 ## only worlds this big are worth a file (Ashgrove bu
 const ROLLS_FILE := "res://client/world_rolls_id.txt" ## baked by CI before export (`bake`)
 ## Every class whose roll goes in the file (see `roll`). `sources` follows them to everything
 ## they use, so a new dependency is hashed without anyone remembering to list it.
-const ROOTS := ["WorldGen", "BeachGen", "ResourceNodes", "Props", "Flora", "CoastDress", "NodeParts"]
+const ROOTS := ["WorldGen", "BeachGen", "ResourceNodes", "Props", "FloraParts", "CoastDress", "NodeParts"]
 
 static var force_enabled := false ## tests: use the cache in a build without a number
 static var dir := DIR ## tests point it at a scratch folder
@@ -177,10 +177,10 @@ static func roll() -> void:
 	BeachGen.all()
 	ResourceNodes.all()
 	Props.scatter()
-	Flora.spots()
+	FloraParts.spots()
 	CoastDress.parts()
 	NodeParts.world_layout()
-	Flora.world_ranked()
+	FloraParts.world_ranked()
 
 
 ## The pieces as one Dictionary (what goes in the file).
@@ -191,10 +191,10 @@ static func snapshot() -> Dictionary:
 		"node_spots": WorldGen.node_spots(),
 		"beaches": BeachGen.all(),
 		"props": Props.scatter(),
-		"flora": Flora.spots(),
+		"flora": FloraParts.spots(),
 		"coast": CoastDress.parts(),
 		"node_layout": NodeParts.world_layout(),
-		"flora_ranked": Flora.world_ranked(),
+		"flora_ranked": FloraParts.world_ranked(),
 	}
 
 
@@ -219,13 +219,13 @@ static func install(data: Variant) -> bool:
 	BeachGen._built_for = cfg
 	Props._cache = d.props
 	Props._cache_key = [cfg, 1800] # Props.scatter()'s default count, the one the world draws
-	Flora._spots = d.flora
-	Flora._built_for = cfg
+	FloraParts._spots = d.flora
+	FloraParts._built_for = cfg
 	CoastDress._parts = d.coast
 	CoastDress._built_for = WorldGen.config()
 	ResourceNodes.reset() # rolled again from the beaches above (about 20 ms)
 	NodeParts.set_world_layout(d.node_layout) # the trees' and stones' parts (0.37 s on a big island)
-	Flora.set_world_ranked(d.flora_ranked) # every wildflower stood on its ground (0.25 s)
+	FloraParts.set_world_ranked(d.flora_ranked) # every wildflower stood on its ground (0.25 s)
 	return true
 
 
