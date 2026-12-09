@@ -51,6 +51,7 @@ static func style(look: Dictionary, appearance_seed: int) -> Dictionary:
 		"hood_col": Palette.WOOL.darkened(0.18),
 		"leather_tint": leather_tint(appearance_seed),
 		"mantle": wears_mantle(appearance_seed),
+		"satchel": carries_satchel(appearance_seed),
 		"zombai": false,
 	}
 
@@ -66,6 +67,13 @@ static func leather_tint(appearance_seed: int) -> Color:
 const MANTLE_ONE_IN := 3
 static func wears_mantle(appearance_seed: int) -> bool:
 	return posmod(hash(appearance_seed * 104729 + 17), MANTLE_ONE_IN) == 0
+
+
+## Whether a traveller carries a satchel at the hip instead of a pack (one in SATCHEL_ONE_IN),
+## from their appearance seed: the back the camera sees most then differs too.
+const SATCHEL_ONE_IN := 4
+static func carries_satchel(appearance_seed: int) -> bool:
+	return posmod(hash(appearance_seed * 15485863 + 29), SATCHEL_ONE_IN) == 0
 
 
 ## A Zombai walker's style, `variant` 0..ZOMBAI_VARIANTS-1: a traveller, dead. Ash-grey flesh,
@@ -180,6 +188,11 @@ static func parts(st: Dictionary) -> Array:
 	_cyl(out, "Hips", hip + Vector3(0, -0.07, 0), 0.158 * B, 0.18 * B, 0.15, tunic.darkened(0.12), 7, Vector3.ZERO, 0.78) # the tunic's skirt
 	if hood:
 		_cyl(out, "Chest", W.Chest + Vector3(0, -0.14, -0.07 * B), 0.2 * B, 0.25 * B, 0.66, (st.hood_col as Color).darkened(0.06), 6, Vector3(0.06, 0, 0), 0.42) # cloak
+	elif not z and bool(st.get("satchel", false)):
+		# A satchel at the left hip, its strap across the body from the right shoulder.
+		_box(out, "Hips", hip + Vector3(0.236 * B, -0.075, -0.015), Vector3(0.068, 0.2, 0.24), leather.darkened(0.05))
+		for zz in [1.0, -1.0]:
+			_box(out, "Chest", W.Chest + Vector3(0.0, -0.02, (0.128 * B + 0.004) * zz), Vector3(0.03, 0.46, 0.012), dark, Vector3(0, 0, 0.59))
 	elif not z:
 		# A pack and a bedroll: what the camera sees from behind all game.
 		_box(out, "Chest", W.Chest + Vector3(0, 0.02, -0.13 * B - 0.06), Vector3(0.26, 0.3, 0.12), leather, Vector3(0.05, 0, 0))

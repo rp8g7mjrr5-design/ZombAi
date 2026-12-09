@@ -290,6 +290,10 @@ const HOUND_PACK := 3
 const HOUND_PACK_GAP := 1.8 ## metres between packmates as they rise
 const HOUND_DART := Vector2(2.4, 5.0) ## seconds round the ring between one hound's darts
 const HOUND_ORBIT_AHEAD := 0.6 ## rad ahead on the ring it runs for
+## Cowed (2026-12-09): when a hound goes down, the rest of its pack breaks off. Any packmate
+## darting in springs back out to the ring, and none darts again for HOUND_COWED seconds. Drop
+## one and you get a breath; the pack is worth focusing down one at a time.
+const HOUND_COWED := 3.0
 
 ## Finishing the fallen (see the header): a heavy blow on a walker that is down (is_down: face
 ## down after a trip, or a crawler) hits this many times as hard.
@@ -760,6 +764,27 @@ static func _hound_hunt(w: Dictionary, prey: Dictionary, now: float) -> void:
 	w.target = Vector3(prey.pos.x + cos(a) * HOUND_RING, 0.0, prey.pos.z + sin(a) * HOUND_RING)
 
 
+## Hound `fallen` just went down at `now`: the rest of its pack is cowed (HOUND_COWED). Any
+## darting in turns back out to the ring, and none darts again before now + HOUND_COWED. A
+## bite already in its windup still comes. Returns how many were cowed.
+static func _cow_pack(state: Dictionary, fallen: Dictionary, now: float) -> int:
+	var pack := int(fallen.get("pack", -1))
+	if pack < 0:
+		return 0
+	var n := 0
+	for o in state.walkers:
+		if str(o.kind) != "hound" or int(o.get("pack", -1)) != pack or o == fallen:
+			continue
+		if bool(o.get("darting", false)):
+			o.darting = false
+			o.ringed = false # it springs back out (_hound_hunt)
+		o.dart_at = maxf(float(o.get("dart_at", 0.0)), now + HOUND_COWED)
+		o.cowed_until = now + HOUND_COWED
+		n += 1
+	state.cowed = int(state.get("cowed", 0)) + n
+	return n
+
+
 ## Seconds round the ring before hound `w`'s next dart (HOUND_DART, its own each time).
 static func _dart_gap(w: Dictionary, now: float) -> float:
 	return lerpf(HOUND_DART.x, HOUND_DART.y, fposmod(float(w.id) * 0.618 + now * 0.37, 1.0))
@@ -1150,6 +1175,8 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		if not state.has("bodies"):
 			state.bodies = []
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
+		if str(w.kind) == "hound":
+			_cow_pack(state, w, now)
 		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte}
 	var broke := false
 	var was_after := int(w.get("prey", -1))
