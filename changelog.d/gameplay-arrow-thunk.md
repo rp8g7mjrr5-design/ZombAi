@@ -1,0 +1,1 @@
+- **Thunk.** An arrow that hits a wall now bites into the wood with a hard knock and hangs there quivering for a moment before it drops, so you know at once that your shot hit cover and not the Zombai behind it.

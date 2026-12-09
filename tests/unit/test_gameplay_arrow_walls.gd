@@ -165,3 +165,63 @@ func test_flat_open_ground_lets_it_fly() -> void:
 	_clear()
 	var at := _open()
 	check_near(ArrowPath.stop(_ground(at), 0.0, 6.0), 6.0, 0.001, "a short shot over open, gently sloped ground flies its full length")
+
+
+func test_a_stopped_arrow_sticks_and_quivers() -> void:
+	check_near(ArrowFlight.quiver(0.0), 0.0, 0.0001, "it bites in straight")
+	var peak := 0.0
+	for i in 20:
+		peak = maxf(peak, absf(ArrowFlight.quiver(float(i) * 0.01)))
+	check(peak > ArrowFlight.QUIVER_ANGLE * 0.5, "then swings (%.3f rad)" % peak)
+	check(absf(ArrowFlight.quiver(1.0)) < ArrowFlight.QUIVER_ANGLE * 0.02, "and is still within a second")
+	var f := ArrowFlight.new()
+	f.launch(Vector3.ZERO, 0.0, 6.0, true)
+	check(bool(f.stuck), "a flight a wall stopped sticks")
+	f.t = 6.0 / ArrowFlight.SPEED + 0.5
+	f._process(0.0)
+	check(not f.is_queued_for_deletion(), "it stays in the wood a while")
+	check(f.stuck_seen, "and thunked when it went in")
+	f._process(ArrowFlight.STICK_SECONDS)
+	check(f.is_queued_for_deletion(), "then it's gone (its drop lies below)")
+	f.free()
+	var g := ArrowFlight.new()
+	g.launch(Vector3.ZERO, 0.0, 6.0, true)
+	g.cut(3.0)
+	check(not bool(g.stuck), "struck a body on the way: no sticking")
+	g.t = 1.0
+	g._process(0.0)
+	check(g.is_queued_for_deletion(), "gone at once")
+	g.free()
+
+
+func test_the_thunk_is_short_and_quiet() -> void:
+	var w := Sfx.thunk()
+	var n := w.data.size() / 2
+	check_near(float(n) / Sfx.RATE, Sfx.THUNK_LENGTH, 0.01, "about 0.3 s")
+	var peak := 0
+	for i in n:
+		var v := w.data.decode_s16(i * 2)
+		peak = maxi(peak, absi(v))
+	check(peak > 2000 and peak <= int(0.36 * 32767.0), "heard, but under a blow (peak %d)" % peak)
+
+
+func test_the_client_draws_the_arrow_stuck_in_the_wall() -> void:
+	WorldGen.reset()
+	_clear()
+	var at := _open()
+	_wall(at)
+	var Client := load("res://client/client.gd")
+	var c: Node = Client.new()
+	var world := Node3D.new()
+	c.add_child(world)
+	var body := Node3D.new()
+	world.add_child(body)
+	body.position = _ground(at + Vector2(0, -6.0))
+	c.avatars[7] = {"node": body, "yaw": 0.0, "swing_token": 1}
+	c._loose(7, "short_bow", "heavy", 1)
+	var f = c.arrows_in_flight.get(7)
+	check(f is ArrowFlight and bool(f.stuck), "it will stick in the wall")
+	check(float(f.distance) > 6.0 and float(f.distance) < 8.0, "where the wall stands: %.2f" % float(f.distance))
+	check_eq(int(c.arrows_stuck), 1, "counted")
+	c.free()
+	_clear()
