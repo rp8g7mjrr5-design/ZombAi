@@ -1305,3 +1305,45 @@ static func board_thud() -> AudioStreamWAV:
 		data.append(s16 & 0xFF)
 		data.append((s16 >> 8) & 0xFF)
 	return _wav(data)
+
+
+## A tied bundle meeting the ground (GroundDropsView, a stack dropped from a pack): a soft
+## cloth flump, low-passed noise over a short low thump with a faint crunch of what's inside,
+## no ring and no rattle (it is hessian, not boards). `lift` is the other way round, the bundle
+## taken up off the ground: a shorter, lighter rustle with no thump. About 0.22 s (0.16 s
+## lifted), quiet (peak about 0.3 full scale), faded at both ends so nothing clicks.
+const BUNDLE_LENGTH := 0.22
+const BUNDLE_LIFT_LENGTH := 0.16
+
+
+static func bundle(lift: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5821 if lift else 5820
+	var data := PackedByteArray()
+	var lp := 0.0
+	var phase := 0.0
+	var length := BUNDLE_LIFT_LENGTH if lift else BUNDLE_LENGTH
+	var n := int(RATE * length)
+	for i in n:
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * (0.16 if lift else 0.07) # cloth: darker on the landing
+		var v := 0.0
+		if lift:
+			# Two quick scuffs of hessian as the hand closes and the bundle comes up.
+			for at in [0.0, 0.06]:
+				var dt: float = t - at
+				if dt >= 0.0:
+					v += lp * 3.0 * minf(1.0, dt * 90.0) * exp(-dt * 30.0)
+		else:
+			phase += TAU * (62.0 + 30.0 * exp(-t * 40.0)) / RATE
+			v += sin(phase) * exp(-t * 24.0) * 0.9 # the weight landing
+			v += lp * 3.2 * minf(1.0, t * 300.0) * exp(-t * 22.0) # the cloth
+			var dt2 := t - 0.035
+			if dt2 >= 0.0: # what's inside settling a beat later
+				v += rng.randf_range(-1.0, 1.0) * exp(-dt2 * 120.0) * 0.12
+		var fade := clampf((length - t) / 0.03, 0.0, 1.0) * minf(1.0, t * 400.0)
+		var s16 := int(clampf(v * fade * 0.26, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)

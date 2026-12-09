@@ -341,6 +341,33 @@ func test_bandage_winds_round_the_forearm_then_ends() -> void:
 	check(not anim.bandage(), "no bandage over a raised guard")
 
 
+## Taking a bundle up (dropping and taking in sound and motion): a short stoop, the right hand
+## down near the ground and back, and it ends; never over a swing or a raised guard.
+func test_a_stoop_reaches_down_and_comes_back() -> void:
+	var anim := AvatarAnimator.new()
+	_run(anim, 0.3, func(_t): return {"pos": Vector3.ZERO})
+	check(anim.stoop(), "a stoop plays over an idle body")
+	check_eq(anim.action, "stoop")
+	_run(anim, AvatarClips.STOOP + DT * 2, func(_t): return {"pos": Vector3.ZERO})
+	check_eq(anim.action, "", "and ends quickly")
+	check(AvatarClips.STOOP <= 0.8, "short: a pickup never holds you up")
+	var rest_r := _at(AvatarClips.rest(), "RightHand")
+	var low := AvatarClips.stoop(AvatarClips.STOOP * AvatarClips.STOOP_HOLD)
+	var hand := _at(low, "RightHand")
+	check(hand.y < rest_r.y - 0.08, "the back bends the right hand down (%.2f -> %.2f)" % [rest_r.y, hand.y])
+	check(float(low.crouch) > 0.25, "the knees give")
+	check(hand.y - float(low.crouch) < rest_r.y - 0.4, "together, the hand goes most of the way to the ground (%.2f)" % (hand.y - float(low.crouch)))
+	check(hand.z > rest_r.z + 0.1, "in front of the feet, not behind (%.2f)" % hand.z)
+	check(AvatarClips.stoop(0.0).get("Spine", Vector3.ZERO).length() < 0.01, "it starts upright")
+	check(AvatarClips.stoop(AvatarClips.STOOP).get("Spine", Vector3.ZERO).length() < 0.01, "and ends upright")
+	anim = AvatarAnimator.new()
+	anim.swing("light", 0.12, 0.10, 0.22)
+	check(not anim.stoop(), "no stoop over a swing")
+	anim = AvatarAnimator.new()
+	anim.block(true)
+	check(not anim.stoop(), "no stoop over a raised guard")
+
+
 func test_an_idle_traveller_fidgets_now_and_then() -> void:
 	# one small gesture every FIDGET_PERIOD or so, of each kind, eased in and out, never in the
 	# first period, and never two at once
