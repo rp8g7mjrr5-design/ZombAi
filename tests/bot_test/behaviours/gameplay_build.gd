@@ -58,6 +58,7 @@ var _walk_until := 0.0
 var _yaw := 0.0 ## held while building, so the bench, the hut and the bot stay where /raise put them
 var _faced := false ## turned to the door and waited, before taking it down
 var _post_faced := false ## turned to a doorway post, before the blow
+var _post_yaw := NAN ## the yaw that faces the doorway post, held through the blow, the mend and the stone
 var _door_was: Dictionary = {} ## the door taken down: where its doorway is
 var _await_relogin := false
 var _relogin_at := 0.0
@@ -141,6 +142,8 @@ func on_play(_delta: float) -> void:
 		bot.move = Vector2.ZERO
 	if _holding and STEPS[_step] not in ["walk", "open", "shut", "takedown", "batter", "mend"]:
 		bot.yaw = _yaw
+	if _holding and not is_nan(_post_yaw) and STEPS[_step] in ["batter", "mend", "stone"]:
+		bot.yaw = _post_yaw # the bot's own wander turns it every few seconds: hold the post in its sights
 	if bot.elapsed < _next_at:
 		return
 	if _sent_at >= 0.0:
@@ -235,6 +238,7 @@ func _face_post() -> void:
 	var t := float(_door_was.turn)
 	var post := Vector2(_door_was.pos.x, _door_was.pos.z) + Vector2(cos(t), -sin(t)) * (BuildPieces.DOOR_W * 0.5 + 0.35)
 	bot.yaw = atan2(post.x - bot.my_pos.x, post.y - bot.my_pos.z)
+	_post_yaw = bot.yaw
 
 
 func _send(line: String) -> void:
