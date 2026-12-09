@@ -1,1 +1,0 @@
-- **Hear your friends land their blows.** When another traveller's club, maul or spear connects with a Zombai or a deer, you hear its own smack from where they stand, not silence.

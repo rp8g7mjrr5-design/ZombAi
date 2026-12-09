@@ -1,1 +1,0 @@
-- **Some of the dead don't get back up.** Knock a badly hurt Zombai off its feet and it may never stand again: it drags itself after you on its arms and lunges for your ankles. It's slow, but in a crowd it's easy to back into.

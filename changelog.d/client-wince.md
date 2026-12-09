@@ -1,0 +1,1 @@
+- **Faces show the effort.** Up close, a traveller's brows draw down and their eyes narrow as they wind up a heavy blow, screw up as it lands, and wince when something gets its hands on you.

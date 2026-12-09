@@ -1,1 +1,0 @@
-- **Old orchards (from the 7 January wipe).** The open fields on new islands get one or two old orchards: rows of gnarled fruit trees gone wild, a few dead or down to stumps, round a cider press shed. A picker's ladder still leans against one tree. The shed has a crate, there's a sack of windfalls under the trees, and the picker never came down.

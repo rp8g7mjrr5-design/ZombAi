@@ -1,2 +1,0 @@
-- [x] Generator v4: milestones, wayside crosses and the like along the roads (2026-12-09).
-- [ ] Follow-up: make the roads themselves read better (ruts, a worn verge); they're faint at noon.

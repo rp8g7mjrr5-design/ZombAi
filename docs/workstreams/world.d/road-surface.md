@@ -1,1 +1,0 @@
-- [x] The roads show on the ground as a worn track (all generated worlds, 2026-12-09).
