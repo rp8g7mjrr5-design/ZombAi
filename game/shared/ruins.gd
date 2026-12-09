@@ -40,6 +40,7 @@ const LABELS := {
 	"manor_house": "Manor House",
 	"deserters_camp": "Deserters' Camp",
 	"old_battlefield": "Old Battlefield",
+	"fishing_village": "Fishing Village",
 	"hunters_blind": "Hunter's Blind",
 	"charcoal_camp": "Charcoal Burner's Camp",
 }
