@@ -34,10 +34,11 @@ func test_second_visit_reads_the_same_world_back() -> void:
 	_forget()
 	check_eq(WorldCache.warm(), "file", "second visit reads the file")
 	var read := WorldCache.snapshot()
-	for k in ["node_spots", "beaches", "props", "flora", "coast", "node_layout"]:
+	for k in ["node_spots", "beaches", "props", "flora", "coast", "node_layout", "flora_ranked"]:
 		check(read[k] == rolled[k], "%s come back exactly as rolled" % k)
 	check(ResourceNodes.all() == nodes, "the resource nodes stand where they did")
 	check(NodeParts.world_layout() == NodeParts.layout(nodes), "the trees' and stones' parts are the ones these nodes lay out")
+	check(Flora.world_ranked() == Flora.ranked_layout(Flora.spots()), "and the wildflowers the ones these spots lay out")
 	_end()
 
 
@@ -206,6 +207,7 @@ func _forget() -> void:
 	Flora._built_for = {}
 	CoastDress._built_for = {}
 	NodeParts._world_for = {}
+	Flora._ranked_for = {}
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 

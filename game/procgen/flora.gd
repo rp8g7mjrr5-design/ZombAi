@@ -519,6 +519,26 @@ static func shown_count(ranks: PackedFloat32Array, d: float) -> int:
 ## {layer: Array of [Transform3D, Color, rank]} for the THINNED layers, lowest rank first, so
 ## each chunk's MultiMesh holds its patches in rank order and density is one
 ## `visible_instance_count` (no rebuild, no new draw calls).
+static var _ranked: Dictionary = {}
+static var _ranked_for: Dictionary = {} ## the WorldGen config `_ranked` was laid out for
+
+
+## `ranked_layout(spots())` for the world in force, kept until the world changes. WorldCache
+## keeps it in the island's file: laying out every wildflower (a ground height for each) was
+## the biggest part of the flora's build. Read it, never change it.
+static func world_ranked() -> Dictionary:
+	if _ranked.is_empty() or _ranked_for != WorldGen.config():
+		_ranked = ranked_layout(spots())
+		_ranked_for = WorldGen.config()
+	return _ranked
+
+
+## Puts a ranked layout rolled earlier (WorldCache's file) in place for the world in force now.
+static func set_world_ranked(r: Dictionary) -> void:
+	_ranked = r
+	_ranked_for = WorldGen.config()
+
+
 static func ranked_layout(all_spots: Array) -> Dictionary:
 	var layers := {}
 	for l in THINNED:
@@ -572,7 +592,7 @@ static func build() -> Node3D:
 	# The flowers' parts all go on the THINNED layers, which come from ranked_layout, so the
 	# plain layout skips them (the same instances, about 0.2 s less on a 3 km island).
 	var lay := layout(spots().filter(func(sp): return sp.kind != "flowers"))
-	var ranked := ranked_layout(spots())
+	var ranked := world_ranked() # kept in WorldCache's file on a big island
 	var meshes := _meshes()
 	for l in LAYERS:
 		# Chunked by area with per-layer draw distances and shadows (see `Chunks`): flowers
