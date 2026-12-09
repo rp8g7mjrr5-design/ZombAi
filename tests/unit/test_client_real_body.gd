@@ -265,3 +265,45 @@ func test_a_zombai_tear_frays_at_its_edge() -> void:
 	check(dark > 0 and dark < n, "some of the shirt frays, not all of it (%d of %d)" % [dark, n])
 	check(RealBody._paint_cloth(Vector3(0, 1.1, 0.15), false, true, Vector2(100.0, 0.3)) == RealBody._paint_cloth(Vector3(0, 1.1, 0.15), false, true), "the living's cloth has no tears")
 	check(RealBody.ROT_VEIN > 0.0 and RealBody.ROT_VEIN < 1.0, "the veins darken, never blacken")
+
+
+func test_a_face_winces_straining_and_hurt() -> void:
+	# the animator's wince: up through a heavy windup, full as it lands, a knock, and a hurt
+	var a := AvatarAnimator.new()
+	check(a.wince() == 0.0, "a calm face")
+	a.swing("heavy", 0.5, 0.1, 0.4)
+	var ctx := {"pos": Vector3.ZERO, "yaw": 0.0}
+	for i in 15:
+		a.step(1.0 / 60.0, ctx)
+	var mid := a.wince()
+	check(mid > 0.2 and mid < AvatarAnimator.WINCE_HEAVY, "straining as it winds up (%.2f)" % mid)
+	for i in 18:
+		a.step(1.0 / 60.0, ctx)
+	check(a.wince() > 0.95, "screwed up as the blow lands")
+	var b := AvatarAnimator.new()
+	b.hurt()
+	b.step(1.0 / 60.0, ctx)
+	check(b.wince() > 0.95, "hurt")
+	for i in 60:
+		b.step(1.0 / 60.0, ctx)
+	check(b.wince() == 0.0, "and easing off by %.1f s" % AvatarAnimator.WINCE_HURT)
+	# the near body swaps to its look's wince material, one per level, shared
+	RealBody.forget()
+	var sk := Carved.skinned(7, LOOK)
+	RealBody.dress(sk, Carved.style(LOOK, 7), true)
+	var near := sk.get_node("Real0") as MeshInstance3D
+	var base := near.material_override
+	check_eq(RealBody.set_wince(sk, 1.0), RealBody.WINCE_STEPS - 1, "full wince")
+	var full := near.material_override as ShaderMaterial
+	check(full != base and float(full.get_shader_parameter("wince")) == 1.0, "a wincing copy of the look's material")
+	check((sk.get_node("Real1") as MeshInstance3D).material_override == base, "the far body is left alone")
+	RealBody.set_wince(sk, 0.0)
+	check(near.material_override == base, "and back")
+	var sk2 := Carved.skinned(7, LOOK)
+	RealBody.dress(sk2, Carved.style(LOOK, 7), true)
+	RealBody.set_wince(sk2, 1.0)
+	check((sk2.get_node("Real0") as MeshInstance3D).material_override == full, "shared by everyone in that look")
+	expect_error("Parameter \"m\" is null") # freeing a skinned figure in the headless dummy renderer
+	sk.free()
+	sk2.free()
+	RealBody.forget()

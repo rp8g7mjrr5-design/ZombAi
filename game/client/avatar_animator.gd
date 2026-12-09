@@ -68,6 +68,9 @@ const GETUP_MIN := 0.45
 const JOLT_EASE := 5.0 ## 1/s: a blow on the guard settles in a fifth of a second
 const SHOVE_SECONDS := 0.32 ## a parry's shove: the forearms thrown out and back to the guard
 const SHOVE_OUT := 0.25 ## the share of it spent throwing them out (fast), the rest easing back
+const WINCE_HURT := 0.6 ## seconds a face stays screwed up after a hurt, easing off
+const WINCE_HEAVY := 0.7 ## how hard a face strains winding up a heavy blow (1 as it lands)
+const WINCE_LIGHT := 0.35 ## ... and as a light blow lands
 ## Hanging gear: per bone, the spring (stiffness k 1/s^2, damping c 1/s), how far a push of
 ## 1 m/s^2 leans it (lean rad, sideways and fore-aft; bob for the steps' rise and fall), how far
 ## it may swing [min, max] on each axis (pitch: + bottom swings back; roll: + bottom swings to
@@ -143,6 +146,7 @@ var _sit_hold := false
 var hold := 0.0 ## seconds a connecting blow still holds the swing (hit_stop)
 var jolt := 0.0 ## 1 when a blow lands on a raised guard, easing to 0 (block_hit)
 var shove_t := INF ## seconds since a parry threw the grab off (parry), INF when none
+var hurt_t := INF ## seconds since this body was hurt (hurt), INF when never
 var dodge_rel := 0.0 ## the dash's heading against the body's facing, rad (0 ahead, +-PI back)
 var dodge_kind := "medium" ## the load's dodge (Burden): "light" rolls, "medium" dashes, "heavy" hops
 static var _hips_y := AvatarSkeleton.world_rest("Hips").y ## the hips bone's joint at rest
@@ -267,6 +271,32 @@ func shove() -> float:
 		return 0.0
 	var u := shove_t / SHOVE_SECONDS
 	return u / SHOVE_OUT if u < SHOVE_OUT else 1.0 - smoothstep(SHOVE_OUT, 1.0, u)
+
+
+## This body was hurt (a grab, a blow): the face screws up for WINCE_HURT seconds.
+func hurt() -> void:
+	hurt_t = 0.0
+
+
+## How screwed up the face is right now, 0..1 (RealBody.set_wince shows it): straining through
+## a heavy blow's windup to its landing, a little on a light one, a knock on the guard, hurt.
+func wince() -> float:
+	var w := 0.0
+	if hurt_t < WINCE_HURT:
+		w = 1.0 - smoothstep(WINCE_HURT * 0.4, WINCE_HURT, hurt_t)
+	if action == "swing":
+		var a := action_args
+		var wu := float(a.get("windup", 0.3))
+		var land := wu + float(a.get("active", 0.1))
+		var heavy := str(a.get("kind", "")) == "heavy"
+		if action_t < wu:
+			w = maxf(w, WINCE_HEAVY * (action_t / maxf(wu, 0.01)) if heavy else 0.0)
+		elif action_t < land:
+			w = maxf(w, 1.0 if heavy else WINCE_LIGHT)
+		else:
+			var fade := 1.0 - clampf((action_t - land) / maxf(float(a.get("recovery", 0.3)), 0.01), 0.0, 1.0)
+			w = maxf(w, (1.0 if heavy else WINCE_LIGHT) * fade)
+	return maxf(w, jolt * 0.8)
 
 
 ## A bandage going on (AvatarClips.bandage): over an idle upper body or a draw, standing or
@@ -450,6 +480,7 @@ func _actions(delta: float, ctx: Dictionary) -> void:
 	var node: Dictionary = ctx.get("gather", {})
 	jolt = maxf(jolt - delta * JOLT_EASE, 0.0)
 	shove_t += delta
+	hurt_t += delta
 	if not node.is_empty() and action in ["", "gather", "draw"] and body == "move":
 		var st := GatherSwing.style_for(str(node.get("kind", "")))
 		if action == "" or st != gather_style:

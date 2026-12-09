@@ -69,6 +69,7 @@ static var _stop := false ## finish() asks the builder thread to stop between pa
 static var ranges := RANGES.duplicate()
 static var _material: ShaderMaterial
 static var _look_materials := {} ## dye key -> ShaderMaterial (main thread only)
+static var _wince_materials := {} ## "look material id|level" -> ShaderMaterial (set_wince)
 
 
 static func _bone_indices() -> Dictionary:
@@ -866,6 +867,8 @@ const SHEEN_LINEN := 0.25 ## the same for linen (tunics, a Zombai's rags)
 const TEAR_BAND := 0.2 ## how far (in the holes' noise) a Zombai's torn cloth darkens before the hole
 const TEAR_DARK := 0.85 ## how dark that frayed, grimy edge goes
 const ROT_VEIN := 0.75 ## how dark the veins marbling a Zombai's skin are, up close (0 none)
+const WINCE_SQUINT := 0.55 ## how far a full wince narrows the eyes
+const WINCE_STEPS := 3 ## wince levels a face can show (0, half, full): a material each, swapped on the near body
 const BLINK_GAP := 4.0 ## seconds: a living face blinks about this often, at a varying moment in each gap
 
 
@@ -1374,10 +1377,40 @@ static func _wear(sk: Skeleton3D, ms: Array) -> void:
 static func _set_dyes(sk: Skeleton3D, st: Dictionary) -> void:
 	var m := look_material(st)
 	sk.set_meta("real_material", m)
+	sk.set_meta("wince_step", 0)
 	for n in ["Real0", "RealShadow", "Real1"]:
 		var mi := sk.get_node_or_null(n) as MeshInstance3D
 		if mi != null:
 			mi.material_override = m
+
+
+## Shows `amount` (0..1) of a wince on `sk`'s near face: straining in a heavy swing, or hurt.
+## The near body (Real0) swaps to its look's material with `wince` set, at one of WINCE_STEPS
+## levels (no per-figure uniforms: the Compatibility renderer has none), so it costs nothing
+## while the level holds. Returns the level shown.
+static func set_wince(sk: Skeleton3D, amount: float) -> int:
+	var lvl := clampi(roundi(clampf(amount, 0.0, 1.0) * float(WINCE_STEPS - 1)), 0, WINCE_STEPS - 1)
+	if int(sk.get_meta("wince_step", 0)) == lvl:
+		return lvl
+	var near := sk.get_node_or_null("Real0") as MeshInstance3D
+	if near == null or not sk.has_meta("real_material"):
+		return 0
+	sk.set_meta("wince_step", lvl)
+	near.material_override = wince_material(sk.get_meta("real_material"), lvl)
+	return lvl
+
+
+## `base` (a look's material) at wince level `lvl`: the same material at 0, else a copy, shared
+## by everyone wearing that look.
+static func wince_material(base: ShaderMaterial, lvl: int) -> ShaderMaterial:
+	if lvl <= 0:
+		return base
+	var key := "%d|%d" % [base.get_instance_id(), lvl]
+	if not _wince_materials.has(key):
+		var m := base.duplicate() as ShaderMaterial
+		m.set_shader_parameter("wince", float(lvl) / float(WINCE_STEPS - 1))
+		_wince_materials[key] = m
+	return _wince_materials[key]
 
 
 ## How shut a living eye is at time `t` (0 open, 1 shut): the shader's `blink`, mirrored for tests.
@@ -1432,6 +1465,7 @@ uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
 uniform float rag_bleach = 0.0;
 uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
+uniform float wince = 0.0; // 0..1: the face screwed up, straining or hurt (RealBody.set_wince)
 global uniform float ember_night;
 const float RAG_LIFT = %RAG_LIFT%;
 const float RAG_GREY = %RAG_GREY%;
@@ -1440,6 +1474,7 @@ const float SHEEN_WOOL = %SHEEN_WOOL%;
 const float SHEEN_LINEN = %SHEEN_LINEN%;
 const float BLINK_GAP = %BLINK_GAP%;
 const float ROT_VEIN = %ROT_VEIN%;
+const float WINCE_SQUINT = %WINCE_SQUINT%;
 varying vec3 lp;
 varying vec3 ln;
 varying flat int kind;
@@ -1617,18 +1652,23 @@ void fragment() {
 		c = skin_dye.rgb * pat * 2.0; rough = 0.56; spec = 0.45; amp = 0.00022;
 		if (lp.y > 1.55 && lp.z > 0.05) {
 			// brows the colour of the hair, thinning toward the temple
-			vec3 q = vec3(abs(lp.x), lp.y, lp.z) - vec3(0.029, 1.6955, 0.09);
+			// (a wince draws them down and the inner ends together)
+			vec3 q = vec3(abs(lp.x) + 0.003 * wince, lp.y + 0.0022 * wince, lp.z) - vec3(0.029, 1.6955, 0.09);
 			q = vec3(q.x * cos(0.45) + q.z * sin(0.45), q.y, -q.x * sin(0.45) + q.z * cos(0.45));
-			q = vec3(q.x * cos(0.06) - q.y * sin(0.06), q.x * sin(0.06) + q.y * cos(0.06), q.z);
+			float tw = 0.06 - 0.32 * wince;
+			q = vec3(q.x * cos(tw) - q.y * sin(tw), q.x * sin(tw) + q.y * cos(tw), q.z);
 			float h = 0.0042 - 0.0016 * clamp(q.x / 0.02, 0.0, 1.0);
 			float e = exp(-(pow(q.x / 0.021, 4.0) + pow((q.y - 0.001) / h, 2.0) + pow(q.z / 0.02, 2.0)));
 			float streak = 0.55 + 0.45 * vn(lp * vec3(150.0, 500.0, 500.0));
 			c = mix(c, mix(hair_dye.rgb, c * 0.35, 0.45), clamp(e * streak * 0.9, 0.0, 1.0));
+			// a wince's creases: two short furrows between the brows
+			float fur = exp(-pow((abs(lp.x) - 0.006) / 0.0012, 2.0) - pow((lp.y - 1.693) / 0.006, 2.0)) * step(0.08, lp.z);
+			c *= 1.0 - 0.3 * wince * fur;
 			// lips
 			vec3 u = (lp - vec3(0.0, 1.598, 0.088)) / vec3(0.024, 0.0055, 0.012);
 			vec3 l = (lp - vec3(0.0, 1.587, 0.086)) / vec3(0.021, 0.0065, 0.012);
 			float lip = max(exp(-dot(u, u)), exp(-dot(l, l)));
-			c = mix(c, c * lip_tint.rgb, 0.85 * lip);
+			c = mix(c, c * lip_tint.rgb, 0.85 * lip * (1.0 - 0.4 * wince)); // pressed thin in a wince
 			rough = mix(rough, 0.4, lip);
 		}
 	}
@@ -1667,7 +1707,7 @@ void fragment() {
 		float ex = sin(a) * cos(ang);
 		float ey = sin(a) * sin(ang);
 		float shut = UV.y > 0.5 ? 0.0 : blink(TIME + blink_seed * 17.0); // the dead never blink
-		float open = UV.y > 0.5 ? 0.27 : 0.35 * (1.0 - 0.95 * shut);
+		float open = UV.y > 0.5 ? 0.27 : 0.35 * (1.0 - 0.95 * shut) * (1.0 - WINCE_SQUINT * wince);
 		float rr = (a < 1.3) ? pow(ex / 0.9, 2.0) + pow((ey + 0.03) / open, 2.0) : 9.0;
 		c *= mix(1.0, 0.55, smoothstep(0.35, 1.0, rr) * step(0.0, ey));
 		float lid = max(smoothstep(0.96, 1.04, rr), smoothstep(0.8, 1.0, shut)); // shut, no slit left
@@ -1773,6 +1813,7 @@ static func forget() -> void:
 	_mutex.unlock()
 	_material = null
 	_look_materials.clear()
+	_wince_materials.clear()
 
 
 ## The base material: every look's material is a copy with its dyes (look_material).
@@ -1784,7 +1825,8 @@ static func material() -> ShaderMaterial:
 				.replace("%NIGHT_RIM%", "%.4f" % NIGHT_RIM).replace("%SHEEN_WOOL%", "%.4f" % SHEEN_WOOL) \
 				.replace("%SHEEN_LINEN%", "%.4f" % SHEEN_LINEN) \
 				.replace("%BLINK_GAP%", "%.4f" % BLINK_GAP) \
-				.replace("%ROT_VEIN%", "%.4f" % ROT_VEIN)
+				.replace("%ROT_VEIN%", "%.4f" % ROT_VEIN) \
+				.replace("%WINCE_SQUINT%", "%.4f" % WINCE_SQUINT)
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)
