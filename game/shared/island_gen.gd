@@ -44,6 +44,7 @@ const SEA_DEPTH := -10.0
 ## Past this shape() the coast's sea fade (`land`'s smoothstep up to 1.08 - 0.05 x cliff) is
 ## whole: the ground is SEA_DEPTH before the lakes and rivers, which only lower it toward beds
 ## that are under the water too (WorldGen.open_sea). Keep it at or above that fade's top.
+const LAKE_REACH := 1.4 ## a lake reaches its land out to radius * 1.15 * 1.15 + 6 m at most (its wobble is within ±1); this leaves room
 const OPEN_SEA_SHAPE := 1.08
 const BEACH_H := 0.9 ## the flat beach band's height above the sea
 const HEART_REACH := 0.62 ## mountains rise within this fraction of the radius from the heart
@@ -327,28 +328,38 @@ static func marsh_at(L: Dictionary, x: float, z: float) -> float:
 
 
 static func _land3(L: Dictionary, x: float, z: float) -> float:
-	var s := shape(L, x, z)
+	# shape(), cliff(), _mount(), hill_weight() and WorldGen._uplift() inline, shape and cliff
+	# sharing the one angle from the centre: the same sums in the same order, so the same land
+	# to the last bit (test_world_land_speed holds it), only fewer calls.
+	var p := Vector2(x, z) - (L.center as Vector2)
+	var a := p.angle()
+	var half: float = L.half
+	var radius: float = L.radius
+	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var inl := clampf(1.0 - s, 0.0, 1.0)
-	var u := WorldGen._uplift(x, z)
+	var u := clampf((L.uplift as FastNoiseLite).get_noise_2d(x, z) * 0.85 + 0.5, 0.0, 1.0) # WorldGen._uplift
 	var road_k := 1.0 - smoothstep(WorldGen.ROAD_HALF_WIDTH, WorldGen.ROAD_SOFT, WorldGen._sample(L.road_d, x, z))
 	var soft := 1.0 - 0.85 * road_k # only the small bumps go: the roads climb the hills, never cut trenches
 	var detail: float = (L.detail as FastNoiseLite).get_noise_2d(x, z) * (1.0 + 3.0 * u * inl)
 	var swell: float = (L.swell as FastNoiseLite).get_noise_2d(x, z) * lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, inl))
-	var mount := _mount(L, x, z)
+	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
+	var mount := smoothstep(0.0, 1.0, 1.0 - dh)
 	var rr := 1.0 - absf((L.ridge as FastNoiseLite).get_noise_2d(x, z))
 	var crags := mount * (V3_MOUNT.x + V3_MOUNT.y * rr * rr * rr * (0.5 + 0.7 * u))
-	var hill := hill_weight(L, x, z, inl, mount)
+	var hill: float = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * smoothstep(0.10, 0.30, inl) * (1.0 - mount) # hill_weight
 	var hills := 0.0
 	if hill > 0.0:
 		var b := 1.0 - absf((L.knolls as FastNoiseLite).get_noise_2d(x, z)) # rounded crests
 		hills = hill * (V3_HILL_FLOOR + V3_HILL_PEAK * b * b)
 	var h := 2.0 + V3_BASE_RISE * inl + swell + hills + crags + detail * soft
-	var wet := marsh_weight(L, x, z, inl, hill, mount)
+	# marsh_weight, asked only where the fen noise could make one (most of an island is no fen).
+	var wet := 0.0 if (L.fen as FastNoiseLite).get_noise_2d(x, z) <= 0.08 else marsh_weight(L, x, z, inl, hill, mount)
 	if wet > 0.0:
 		var pool: float = (L.pool as FastNoiseLite).get_noise_2d(x, z)
 		h = lerpf(h, V3_MARSH_H + pool * V3_POOL, smoothstep(0.0, 0.7, wet))
 	# The coast, the lakes and the rivers, as version 2.
-	var c := cliff(L, x, z)
+	var c := smoothstep(0.18, 0.45, _ang(L.cliff_n, a))
 	var beach := smoothstep(0.93, 0.99, s) * (1.0 - c)
 	h = lerpf(h, BEACH_H, beach)
 	if L.has("dunes"):
@@ -358,9 +369,14 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 			h += V4_DUNE_H * smoothstep(0.0, 1.0, ridge) * tall * (1.0 - c) * soft
 	var sea := smoothstep(0.995, 1.08 - 0.05 * c, s)
 	h = lerpf(h, SEA_DEPTH, sea)
+	var wobble := INF # read once, and only when a lake is in reach
 	for l in L.lakes:
 		var d: float = Vector2(x, z).distance_to(l.center)
-		var lr: float = l.radius * (1.0 + (L.wobble as FastNoiseLite).get_noise_2d(x * 2.0, z * 2.0) * 0.15)
+		if d >= float(l.radius) * LAKE_REACH + 6.0:
+			continue # past the widest a lake's wobble can take its shore: no change here
+		if wobble == INF:
+			wobble = (L.wobble as FastNoiseLite).get_noise_2d(x * 2.0, z * 2.0)
+		var lr: float = l.radius * (1.0 + wobble * 0.15)
 		var k := 1.0 - smoothstep(lr * 0.55, lr * 1.15 + 6.0, d)
 		if k > 0.0:
 			h = lerpf(h, WorldGen.LAKE_BED, k)
