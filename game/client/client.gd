@@ -2971,9 +2971,12 @@ func _whoosh(peer_id: int, heavy: bool) -> void:
 ## bolt; your own connecting blow lands with a dull smack.
 func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 	var now := _now()
+	# Your own blow holds the grazer for the same hit-stop as your swing (HitFeel), as it does
+	# a walker, so both ends of the blow catch together; someone else's lands at once.
+	var hold := HitFeel.stop_seconds(kind) if peer_id == my_id else 0.0
 	for id in creature_ids:
 		if herd.has(int(id)):
-			grazers.bolt(int(id), herd, now)
+			grazers.bolt(int(id), herd, now, true, hold)
 	if not creature_ids.is_empty() and herd.has(int(creature_ids[0])) and Weapons.ranged(hand_kit.weapon_of(peer_id)):
 		_cut_arrow(peer_id, herd.position(int(creature_ids[0]), now))
 	if peer_id == my_id and not creature_ids.is_empty():

@@ -1306,7 +1306,7 @@ func _tick_gloam(now: float) -> Dictionary:
 		if guarded and not v.is_empty() and Guard.parries(s.guard, now, Vitals.is_winded(v, now)):
 			# The parry (Combat 2): the guard went up in the last instant. Nothing gets
 			# through, no stamina is paid, and the walker reels (Gloam.parried).
-			Gloam.parried(gloam, int(g.walker), now)
+			Gloam.parried(gloam, int(g.walker), now, CharacterData.position(s.character)) # and rocked back a step
 			s.parries = int(s.get("parries", 0)) + 1
 			_send_block(pid, float(g.damage), "parry") # the hard crack, for everyone in view
 			print("[gloam] walker %d's grab on %s was parried" % [int(g.walker), s.character.name])

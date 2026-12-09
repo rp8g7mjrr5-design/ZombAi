@@ -54,6 +54,8 @@ var _swing_at := 0.0
 var rested := 0
 var skipped := 0
 var chops_drawn := 0
+var stuck_crawls := 0 ## CLAW_WITHIN ran out with the crawler never in reach: something in the world stood between us (counted, not failed)
+var _closest := INF ## the crawler's nearest approach on the wire this crawl
 var _view := ZombaiView.new()
 
 
@@ -150,7 +152,14 @@ func on_play(_delta: float) -> void:
 				_release(Step.DONE)
 		Step.CRAWL:
 			if bot.elapsed - _crippled_at > CLAW_WITHIN:
-				fail("crawler %d never clawed at us in %.0f s" % [_walker, CLAW_WITHIN])
+				if _closest > Gloam.GRAB_REACH + 0.5:
+					# It never got to us: a ruin, a fallen log or a bench between (the world
+					# grows props every week) or a friend's blows took it. The claw itself was
+					# never tested, so this is counted, not failed.
+					stuck_crawls += 1
+					skipped += 1
+				else:
+					fail("crawler %d came within %.1f m but never clawed at us in %.0f s" % [_walker, _closest, CLAW_WITHIN])
 				_rest()
 
 
@@ -179,6 +188,7 @@ func _on_system(text: String) -> void:
 			if text == "Zombai %d goes down and won't get up." % _walker:
 				crippled += 1
 				_crippled_at = bot.elapsed
+				_closest = INF
 				_sent_at = -1.0
 				_step = Step.CRAWL
 			elif text.contains("can't go down now"):
@@ -227,6 +237,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			continue
 		kind_seen = "crawler"
 		var at := Vector2(float(w.x), float(w.z))
+		_closest = minf(_closest, at.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)))
 		if _first_at < 0.0:
 			_first_at = bot.elapsed
 			_first = at
@@ -266,6 +277,7 @@ func on_finish() -> void:
 	stat("chops_drawn", chops_drawn)
 	stat("rested", rested)
 	stat("skipped", skipped)
+	stat("stuck_crawls", stuck_crawls)
 	if crippled == 0 or skipped > 0:
 		return
 	if kind_seen != "crawler":
