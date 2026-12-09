@@ -198,6 +198,11 @@ const REFUSALS := {
 }
 
 static var placed: Array = []
+## The hearth ward (roadmap Phase 3, "an ember hearth that stops the Zombai rising inside"):
+## the claims whose brazier burns, as their stones' ground spots (Vector2). Nothing rises
+## inside one (Gloam.may_rise_at asks `warded`); they still walk in from outside. The server
+## sets it each gloam tick (`ward_centres`); tests set and clear it.
+static var wards: Array = []
 ## A base is only attacked while one of its owners is online (vision, "Surviving"): the server
 ## turns this on and keeps `awake` (the online owners, lower case) up to date; off (tests, the
 ## client) every piece takes its blows.
@@ -1286,6 +1291,30 @@ static func mine_state(pieces: Array) -> Dictionary:
 				back.tier = int(p.get("tier", 0))
 				back.hp = float(p.get("hp", 1.0)) * full_hp(back)
 	return st
+
+
+## Where `state`'s lit braziers ward (`lit`: the ids of braziers whose fire burns): the stone
+## of each owner whose own claim a lit brazier of theirs stands on.
+static func ward_centres(state: Dictionary, lit: Array) -> Array:
+	var out: Array = []
+	for id in lit:
+		var b: Dictionary = state.pieces.get(int(id), {})
+		if b.is_empty() or str(b.kind) != "brazier":
+			continue
+		var c := claim_of(state, str(b.owner))
+		if c.is_empty() or (b.at as Vector2).distance_to(c.at as Vector2) > CLAIM_RADIUS:
+			continue
+		if not out.has(c.at):
+			out.append(c.at)
+	return out
+
+
+## Whether (x, z) lies inside a warded claim (`wards`).
+static func warded(x: float, z: float) -> bool:
+	for c in wards:
+		if Vector2(x, z).distance_to(c as Vector2) <= CLAIM_RADIUS:
+			return true
+	return false
 
 
 ## Makes `pieces` (list or from_wire form) the list MoveSolids and the client read.

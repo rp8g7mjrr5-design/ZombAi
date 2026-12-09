@@ -1527,8 +1527,8 @@ static func rise_spot(pos: Vector3, players: Array, rng: RandomNumberGenerator) 
 static func may_rise_at(x: float, z: float, players: Array, sp: Vector3) -> bool:
 	if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or near_landing(x, z, players):
 		return false
-	if not good_ground(x, z):
-		return false
+	if not good_ground(x, z) or BuildPieces.warded(x, z):
+		return false # (a lit brazier wards its claim: they walk in from outside)
 	for p in players:
 		if Vector2(x - p.pos.x, z - p.pos.z).length() < RISE_MIN:
 			return false
