@@ -112,6 +112,8 @@ static func parts(r: Dictionary) -> Array:
 			"cairn": _cairn(out, r, piece)
 			"blind": _blind(out, r, piece)
 			"quarry_face": _quarry_face(out, r, piece)
+			"palisade": _palisade(out, r, piece)
+			"spear_rack": _spear_rack(out, r, piece)
 			"treadwheel": _treadwheel(out, r, piece)
 			"block_stack": _block_stack(out, r, piece)
 			"stone_sledge": _stone_sledge(out, r, piece)
@@ -1795,6 +1797,81 @@ static func _beacon(out: Array, r: Dictionary, piece: Dictionary) -> void:
 
 
 ## The beacon's iron fire basket, thrown down: a tipped iron drum on its side, charcoal spilled.
+## The deserters' palisade: a ring of sharpened stakes leaning a little outward, of uneven
+## height, bound by a rail on the inside; a gap where the gate was (`gate`, pad direction) with
+## two taller posts, and here and there a stake fallen or gone. Stakes are drawn far.
+static func _palisade(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rad: float = piece.radius
+	var gate: float = piece.gate
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, 0.0, n, layer, local, sz, c, tilt, far)
+	var bark := Palette.TRUNK.lerp(OLD_TIMBER, 0.45)
+	var step := 0.42
+	var n := int(TAU * rad / step)
+	var gap := 1.6 / rad # half the gate's width, in radians
+	var run_start := -1
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		var off := absf(wrapf(a - gate, -PI, PI))
+		if off < gap:
+			continue
+		var at := Vector2.from_angle(a) * rad
+		var out_dir := Vector3(cos(a), 0.0, sin(a))
+		if rng.randf() < 0.06:
+			continue # a stake gone
+		if rng.randf() < 0.05:
+			put.call("stake_down", "RuinRound", Vector3(at.x, 0.12, at.y) + out_dir * 1.0, Vector3(0.16, 2.2, 0.16), bark.darkened(0.1),
+				_along(out_dir.rotated(Vector3.UP, rng.randf_range(-0.6, 0.6)) + Vector3(0.0, 0.08, 0.0)))
+			continue
+		var tall := rng.randf_range(2.0, 2.6)
+		var lean := _along(Vector3(0.0, 1.0, 0.0) + out_dir * rng.randf_range(0.08, 0.18))
+		put.call("stake", "RuinRound", Vector3(at.x, 0.0, at.y) + lean * Vector3(0.0, tall * 0.5, 0.0), Vector3(0.18, tall, 0.18), bark.darkened(rng.randf_range(0.0, 0.12)), lean, true)
+		# The axe-cut point: a block turned on its edge, half sunk in the top, so it rises to a
+		# ridge like a chisel; the cut wood paler than the bark.
+		var top := Vector3(at.x, 0.0, at.y) + lean * Vector3(0.0, tall, 0.0)
+		put.call("stake_tip", "RuinWood", top, Vector3(0.14, 0.14, 0.17), FRESH_CUT.darkened(0.3),
+			lean * Basis(Vector3.UP, rng.randf() * PI) * Basis(Vector3.BACK, PI * 0.25))
+	# The binding rail, inside, in segments.
+	var segs := 18
+	for k in segs:
+		var a := TAU * (float(k) + 0.5) / float(segs)
+		if absf(wrapf(a - gate, -PI, PI)) < gap + PI / float(segs):
+			continue
+		var at := Vector2.from_angle(a) * (rad - 0.22)
+		put.call("palisade_rail", "RuinWood", Vector3(at.x, 1.25, at.y), Vector3(TAU * rad / float(segs) + 0.1, 0.12, 0.1), OLD_TIMBER,
+			Basis(Vector3.UP, -a + PI * 0.5))
+	for sgn in [-1.0, 1.0]:
+		var a: float = gate + sgn * (gap + 0.03)
+		var at := Vector2.from_angle(a) * rad
+		put.call("gate_post", "RuinRound", Vector3(at.x, 1.6, at.y), Vector3(0.28, 3.2, 0.28), bark.darkened(0.08), Basis.IDENTITY, true)
+
+
+## A rack of spears: an A-frame of two crossed poles a side and a bar, three or four spears
+## leaning on it, iron heads up, and one dropped in the dirt.
+static func _spear_rack(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	for sx in [-0.9, 0.9]:
+		for sz in [-1.0, 1.0]:
+			put.call("rack_leg", "RuinWood", Vector3(sx, 0.6, sz * 0.22), Vector3(0.08, 1.3, 0.08), OLD_TIMBER, Basis(Vector3.RIGHT, sz * 0.35))
+	put.call("rack_bar", "RuinWood", Vector3(0.0, 1.18, 0.0), Vector3(2.0, 0.08, 0.08), OLD_TIMBER)
+	var shaft := OLD_PLANK.darkened(0.08)
+	var head := IRON.darkened(0.05)
+	var count := rng.randi_range(3, 4)
+	for k in count:
+		var x := -0.7 + 1.4 * float(k) / float(maxi(1, count - 1)) + rng.randf_range(-0.08, 0.08)
+		var lean := Basis(Vector3.RIGHT, -0.32) * Basis(Vector3.BACK, rng.randf_range(-0.06, 0.06))
+		put.call("spear", "RuinRound", Vector3(x, 1.05, -0.35), Vector3(0.05, 2.3, 0.05), shaft, lean)
+		put.call("spear_head", "RuinRound", Vector3(x, 1.05, -0.35) + lean * Vector3(0.0, 1.25, 0.0), Vector3(0.07, 0.26, 0.04), head, lean)
+	put.call("spear", "RuinRound", Vector3(rng.randf_range(-0.6, 0.6), 0.04, 0.9), Vector3(0.05, 2.3, 0.05), shaft,
+		Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis(Vector3.RIGHT, PI * 0.5))
+
+
 ## A basis that stands a part's y axis along `d` (a pole from one point to another).
 static func _along(d: Vector3) -> Basis:
 	return Basis(Quaternion(Vector3.UP, d.normalized()))

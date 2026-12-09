@@ -52,7 +52,7 @@ func _at(r: Dictionary, local: Vector2, up: float) -> Vector3:
 
 const KINDS := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry"]
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp"]
 const FAR := {"watchtower": [120.0, 6.0], "fallen_castle": [260.0, 10.0]} ## kind: [metres away, look-at height]
 
 
@@ -91,6 +91,18 @@ func _views(_r: Dictionary) -> Dictionary:
 			var at := RuinLayout.to_world(vr, (piece.pos as Vector2) + Vector2(0.0, hz + 7.0).rotated(-float(piece.rot)))
 			var door := RuinLayout.to_world(vr, (piece.pos as Vector2) + Vector2(0.0, hz).rotated(-float(piece.rot)))
 			v["chapel-door"] = [at + Vector3(0.0, 1.8, 0.0), door + Vector3(0.0, 2.6, 0.0)]
+	# v4's field walls: from beside the longest run, looking along it and over the fields.
+	var longest := {}
+	for run in FieldWalls.runs():
+		if longest.is_empty() or run.a.distance_to(run.b) > longest.a.distance_to(longest.b):
+			longest = run
+	if not longest.is_empty():
+		var a: Vector2 = longest.a
+		var b: Vector2 = longest.b
+		var side := (b - a).normalized().orthogonal()
+		var eye := a + (b - a) * 0.1 + side * 6.0
+		var at := a + (b - a) * 0.6
+		v["field-walls"] = [Vector3(eye.x, Terrain.height(eye.x, eye.y) + 2.2, eye.y), Vector3(at.x, Terrain.height(at.x, at.y) + 0.8, at.y)]
 	return v
 
 
