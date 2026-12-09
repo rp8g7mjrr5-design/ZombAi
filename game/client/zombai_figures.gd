@@ -69,17 +69,18 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 		since_flinch: float, since_down: float, sd: float, kind: String = "walker", since_trip: float = 0.0, prone_body: bool = false) -> Dictionary:
 	var p: Dictionary
 	var sprinter := kind == "sprinter"
+	var pace := clip_pace(kind)
 	match st:
 		"down":
 			# Put down where it lay after a trip: it stays face down and goes still.
-			return ZombaiBody.prone(0.0, sd) if prone_body else ZombaiBody.fall(since_down)
+			return ZombaiBody.prone(0.0, sd) if prone_body else ZombaiBody.fall(since_down * pace)
 		"grab":
 			p = SprinterBody.swipe(k, sd) if sprinter else ZombaiBody.grab(k, sd)
 		"recover":
 			# It hangs there a beat, arms out (the sprinter: arm through), then sags (the blend).
 			p = SprinterBody.swipe(1.0, sd) if sprinter else ZombaiBody.grab(1.0, sd)
 		"stagger":
-			p = ZombaiBody.stagger(minf(since_stagger, ZombaiBody.STAGGER), sd)
+			p = ZombaiBody.stagger(minf(since_stagger * pace, ZombaiBody.STAGGER), sd)
 		"stumble":
 			p = ZombaiBody.stumble(minf(since_trip, Gloam.STUMBLE_SECONDS), sd)
 		"trip":
@@ -91,6 +92,11 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 		p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) - Vector3(j, 0.0, 0.0)
 		p["Head"] = (p.get("Head", Vector3.ZERO) as Vector3) - Vector3(j * 0.8, 0.0, 0.0)
 	return p
+
+
+## How fast `kind`'s stagger and fall play against a walker's (SprinterBody.QUICK for a sprinter).
+static func clip_pace(kind: String) -> float:
+	return SprinterBody.QUICK if kind == "sprinter" else 1.0
 
 
 ## Draws every walker and body the view knows at `now`; nodes for ones it no longer knows go.
@@ -136,7 +142,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		if st != str(f.get("st", st)):
 			f.thudded = false # a new fall gets its own thud
 		f.st = st
-		if st == "down" and not bool(f.thudded) and view.since_down(id, now) >= AvatarClips.KNOCKDOWN * 0.7:
+		if st == "down" and not bool(f.thudded) and view.since_down(id, now) * clip_pace(str(f.kind)) >= AvatarClips.KNOCKDOWN * 0.7:
 			f.thudded = true
 			_say(f, _thud, 0.55, -4.0)
 		elif st == "trip" and not bool(f.thudded) and view.since_trip(id, now) >= Gloam.TRIP_FALL * 0.75:
