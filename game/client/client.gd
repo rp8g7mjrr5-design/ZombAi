@@ -1198,7 +1198,10 @@ func _on_zombai(entries: PackedFloat32Array) -> void:
 func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Array) -> void:
 	if not logged_in:
 		return
-	var events := zombai.struck(kind, walker_ids, downed, _now())
+	# Your own blow holds the walker for the same hit-stop as your swing (HitFeel), so both
+	# ends of the blow catch together; someone else's lands at once.
+	var hold := HitFeel.stop_seconds(kind) if peer_id == my_id else 0.0
+	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
 	if peer_id == my_id and not events.is_empty():
 		_play_hit(Sfx.HIT_WALKER)
 		_feel_blow(kind)

@@ -294,3 +294,37 @@ func test_the_trip_goes_over_face_first_and_gets_up() -> void:
 	check((lurch.root_pos as Vector3).y > -0.3, "but stays on its feet")
 	var prone_body := ZombaiFigures.pose_for("down", 0.0, 0.0, 1.0, 0.0, INF, INF, 5.0, 1.0, "walker", INF, true)
 	check((prone_body.Hips as Vector3).x > 1.2, "a body put down after a trip lies face down")
+
+
+func test_your_blow_holds_the_walker_in_the_hit_stop() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire([[5, 10.0, 0.0, 1.0, "hunt"], [6, 12.0, 0.0, 0.0, "hunt"], [7, 14.0, 0.0, 0.0, "hunt"]]), 0.0)
+	var stop := HitFeel.stop_seconds("heavy")
+	v.struck("heavy", [5], [], 1.0, stop)
+	check(v.held(5, 1.0) and v.held(5, 1.0 + stop * 0.9), "it catches with your swing")
+	check(not v.held(5, 1.0 + stop), "and lets go when your swing does")
+	check(v.since_flinch(5, 1.0 + stop * 0.5) < 0.0, "its jerk starts after the hold")
+	check_near(v.since_stagger(5, 1.0 + stop + 0.1), 0.1, 0.001, "and so does its reel")
+	v.struck("light", [6], [], 1.0)
+	check(not v.held(6, 1.0), "someone else's blow lands at once")
+	check_near(v.since_flinch(6, 1.1), 0.1, 0.001)
+	v.struck("light", [7], [7], 2.0, stop)
+	check(v.held(7, 2.0), "a walker put down holds too")
+	check(v.since_down(7, 2.0 + stop * 0.5) < 0.0, "and goes over after it")
+
+
+func test_a_held_walker_keeps_its_pose_on_screen() -> void:
+	var figs := ZombaiFigures.new()
+	figs.setup()
+	var v := ZombaiView.new()
+	v.feed(_wire([[5, 0.0, 0.0, 0.0, "hunt"]]), 0.0)
+	figs.sync(v, 0.5, 0.016)
+	var before: Dictionary = (figs.poses[5] as Dictionary).duplicate()
+	v.struck("heavy", [5], [], 0.5, HitFeel.stop_seconds("heavy"))
+	figs.sync(v, 0.52, 0.016)
+	check_eq(figs.poses[5], before, "held: the pose doesn't move in the hit-stop")
+	check_eq(figs.drawn, 1, "but it is still drawn")
+	figs.sync(v, 0.5 + HitFeel.stop_seconds("heavy") + 0.05, 0.016)
+	check(figs.poses[5] != before, "after it, the reel plays")
+	figs.clear()
+	figs.free()

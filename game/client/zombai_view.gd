@@ -106,8 +106,12 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 ## except on a walker with its arms raised: there only a crafted weapon's blow breaks the grab
 ## (Gloam.BREAK_POISE) and the blow doesn't say which weapon, so it only jerks and the next
 ## s2c_gloam (a fifth of a second) tells whether it reels or the grab still closes.
-func struck(kind: String, ids: Array, downed: Array, now: float) -> Array:
+## `hold` (your own blow's hit-stop, HitFeel.stop_seconds) freezes each one struck for that long
+## first, so the walker catches on the same frames as your swing and its jerk, reel or fall
+## starts after (held).
+func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0.0) -> Array:
 	var events: Array = []
+	var after := now + maxf(hold, 0.0)
 	for raw in ids:
 		var id := int(raw)
 		if not walkers.has(id):
@@ -115,16 +119,17 @@ func struck(kind: String, ids: Array, downed: Array, now: float) -> Array:
 		if downed.has(raw) or downed.has(id):
 			var t := since_trip(id, now)
 			var prone := state(id) == "trip" and t >= Gloam.TRIP_FALL * 0.6 and t < Gloam.TRIP_FALL + Gloam.TRIP_LIE + Gloam.TRIP_GETUP * 0.5
-			fallen[id] = {"pos": position(id, now), "yaw": facing(id, now), "since": now, "prone": prone}
+			fallen[id] = {"pos": position(id, now), "yaw": facing(id, now), "since": after, "prone": prone, "held_until": after}
 			walkers.erase(id)
 			downs += 1
 			events.append({"id": id, "event": "down"})
 			continue
 		var c: Dictionary = walkers[id]
-		c.flinch_at = now
+		c.flinch_at = after
+		c.held_until = after
 		if kind == "heavy" and not str(c.state) in ["grab", "stumble", "trip"]: # (the server says when one goes over)
 			c.state = "stagger"
-			c.stagger_at = now
+			c.stagger_at = after
 		events.append({"id": id, "event": "struck"})
 	return events
 
@@ -252,6 +257,12 @@ func fell_prone(id: int) -> bool:
 
 
 ## Seconds since a body went down.
+## Whether walker or body `id` is held in the hit-stop of a blow that just landed on it (struck).
+func held(id: int, now: float) -> bool:
+	var c: Dictionary = walkers.get(id, fallen.get(id, {}))
+	return now < float(c.get("held_until", -INF))
+
+
 func since_down(id: int, now: float) -> float:
 	return now - float(fallen.get(id, {}).get("since", now))
 
