@@ -5,7 +5,7 @@ extends PlayerStore
 ## mid-write never corrupts the existing file.
 
 var path := ""
-var _data := {"accounts": [], "characters": [], "next_id": 1, "worlds": [], "wipe_archive": []}
+var _data := {"accounts": [], "characters": [], "next_id": 1, "worlds": [], "wipe_archive": [], "structures": []}
 
 
 func open() -> bool:
@@ -116,6 +116,36 @@ func wipe_archive(character_id: int) -> Array:
 		if int(a.character_id) == character_id:
 			out.append({"world_id": int(a.world_id), "x": float(a.x), "y": float(a.y), "z": float(a.z), "inventory": Inventory.normalize(a.inventory)})
 	return out
+
+
+func load_structures(world_id: int, world: String) -> Array:
+	var out: Array = []
+	for st in _data.structures:
+		if int(st.world_id) == world_id and str(st.world) == world and not bool(st.get("removed", false)):
+			out.append({"id": int(st.id), "owner": str(st.owner), "kind": str(st.kind), "tier": int(st.tier),
+				"pos": Vector3(float(st.x), float(st.y), float(st.z)), "turn": float(st.turn), "hp": int(st.hp)})
+	return out
+
+
+func add_structure(world_id: int, world: String, st: Dictionary) -> int:
+	var p: Vector3 = st.pos
+	var row := {"id": _next_id(), "world_id": world_id, "world": world, "owner": str(st.owner), "kind": str(st.kind),
+		"tier": int(st.get("tier", 0)), "x": p.x, "y": p.y, "z": p.z, "turn": float(st.get("turn", 0.0)),
+		"hp": int(st.get("hp", 0)), "placed_at": int(Time.get_unix_time_from_system()), "removed": false}
+	_data.structures.append(row)
+	if not _flush():
+		_data.structures.pop_back()
+		return -1
+	return int(row.id)
+
+
+func remove_structure(id: int) -> bool:
+	for st in _data.structures:
+		if int(st.id) == id and not bool(st.get("removed", false)):
+			st.removed = true
+			st.removed_at = int(Time.get_unix_time_from_system())
+			return _flush()
+	return true
 
 
 func _world(w: Dictionary) -> Dictionary:

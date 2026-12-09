@@ -118,18 +118,25 @@ static func place(state: Dictionary, owner: String, pos: Vector3, yaw: float, fi
 ## Only the ground rules are checked again (the world may have changed under it since);
 ## an owner whose bench already stands keeps that one. Returns the bench, or {} if none.
 static func restore(state: Dictionary, owner: String, saved: String) -> Dictionary:
+	var b := from_save(saved)
+	if b.is_empty():
+		return state.benches.get(owner.to_lower(), {})
+	return restore_at(state, owner, b.pos, float(b.rot))
+
+
+## Puts `owner`'s bench back at `at` turned `rot` (a world_structures row at server start, or
+## restore's saved text), under the same ground rules as restore. Returns the bench, or {}.
+static func restore_at(state: Dictionary, owner: String, at: Vector3, rot: float) -> Dictionary:
 	var who := owner.to_lower()
 	if state.benches.has(who):
 		return state.benches[who]
-	var b := from_save(saved)
-	if b.is_empty() or state.benches.size() >= MAX_BENCHES:
+	if state.benches.size() >= MAX_BENCHES or not at.is_finite() or not is_finite(rot):
 		return {}
-	var at: Vector3 = b.pos
 	var lim := WorldGen.half_size() - EDGE_MARGIN
 	if absf(at.x) > lim or absf(at.z) > lim or Terrain.height(at.x, at.z) < Terrain.water_level() + DRY_ABOVE_WATER:
 		return {}
 	at.y = Terrain.height(at.x, at.z)
-	return _add(state, who, at, float(b.rot))
+	return _add(state, who, at, rot)
 
 
 static func _add(state: Dictionary, who: String, at: Vector3, rot: float) -> Dictionary:

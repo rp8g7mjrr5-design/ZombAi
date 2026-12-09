@@ -21,6 +21,7 @@ func _server(st: PlayerStore) -> Node:
 	srv.test_now = 100.0
 	srv.store = st
 	srv.use_world(WorldGen.parse(""))
+	srv.load_structures() # what start() does once the store is open (Building 2)
 	return srv
 
 
@@ -64,6 +65,7 @@ func test_a_restart_gives_everything_back() -> void:
 	srv.free()
 
 	var again := _server(_store(path))
+	check_eq(Benches.count(again.benches), 1, "the workbench stands again before its owner is back (Building 2)")
 	var back := _login(again, 1, "Fern")
 	var after := CharacterData.normalize(back.duplicate(true))
 	for k in KEPT:

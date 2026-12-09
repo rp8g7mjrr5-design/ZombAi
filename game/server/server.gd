@@ -74,9 +74,11 @@ var _round_said := "" ## the last night round _say_round logged, "round:wave"
 ## everyone on every change and at login.
 ## Not saved yet: a restart puts every fire out.
 var campfires := Campfires.new_state()
-## Workbenches players built and set down (Benches; protocol v15's s2c_benches). Each is saved
-## on its owner's character (characters.bench, migration 0009) and comes back when they log
-## in; Benches.placed mirrors this state so Crafting.near_bench counts every one.
+## Workbenches players built and set down (Benches; protocol v15's s2c_benches). Each is a
+## world structure (Building 2, migration 0014: store.load_structures), back at server start
+## whoever is online; a bench still saved the old way (characters.bench, migration 0009) moves
+## in at its owner's next login. Benches.placed mirrors this state so Crafting.near_bench
+## counts every one. A bench's world_structures id is its "sid".
 var benches := Benches.new_state()
 ## Stacks dropped from packs, lying on the ground for anyone (GroundDrops; protocol v22's
 ## s2c_drops). Not saved: a restart or a wipe clears them.
@@ -118,6 +120,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 		return
 	print("[server] storage ready: ", "postgres" if store is PgStore else "json (dev only)")
 	start_wipes(WipeSchedule.parse(CliArgs.setting(args, "wipe", "AIMMO_WIPE", "")), WorldGen.config())
+	load_structures()
 
 	var made := Transport.create_server(transport, port)
 	if made[1] != OK:
@@ -239,6 +242,7 @@ func wipe_now(now: int) -> void:
 	world_record = rec
 	_wipe_warned.clear()
 	use_world(WorldWipe.config_of(rec))
+	load_structures() # none yet: the old world's stay in the store with it
 	print("[server] wipe: new world %d, %s; next wipe %s" % [int(rec.id), describe_world(), WipeSchedule.describe(int(rec.wipes_at))])
 
 
@@ -546,7 +550,8 @@ func use_bandage(id: int, item: String = "") -> Dictionary:
 
 ## Player `id` sets down a workbench from their pack, in front of them (Benches.place). Their
 ## old bench, if any, is taken away. On success one workbench leaves the pack, the bench is
-## saved on the character at once (it cost real work), and everyone gets s2c_benches.
+## saved as a world structure at once (it cost real work; on the character if the store
+## can't), and everyone gets s2c_benches.
 ## Returns {ok, reason, text, fire_id: -1}.
 func bench_request(id: int) -> Dictionary:
 	var s: Dictionary = sessions[id]
@@ -557,12 +562,17 @@ func bench_request(id: int) -> Dictionary:
 		why = "no_item"
 	if why != "":
 		return {"ok": false, "reason": why, "text": Benches.refusal_text(why), "fire_id": -1}
+	var old_sid := int(Benches.owned_by(benches, str(s.character.name)).get("sid", -1))
 	var r := Benches.place(benches, str(s.character.name), CharacterData.position(s.character), float(s.get("yaw", 0.0)),
 		Campfires.positions(campfires))
 	if not r.ok:
 		return {"ok": false, "reason": str(r.reason), "text": Benches.refusal_text(str(r.reason)), "fire_id": -1}
 	take_item(id, Benches.ITEM, 1)
-	s.character.bench = Benches.to_save(r.bench)
+	var sid := _bench_structure(str(s.character.name), r.bench)
+	if old_sid >= 0 and store != null and not store.remove_structure(old_sid):
+		push_error("[server] failed to take %s's old workbench out of the world: %s" % [s.character.name, store.last_error])
+	# In the world's table now; only if that failed does it go on the character the old way.
+	s.character.bench = "" if sid >= 0 else Benches.to_save(r.bench)
 	if store != null and not store.save_character(s.character):
 		push_error("[server] failed to save %s's workbench: %s" % [s.character.name, store.last_error])
 	print("[bench] %s set down workbench %d at (%.1f, %.1f)%s, %d standing" % [s.character.name, int(r.bench.id),
@@ -588,8 +598,11 @@ const BENCH_PLACED_TEXT := "You set down your workbench. Stone tools and campfir
 const BENCH_MOVED_TEXT := "You set down your workbench here and take the old one apart."
 
 
-## Puts the character's saved workbench back in the world at login (Benches.restore). A bench
-## the world can't hold any more (under water after a world change) is forgotten.
+## Puts the character's workbench, if it is still saved the old way (characters.bench, from
+## before Building 2), back in the world at login (Benches.restore) and moves it into the
+## world's table, so from then on it stands whoever is online. A bench the world can't hold any
+## more (under water after a world change) is forgotten. One already standing (from the table)
+## wins, and the old text is left as it is.
 func _restore_bench(ch: Dictionary) -> void:
 	var saved := str(ch.get("bench", ""))
 	if saved == "":
@@ -599,8 +612,56 @@ func _restore_bench(ch: Dictionary) -> void:
 	if b.is_empty():
 		ch.bench = ""
 		return
+	if Benches.count(benches) != had and _bench_structure(str(ch.name), b) >= 0:
+		ch.bench = "" # moved into world_structures
+		print("[structures] %s's workbench moved into the world's table" % ch.name)
 	if Benches.count(benches) != had:
 		_benches_changed(str(ch.name)) # the newcomer gets the list with the world state
+
+
+## Building 2: the world this server's structures belong to: [world_id (0 without wipes),
+## world spec "seed:gen_version:size_m"].
+func structures_world() -> Array:
+	var cfg := WorldGen.config()
+	return [int(world_record.get("id", 0)), "%d:%d:%d" % [int(cfg.seed), int(cfg.gen_version), roundi(float(cfg.size_m))]]
+
+
+## Every workbench standing on this world (world_structures), back in place whoever is
+## online: at server start and on a wipe's new world. The newest row wins if an owner somehow
+## has two. Benches the ground can't hold any more are skipped, not removed.
+func load_structures() -> void:
+	if store == null:
+		return
+	var w := structures_world()
+	var rows := store.load_structures(int(w[0]), str(w[1]))
+	rows.reverse()
+	var n := 0
+	for st in rows:
+		if str(st.kind) != Benches.ITEM:
+			continue
+		var b := Benches.restore_at(benches, str(st.owner), st.pos, float(st.turn))
+		if b.is_empty() or b.has("sid"):
+			continue
+		b.sid = int(st.id)
+		n += 1
+	print("[structures] world %d (%s): %d workbench%s standing" % [int(w[0]), str(w[1]), n, "" if n == 1 else "es"])
+	if n > 0:
+		_benches_changed()
+
+
+## Records bench `b` of `owner` in the world's table and keeps its id on it ("sid"). The id,
+## or -1 if the store couldn't (the caller then keeps it on the character).
+func _bench_structure(owner: String, b: Dictionary) -> int:
+	if store == null:
+		return -1
+	var w := structures_world()
+	var sid := store.add_structure(int(w[0]), str(w[1]), {"owner": owner.to_lower(), "kind": Benches.ITEM, "tier": 0,
+		"pos": b.pos, "turn": float(b.rot), "hp": 0})
+	if sid < 0:
+		push_error("[server] failed to record %s's workbench in the world: %s" % [owner, store.last_error])
+		return -1
+	b.sid = sid
+	return sid
 
 
 ## Benches.placed follows the state, and everyone online gets the whole list.
