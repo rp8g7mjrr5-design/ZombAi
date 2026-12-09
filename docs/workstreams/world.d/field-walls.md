@@ -1,0 +1,1 @@
+- [x] Generator v4: old field walls and hedgerows across the farmland (2026-12-09).
