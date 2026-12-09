@@ -1175,12 +1175,14 @@ func _on_snapshot(_tick: int, entries: Array) -> void:
 
 
 ## The grazers in view (protocol v6, about 5 a second): smoothed by HerdView, drawn by
-## GrazerFigures; a bolt kicks up dust and snorts where it happens.
+## GrazerFigures; a bolt kicks up dust and snorts where it happens, and one that looks up at you
+## from close by huffs (freeze, or it bolts).
 func _on_wildlife(entries: PackedFloat32Array) -> void:
 	if not logged_in:
 		return
 	var now := _now()
-	grazers.play_events(herd.feed(entries, now), herd, now)
+	var me: Vector3 = avatars[my_id].node.position if avatars.has(my_id) else Vector3.INF
+	grazers.play_events(herd.feed(entries, now), herd, now, me)
 
 
 ## The Zombai walkers in view (protocol v10, about 5 a second): smoothed by ZombaiView, drawn

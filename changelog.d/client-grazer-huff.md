@@ -1,0 +1,1 @@
+- **Deer let you know they've seen you.** Creep close to a grazing herd and the one that looks up gives a soft huff through its nose. Freeze, and it may settle; rush, and they're over the hill.
