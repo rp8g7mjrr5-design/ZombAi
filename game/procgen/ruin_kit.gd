@@ -124,11 +124,33 @@ static func parts(r: Dictionary) -> Array:
 static func layout(r: Dictionary) -> Dictionary:
 	var layers := {}
 	for part in parts(r):
+		if part.has("spin"):
+			continue # drawn on its own turning node (spin_layout)
 		var key: String = part.layer + ("Far" if part.far else "")
 		if not layers.has(key):
 			layers[key] = []
 		layers[key].append([part.xform, part.color])
 	return layers
+
+
+## A ruin's turning parts (a windmill's sails), grouped by what they turn about: Array of
+## {pivot, axis, seed, layers}, with each layer's [xform, color] relative to the pivot.
+static func spin_layout(r: Dictionary) -> Array:
+	var groups := {}
+	for part in parts(r):
+		if not part.has("spin"):
+			continue
+		var sp: Dictionary = part.spin
+		var k := str(sp.pivot)
+		if not groups.has(k):
+			groups[k] = {"pivot": sp.pivot, "axis": sp.axis, "seed": int(sp.seed), "layers": {}}
+		var key: String = part.layer + ("Far" if part.far else "")
+		var layers: Dictionary = groups[k].layers
+		if not layers.has(key):
+			layers[key] = []
+		var xf: Transform3D = part.xform
+		layers[key].append([Transform3D(xf.basis, xf.origin - (sp.pivot as Vector3)), part.color])
+	return groups.values()
 
 
 ## The "Ruins" node the client adds to the world: every set piece on the map (none on Ashgrove),
@@ -230,6 +252,20 @@ static func build_ruin(r: Dictionary) -> Node3D:
 		# (walk into a village and only its shadows stayed), so a ruin just pops at its range.
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		root.add_child(mmi)
+	for group in spin_layout(r):
+		var sails := MillSails.new()
+		sails.name = "MillSails"
+		sails.position = group.pivot
+		sails.axis = (group.axis as Vector3).normalized()
+		sails.phase = float(int(group.seed) % 997) * 0.37
+		for key in group.layers:
+			var layer: String = key.trim_suffix("Far")
+			var mmi := _multimesh(key, meshes[layer], group.layers[key])
+			mmi.visibility_range_end = FAR_RANGE if key.ends_with("Far") else NEAR_RANGE
+			mmi.visibility_range_end_margin = 20.0
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+			sails.add_child(mmi)
+		root.add_child(sails)
 	return root
 
 
@@ -1753,6 +1789,7 @@ static func _windmill(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	put.call("mill_shaft", "RuinRound", lean * Vector3(0.0, post_top + bh * 0.72, -bd * 0.5 - 0.3), Vector3(0.4, 1.0, 0.4), wood, lean * Basis(Vector3.RIGHT, PI * 0.5), true)
 	var spin: float = piece.spin
 	var lost := int(piece.lost)
+	var first_sail := out.size()
 	for k in 4:
 		if k == lost:
 			continue
@@ -1771,6 +1808,13 @@ static func _windmill(out: Array, r: Dictionary, piece: Dictionary) -> void:
 				continue
 			var t := 1.6 + (reach - 1.8) * float(b) / float(bars - 1)
 			put.call("mill_bar", "RuinWood", hub + dir * t + across * 0.9, Vector3(0.06, 1.4, 0.06), OLD_PLANK.darkened(0.04), Basis(Vector3.BACK, phi))
+	# The sails still creak round in the wind: tag them to turn about the windshaft (build_ruin
+	# hangs them on a MillSails node; WorldSolids leaves them out).
+	var pad := o + Vector2(hub.x, hub.z).rotated(-rot)
+	var g := RuinLayout.to_world(r, pad)
+	var axis := Basis(Vector3.UP, float(r.rot) + rot) * Vector3.BACK
+	for i in range(first_sail, out.size()):
+		out[i].spin = {"pivot": Vector3(g.x, g.y + hub.y, g.z), "axis": axis, "seed": int(piece.get("seed", 0))}
 	# The tail pole down the back to the ground, and the ladder beside it.
 	var foot := 5.6
 	var top := Vector3(0.0, post_top + 0.4, bd * 0.5)

@@ -233,6 +233,8 @@ static func landmark_solids() -> Array:
 		for part in RuinKit.parts(r):
 			if str(part.name) in RuinKit.FLAT_PARTS:
 				continue # lying flat on the ground: nothing for the camera to keep out of
+			if part.has("spin"):
+				continue # a windmill's sails turn: a still solid where they once were would lie
 			var s := part_solid("ruin", part.xform, ruin_meshes[part.layer])
 			if not s.is_empty():
 				out.append(s)
