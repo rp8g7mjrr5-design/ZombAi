@@ -840,6 +840,10 @@ func raise_command(id: int, word: String) -> String:
 			for item in BuildPieces.BRAZIER_FEED:
 				take_item(id, item, int(BuildPieces.BRAZIER_FEED[item]))
 		return str(fed.text)
+	if k == "ward": # whether a lit brazier wards where you stand (the bot checks it after feeding)
+		var me := CharacterData.position(s.character)
+		BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
+		return "Warded here: %s" % ("yes" if BuildPieces.warded(me.x, me.z) else "no")
 	if k == "shelter": # what shelter you stand in (the bot checks its own reading against it)
 		return "Shelter here: %d" % shelter_of(id)
 	if k == "batter":
@@ -973,6 +977,16 @@ func _wake_owners() -> void:
 
 
 ## The fire burning in brazier piece `pid`, or {}.
+## The ids of the braziers whose fire burns.
+func lit_braziers() -> Array:
+	var out: Array = []
+	for fid in campfires.fires:
+		var b := int(campfires.fires[fid].get("brazier", -1))
+		if b >= 0:
+			out.append(b)
+	return out
+
+
 func brazier_fire_of(pid: int) -> Dictionary:
 	for fid in campfires.fires:
 		if int(campfires.fires[fid].get("brazier", -1)) == pid:
@@ -1390,6 +1404,7 @@ func _tick_gloam(now: float) -> Dictionary:
 	var rounds := Gloam.night_round(world_seconds())
 	if gloam_on:
 		_say_round(rounds)
+	BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
 	var risen: Array = Gloam.rise_near_players(gloam, players, now, night, rounds) if gloam_on else []
 	for wid in risen:
 		if _walker_kind(int(wid)) == "sprinter":
