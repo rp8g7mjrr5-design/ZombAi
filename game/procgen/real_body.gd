@@ -41,7 +41,7 @@ enum { SKIN, HAIR, TUNIC, TROUSERS, LEATHER, METAL, EYE, CLOTH, ZSKIN }
 ## shader draws that garment's seams, stitching, panels and weave per pixel from the rest
 ## position, detail a 2 cm vertex grid cannot hold (owner, 2026-12-03: "everything looks too
 ## smooth").
-enum { R_NONE, R_SLEEVE, R_JERKIN, R_BELT, R_BOOT, R_PACK, R_HOOD, R_SHIRT, R_TROUSER, R_CAP, R_ZSHIRT, R_BRACER, R_WRAP, R_MANTLE }
+enum { R_NONE, R_SLEEVE, R_JERKIN, R_BELT, R_BOOT, R_PACK, R_HOOD, R_SHIRT, R_TROUSER, R_CAP, R_ZSHIRT, R_BRACER, R_WRAP, R_MANTLE, R_SATCHEL }
 
 ## Joints at rest (AvatarSkeleton).
 const SHOULDER := Vector3(0.235, 1.42, 0.0)
@@ -121,12 +121,13 @@ static func shape_of(st: Dictionary) -> Dictionary:
 	var hw := int(st.get("headwear", 0))
 	return {"build": build, "face": int(st.get("face", 0)), "hair": int(st.get("hair", 0)),
 		"beard": int(st.get("beard", 0)), "headwear": hw, "zombai": z,
-		"mantle": bool(st.get("mantle", false)) and hw != 1 and not z} # a hood has its own cowl
+		"mantle": bool(st.get("mantle", false)) and hw != 1 and not z, # a hood has its own cowl
+		"satchel": bool(st.get("satchel", false)) and not z}
 
 
 static func key_of(shape: Dictionary) -> String:
 	return "%d.%d.%d.%d.%d.%d%s" % [shape.build, shape.face, shape.hair, shape.beard, shape.headwear, 1 if shape.zombai else 0,
-		".m" if shape.get("mantle", false) else ""]
+		(".m" if shape.get("mantle", false) else "") + (".s" if shape.get("satchel", false) else "")]
 
 
 ## Girth for a build index (Lean, Average, Sturdy, Broad).
@@ -144,7 +145,7 @@ static func parts_of(shape: Dictionary) -> Array:
 		"trousers:%d:%s" % [shape.build, z], "boots", "eyes:%s" % z]
 	if not shape.zombai:
 		out.append("jerkin:%d" % shape.build)
-		out.append("pack:%d" % shape.build)
+		out.append(("satchel:%d" if shape.get("satchel", false) else "pack:%d") % shape.build)
 		out.append("bracers:%d" % shape.build)
 		out.append("wraps:%d" % shape.build)
 	else:
@@ -352,6 +353,8 @@ static func part(key: String) -> Dictionary:
 			return _boots()
 		"pack":
 			return _pack(b)
+		"satchel":
+			return _satchel(b)
 		"hair":
 			return _hair(int(a[1]), int(a[2]), int(a[3]), z)
 		"beard":
@@ -661,6 +664,26 @@ static func _pack(b: float) -> Dictionary:
 			if p.z > back - 0.005:
 				return Palette.LEATHER_DARK
 			return Palette.BEDROLL.darkened(0.22 + 0.06 * _n(p, 20.0, 13.0))}
+
+
+## A leather satchel at the left hip instead of the pack (a gear set: Carved.style's
+## "satchel"), its flap buckled down, on a strap from the right shoulder (the strap itself is
+## painted on the shirt and jerkin: the shader's `sash`, set by `carry` on the look).
+static func _satchel(b: float) -> Dictionary:
+	var c := Vector3(0.236 * b, 0.89, -0.015)
+	var ops := [S.box(c, Vector3(0.034, 0.1, 0.12), 0.028),
+		S.box(c + Vector3(0.012, 0.05, 0.0), Vector3(0.03, 0.06, 0.123), 0.022, S.UNION, 0.006), # the flap
+		S.box(c + Vector3(0.04, -0.01, 0.0), Vector3(0.006, 0.016, 0.014), 0.003, S.UNION, 0.003), # the buckle
+		# the strap's ends, sewn to the satchel's top and running up into the belt line
+		S.rc(c + Vector3(-0.005, 0.1, 0.07), c + Vector3(-0.02, 0.15, 0.09), 0.006, 0.006, S.UNION, 0.006),
+		S.rc(c + Vector3(-0.005, 0.1, -0.07), c + Vector3(-0.02, 0.15, -0.09), 0.006, 0.006, S.UNION, 0.006)]
+	var flap := [S.box(c + Vector3(0.012, 0.05, 0.0), Vector3(0.031, 0.06, 0.124), 0.022)]
+	return {"fn": func(p: Vector3) -> float: return S.eval(ops, p) - 0.0012 * _n(p, 40.0, 14.0),
+		"lo": Vector3(0.14 * b, 0.75, -0.17), "hi": Vector3(0.32 * b, 1.08, 0.14), "cell": 0.016,
+		"kind": LEATHER, "region": R_SATCHEL, "paint": func(p: Vector3) -> Color:
+			var scuff := clampf(_fbm(p, 50.0, 2, 37.0) * 1.4, 0.0, 1.0)
+			var base := Palette.LEATHER.darkened(0.12) if S.eval(flap, p) < 0.003 else Palette.LEATHER.darkened(0.02)
+			return base.lerp(Palette.LEATHER.lightened(0.2), 0.3 * scuff)}
 
 
 # ------------------------------------------------------------------ hair, beards, headwear
@@ -1068,7 +1091,7 @@ static func _hang(name: String, p: Vector3, b: float) -> Array:
 static func _limb_of(name: String, p: Vector3, lo: Dictionary) -> String:
 	if name in ["head", "hair", "beard", "hood", "cap", "eyes"]:
 		return "head" if p.y > 1.5 or name in ["head", "eyes", "beard", "cap"] else "torso"
-	if name in ["pack", "mantle"]:
+	if name in ["pack", "mantle", "satchel"]:
 		return "torso"
 	if name in ["hands", "sleeves", "bracers"]:
 		return "Left" if p.x > 0.0 else "Right"
@@ -1506,9 +1529,10 @@ static func look_material(st: Dictionary) -> ShaderMaterial:
 	var d := {"skin_dye": st.get("skin", Palette.skin_tone(3)), "hair_dye": st.get("hair_col", Palette.HAIR[1]),
 		"tunic_dye": st.get("tunic", Palette.CLOTH[0]), "trousers_dye": st.get("trousers", Palette.TROUSERS),
 		"rag_bleach": clampf(float(st.get("rag_bleach", 0.0)), 0.0, 1.0),
-		"leather_tint": st.get("leather_tint", Palette.LEATHER_TINTS[0])}
+		"leather_tint": st.get("leather_tint", Palette.LEATHER_TINTS[0]),
+		"carry": 1.0 if bool(st.get("satchel", false)) and not bool(st.get("zombai", false)) else 0.0}
 	var key := "%s %s %s %s %.3f %s" % [(d.skin_dye as Color).to_html(), (d.hair_dye as Color).to_html(),
-		(d.tunic_dye as Color).to_html(), (d.trousers_dye as Color).to_html(), d.rag_bleach, str(d.leather_tint)] # str: a tint can pass 1.0, which to_html clamps
+		(d.tunic_dye as Color).to_html(), (d.trousers_dye as Color).to_html(), d.rag_bleach, str(d.leather_tint) + ("s" if d.carry > 0.0 else "")] # str: a tint can pass 1.0, which to_html clamps
 	if not _look_materials.has(key):
 		var m := material().duplicate() as ShaderMaterial
 		for k in d:
@@ -1535,6 +1559,7 @@ uniform vec4 dead_eye : source_color;
 uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
 uniform float rag_bleach = 0.0;
+uniform float carry = 0.0; // 0: the pack's two straps down the front; 1: the satchel's sash (RealBody.look_material)
 uniform vec3 leather_tint = vec3(1.0); // how this traveller's leathers were tanned (Carved.leather_tint)
 uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
 uniform float wince = 0.0; // 0..1: the face screwed up, straining or hurt (RealBody.set_wince)
@@ -1598,8 +1623,14 @@ float arm_x(float y) {
 	return y > 1.1113 ? mix(0.2629, 0.235, clamp((y - 1.1113) / 0.3087, 0.0, 1.0))
 		: mix(0.2629, 0.2872, clamp((1.1113 - y) / 0.2689, 0.0, 1.0));
 }
-// the pack's straps down the front, painted flat on the shirt and jerkin
+// the pack's straps down the front, painted flat on the shirt and jerkin; or, carrying a
+// satchel, its strap from the right shoulder across the chest and back to the left hip
 float strap(vec3 p) {
+	if (carry > 0.5) {
+		vec2 n = normalize(vec2(0.49, 0.33));
+		float sd = abs(dot(p.xy - vec2(-0.11, 1.47), n));
+		return (1.0 - smoothstep(0.011, 0.014, sd)) * step(0.96, p.y) * step(p.y, 1.56);
+	}
 	float sx = abs(abs(p.x) - 0.1);
 	return (1.0 - smoothstep(0.013, 0.016, sx)) * step(-0.03, p.z) * step(1.2, p.y) * step(p.y, 1.56);
 }

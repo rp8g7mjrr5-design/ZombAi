@@ -1,0 +1,1 @@
+- [x] The cowed pack: a downed hound makes its pack back off for HOUND_COWED (2026-12-09).
