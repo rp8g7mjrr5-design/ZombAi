@@ -21,7 +21,8 @@ class_name RuinLayout
 
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
-	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle"] ## ruin kinds with a set piece
+	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
+	"travellers_rest", "lone_grave", "cairn_cache"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -42,6 +43,7 @@ const MINE_YARD := 23.5 ## metres: the old mine's hill, spoil and yard (pad is 2
 const ABBEY_YARD := 34.0 ## metres: the abbey's precinct wall and all inside it (pad is 38)
 const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground before its gate (pad is 45)
 const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
+const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
 const TOWN_YARD := 63.0 ## metres: everything in a market town stands inside this radius (pad is 70)
 const TOWN_SQUARE := 11.0 ## metres: the market place's radius round its middle
@@ -89,6 +91,12 @@ static func plan(r: Dictionary) -> Dictionary:
 			return fort(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"fallen_castle":
 			return castle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"travellers_rest":
+			return travellers_rest(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"lone_grave":
+			return lone_grave(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"cairn_cache":
+			return cairn_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"watermill":
 			return watermill(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO), _river_side(r))
 	return {"pieces": [], "loot": []}
@@ -1175,6 +1183,57 @@ static func castle(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictio
 	pieces.append({"piece": "rubble", "pos": Vector2.ZERO, "rot": 0.0, "stones": stones, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot, "frame": rot, "keep": keep_piece}
 
+
+## A traveller's rest (a small find, v4): someone stopped for the night out in the open and
+## never went on. A cold fire, a bedroll, their pack. Loot: the traveller and the pack.
+static func travellers_rest(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var fire := Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.6, 0.6))
+	var pieces: Array = [{"piece": "firering", "pos": fire, "rot": rng.randf() * TAU, "seed": rng.randi()}]
+	var roll := _hut_at(fire, rot, Vector2(rng.randf_range(-0.4, 0.4), 1.9))
+	pieces.append({"piece": "bedroll", "pos": roll, "rot": rot + PI * 0.5 + rng.randf_range(-0.3, 0.3), "seed": rng.randi()})
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var loot: Array = [
+		{"kind": "body", "pos": _hut_at(fire, rot, Vector2(side * rng.randf_range(1.8, 2.3), rng.randf_range(-1.0, 0.3))), "rot": rng.randf() * TAU},
+		{"kind": "sack", "pos": _hut_at(fire, rot, Vector2(-side * rng.randf_range(1.6, 2.0), rng.randf_range(0.6, 1.4))), "rot": rng.randf() * TAU},
+	]
+	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
+
+
+## A lone grave (a small find, v4): one grave out on its own, dug open from below, the spade
+## still stuck in the earth, and the one who was burying them. Loot: the gravedigger and the
+## coffer left at the head of the grave.
+static func lone_grave(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var pieces: Array = [{"piece": "graves", "pos": Vector2.ZERO, "rot": rot, "cols": 1, "rows": 1, "full": true, "open": true, "seed": rng.randi()}]
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "spade", "pos": _hut_at(Vector2.ZERO, rot, Vector2(-side * 1.3, rng.randf_range(0.6, 1.2))), "rot": rot + rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
+	var loot: Array = [
+		{"kind": "body", "pos": _hut_at(Vector2.ZERO, rot, Vector2(side * rng.randf_range(1.9, 2.3), rng.randf_range(-0.4, 0.8))), "rot": rng.randf() * TAU},
+		{"kind": "crate", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(-0.3, 0.3), -1.75)), "rot": rot + rng.randf_range(-0.3, 0.3)},
+	]
+	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
+
+
+## A cairn (a small find, v4): a heap of stones raised on a rise to mark something, and someone
+## tucked a crate in its lee. Loot: the crate and a sack dropped by it.
+static func cairn_cache(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var pieces: Array = [{"piece": "cairn", "pos": Vector2.ZERO, "rot": rot, "height": rng.randf_range(1.6, 2.2), "seed": rng.randi()}]
+	var loot: Array = [
+		{"kind": "crate", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(-0.3, 0.3), 1.5)), "rot": rot + rng.randf_range(-0.3, 0.3)},
+		{"kind": "sack", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(1.6, 2.0) * (-1.0 if rng.randf() < 0.5 else 1.0), rng.randf_range(1.6, 2.4))), "rot": rng.randf() * TAU},
+	]
+	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
+
+
+
+## The trodden patch round a small find, kept clear of grass (is_bare) so you can spot it.
+static func _find_clearing(rot: float) -> Array:
+	return [{"pos": Vector2.ZERO, "rot": rot, "half": Vector2(3.0, 3.0)}]
 
 ## For a site by a river: the pad direction (before the site's rot) toward the nearest water,
 ## from the river distance field round it. Zero off a kingdom or with no river in reach.
