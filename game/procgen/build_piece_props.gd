@@ -123,6 +123,18 @@ static func parts(p: Dictionary) -> Array:
 			put.call(Vector3(0, 0.15, -hz + 0.2), Vector3(hx * 1.85, 0.14, 0.32), Palette.LEATHER.darkened(0.1))
 			for z in [-hz + 0.12, -hz + 0.28]:
 				put.call(Vector3(0, 0.155, z), Vector3(hx * 1.9, 0.15, 0.04), Palette.LEATHER_DARK)
+		"barricade":
+			# A spiked barricade: a pine log along local x on three crosses of stakes, each
+			# pair crossed through it to point out front and back, their sharpened ends showing
+			# the pale wood. It sits on the highest ground under it.
+			var hx := BuildPieces.BARRICADE_HALF.x
+			var mid := float(p.get("legs", 0.0)) + 0.55
+			put.call(Vector3(0, mid, 0), Vector3(hx * 2.0, 0.16, 0.16), BEAM.darkened(0.12))
+			for x in [-hx + 0.25, 0.0, hx - 0.25]:
+				for a in [-0.7, 0.7]:
+					var tilt := Basis(Vector3.RIGHT, a)
+					put.call(Vector3(x, mid, 0), Vector3(0.1, 1.4, 0.1), BEAM.darkened(0.05 if a > 0.0 else 0.0), tilt)
+					put.call(Vector3(x, mid, 0) + tilt * Vector3(0, 0.68, 0), Vector3(0.11, 0.14, 0.11), BOARD, tilt)
 		"brazier":
 			# A brazier (milestone 2): a squat plinth of dressed grey stone, two courses a
 			# shade apart, a slab cap with a lip, the fire basin on top (the fire itself is a

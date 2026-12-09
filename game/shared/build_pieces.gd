@@ -77,7 +77,7 @@ const WIRE_STRIDE := 10 ## floats per piece in s2c_pieces (protocol v26: hp join
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier", "bedroll"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier", "bedroll", "barricade"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -91,8 +91,9 @@ const COST := {
 	"gate": {"pine_wood": 3, "ash_wood": 2, "plant_fibre": 2},
 	"brazier": {"stone": 6, "pine_wood": 1},
 	"bedroll": {"hide": 2, "plant_fibre": 3},
+	"barricade": {"pine_wood": 3, "plant_fibre": 1},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier", "bedroll": "bedroll"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier", "bedroll": "bedroll", "barricade": "spiked barricade"}
 ## Claimed land (milestone 2, "Stake your land"; vision "Claimed land"): a boundary stone you set
 ## down near your workbench claims the ground within CLAIM_RADIUS of it. You build anywhere on
 ## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
@@ -126,6 +127,13 @@ const GATE_OPEN := 100.0
 ## where you build. One each; knocked down, you come to on it instead of a walk from the coast.
 const BEDROLL_HALF := Vector2(0.4, 0.95)
 const BEDROLL_H := 0.2 ## a hide roll on a bed of pine boughs
+## A spiked barricade (vision, "Defences": spiked barricades): 2 m of crossed, sharpened stakes
+## on your own land. Walkers beat on it like a wall, and every blow they land drives them onto
+## the points (SPIKE_DAMAGE to the walker: a plain Zombai dies on it after about six).
+const BARRICADE_HALF := Vector2(1.0, 0.45)
+const BARRICADE_H := 1.1
+const BARRICADE_HP := 300
+const SPIKE_DAMAGE := 5.0
 const BRAZIER_HALF := Vector2(0.8, 0.8)
 const BRAZIER_H := 1.0 ## the basin's top, where the fire sits
 const BRAZIER_FEED := {"pine_wood": 2}
@@ -224,7 +232,7 @@ static func is_lid(kind: String) -> bool:
 
 ## Set down freely, off the grid (a chest, a boundary stone, a palisade).
 static func is_free(kind: String) -> bool:
-	return kind == "chest" or kind == "claim" or kind == "brazier" or kind == "bedroll" or is_run(kind)
+	return kind in ["chest", "claim", "brazier", "bedroll", "barricade"] or is_run(kind)
 
 
 ## A palisade run or a gate: laid and joined end to end on your land.
@@ -337,6 +345,8 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		return _plan_brazier(state, who, aim, yaw)
 	if kind == "bedroll":
 		return _plan_bedroll(state, who, aim, yaw, own_bench, feet_y)
+	if kind == "barricade":
+		return _plan_barricade(state, who, aim, yaw)
 	if is_free(kind):
 		return _plan_chest(state, who, aim, yaw, own_bench, feet_y)
 	var base := base_of(state, who)
@@ -605,6 +615,73 @@ static func _plan_bedroll(state: Dictionary, who: String, aim: Vector2, yaw: flo
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
 
 
+## A spiked barricade at `aim`, across where you look: on your own land, the ground under it
+## rising no more than PALISADE_SPREAD, clear of everything.
+static func _plan_barricade(state: Dictionary, who: String, aim: Vector2, yaw: float) -> Dictionary:
+	var mine := claim_of(state, who)
+	if mine.is_empty():
+		return _no("no_claim")
+	if aim.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+		return _no("far")
+	if count_of(state, who) >= MAX_PIECES:
+		return _no("full")
+	var rot := wrapf(yaw, -PI, PI)
+	var ax := Vector2(cos(rot), -sin(rot))
+	var lo := INF
+	var hi := -INF
+	for k in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+		var q: Vector2 = aim + ax * (float(k) * BARRICADE_HALF.x)
+		var h := Terrain.height(q.x, q.y)
+		if h < Terrain.water_level() + DRY_ABOVE_WATER:
+			return _no("water")
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+		var feet := Vector3(q.x, h + 0.3, q.y)
+		if absf(float(k)) < 1.0 and MoveSolids.push_out(feet, BARRICADE_HALF.y).distance_to(feet) > 0.01:
+			return _no("taken")
+		if MoveSolids.floor_at(Vector3(q.x, h + 6.0, q.y), h + 6.0) > h + 0.05:
+			return _no("taken")
+	if hi - lo > PALISADE_SPREAD:
+		return _no("steep")
+	if WorldGen.is_kingdom() and WorldGen.road_distance(aim.x, aim.y) < WorldGen.ROAD_HALF_WIDTH + BARRICADE_HALF.x:
+		return _no("road")
+	for r in Ruins.all():
+		if aim.distance_to(_flat(r.pos)) < float(r.radius) + BARRICADE_HALF.x:
+			return _no("ruin")
+	if not ResourceNodes.near(Vector3(aim.x, lo, aim.y), BARRICADE_HALF.x + 0.5).is_empty():
+		return _no("node")
+	var piece := {"owner": who, "kind": "barricade", "cell": Vector2i.ZERO, "side": 0, "y": lo, "legs": hi - lo,
+		"at": aim, "rot": rot, "items": {}}
+	return {"ok": true, "reason": "", "piece": piece, "base": {}}
+
+
+## A walker that bashes a spiked barricade tears itself on the stakes: SPIKE_DAMAGE off its
+## hp. True if that put it down (it's taken out of the gloam like any other down).
+static func spike(gloam: Dictionary, walker: int, now: float) -> bool:
+	var w := Gloam.get_by_id(gloam, walker)
+	if w.is_empty():
+		return false
+	w.hp = maxf(float(w.hp) - SPIKE_DAMAGE, 0.0)
+	if float(w.hp) > 0.0:
+		return false
+	gloam.walkers.erase(w)
+	gloam.downs = int(gloam.get("downs", 0)) + 1
+	if not gloam.has("bodies"):
+		gloam.bodies = []
+	gloam.bodies.append({"pos": w.pos, "at": now})
+	return true
+
+
+## The highest ground under a barricade's rail at `at` facing `rot`.
+static func barricade_top(at: Vector2, rot: float) -> float:
+	var ax := Vector2(cos(rot), -sin(rot))
+	var hi := -INF
+	for k in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+		var q: Vector2 = at + ax * (float(k) * BARRICADE_HALF.x)
+		hi = maxf(hi, Terrain.height(q.x, q.y))
+	return hi
+
+
 ## `owner`'s bedroll (state form), or {}.
 static func bedroll_of(state: Dictionary, owner: String) -> Dictionary:
 	var who := owner.to_lower()
@@ -701,6 +778,8 @@ static func restore(state: Dictionary, owner: String, kind: String, pos: Vector3
 	if is_free(kind):
 		var span := palisade_ground(_flat(pos), turn) if is_run(kind) else []
 		var rise := maxf(0.0, float(span[1]) - pos.y) if span.size() == 2 else 0.0
+		if kind == "barricade":
+			rise = maxf(0.0, barricade_top(_flat(pos), turn) - pos.y)
 		return add(state, {"piece": {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": pos.y, "legs": rise,
 			"at": _flat(pos), "rot": wrapf(turn, -PI, PI), "items": {}}, "base": {}})
 	var base := base_of(state, who)
@@ -755,6 +834,8 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += BRAZIER_H * 0.5
 		"bedroll":
 			y += BEDROLL_H * 0.5
+		"barricade":
+			y += BARRICADE_H * 0.5
 	return Vector3(c.x, y, c.y)
 
 
@@ -861,6 +942,8 @@ static func _unsupported(state: Dictionary, who: String) -> Array:
 static func max_hp(kind: String, tier: int = 0) -> int:
 	if tier >= 1:
 		return STONE_HP
+	if kind == "barricade":
+		return BARRICADE_HP
 	return DOOR_HP if kind == "door" or kind == "gate" else HP
 
 
@@ -908,7 +991,7 @@ static func placed_piece(id: int) -> Dictionary:
 ## Whether a walker beats on a piece of `kind` in its way: the grid pieces and a palisade; a
 ## chest or a boundary stone it walks round.
 static func bashable(kind: String) -> bool:
-	return is_kind(kind) and (not is_free(kind) or is_run(kind))
+	return is_kind(kind) and (not is_free(kind) or is_run(kind) or kind == "barricade")
 
 
 ## The piece in `placed` (list form) right in front of a body at `from` (feet) heading `dir`
@@ -1254,6 +1337,8 @@ static func boxes(p: Dictionary) -> Array:
 			return [_box(c, ax, BRAZIER_HALF, y - 0.2, y + BRAZIER_H, true)]
 		"bedroll":
 			return [_box(c, ax, BEDROLL_HALF, y, y + BEDROLL_H, true)]
+		"barricade":
+			return [_box(c, ax, Vector2(BARRICADE_HALF.x, BARRICADE_HALF.y * 0.6), y - 0.2, y + float(p.legs) + BARRICADE_H, false)]
 		"gate":
 			var top := y + float(p.legs) + PALISADE_H
 			var side := (PALISADE_HALF.x * 2.0 - GATE_W) * 0.5
