@@ -102,6 +102,9 @@ var parry_tries := 0
 var parries := 0 ## s2c_block "parry" naming us, with no health lost
 var parry_misses := 0 ## a try whose grab came through as a block or a full grab
 var parry_stagger_seen := false
+var parry_shoved_m := 0.0 ## how far the wire showed our walker rocked back from us by the first parry
+var _seen_at := Vector2.INF ## our walker on the wire, last we saw it
+var _parry_from_pos := Vector2.INF ## where it stood on the wire when the first parry landed
 var _inv := {} ## the last s2c_inventory
 var _trip_sent := false
 var trip_said := false ## "Zombai N trips."
@@ -372,6 +375,8 @@ func _on_block(peer: int, raised: bool, blocked: float, reason: String) -> void:
 			fail("s2c_block said the parry took %.2f off a grab" % blocked)
 		parries += 1
 		_parried_at = bot.elapsed
+		if parries == 1:
+			_parry_from_pos = _seen_at
 		_lower_guard() # on to the fight while it reels
 		return
 	if reason != "":
@@ -417,6 +422,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if int(w.id) != _walker:
 			continue
 		wire_seen += 1
+		_seen_at = Vector2(float(w.x), float(w.z))
 		if _step == Step.GRAB and not _trip_sent:
 			_trip_sent = true
 			bot.send_command("/gloam trip")
@@ -433,6 +439,9 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			windup_seen = true
 		if _parried_at >= 0.0 and str(w.state) == "stagger":
 			parry_stagger_seen = true
+			if _parry_from_pos.is_finite() and bot.elapsed - _parried_at <= Gloam.PARRY_STAGGER:
+				var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+				parry_shoved_m = maxf(parry_shoved_m, _seen_at.distance_to(me) - _parry_from_pos.distance_to(me))
 		if str(w.state) == "grab" and float(w.windup_left) > PARRY_LEAD + 0.05 and _step == Step.PARRY and _parry_raise_at < 0.0:
 			_parry_raise_at = bot.elapsed + float(w.windup_left) - PARRY_LEAD
 		if str(w.state) == "grab" and float(w.windup_left) > 0.15 and _step == Step.DODGE and _dodge_sent_at < 0.0:
@@ -517,6 +526,9 @@ func on_finish() -> void:
 	stat("parries", parries)
 	stat("parry_misses", parry_misses)
 	stat("parry_stagger_seen", parry_stagger_seen)
+	stat("parry_shoved_m", snappedf(parry_shoved_m, 0.01))
+	if parry_stagger_seen and _parry_from_pos.is_finite() and parry_shoved_m < Gloam.PARRY_SHOVE * 0.12:
+		fail("walker %d reeled from our parry but was only rocked back %.2f m" % [_walker, parry_shoved_m])
 	stat("windup_seen", windup_seen)
 	stat("wire_hits", wire_hits)
 	stat("wire_downed", wire_downed)
