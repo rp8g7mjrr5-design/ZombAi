@@ -1,0 +1,285 @@
+class_name CountryDressing
+## Generator v4: things standing out in the open land between the places, so a walk across the
+## fields and moor passes something every minute: haycocks and a scarecrow in the old fields, a
+## plough left in a furrow, a bench of straw beehives; standing stones, the odd stone circle and
+## a long barrow on the moor; dead trees and fallen logs. One chance per cell of a jittered grid,
+## the kind by the ground it falls on. Never on a road, river, water, the spawn plot, a site's
+## pad, a field wall or a resource node.
+##
+## Client only and pure (WorldGen alone): nothing to loot, nothing the server needs. Version 3
+## and older have none.
+
+const CELL := 95.0 ## metres: the grid one candidate is drawn from per cell
+const KEEP := 0.6 ## share of cells that get one
+const SPAWN_CLEAR := 50.0
+const SITE_CLEAR := 8.0 ## metres past a site's pad
+const WALL_CLEAR := 4.0 ## metres from a field wall or hedge
+## What stands where, with weights, by biome. A biome not listed gets nothing.
+const BY_BIOME := {
+	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.5], ["skeps", 1.0], ["dead_tree", 0.6]],
+	"moor": [["standing_stone", 3.0], ["barrow", 2.0], ["stone_circle", 0.7], ["dead_tree", 2.0]],
+	"forest": [["fallen_log", 3.0], ["dead_tree", 1.0]],
+	"pine_hills": [["fallen_log", 2.0], ["standing_stone", 1.0], ["dead_tree", 1.0]],
+	"stone_hills": [["standing_stone", 1.5], ["dead_tree", 1.0]],
+	"marsh": [["dead_tree", 2.0], ["fallen_log", 1.0]],
+}
+const KINDS := ["haycocks", "scarecrow", "plough", "skeps", "standing_stone", "barrow", "stone_circle", "dead_tree", "fallen_log"]
+## How far each kind reaches from its spot (metres), for the clearances.
+const REACH := {"haycocks": 4.0, "scarecrow": 1.0, "plough": 2.0, "skeps": 1.5, "standing_stone": 1.5,
+	"barrow": 6.0, "stone_circle": 9.0, "dead_tree": 2.5, "fallen_log": 4.0}
+
+static var _cache: Array = []
+static var _cache_key := ""
+
+
+static func enabled() -> bool:
+	return WorldGen.is_island() and WorldGen.gen_version() >= WorldGen.ISLAND_FINDS
+
+
+## Every spot: [{kind, pos: Vector2, yaw, seed}]. Cached per world.
+static func spots() -> Array:
+	if not enabled():
+		return []
+	var key := str(WorldGen.config())
+	if key == _cache_key:
+		return _cache
+	_cache = _make_spots()
+	_cache_key = key
+	return _cache
+
+
+static func _make_spots() -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(WorldGen.config().seed) * 7019 + 43
+	var half := WorldGen.half_size()
+	var n := int(ceil(half * 2.0 / CELL))
+	var sites := WorldGen.ruin_sites()
+	var sp := WorldGen.spawn_point()
+	var walls := FieldWalls.runs()
+	var out: Array = []
+	for i in n:
+		for j in n:
+			# Every draw happens whether the cell is kept or not, so cells never shift each other.
+			var p := Vector2(-half + (float(i) + rng.randf_range(0.15, 0.85)) * CELL, -half + (float(j) + rng.randf_range(0.15, 0.85)) * CELL)
+			var keep := rng.randf() < KEEP
+			var roll := rng.randf()
+			var yaw := rng.randf() * TAU
+			var seed := rng.randi()
+			if not keep:
+				continue
+			var h := WorldGen.height(p.x, p.y)
+			if h < WorldGen.water_level() + 1.0:
+				continue
+			var table: Array = BY_BIOME.get(WorldGen.biome_at(p.x, p.y), [])
+			if table.is_empty():
+				continue
+			var kind := _pick(table, roll)
+			if _ok(p, float(REACH[kind]), sites, sp, walls):
+				out.append({"kind": kind, "pos": p, "yaw": yaw, "seed": seed})
+	return out
+
+
+static func _pick(table: Array, roll: float) -> String:
+	var total := 0.0
+	for e in table:
+		total += float(e[1])
+	var r := roll * total
+	for e in table:
+		r -= float(e[1])
+		if r <= 0.0:
+			return str(e[0])
+	return str(table[table.size() - 1][0])
+
+
+static func _ok(p: Vector2, reach: float, sites: Array, sp: Vector3, walls: Array) -> bool:
+	if Vector2(p.x - sp.x, p.y - sp.z).length() < SPAWN_CLEAR:
+		return false
+	if WorldGen.road_distance(p.x, p.y) < WorldGen.ROAD_HALF_WIDTH + reach + 2.0:
+		return false
+	if WorldGen.river_distance(p.x, p.y) < WorldGen.RIVER_HALF_WIDTH + reach + 3.0:
+		return false
+	for k in 6: # the whole of it on dry land
+		var q := p + Vector2.from_angle(TAU * k / 6.0) * reach
+		if WorldGen.height(q.x, q.y) < WorldGen.water_level() + 0.6:
+			return false
+	for s in sites:
+		if Vector2(p.x - s.pos.x, p.y - s.pos.z).length() < float(s.radius) + SITE_CLEAR + reach:
+			return false
+	for w in walls:
+		if _seg_dist(p, w.a, w.b) < WALL_CLEAR + reach:
+			return false
+	var h := WorldGen.height(p.x, p.y)
+	if not ResourceNodes.near(Vector3(p.x, h, p.y), reach + 2.5).is_empty():
+		return false
+	return true
+
+
+static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var l2 := ab.length_squared()
+	if l2 < 0.0001:
+		return p.distance_to(a)
+	var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+
+## Every part of every spot: Array of {name, layer, xform, color}, in world space.
+static func parts() -> Array:
+	var out: Array = []
+	for s in spots():
+		dress(out, s)
+	return out
+
+
+static func dress(out: Array, s: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(s.seed)
+	var o: Vector2 = s.pos
+	var yaw: float = s.yaw
+	var turn := Basis(Vector3.UP, yaw)
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		var w := Vector2(local.x, local.z).rotated(-yaw)
+		var g := o + w
+		out.append({"name": n, "layer": layer, "color": c,
+			"xform": Transform3D(turn * tilt * Basis.from_scale(sz), Vector3(g.x, WorldGen.height(g.x, g.y) + local.y, g.y))})
+	var beam := func(n: String, a: Vector3, b: Vector3, thick: float, c: Color) -> void:
+		put.call(n, "RuinWood", (a + b) * 0.5, Vector3(thick, a.distance_to(b), thick), c, RuinKit._along(b - a))
+	var hay := Palette.FIBRE.lerp(Palette.SCRUB_DRY, rng.randf_range(0.3, 0.7)).darkened(rng.randf_range(0.08, 0.18)) # old hay, grey-tawny
+	var stone := RuinKit.STONE.lerp(RuinKit.MOSS, rng.randf_range(0.05, 0.25)).darkened(rng.randf_range(0.0, 0.1))
+	var bark := Palette.OLD_ASH_BARK.lerp(Palette.ROCK, rng.randf_range(0.3, 0.6)) # dead wood, silvered
+	match str(s.kind):
+		"haycocks":
+			# A row of hay stooks left to rot in the field: tied cones of old hay, one slumped.
+			var count := rng.randi_range(3, 5)
+			for k in count:
+				var at := Vector3((float(k) - float(count - 1) * 0.5) * 2.4 + rng.randf_range(-0.4, 0.4), 0.0, rng.randf_range(-0.8, 0.8))
+				var slump := Basis(Vector3.BACK, rng.randf_range(0.25, 0.4)) if k == count - 1 and rng.randf() < 0.6 else Basis.IDENTITY
+				var tall := rng.randf_range(1.6, 2.0)
+				var c := hay.darkened(rng.randf_range(0.0, 0.08))
+				put.call("haycock", "RuinCone", at + slump * Vector3(0.0, tall * 0.5 - 0.1, 0.0), Vector3(1.6, tall, 1.6), c, slump * Basis(Vector3.UP, rng.randf() * TAU))
+				put.call("haycock_cap", "RuinCone", at + slump * Vector3(0.0, tall - 0.05, 0.0), Vector3(0.5, 0.45, 0.5), c.darkened(0.08), slump)
+		"scarecrow":
+			# A post and crossbar in a ragged coat, a sack head and a hat, leaning in the wind.
+			var lean := Basis(Vector3.BACK, rng.randf_range(-0.15, 0.15)) * Basis(Vector3.RIGHT, rng.randf_range(-0.1, 0.1))
+			var wood := RuinKit.OLD_TIMBER
+			put.call("scarecrow_post", "RuinWood", lean * Vector3(0.0, 1.1, 0.0), Vector3(0.1, 2.2, 0.1), wood, lean)
+			put.call("scarecrow_arms", "RuinWood", lean * Vector3(0.0, 1.65, 0.0), Vector3(1.6, 0.08, 0.08), wood, lean)
+			var coat: Color = Palette.CLOTH[rng.randi() % Palette.CLOTH.size()].lerp(Palette.SAILCLOTH, 0.4).darkened(0.12)
+			put.call("scarecrow_coat", "RuinThatch", lean * Vector3(0.0, 1.25, 0.0), Vector3(0.6, 0.85, 0.24), coat, lean)
+			for sx in [-1.0, 1.0]:
+				put.call("scarecrow_sleeve", "RuinThatch", lean * Vector3(sx * 0.55, 1.58, 0.0), Vector3(0.45, 0.22, 0.2), coat.darkened(0.05), lean * Basis(Vector3.BACK, sx * 0.15))
+			put.call("scarecrow_head", "RuinRound", lean * Vector3(0.0, 1.98, 0.0), Vector3(0.32, 0.36, 0.32), Palette.BEDROLL.darkened(0.1), lean)
+			put.call("scarecrow_hat", "RuinRound", lean * Vector3(0.0, 2.18, 0.0), Vector3(0.55, 0.05, 0.55), hay.darkened(0.2), lean)
+			put.call("scarecrow_hat", "RuinRound", lean * Vector3(0.0, 2.27, 0.0), Vector3(0.3, 0.16, 0.3), hay.darkened(0.22), lean)
+		"plough":
+			# A wooden plough left where the team was cut loose: the beam and handles, the iron share
+			# in the earth, the yoke dropped ahead of it.
+			var wood := RuinKit.OLD_TIMBER.darkened(0.05)
+			beam.call("plough_beam", Vector3(0.0, 0.15, -1.1), Vector3(0.0, 0.55, 1.2), 0.14, wood)
+			for sx in [-1.0, 1.0]:
+				beam.call("plough_handle", Vector3(sx * 0.1, 0.25, -0.9), Vector3(sx * 0.35, 1.0, -1.8), 0.07, wood)
+			put.call("plough_share", "RuinWood", Vector3(0.0, 0.05, -1.15), Vector3(0.3, 0.12, 0.5), Palette.IRON_RUST, Basis(Vector3.RIGHT, 0.3))
+			put.call("plough_yoke", "RuinWood", Vector3(rng.randf_range(-0.6, 0.6), 0.08, 2.4), Vector3(1.6, 0.12, 0.14), wood.darkened(0.05), Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)))
+			put.call("furrow", "RuinThatch", Vector3(0.0, 0.02, -3.0), Vector3(0.5, 0.1, 3.5), Palette.BARE_EARTH.darkened(0.1))
+		"skeps":
+			# Straw beehives on a plank bench set on two stones, long empty; one knocked off.
+			for sx in [-1.0, 1.0]:
+				put.call("skep_stone", "RuinStone", Vector3(sx * 0.9, 0.2, 0.0), Vector3(0.4, 0.4, 0.4), stone)
+			put.call("skep_bench", "RuinWood", Vector3(0.0, 0.43, 0.0), Vector3(2.3, 0.07, 0.5), RuinKit.OLD_PLANK)
+			var fallen := rng.randi() % 3
+			for k in 3:
+				var x := (float(k) - 1.0) * 0.72
+				if k == fallen:
+					var tip := Basis(Vector3.BACK, PI * 0.5) * Basis(Vector3.UP, rng.randf() * TAU)
+					put.call("skep", "RuinRound", Vector3(x + 0.2, 0.26, 0.6), Vector3(0.52, 0.5, 0.52), hay.darkened(0.12), tip)
+					continue
+				put.call("skep", "RuinRound", Vector3(x, 0.6, 0.0), Vector3(0.55, 0.28, 0.55), hay)
+				put.call("skep", "RuinRound", Vector3(x, 0.82, 0.0), Vector3(0.42, 0.2, 0.42), hay.lightened(0.03))
+				put.call("skep_top", "RuinRound", Vector3(x, 0.97, 0.0), Vector3(0.24, 0.14, 0.24), hay.darkened(0.04))
+		"standing_stone":
+			# One tall rough slab, leaning, lichened at the foot; on some a second lies fallen.
+			var tall := rng.randf_range(2.4, 3.4)
+			var lean := Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)) * Basis(Vector3.RIGHT, rng.randf_range(-0.08, 0.08))
+			put.call("standing_stone", "RuinStone", lean * Vector3(0.0, tall * 0.5 - 0.2, 0.0), Vector3(rng.randf_range(0.8, 1.1), tall, rng.randf_range(0.45, 0.6)), stone, lean)
+			put.call("stone_moss", "RuinStone", Vector3(0.0, 0.15, 0.0), Vector3(1.2, 0.3, 0.8), RuinKit.MOSS.lerp(stone, 0.4), Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+			if rng.randf() < 0.4:
+				put.call("fallen_stone", "RuinStone", Vector3(rng.randf_range(1.6, 2.2), 0.25, rng.randf_range(-0.6, 0.6)), Vector3(0.9, 0.5, 2.2), stone.darkened(0.08), Basis(Vector3.UP, rng.randf() * TAU))
+		"stone_circle":
+			# A ring of standing stones on the moor, some fallen, a flat stone in the middle.
+			var ring := rng.randf_range(5.5, 7.5)
+			var count := rng.randi_range(7, 9)
+			for k in count:
+				var a := TAU * float(k) / count + rng.randf_range(-0.12, 0.12)
+				var at := Vector3(cos(a) * ring, 0.0, sin(a) * ring)
+				var face := Basis(Vector3.UP, PI * 0.5 - a)
+				var c := stone.darkened(rng.randf_range(0.0, 0.1))
+				if rng.randf() < 0.3:
+					put.call("circle_stone_fallen", "RuinStone", at + Vector3(0.0, 0.25, 0.0), Vector3(0.9, 0.5, rng.randf_range(1.6, 2.2)), c, face * Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)))
+				else:
+					var tall := rng.randf_range(1.3, 2.4)
+					var lean := Basis(Vector3.RIGHT, rng.randf_range(-0.1, 0.1))
+					put.call("circle_stone", "RuinStone", at + face * lean * Vector3(0.0, tall * 0.5 - 0.15, 0.0), Vector3(0.9, tall, 0.5), c, face * lean)
+			put.call("altar_stone", "RuinStone", Vector3(0.0, 0.25, 0.0), Vector3(1.8, 0.45, 1.1), stone.darkened(0.06), Basis(Vector3.UP, rng.randf() * TAU))
+		"barrow":
+			# A long grassed-over burial mound, its stone mouth at one end, the capstone cracked.
+			var mound := Palette.DRY_GRASS.lerp(Palette.MAP_HEATH, rng.randf_range(0.25, 0.45)).darkened(0.08) # turf gone to heath, not lawn
+			put.call("barrow_mound", "RuinRound", Vector3(0.0, -0.3, 0.0), Vector3(3.0, 9.0, 4.0), mound, Basis(Vector3.BACK, PI * 0.5))
+			put.call("barrow_mound", "RuinRound", Vector3(0.0, 0.1, 0.0), Vector3(1.6, 6.5, 2.4), mound.lightened(0.03), Basis(Vector3.BACK, PI * 0.5))
+			for sz in [-1.0, 1.0]:
+				put.call("barrow_post", "RuinStone", Vector3(4.6, 0.55, sz * 0.55), Vector3(0.5, 1.3, 0.35), stone)
+			put.call("barrow_lintel", "RuinStone", Vector3(4.6, 1.25, 0.0), Vector3(0.6, 0.3, 1.7), stone.darkened(0.06), Basis(Vector3.FORWARD, 0.06))
+			put.call("barrow_mouth", "RuinStone", Vector3(4.45, 0.5, 0.0), Vector3(0.1, 1.0, 0.75), RuinKit.STONE_SOOT.darkened(0.3))
+		"dead_tree":
+			# A tree long dead: a silvered trunk, two or three bare limbs, one snapped off below.
+			var h := rng.randf_range(4.0, 6.0)
+			var lean := Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12))
+			put.call("dead_trunk", "RuinRound", lean * Vector3(0.0, h * 0.5, 0.0), Vector3(0.42, h, 0.42), bark, lean)
+			var top := lean * Vector3(0.0, h * 0.8, 0.0)
+			for k in rng.randi_range(2, 3):
+				var a := rng.randf() * TAU
+				var d := Vector3(cos(a), rng.randf_range(0.6, 1.1), sin(a)).normalized()
+				var from := top - lean * Vector3(0.0, float(k) * 0.7, 0.0)
+				var length := rng.randf_range(1.4, 2.4)
+				put.call("dead_limb", "RuinRound", from + d * length * 0.5, Vector3(0.16, length, 0.16), bark.darkened(0.05), RuinKit._along(d))
+			var a2 := rng.randf() * TAU
+			put.call("dead_limb_fallen", "RuinRound", Vector3(cos(a2) * 1.8, 0.1, sin(a2) * 1.8), Vector3(0.18, 2.2, 0.18), bark.darkened(0.1),
+				Basis(Vector3.UP, -a2) * Basis(Vector3.BACK, PI * 0.5))
+		"fallen_log":
+			# A big tree down: the trunk along the ground, its root plate torn up at one end, moss.
+			var length := rng.randf_range(5.0, 7.5)
+			put.call("log_trunk", "RuinRound", Vector3(0.0, 0.35, 0.0), Vector3(0.7, length, 0.7), bark.lerp(Palette.TRUNK, 0.4), Basis(Vector3.BACK, PI * 0.5))
+			put.call("log_roots", "RuinRound", Vector3(-length * 0.5 - 0.1, 0.8, 0.0), Vector3(2.0, 0.35, 2.0), Palette.BARE_EARTH.darkened(0.15), Basis(Vector3.BACK, PI * 0.5))
+			put.call("log_moss", "RuinRound", Vector3(rng.randf_range(-1.0, 1.0), 0.62, 0.0), Vector3(0.5, length * 0.45, 0.5), RuinKit.MOSS, Basis(Vector3.BACK, PI * 0.5))
+			put.call("log_branch", "RuinRound", Vector3(length * 0.3, 0.6, 0.6), Vector3(0.14, 1.6, 0.14), bark, Basis(Vector3.RIGHT, 0.9))
+
+
+## A stook's cone: wide at the foot, near a point at the top, baked darker toward the ground.
+static func cone_mesh() -> Mesh:
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.08
+	cone.bottom_radius = 0.5
+	cone.height = 1.0
+	cone.radial_segments = 7
+	cone.rings = 1
+	return Emberlight.bake(cone, 0.3)
+
+
+## The "CountryDressing" node WorldBuilder adds: one chunked layer per mesh.
+static func build() -> Node3D:
+	var root := Node3D.new()
+	root.name = "CountryDressing"
+	if not enabled():
+		return root
+	var by_layer := {}
+	for p in parts():
+		var layer := "Country" + str(p.layer).trim_prefix("Ruin")
+		if not by_layer.has(layer):
+			by_layer[layer] = []
+		by_layer[layer].append([p.xform, p.color])
+	var meshes := RuinKit._meshes()
+	meshes["RuinCone"] = cone_mesh()
+	var keys := by_layer.keys()
+	keys.sort()
+	for layer in keys:
+		root.add_child(Chunks.build(layer, meshes["Ruin" + str(layer).trim_prefix("Country")], by_layer[layer], Emberlight.material("solid")))
+	return root

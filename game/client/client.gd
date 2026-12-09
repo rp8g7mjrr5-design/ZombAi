@@ -725,7 +725,7 @@ func _process(delta: float) -> void:
 		else:
 			camera.transform = HitFeel.kicked(xf, hit_feel.camera_tilt(_now()))
 		if compass.due(delta):
-			compass.feed(cam.yaw, me.position, other_positions())
+			compass.feed(cam.yaw, me.position, other_positions(), herd_positions())
 		if map_window.visible:
 			map_window.feed(me.position, CompassStrip.heading(cam.yaw))
 		_update_gather(delta, me.position, xf.origin, -xf.basis.z)
@@ -972,6 +972,15 @@ func other_positions() -> Array:
 			out.append(n.position)
 	return out
 
+
+
+## Every grazer in view where it is drawn, for the compass strip's herd marks.
+func herd_positions() -> Array:
+	var now := _now()
+	var out: Array = []
+	for id in herd.ids():
+		out.append(herd.position(id, now))
+	return out
 
 ## Fades the chat panel (and the time dial's readout, keeping its disk) when chat is quiet.
 func _update_chat_fade(delta: float) -> void:
@@ -2575,7 +2584,9 @@ func _update_guard() -> void:
 ## Yours follows GuardInput (the press already showed it); a blow on any guard in view is a
 ## dull knock on the forearms and the body rocks back. A parry (reason "parry", Combat 2) is a
 ## hard crack instead, and yours holds the frame and kicks the camera like a landed heavy blow
-## while the walker reels (its stagger comes in s2c_gloam). No words (owner direction 10).
+## while the walker reels (its stagger comes in s2c_gloam). A brute's slam crushing a guard
+## (reason "crush") knocks it like any blow, kicks your own camera, and the guard comes down
+## (s2c_block raised false follows). No words (owner direction 10).
 func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> void:
 	if peer_id == my_id:
 		guard_input.on_server(raised, _now())
@@ -2590,6 +2601,8 @@ func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> vo
 		return
 	(avatars[peer_id].anim as AvatarAnimator).block_hit()
 	_guard_knock(peer_id)
+	if reason == "crush" and peer_id == my_id:
+		_feel_blow("heavy") # a brute's slam beat your guard down: the frame holds and the camera kicks
 
 
 func _show_guard(peer_id: int, up: bool) -> void:

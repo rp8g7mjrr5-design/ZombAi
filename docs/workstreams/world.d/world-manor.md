@@ -1,0 +1,2 @@
+- [x] A manor house (v4, grade 3): a lord's walled house with kitchen, stable and dovecote, and rich loot.
+- [ ] Follow-up: a kitchen garden or fishpond in the yard.

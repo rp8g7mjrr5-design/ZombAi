@@ -860,6 +860,9 @@ static func _paint_skin(p: Vector3, z: bool, stubble: bool, face: bool) -> Color
 ## the CPU, so a carved far figure can wear exactly the colour the near body shows.
 const RAG_LIFT := 2.3
 const RAG_GREY := 0.4
+const NIGHT_RIM := 0.14 ## how bright the moonlit edge on a figure is at full night (art bible section 5: restrained)
+const SHEEN_WOOL := 0.45 ## how much a wool garment's edges lift (the nap catching light), against its face
+const SHEEN_LINEN := 0.25 ## the same for linen (tunics, a Zombai's rags)
 
 
 static func bleach(c: Color, amount: float) -> Color:
@@ -1401,8 +1404,12 @@ uniform vec4 dead_eye : source_color;
 uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
 uniform float rag_bleach = 0.0;
+global uniform float ember_night;
 const float RAG_LIFT = %RAG_LIFT%;
 const float RAG_GREY = %RAG_GREY%;
+const float NIGHT_RIM = %NIGHT_RIM%;
+const float SHEEN_WOOL = %SHEEN_WOOL%;
+const float SHEEN_LINEN = %SHEEN_LINEN%;
 varying vec3 lp;
 varying vec3 ln;
 varying flat int kind;
@@ -1555,6 +1562,7 @@ void vertex() {
 }
 void fragment() {
 	int k = kind;
+	float fres = 1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0); // the smooth surface's, so no speckle
 	vec3 pat = COLOR.rgb;
 	float ao = COLOR.a;
 	vec3 c;
@@ -1587,8 +1595,20 @@ void fragment() {
 	}
 	else if (k == 2) { c = tunic_dye.rgb * pat * 2.0; rough = 0.95; amp = 0.00024; }
 	else if (k == 3) { c = trousers_dye.rgb * pat * 2.0; rough = 0.97; spec = 0.25; amp = 0.00018; }
-	else if (k == 4) { c = pow(pat, vec3(2.2)); rough = 0.55; spec = 0.4; amp = 0.0003; }
-	else if (k == 5) { c = pow(pat, vec3(2.2)); rough = 0.38; metal = 1.0; amp = 0.0002; }
+	else if (k == 4) {
+		// leather: dull and dry in the creases, burnished where hands and straps rub it
+		c = pow(pat, vec3(2.2)); amp = 0.0003;
+		float rub = smoothstep(0.55, 0.95, ao) * (0.55 + 0.45 * vn(lp * 16.0 + vec3(5.0)));
+		c *= mix(0.88, 1.1, rub);
+		rough = mix(0.74, 0.36, rub); spec = mix(0.32, 0.55, rub);
+	}
+	else if (k == 5) {
+		// iron: bright where it is worked, a dark bloom of rust and soot in the hollows
+		c = pow(pat, vec3(2.2)); amp = 0.0002;
+		float rust = smoothstep(0.45, 0.8, vn(lp * 140.0) * 0.6 + vn(lp * 420.0) * 0.4 + (1.0 - ao) * 0.5);
+		c = mix(c, c * vec3(0.55, 0.38, 0.27), rust * 0.75);
+		rough = mix(0.3, 0.72, rust); metal = mix(1.0, 0.35, rust);
+	}
 	else if (k == 6) {
 		float a = UV2.x; float ang = UV2.y;
 		float ir = 0.5; float pr = 0.2;
@@ -1622,6 +1642,9 @@ void fragment() {
 		}
 	}
 	c *= 0.96 + 0.08 * vn(lp * 60.0);
+	// the soft sheen of wool and linen: their fibres catch light where the cloth turns away
+	// from you, wool's nap more than linen; leather a touch where it is burnished
+	if (k == 2 || k == 3 || k == 7) c *= 1.0 + (k == 3 ? SHEEN_WOOL : SHEEN_LINEN) * pow(fres, 2.5);
 	int r = k == 6 ? 0 : region;
 	float near = 1.0 - smoothstep(5.0, 11.0, -VERTEX.z);
 	if (r > 0 && k != 5) {
@@ -1676,8 +1699,11 @@ void fragment() {
 		NORMAL = nv;
 	}
 	if (k == 2 || k == 3 || k == 7) {
-		float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-		ROUGHNESS = mix(ROUGHNESS, 1.0, f * 0.7); // the soft sheen of wool and linen
+		ROUGHNESS = mix(ROUGHNESS, 1.0, pow(fres, 4.0) * 0.7);
+	}
+	// a restrained moonlit edge at night, so a figure reads against the dark (never a glow)
+	if (k != 6) {
+		EMISSION = vec3(0.3, 0.36, 0.5) * pow(fres, 3.0) * ember_night * NIGHT_RIM;
 	}
 }
 """
@@ -1698,7 +1724,10 @@ static func forget() -> void:
 static func material() -> ShaderMaterial:
 	if _material == null:
 		var sh := Shader.new()
-		sh.code = SHADER.replace("%RAG_LIFT%", "%.4f" % RAG_LIFT).replace("%RAG_GREY%", "%.4f" % RAG_GREY)
+		Emberlight.ensure_globals() # ember_night, the moonlit edge
+		sh.code = SHADER.replace("%RAG_LIFT%", "%.4f" % RAG_LIFT).replace("%RAG_GREY%", "%.4f" % RAG_GREY) \
+				.replace("%NIGHT_RIM%", "%.4f" % NIGHT_RIM).replace("%SHEEN_WOOL%", "%.4f" % SHEEN_WOOL) \
+				.replace("%SHEEN_LINEN%", "%.4f" % SHEEN_LINEN)
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)

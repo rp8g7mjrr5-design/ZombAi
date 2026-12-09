@@ -129,6 +129,7 @@ static func parts(r: Dictionary) -> Array:
 			"trebuchet": _trebuchet(out, r, piece)
 			"war_banner": _war_banner(out, r, piece)
 			"war_graves": _war_graves(out, r, piece)
+			"dovecote": _dovecote(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -2524,6 +2525,7 @@ static func _shield_line(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var x := (float(i) + 0.5) / n * w - w * 0.5 + rng.randf_range(-0.3, 0.3)
 		var roll := rng.randf()
 		var paint: Color = Palette.CLOTH[rng.randi() % Palette.CLOTH.size()].lerp(OLD_PLANK, rng.randf_range(0.6, 0.8))
+		paint.s = minf(paint.s, 0.4) # the brightest cloth stays muted too
 		if roll < 0.6:
 			# A shield propped on the front of the bank where it was set down, face out to where
 			# they came from, leaning back on the earth.
@@ -2670,3 +2672,58 @@ static func _war_graves(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			var tilt := Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2))
 			put.call("grave_cross", "RuinWood", Vector3(x, 0.5, z - 1.15), Vector3(0.08, 1.0, 0.05), OLD_PLANK, tilt)
 			put.call("grave_cross", "RuinWood", Vector3(x, 0.0, z - 1.15) + tilt * Vector3(0.0, 0.72, 0.0), Vector3(0.5, 0.07, 0.05), OLD_PLANK, tilt)
+
+
+## A manor's dovecote: a round tower of field stone with a dressed string course, rows of dark
+## nesting holes round its upper half, a low door on its front (+z) and a stepped conical roof
+## of dark shakes with a small open lantern on top for the birds; a stretch of the roof has
+## fallen in. Body and roof are seen from far off.
+static func _dovecote(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var rad := 1.7
+	var h := rng.randf_range(4.6, 5.2)
+	put.call("dove_body", "RuinRound", Vector3(0.0, h * 0.5 - 0.2, 0.0), Vector3(rad * 2.0, h + 0.4, rad * 2.0), STONE.darkened(rng.randf_range(0.0, 0.06)), Basis.IDENTITY, true)
+	put.call("dove_plinth", "RuinRound", Vector3(0.0, 0.25, 0.0), Vector3(rad * 2.0 + 0.3, 0.7, rad * 2.0 + 0.3), STONE_DARK, Basis.IDENTITY, true)
+	put.call("dove_course", "RuinRound", Vector3(0.0, h * 0.55, 0.0), Vector3(rad * 2.0 + 0.16, 0.16, rad * 2.0 + 0.16), DRESSED)
+	# Nesting holes: three staggered rows round the upper half (a gap over the door).
+	for row in 3:
+		var y := h * 0.62 + float(row) * 0.42
+		var n := 14
+		for i in n:
+			var a := TAU * (float(i) + 0.5 * float(row % 2)) / n
+			if absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.35 and row == 0:
+				continue # over the door
+			var at := Vector3(cos(a) * rad, y, sin(a) * rad)
+			put.call("dove_hole", "RuinStone", at, Vector3(0.18, 0.2, 0.08), STONE_SOOT.darkened(0.2), Basis(Vector3.UP, PI * 0.5 - a))
+	# The door on the front, low, and its dark opening.
+	put.call("dove_door", "RuinWood", Vector3(0.0, 0.85, rad + 0.02), Vector3(0.8, 1.5, 0.08), OLD_PLANK.darkened(0.2))
+	put.call("dove_lintel", "RuinStone", Vector3(0.0, 1.7, rad + 0.04), Vector3(1.1, 0.2, 0.14), DRESSED)
+	# The roof: stepped rings of shakes up to a small lantern; one side of the lowest ring gone.
+	var fallen := rng.randf() < 0.6
+	var tiers := [[rad * 2.0 + 0.5, 0.45], [rad * 1.55, 0.45], [rad * 1.05, 0.45], [rad * 0.55, 0.4]]
+	var y0 := h
+	for k in tiers.size():
+		var t: Array = tiers[k]
+		var w: float = t[0]
+		var th: float = t[1]
+		if fallen and k == 0:
+			# Half the eaves ring fell in: two short arcs of it left, the rafters bare between.
+			for sx in [-1.0, 1.0]:
+				put.call("dove_roof", "RuinWood", Vector3(sx * w * 0.28, y0 + th * 0.5, -w * 0.16), Vector3(w * 0.42, th, w * 0.62), SHAKES, Basis(Vector3.UP, sx * 0.35), true)
+			for i in 4:
+				var a := PI * 0.5 + (float(i) - 1.5) * 0.35
+				var foot := Vector3(cos(a) * w * 0.5, y0, sin(a) * w * 0.5)
+				var top := Vector3(0.0, y0 + th * 2.5, 0.0)
+				put.call("dove_rafter", "RuinWood", (foot + top) * 0.5, Vector3(0.07, foot.distance_to(top), 0.07), OLD_TIMBER.darkened(0.1), _along(top - foot))
+		else:
+			put.call("dove_roof", "RuinRound", Vector3(0.0, y0 + th * 0.5, 0.0), Vector3(w, th, w), SHAKES.lightened(0.02 * k), Basis.IDENTITY, true)
+		y0 += th
+	# The lantern: four posts and a little cap, the birds' way in.
+	for i in 4:
+		var a := TAU * i / 4.0 + PI * 0.25
+		put.call("dove_lantern_post", "RuinWood", Vector3(cos(a) * 0.3, y0 + 0.25, sin(a) * 0.3), Vector3(0.06, 0.5, 0.06), OLD_TIMBER)
+	put.call("dove_lantern_cap", "RuinRound", Vector3(0.0, y0 + 0.56, 0.0), Vector3(0.9, 0.14, 0.9), SHAKES, Basis.IDENTITY, true)
