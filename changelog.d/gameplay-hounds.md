@@ -1,0 +1,1 @@
+- **Hounds run with the dead.** From the second wave of the night, a pack of the kingdom's dead hunting dogs may come for you. You can't outrun them. They circle you and dart in one at a time for a quick bite, so turn to face the one coming and hit it as it springs (or parry it). They're fragile and gone at dawn.

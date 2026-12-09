@@ -134,6 +134,11 @@ const QUARRY_LOOK := 14
 ## flattest of a few open spots well away from the landing.
 const BATTLEFIELD := {"kind": "old_battlefield", "grade": 2, "radius": 26.0, "band": [0.2, 0.75], "ground": ["farmland", "moor"], "count": 1.0}
 const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
+## Version 4: coaching inns, a hamlet on the king's road: the inn and its stable on one side,
+## the smithy and a cottage on the other, the road running straight through. Grade 2, on the
+## map. Placed after the battlefield with their own rng, on a straight stretch of road.
+const INN := {"kind": "coaching_inn", "grade": 2, "radius": 22.0, "band": [0.12, 0.8], "count": 2.0}
+const INN_CLEAR := [Vector2(-4.0, -10.0), Vector2(8.5, -9.0), Vector2(-9.0, 8.4), Vector2(3.0, 9.0)] ## its buildings, off any other road
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
 ## the boats drawn up below them and the racks between. Grade 2, on the map: the coast's town.
 ## Placed after the battlefield with its own rng, on a shore with the sea in front of it.
@@ -204,6 +209,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_deserters(L, seed, size)
 		_place_battlefields(L, seed, size)
 		_place_fishing_villages(L, seed, size)
+		_place_inns(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1100,6 +1106,51 @@ static func _place_manors(L: Dictionary, seed: int, size: float) -> void:
 			continue
 		_add_site(L, {"id": id, "kind": MANOR.kind, "grade": int(MANOR.grade), "pos": p, "radius": r,
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+		placed += 1
+
+
+static func _place_inns(L: Dictionary, seed: int, size: float) -> void:
+	if L.roads.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 3881 + 101
+	var want := maxi(1, int(round(float(INN.count) * size * size / REF_AREA)))
+	var r: float = INN.radius
+	var band: Array = INN.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var half := WorldGen.ROAD_HALF_WIDTH
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 600:
+		if placed >= want:
+			break
+		var line: PackedVector2Array = L.roads[rng.randi() % L.roads.size()]
+		if line.size() < 3:
+			continue
+		var i := rng.randi_range(1, line.size() - 2)
+		var p := line[i]
+		var d := (line[i + 1] - line[i - 1]).normalized()
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+			continue
+		if not _site_ok(L, p, r, 2, "", [], spacing):
+			continue
+		var ok := true
+		for t in range(-20, 21, 4): # the road runs straight through
+			var q := p + d * float(t)
+			if WorldGen._sample(L.road_d, q.x, q.y) > half:
+				ok = false
+				break
+		var rot := -d.angle() # local +x along the road
+		for c in INN_CLEAR: # and no other road runs into the buildings
+			var w: Vector2 = p + (c as Vector2).rotated(-rot)
+			if ok and WorldGen._sample(L.road_d, w.x, w.y) < half + 4.0:
+				ok = false
+		if not ok:
+			continue
+		_add_site(L, {"id": id, "kind": INN.kind, "grade": int(INN.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rot})
 		id += 1
 		placed += 1
 
