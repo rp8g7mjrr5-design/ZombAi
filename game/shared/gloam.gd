@@ -952,6 +952,23 @@ static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) ->
 	return true
 
 
+## The overreach (2026-12-09): walker `id`'s grab just closed on air because its prey dodged it
+## late (a close call, Dodge.CLOSE_CALL): it lunges after nothing and lurches off balance, a
+## stumble as long as its recovery would have been (blow_recover), so a heavy blow now knocks it
+## over (strike). Not a brute (steady) or a hound (sure-footed). Returns whether it did.
+static func overreach(state: Dictionary, id: int, now: float) -> bool:
+	var w := get_by_id(state, id)
+	if w.is_empty() or str(w.state) != "recover" or steady(str(w.kind)) or str(w.kind) in ["crawler", "hound"]:
+		return false
+	w.was_drawn = false
+	w.state = "stumble"
+	w.tripped_at = now
+	w.until = now + blow_recover(str(w.kind))
+	w.overreached = int(w.get("overreached", 0)) + 1
+	state.overreaches = int(state.get("overreaches", 0)) + 1
+	return true
+
+
 ## The hidden "/gloam trip": walker `id` trips now if it is on its feet and walking. Returns
 ## whether it did.
 static func trip(state: Dictionary, id: int, now: float) -> bool:
