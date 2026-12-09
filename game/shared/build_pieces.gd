@@ -720,6 +720,24 @@ const THREAT_WEALTH := 10
 const THREAT_STEPS := [12, 30, 60]
 
 
+## The Tolling (vision, "the Tolling: triggered by threat, a bell the evening before, more
+## rounds"; a first cut): at dusk, a camp scoring TOLLING_THREAT or more whose owner is home
+## may hear a far bell (TOLLING_CHANCE). That night every wave sends twice its threat's
+## Zombai and one more at those walls, all from the side the bell tolled from.
+const TOLLING_THREAT := 30
+const TOLLING_CHANCE := 0.35
+
+
+## Whether a camp scoring `score` hears the bell tonight, for a roll in [0, 1).
+static func tolls(score: int, roll: float) -> bool:
+	return score >= TOLLING_THREAT and roll < TOLLING_CHANCE
+
+
+## How many more Zombai a wave sends at a camp of threat tier `tier` on a Tolling night.
+static func tolling_tier(tier: int) -> int:
+	return tier * 2 + 1
+
+
 static func threat(state: Dictionary, owner: String, lit: Array = []) -> int:
 	var who := owner.to_lower()
 	var score := 0
