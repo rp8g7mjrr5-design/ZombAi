@@ -18,6 +18,12 @@ func test_reed_layers_sway_in_world_metres() -> void:
 	check(Emberlight.count() <= 24, "within the art bible's 24-material budget (%d)" % Emberlight.count())
 
 
+func test_birch_crowns_sway_with_the_reeds() -> void:
+	var crowns := Flora.layer_material("BirchCrowns")
+	check(crowns == Flora.layer_material("ReedBlades"), "the crowns share the blades' material: no new material")
+	check(float(crowns.get_shader_parameter("sway_fixed")) < 0.0, "a crown bends from its foot, where the trunk holds it")
+
+
 func test_other_flora_keeps_its_materials() -> void:
 	check(Flora.layer_material("LilyPads") == Emberlight.material("solid"), "lily pads stay still")
 	check(Flora.layer_material("BirchBark") == Emberlight.painted("bark"), "birch bark is still painted bark")

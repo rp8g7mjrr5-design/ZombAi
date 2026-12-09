@@ -744,13 +744,12 @@ static func _frond_mesh() -> ArrayMesh:
 
 
 ## Which shared Emberlight material each flora layer uses: birch bark and mossy rocks share the
-## painted bark and stone materials with the scatter forest, the rest share `solid`. (Not
-## `foliage` for the birch crowns yet: its sway is in mesh units, and these are unit meshes scaled up, so a 4 m crown would swing about 0.3 m and slide off its
-## trunk. See the world backlog follow-up.)
+## painted bark and stone materials with the scatter forest; the reeds and the birch crowns
+## sway on the world-metre foliage materials (reed_material); the rest share `solid`.
 static func layer_material(layer: String) -> ShaderMaterial:
 	match layer:
-		"ReedBlades", "ReedHeads":
-			return reed_material(layer)
+		"ReedBlades", "ReedHeads", "BirchCrowns":
+			return reed_material(layer) # the birch crowns bend from their foot like a blade
 		"BirchBark", "PalmTrunks":
 			return Emberlight.painted("bark")
 		"MossRocks":
@@ -758,7 +757,8 @@ static func layer_material(layer: String) -> ShaderMaterial:
 	return Emberlight.material("solid")
 
 
-## How far a reed's tip sways in the wind, in metres (world units, whatever its size).
+## How far a reed's tip (and a birch crown's top) sways in the wind, in metres (world units,
+## whatever its size).
 const REED_SWAY := 0.14
 ## A seed head sits 0.72 of the way up its blade, so it moves as the blade does there (t²).
 const REED_HEAD_SWAY := 0.72 * 0.72
@@ -768,7 +768,7 @@ const REED_HEAD_SWAY := 0.72 * 0.72
 ## because a blade is a unit spike scaled to 9 cm by 2 m, so a mesh-unit sway would barely
 ## move it sideways. The heads move with the blade at their height, so they never come off.
 static func reed_material(layer: String) -> ShaderMaterial:
-	var m := Emberlight.material("foliage", "reeds" if layer == "ReedBlades" else "reed_heads")
+	var m := Emberlight.material("foliage", "reed_heads" if layer == "ReedHeads" else "reeds")
 	m.set_shader_parameter("sway_world", REED_SWAY)
 	m.set_shader_parameter("sway_foot", -0.5)
 	m.set_shader_parameter("sway_tip", 0.5)

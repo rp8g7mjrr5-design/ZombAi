@@ -7,6 +7,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## Fails if a predicted swing never hears back, if the server swings a different weapon than
 ## the one shown on the press, or if more than MAX_TAKEN_BACK_SHARE of the swings shown on
 ## the press are then refused for stamina ("winded" or "tired": the bars said it was sure).
+## The weapon on the press is the one in hand, read off this bot's copy of its hand bar the way
+## client.gd keeps it (s2c_hands, and a c2s_hand press applied at once); before any s2c_hands,
+## the best weapon in the pack, as client.gd falls back to.
 ## Presses a real client would never send (mid-swing, or mid-gather without the cancel) are
 ## not predicted, as client.gd's AttackInput drops or cancels them.
 ##
@@ -21,6 +24,7 @@ const SPEND_SLACK := 2 ## whole points: rounding of a fractional cost, plus a re
 
 var _pred := SwingPrediction.new()
 var _pack := {}
+var _hands = null ## HandBar dict once s2c_hands is heard, as client.gd's `hands`
 var _known := false
 var _hp := 0
 var _stamina := 0
@@ -42,6 +46,8 @@ var spend_worst := 0
 
 func setup(net: Node) -> void:
 	net.inventory_changed.connect(func(items: Dictionary) -> void: _pack = items)
+	net.hands_changed.connect(func(slots: PackedStringArray, held: int) -> void:
+		_hands = HandBar.normalize({"slots": Array(slots), "held": held}))
 	net.vitals_changed.connect(_on_vitals)
 	net.swing_begun.connect(_on_swing)
 	net.attack_refused.connect(_on_refused)
@@ -61,6 +67,7 @@ func on_login(_reconnect: bool, character: Dictionary) -> void:
 	_sent_at = -1.0
 	_winded_until = -INF
 	_held = 0
+	_hands = null
 	var inv = character.get("inventory", {})
 	_pack = inv if inv is Dictionary else {}
 	if not bot.play_sent.is_connected(_on_play_sent):
@@ -84,13 +91,16 @@ func _on_vitals(hp: int, _max_hp: int, stamina: int, _max_stamina: int) -> void:
 
 
 func _on_play_sent(method: String, args: Array) -> void:
+	if method == "c2s_hand" and not args.is_empty() and _hands is Dictionary:
+		HandBar.select(_hands, int(args[0])) # client.gd changes its copy on the press
+		return
 	if method != "c2s_attack" or args.is_empty():
 		return
 	var kind := str(args[0])
 	if bot.elapsed < _shown_until or _gathering or not _pred.pending.is_empty():
 		unpredicted += 1
 		return
-	var weapon := SwingPrediction.weapon_for(_pack)
+	var weapon := SwingPrediction.weapon_for(_pack, _hands)
 	if not SwingPrediction.predictable(_known, _hp, _stamina, bot.elapsed, _winded_until, weapon, kind):
 		unpredicted += 1
 		return

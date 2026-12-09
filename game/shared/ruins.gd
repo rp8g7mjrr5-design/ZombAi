@@ -35,6 +35,7 @@ const LABELS := {
 	"cairn_cache": "Cairn",
 	"windmill": "Windmill",
 	"beacon_tower": "Beacon Tower",
+	"old_orchard": "Old Orchard",
 	"hunters_blind": "Hunter's Blind",
 	"charcoal_camp": "Charcoal Burner's Camp",
 }
