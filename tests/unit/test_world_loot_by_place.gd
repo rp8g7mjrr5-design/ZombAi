@@ -73,3 +73,15 @@ func test_the_manor_and_the_fishing_village_have_their_own() -> void:
 		return (Loot.PLACES[place] as Array).map(func(e): return str(e[0]))
 	check("cloth" in items.call("manor_house"), "the manor keeps the lord's cloth")
 	check("cooked_meat" in items.call("fishing_village"), "the fishers' smoked catch")
+
+
+func test_a_barrow_keeps_its_grave_goods() -> void:
+	var items: Array = (Loot.PLACES.get("barrow_tomb", []) as Array).map(func(e): return str(e[0]))
+	check("stone_maul" in items and "cloth" in items, "a war-leader's maul and burial cloth")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	var got := {}
+	for i in 300:
+		for item in Loot.roll(1, "chest", rng, "barrow_tomb"):
+			got[str(item)] = true
+	check(got.has("stone_maul") or got.has("cloth"), "and the chest turns them up")

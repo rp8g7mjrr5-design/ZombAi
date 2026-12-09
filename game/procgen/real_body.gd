@@ -863,6 +863,7 @@ const RAG_GREY := 0.4
 const NIGHT_RIM := 0.14 ## how bright the moonlit edge on a figure is at full night (art bible section 5: restrained)
 const SHEEN_WOOL := 0.45 ## how much a wool garment's edges lift (the nap catching light), against its face
 const SHEEN_LINEN := 0.25 ## the same for linen (tunics, a Zombai's rags)
+const BLINK_GAP := 4.0 ## seconds: a living face blinks about this often, at a varying moment in each gap
 
 
 static func bleach(c: Color, amount: float) -> Color:
@@ -1371,6 +1372,23 @@ static func _set_dyes(sk: Skeleton3D, st: Dictionary) -> void:
 			mi.material_override = m
 
 
+## How shut a living eye is at time `t` (0 open, 1 shut): the shader's `blink`, mirrored for tests.
+static func blink_at(t: float) -> float:
+	var n := floorf(t / BLINK_GAP)
+	var r := sin(n * 12.9898 + 4.1) * 43758.5453
+	var at := n * BLINK_GAP + (0.15 + 0.6 * (r - floorf(r))) * BLINK_GAP
+	var d := t - at
+	if d < 0.0:
+		return 0.0
+	return d / 0.06 if d < 0.06 else 1.0 - smoothstep(0.06, 0.17, d)
+
+
+## 0..1: where in its rhythm a look's face blinks, so a crowd never blinks together (a
+## material per look, not per figure: the Compatibility renderer has no instance uniforms).
+static func blink_seed(key: String) -> float:
+	return float(absi(hash(key)) % 1000) / 1000.0
+
+
 ## The material for `st`'s dyes (skin, hair, tunic, trousers): the shared shader with the dyes
 ## set, one per set of dyes and shared by everyone wearing them. Not instance uniforms, which
 ## the Compatibility renderer (older GPUs, and the smoke test) does not have.
@@ -1385,6 +1403,7 @@ static func look_material(st: Dictionary) -> ShaderMaterial:
 		var m := material().duplicate() as ShaderMaterial
 		for k in d:
 			m.set_shader_parameter(k, d[k])
+		m.set_shader_parameter("blink_seed", blink_seed(key))
 		_look_materials[key] = m
 	return _look_materials[key]
 
@@ -1404,12 +1423,14 @@ uniform vec4 dead_eye : source_color;
 uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
 uniform float rag_bleach = 0.0;
+uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
 global uniform float ember_night;
 const float RAG_LIFT = %RAG_LIFT%;
 const float RAG_GREY = %RAG_GREY%;
 const float NIGHT_RIM = %NIGHT_RIM%;
 const float SHEEN_WOOL = %SHEEN_WOOL%;
 const float SHEEN_LINEN = %SHEEN_LINEN%;
+const float BLINK_GAP = %BLINK_GAP%;
 varying vec3 lp;
 varying vec3 ln;
 varying flat int kind;
@@ -1433,6 +1454,14 @@ float height(vec3 p, int k) {
 // --- garment detail, per pixel from the rest position (RealBody's R_* regions): seams, rows of
 // stitches, patches, laces and eyelets. Each comes back as a weight; `near` fades them out
 // before they could shimmer (a 1 mm line is under a pixel past about 10 m).
+// how shut a living eye is at time t: a blink every BLINK_GAP seconds or so, never on a beat
+// (each gap's blink lands somewhere in it), down in 0.06 s and up again in 0.11 s
+float blink(float t) {
+	float n = floor(t / BLINK_GAP);
+	float at = n * BLINK_GAP + (0.15 + 0.6 * fract(sin(n * 12.9898 + 4.1) * 43758.5453)) * BLINK_GAP;
+	float d = t - at;
+	return d < 0.0 ? 0.0 : (d < 0.06 ? d / 0.06 : 1.0 - smoothstep(0.06, 0.17, d));
+}
 float line1(float d, float w) { return 1.0 - smoothstep(0.0, w, abs(d)); }
 float stitches(float d, float along) {
 	float f = fract(along / 0.0065);
@@ -1623,13 +1652,15 @@ void fragment() {
 		// the lids: an almond opening, a dark lash line on top, the lid's shadow on the eye
 		float ex = sin(a) * cos(ang);
 		float ey = sin(a) * sin(ang);
-		float open = UV.y > 0.5 ? 0.27 : 0.35;
+		float shut = UV.y > 0.5 ? 0.0 : blink(TIME + blink_seed * 17.0); // the dead never blink
+		float open = UV.y > 0.5 ? 0.27 : 0.35 * (1.0 - 0.95 * shut);
 		float rr = (a < 1.3) ? pow(ex / 0.9, 2.0) + pow((ey + 0.03) / open, 2.0) : 9.0;
 		c *= mix(1.0, 0.55, smoothstep(0.35, 1.0, rr) * step(0.0, ey));
-		float lid = smoothstep(0.96, 1.04, rr);
+		float lid = max(smoothstep(0.96, 1.04, rr), smoothstep(0.8, 1.0, shut)); // shut, no slit left
 		vec3 lc = (UV.y > 0.5 ? dead_lid.rgb : skin_dye.rgb) * 0.82;
 		lc = mix(lc, lc * 0.25, smoothstep(1.35, 1.0, rr) * step(0.0, ey));
 		c = mix(c, lc, lid);
+		c = mix(c, lc * 0.3, smoothstep(0.7, 1.0, shut) * (1.0 - smoothstep(0.0, 0.06, abs(ey + 0.03))) * step(a, 1.3)); // the lashes meet
 		rough = mix(rough, 0.6, lid); spec = mix(spec, 0.4, lid);
 		CLEARCOAT = 1.0 - lid; CLEARCOAT_ROUGHNESS = 0.02;
 	}
@@ -1727,7 +1758,8 @@ static func material() -> ShaderMaterial:
 		Emberlight.ensure_globals() # ember_night, the moonlit edge
 		sh.code = SHADER.replace("%RAG_LIFT%", "%.4f" % RAG_LIFT).replace("%RAG_GREY%", "%.4f" % RAG_GREY) \
 				.replace("%NIGHT_RIM%", "%.4f" % NIGHT_RIM).replace("%SHEEN_WOOL%", "%.4f" % SHEEN_WOOL) \
-				.replace("%SHEEN_LINEN%", "%.4f" % SHEEN_LINEN)
+				.replace("%SHEEN_LINEN%", "%.4f" % SHEEN_LINEN) \
+				.replace("%BLINK_GAP%", "%.4f" % BLINK_GAP)
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)

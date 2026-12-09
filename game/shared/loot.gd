@@ -104,6 +104,7 @@ const PLACES := {
 	"travellers_rest": [["cooked_meat", 1, 2, 8], ["waterskin", 1, 1, 6]],
 	"manor_house": [["cloth", 1, 3, 12], ["waterskin", 1, 1, 8], ["stone_maul", 1, 1, 6], ["cooked_meat", 1, 2, 8]],
 	"fishing_village": [["plant_fibre", 2, 4, 12], ["cooked_meat", 1, 3, 12], ["wooden_spear", 1, 1, 4]],
+	"barrow_tomb": [["stone_maul", 1, 1, 8], ["cloth", 1, 2, 10], ["torch", 1, 1, 8]],
 	"old_battlefield": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 8], ["stone_maul", 1, 1, 5], ["bandage", 1, 2, 10], ["cloth_bandage", 1, 1, 5]],
 }
 
