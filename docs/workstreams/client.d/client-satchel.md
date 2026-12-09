@@ -1,0 +1,2 @@
+Done (part): **Wear and variety: a few gear sets so no two travellers look alike** (claude/project-thread-hu76gr)
+A satchel instead of the pack on one traveller in four (`Carved.carries_satchel`, RealBody part "satchel", the shader's `carry` paints a sash instead of the pack's straps). With the mantle and the tannings: 2 x 2 x 5 = 20 kits per face and dye. Follow-up: let the satchel swing on its own spring (a "Satchel" dangle bone at the left hip).

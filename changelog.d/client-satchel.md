@@ -1,0 +1,1 @@
+- **Not everyone hauls a pack.** About one traveller in four now carries a leather satchel at the hip on a strap across the body instead of the canvas pack, so the backs you follow across the island differ too.
