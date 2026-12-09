@@ -223,14 +223,17 @@ static func dress(out: Array, s: Dictionary) -> void:
 					put.call("circle_stone", "RuinStone", at + face * lean * Vector3(0.0, tall * 0.5 - 0.15, 0.0), Vector3(0.9, tall, 0.5), c, face * lean)
 			put.call("altar_stone", "RuinStone", Vector3(0.0, 0.25, 0.0), Vector3(1.8, 0.45, 1.1), stone.darkened(0.06), Basis(Vector3.UP, rng.randf() * TAU))
 		"barrow":
-			# A long grassed-over burial mound, its stone mouth at one end, the capstone cracked.
-			var mound := Palette.DRY_GRASS.lerp(Palette.MAP_HEATH, rng.randf_range(0.25, 0.45)).darkened(0.08) # turf gone to heath, not lawn
-			put.call("barrow_mound", "RuinRound", Vector3(0.0, -0.3, 0.0), Vector3(3.0, 9.0, 4.0), mound, Basis(Vector3.BACK, PI * 0.5))
-			put.call("barrow_mound", "RuinRound", Vector3(0.0, 0.1, 0.0), Vector3(1.6, 6.5, 2.4), mound.lightened(0.03), Basis(Vector3.BACK, PI * 0.5))
+			# A long grassed-over burial mound, humped (three laid cylinders, each shorter and
+			# higher, like the barrow find), its stone mouth at one end, still sealed.
+			var mound := Palette.DRY_GRASS.lerp(Palette.GRASS, 0.3).lerp(Palette.MAP_HEATH, rng.randf_range(0.2, 0.35)).darkened(rng.randf_range(0.04, 0.1))
+			var side := Basis(Vector3.BACK, PI * 0.5)
+			put.call("barrow_mound", "RuinRound", Vector3(0.0, 0.0, 0.0), Vector3(1.8, 9.0, 4.6), mound.darkened(0.04), side)
+			put.call("barrow_mound", "RuinRound", Vector3(-0.3, 0.0, 0.0), Vector3(2.8, 7.0, 3.4), mound, side)
+			put.call("barrow_mound", "RuinRound", Vector3(-0.6, 0.35, 0.0), Vector3(2.2, 4.4, 2.5), mound.lightened(0.03), side)
 			for sz in [-1.0, 1.0]:
 				put.call("barrow_post", "RuinStone", Vector3(4.6, 0.55, sz * 0.55), Vector3(0.5, 1.3, 0.35), stone)
 			put.call("barrow_lintel", "RuinStone", Vector3(4.6, 1.25, 0.0), Vector3(0.6, 0.3, 1.7), stone.darkened(0.06), Basis(Vector3.FORWARD, 0.06))
-			put.call("barrow_mouth", "RuinStone", Vector3(4.45, 0.5, 0.0), Vector3(0.1, 1.0, 0.75), RuinKit.STONE_SOOT.darkened(0.3))
+			put.call("barrow_seal", "RuinStone", Vector3(4.5, 0.5, 0.0), Vector3(0.25, 1.0, 0.85), stone.darkened(0.1)) # still sealed: only the find's barrow was broken into
 		"dead_tree":
 			# A tree long dead: a silvered trunk, two or three bare limbs, one snapped off below.
 			var h := rng.randf_range(4.0, 6.0)
