@@ -30,6 +30,13 @@ const HERD_MAX_RADIUS := 110.0
 const HERD_SPACING := 30.0 ## between herd homes
 const MEMBER_SPREAD := 5.0 ## members start this close to their herd's home
 const MAX_HEIGHT := 14.0 ## grazers keep to the lower slopes
+## Generator v4 (WorldGen.ISLAND_FINDS, the 7 January wipe): herds out across the whole island,
+## not only round the landing, and up onto the pine hills. Their own rng, after the landing
+## herds, so those stay where they are.
+const HILL_HEIGHT := 32.0 ## v4: grazers climb the hills, still well under WorldGen.SNOW_LINE
+const WILD_HERDS := 14.0 ## v4: herds out in the wild on a 3 km island, scaled by area
+const WILD_MIN_SPAWN := 260.0 ## v4: metres between the landing and a wild herd's home
+const WILD_SPACING := 150.0 ## v4: between any two herd homes out in the wild
 const MAX_SLOPE := 0.9 ## same measure as ResourceNodes._slope: rise over 1 m in x plus in z
 
 ## Behaviour, in metres and seconds.
@@ -149,7 +156,49 @@ static func generate() -> Array:
 					pos = Vector3(x, Terrain.height(x, z), z)
 					break
 			out.append({"id": out.size(), "kind": "grazer", "herd": homes.size() - 1, "home": home, "pos": pos, "yaw": rng.randf() * TAU})
+	if WorldGen.gen_version() >= WorldGen.ISLAND_FINDS:
+		_add_wild_herds(out, homes, sp)
 	return out
+
+
+## Version 4's herds out across the island: homes on good ground anywhere on the land, far
+## from the landing, well apart, never on a ruin's pad. Appended after the landing herds.
+static func _add_wild_herds(out: Array, homes: Array, sp: Vector3) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(WorldGen.config().seed) + SEED_OFFSET + 1
+	var size := WorldGen.half_size() * 2.0
+	var want := maxi(2, int(round(WILD_HERDS * size * size / 9.0e6)))
+	var lim := WorldGen.half_size() - EDGE_MARGIN
+	var placed := 0
+	for attempt in want * 120:
+		if placed >= want:
+			break
+		var p := Vector3(rng.randf_range(-lim, lim), 0.0, rng.randf_range(-lim, lim))
+		if _flat(p).distance_to(_flat(sp)) < WILD_MIN_SPAWN or not good_ground(p.x, p.z):
+			continue
+		if not Ruins.at(Vector3(p.x, 0.0, p.z)).is_empty():
+			continue
+		var crowded := false
+		for other in homes:
+			if _flat(other).distance_to(_flat(p)) < WILD_SPACING:
+				crowded = true
+				break
+		if crowded:
+			continue
+		var home := Vector3(p.x, Terrain.height(p.x, p.z), p.z)
+		homes.append(home)
+		placed += 1
+		for m in rng.randi_range(HERD_MIN_SIZE, HERD_MAX_SIZE):
+			var pos := home
+			for t in 12:
+				var a := rng.randf() * TAU
+				var r := rng.randf_range(1.0, MEMBER_SPREAD)
+				var x := home.x + cos(a) * r
+				var z := home.z + sin(a) * r
+				if good_ground(x, z):
+					pos = Vector3(x, Terrain.height(x, z), z)
+					break
+			out.append({"id": out.size(), "kind": "grazer", "herd": homes.size() - 1, "home": home, "pos": pos, "yaw": rng.randf() * TAU})
 
 
 ## Dry, not too high, not too steep, inside the world: where a grazer can stand.
@@ -158,7 +207,7 @@ static func good_ground(x: float, z: float) -> bool:
 	if absf(x) > lim or absf(z) > lim:
 		return false
 	var y := Terrain.height(x, z)
-	if y < Terrain.water_level() + 0.5 or y > MAX_HEIGHT:
+	if y < Terrain.water_level() + 0.5 or y > (HILL_HEIGHT if WorldGen.gen_version() >= WorldGen.ISLAND_FINDS else MAX_HEIGHT):
 		return false
 	var slope := absf(Terrain.height(x + 1.0, z) - y) + absf(Terrain.height(x, z + 1.0) - y)
 	return slope <= MAX_SLOPE
