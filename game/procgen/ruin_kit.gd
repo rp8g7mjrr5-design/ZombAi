@@ -158,6 +158,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"skep_bench": _skep_bench(out, r, piece)
 			"great_barn": _great_barn(out, r, piece)
 			"wreck_hull": _wreck_hull(out, r, piece)
 			"wreck_mast": _wreck_mast(out, r, piece)
@@ -2297,6 +2298,38 @@ static func _rag_tree(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		faded.s = minf(faded.s, 0.4) # sun-faded, never a bright flag
 		_put(out, r, o, rot, "rag", "RuinWood", at - Vector3(0.0, hang * 0.5 + 0.06, 0.0), Vector3(0.16, hang, 0.03), faded,
 			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+
+## A bench of straw skeps: a plank on two stone legs, a row of coiled straw domes on it (three
+## stacked rounds, each narrower), each with its dark entrance at the foot. If fallen, the last
+## skep lies on its side in the grass in front.
+static func _skep_bench(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length := 2.6
+	for x in [-1.0, 1.0]:
+		_put(out, r, o, rot, "bench_leg", "RuinStone", Vector3(x, 0.22, 0.0), Vector3(0.36, 0.44, 0.42), STONE.darkened(rng.randf_range(0.0, 0.1)))
+	_put(out, r, o, rot, "bench_plank", "RuinWood", Vector3(0.0, 0.48, 0.0), Vector3(length, 0.08, 0.52), OLD_PLANK.darkened(rng.randf_range(0.0, 0.1)),
+		Basis(Vector3.UP, rng.randf_range(-0.02, 0.02)))
+	var n: int = piece.get("skeps", 3)
+	var fallen: bool = piece.get("fallen", false)
+	var straw := Palette.SCRUB_DRY.darkened(0.08)
+	for i in n:
+		var x := (float(i) - float(n - 1) * 0.5) * (length - 0.5) / maxf(1.0, float(n - 1))
+		var c := straw.darkened(rng.randf_range(0.0, 0.14))
+		if fallen and i == n - 1:
+			# Knocked off: on its side in front of the bench, mouth to the grass.
+			var at := Vector3(x + rng.randf_range(-0.3, 0.3), 0.24, 0.85)
+			_put(out, r, o, rot, "skep", "RuinRound", at, Vector3(0.5, 0.52, 0.5), c, Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, PI * 0.5))
+			continue
+		var y := 0.52
+		for k in 3:
+			var w: float = [0.5, 0.42, 0.26][k]
+			var h: float = [0.2, 0.18, 0.14][k]
+			_put(out, r, o, rot, "skep", "RuinRound", Vector3(x, y + h * 0.5, 0.0), Vector3(w, h, w), c.darkened(0.03 * k))
+			y += h
+		_put(out, r, o, rot, "skep_door", "RuinStone", Vector3(x, 0.56, 0.24), Vector3(0.12, 0.07, 0.04), Palette.SOOT.lerp(straw, 0.3))
+
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
 static func _bedroll(out: Array, r: Dictionary, piece: Dictionary) -> void:
