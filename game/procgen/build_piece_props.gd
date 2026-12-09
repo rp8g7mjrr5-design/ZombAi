@@ -85,6 +85,16 @@ static func parts(p: Dictionary) -> Array:
 			put.call(Vector3(0, body + 0.06, 0), Vector3(hx * 2.0 + 0.04, 0.12, hz * 2.0 + 0.04), BEAM)
 			for x in [-1.0, 1.0]:
 				put.call(Vector3(x * (hx - 0.18), BuildPieces.CHEST_H * 0.5, 0), Vector3(0.06, BuildPieces.CHEST_H + 0.01, hz * 2.0 + 0.03), Palette.LEATHER_DARK)
+		"claim":
+			# A boundary stone (milestone 2): a rough grey standing stone sunk into the ground,
+			# a narrower block set on it a touch askew, and beside it a squared post with a
+			# strip of madder cloth on a short arm, so the claim reads from across a field.
+			put.call(Vector3(-0.08, 0.35, 0), Vector3(0.66, 1.0, 0.4), Palette.ROCK)
+			put.call(Vector3(-0.1, 1.02, 0.01), Vector3(0.52, 0.42, 0.34), Palette.ROCK.darkened(0.08), Basis(Vector3.FORWARD, 0.06))
+			put.call(Vector3(-0.08, 1.26, 0), Vector3(0.4, 0.1, 0.28), Palette.ROCK.darkened(0.14))
+			put.call(Vector3(0.36, 1.0, 0), Vector3(0.12, 2.3, 0.12), BEAM)
+			put.call(Vector3(0.5, 2.05, 0), Vector3(0.36, 0.07, 0.07), BEAM)
+			put.call(Vector3(0.6, 1.6, 0), Vector3(0.24, 0.84, 0.02), Palette.CLOTH[1])
 		"roof":
 			# Boards running along x, the whole lid tilted to fall towards +z.
 			var a := atan2(BuildPieces.ROOF_RISE, c)

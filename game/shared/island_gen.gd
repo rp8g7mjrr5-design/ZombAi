@@ -148,6 +148,7 @@ const PLAGUE := {"kind": "plague_hamlet", "grade": 3, "radius": 26.0, "band": [0
 const SMITHY := {"kind": "wayside_smithy", "grade": 2, "radius": 13.0, "band": [0.06, 0.9], "count": 2.0}
 const SMITHY_SPACING := 0.5 ## of SPACING: how close a smithy may stand to other sites
 const SMITHY_ROAD := 10.5 ## metres from the smithy site's centre to the road its forge opens onto (its +z)
+const BURNING := {"kind": "burning_ground", "grade": 2, "radius": 18.0, "band": [0.2, 0.85], "ground": ["moor", "farmland", "forest"], "count": 1.0}
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -225,6 +226,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_gallows(L, seed, size)
 		_place_plague_hamlets(L, seed, size)
 		_place_smithies(L, seed, size)
+		_place_burning_grounds(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1263,6 +1265,30 @@ static func _place_smithies(L: Dictionary, seed: int, size: float) -> void:
 			continue
 		_add_site(L, {"id": id, "kind": SMITHY.kind, "grade": int(SMITHY.grade), "pos": p, "radius": r,
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rot})
+		id += 1
+		placed += 1
+
+
+static func _place_burning_grounds(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 4219 + 107
+	var want := maxi(1, int(round(float(BURNING.count) * size * size / REF_AREA)))
+	var r: float = BURNING.radius
+	var band: Array = BURNING.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 800:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 220.0:
+			continue
+		if not _site_ok(L, p, r, 2, "", BURNING.ground, spacing):
+			continue
+		_add_site(L, {"id": id, "kind": BURNING.kind, "grade": int(BURNING.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 		id += 1
 		placed += 1
 
