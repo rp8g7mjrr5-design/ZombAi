@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "threshing_floor"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -137,6 +137,7 @@ static func parts(r: Dictionary) -> Array:
 			"cordon": _cordon(out, r, piece)
 			"warning_post": _warning_post(out, r, piece)
 			"door_boards": _door_boards(out, r, piece)
+			"great_barn": _great_barn(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1843,6 +1844,82 @@ static func _door_boards(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var y := 0.6 + 0.55 * float(k)
 		var tilt := Basis(Vector3.BACK, rng.randf_range(-0.35, 0.35) if k != 1 else rng.randf_range(-0.06, 0.06))
 		_put(out, r, o, rot, "door_board", "RuinWood", Vector3(0.0, y, 0.0), Vector3(1.4, 0.18, 0.05), OLD_PLANK.darkened(rng.randf_range(0.0, 0.12)), tilt)
+
+
+## The tithe barn: long walls of dressed stone with stepped buttresses, a tall cart door in
+## the middle of each long side, both gable ends standing to their peak (the far landmark),
+## roof trusses across, the near part still thatched over its rafters and the rest fallen in
+## (`fallen` of the length), the threshing floor between the doors, rotting tithe heaped at
+## the ends and fallen rafters on the floor.
+static func _great_barn(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var size: Vector2 = piece.size
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var t := 0.8
+	var wall_h := 4.6
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var stone := func() -> Color:
+		return DRESSED.darkened(rng.randf_range(0.02, 0.12)).lerp(MOSS, rng.randf_range(0.0, 0.12))
+	# The long walls, in bays between buttresses, a cart door in the middle bay of each.
+	var bays := 5
+	var bay := size.x / float(bays)
+	for zs in [-1.0, 1.0]:
+		for b in bays:
+			var x0 := -hx + bay * float(b)
+			var cx := x0 + bay * 0.5
+			var h := wall_h - (rng.randf_range(0.0, 1.6) if rng.randf() < 0.35 else 0.0)
+			if b == 2: # the middle of five
+				# The cart door: tall jambs either side and the lintel over.
+				for jx in [-1.0, 1.0]:
+					put.call("barn_wall", "RuinStone", Vector3(cx + jx * (bay * 0.5 - 0.55), wall_h * 0.5, zs * (hz - t * 0.5)), Vector3(1.1, wall_h, t), stone.call(), Basis.IDENTITY, true)
+				put.call("barn_lintel", "RuinWood", Vector3(cx, wall_h - 0.3, zs * (hz - t * 0.5)), Vector3(bay - 1.8, 0.5, t + 0.1), OLD_TIMBER)
+				continue
+			put.call("barn_wall", "RuinStone", Vector3(cx, h * 0.5, zs * (hz - t * 0.5)), Vector3(bay + 0.02, h, t), stone.call(), Basis.IDENTITY, true)
+		for b in bays + 1: # stepped buttresses at every bay line
+			var x := -hx + bay * float(b)
+			put.call("buttress", "RuinStone", Vector3(x, 1.4, zs * (hz + 0.45)), Vector3(0.9, 2.8, 0.9), stone.call())
+			put.call("buttress", "RuinStone", Vector3(x, 3.1, zs * (hz + 0.2)), Vector3(0.75, 1.0, 0.5), stone.call())
+	# The gable ends to their peak in courses: the barn's far silhouette.
+	var peak := 4.2
+	for xs in [-1.0, 1.0]:
+		put.call("barn_wall", "RuinStone", Vector3(xs * (hx - t * 0.5), wall_h * 0.5, 0.0), Vector3(t, wall_h, size.y), stone.call(), Basis.IDENTITY, true)
+		var courses := 12 # fine steps, so the gable reads as a slope and not a stair
+		for c in courses:
+			var w := size.y * (1.0 - (float(c) + 0.5) / float(courses))
+			put.call("barn_gable", "RuinStone", Vector3(xs * (hx - t * 0.5), wall_h + peak * (float(c) + 0.5) / float(courses), 0.0),
+				Vector3(t, peak / float(courses) + 0.02, w), stone.call(), Basis.IDENTITY, true)
+	# Trusses across; the thatch over the standing part, the rest open to the sky.
+	var pitch := atan2(peak, hz)
+	var slope := Vector2(hz, peak).length()
+	var standing := size.x * (1.0 - float(piece.fallen))
+	var x_end := -hx + standing
+	var trusses := int(size.x / 2.4)
+	for k in trusses:
+		var x := -hx + 1.2 + float(k) * (size.x - 2.4) / float(trusses - 1)
+		if x > x_end and rng.randf() < 0.6:
+			continue # gone with the roof
+		put.call("barn_tie", "RuinWood", Vector3(x, wall_h + 0.1, 0.0), Vector3(0.28, 0.28, size.y - 0.6), OLD_TIMBER)
+		for zs in [-1.0, 1.0]:
+			put.call("barn_rafter", "RuinWood", Vector3(x, wall_h + peak * 0.5, zs * hz * 0.5), Vector3(0.22, 0.22, slope), OLD_TIMBER.darkened(0.05),
+				Basis(Vector3.RIGHT, zs * pitch))
+	for zs in [-1.0, 1.0]:
+		put.call("barn_thatch", "RuinThatch", Vector3((-hx + x_end) * 0.5, wall_h + peak * 0.5 + 0.2, zs * hz * 0.5), Vector3(standing, 0.35, slope + 0.6),
+			THATCH_ROT, Basis(Vector3.RIGHT, zs * pitch), true)
+	# The threshing floor between the doors, the tithe heaped rotting at both ends.
+	put.call("threshing_floor", "RuinStone", Vector3(0.0, 0.03, 0.0), Vector3(bay - 1.6, 0.06, size.y - 2.0), STREET_COBBLE)
+	for xs in [-1.0, 1.0]:
+		for k in 3:
+			put.call("tithe_heap", "RuinThatch", Vector3(xs * (hx - 2.5 - float(k) * 1.4), 0.4 - float(k) * 0.08, rng.randf_range(-2.0, 2.0)),
+				Vector3(rng.randf_range(2.0, 2.6), 0.8 - float(k) * 0.15, rng.randf_range(2.0, 3.0)), THATCH_ROT.darkened(rng.randf_range(0.05, 0.15)),
+				Basis(Vector3.UP, rng.randf() * TAU))
+	for k in 3: # rafters that came down with the roof
+		var x := rng.randf_range(x_end, hx - 1.5)
+		put.call("fallen_rafter", "RuinWood", Vector3(x, 0.5, rng.randf_range(-2.0, 2.0)), Vector3(0.22, 0.22, slope),
+			OLD_TIMBER.darkened(0.1), Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)) * Basis(Vector3.RIGHT, rng.randf_range(0.2, 0.5)))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

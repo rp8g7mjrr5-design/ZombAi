@@ -145,6 +145,7 @@ const INN_CLEAR := [Vector2(-4.0, -10.0), Vector2(8.5, -9.0), Vector2(-9.0, 8.4)
 ## the marsh (or, on an island with too little marsh, the forest at its edge).
 const DROWNED := {"kind": "drowned_chapel", "grade": 2, "radius": 16.0, "band": [0.08, 0.9], "count": 1.0}
 const PLAGUE := {"kind": "plague_hamlet", "grade": 3, "radius": 26.0, "band": [0.2, 0.85], "count": 1.0}
+const TITHE_BARN := {"kind": "tithe_barn", "grade": 2, "radius": 20.0, "band": [0.12, 0.85], "count": 1.5}
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -221,6 +222,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_drowned_chapels(L, seed, size)
 		_place_gallows(L, seed, size)
 		_place_plague_hamlets(L, seed, size)
+		_place_tithe_barns(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1214,6 +1216,36 @@ static func _place_plague_hamlets(L: Dictionary, seed: int, size: float) -> void
 			if WorldGen._sample(L.road_d, p.x, p.y) < r + 2.0: # the cordon stands off the road
 				continue
 			_add_site(L, {"id": id, "kind": PLAGUE.kind, "grade": int(PLAGUE.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			id += 1
+			placed += 1
+		if placed >= want:
+			return
+
+
+static func _place_tithe_barns(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5051 + 139
+	var want := maxi(1, int(round(float(TITHE_BARN.count) * size * size / REF_AREA)))
+	var r: float = TITHE_BARN.radius
+	var band: Array = TITHE_BARN.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	# The abbey's great barn stood in its best fields: farmland first, then any open ground.
+	var placed := 0
+	for ground in [["farmland"], ["farmland", "moor", "forest"]]:
+		for attempt in want * 1200:
+			if placed >= want:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 160.0:
+				continue
+			if not _site_ok(L, p, r, int(TITHE_BARN.grade), "", ground, spacing):
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r - 4.0:
+				continue
+			_add_site(L, {"id": id, "kind": TITHE_BARN.kind, "grade": int(TITHE_BARN.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			id += 1
 			placed += 1
