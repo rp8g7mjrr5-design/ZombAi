@@ -33,6 +33,7 @@ const LABELS := {
 	"travellers_rest": "Traveller's Rest",
 	"lone_grave": "Lone Grave",
 	"cairn_cache": "Cairn",
+	"windmill": "Windmill",
 	"hunters_blind": "Hunter's Blind",
 	"charcoal_camp": "Charcoal Burner's Camp",
 }

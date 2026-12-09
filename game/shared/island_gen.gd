@@ -105,6 +105,12 @@ const LOCATIONS := {
 	## The old Spawn Meadow, now one more place you might stumble on (owner, 2026-11-26).
 	"old_meadow": {"grade": 1, "radius": 30.0, "band": [0.1, 0.45], "ground": ["farmland", "forest"], "near": "", "count": 1.0, "must": 0, "chance": 0.7},
 }
+## Version 4: windmills on the rises of the open farmland and moor, the island's tallest
+## wooden landmark, its sails seen from far off (owner 2026-12-07, "a field of nothing").
+## Grade 2, on the map. Placed after the carts and before the finds, with their own rng, so
+## every version 3 site is where it was; each takes the most prominent of a few spots.
+const WINDMILL := {"kind": "windmill", "grade": 2, "radius": 14.0, "band": [0.15, 0.7], "ground": ["farmland", "moor"], "count": 2.0}
+const WINDMILL_LOOK := 12 ## spots weighed for each windmill; the one standing highest over its surroundings wins
 ## Placed after the roads, on them.
 const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
 ## Version 4: small finds in the open land between the places, so a walk across the island
@@ -152,6 +158,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 	_place_roads(L, rng, size)
 	_place_carts(L, rng, size)
 	if int(L.get("v", 2)) >= 4:
+		_place_windmills(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -776,6 +783,45 @@ static func bridge_at(L: Dictionary, x: float, z: float) -> Vector2:
 ## Version 4's small finds (FINDS), spread over the land between the places: on firm ground,
 ## off the water, away from spawn and FIND_GAP clear of every other pad. The kinds take turns,
 ## so every island has some of each.
+static func _place_windmills(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7919 + 23
+	var want := maxi(1, int(round(float(WINDMILL.count) * size * size / REF_AREA)))
+	var r: float = WINDMILL.radius
+	var band: Array = WINDMILL.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_rise := -INF
+		var looked := 0
+		for attempt in 400:
+			if looked >= WINDMILL_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 120.0:
+				continue
+			if not _site_ok(L, p, r, 2, "", WINDMILL.ground, spacing):
+				continue
+			looked += 1
+			# How far it stands over the ground 60 m round: a mill wants the wind.
+			var h := land(L, p.x, p.y)
+			var around := 0.0
+			for k in 8:
+				var q := p + Vector2.from_angle(TAU * k / 8.0) * 60.0
+				around += land(L, q.x, q.y)
+			var rise := h - around / 8.0
+			if rise > best_rise:
+				best_rise = rise
+				best = p
+		if best == Vector2.INF:
+			continue
+		_add_site(L, {"id": id, "kind": WINDMILL.kind, "grade": int(WINDMILL.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+
+
 static func _place_finds(L: Dictionary, seed: int, size: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed * 4877 + 61

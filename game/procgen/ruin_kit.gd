@@ -110,6 +110,8 @@ static func parts(r: Dictionary) -> Array:
 			"spade": _spade(out, r, piece)
 			"cairn": _cairn(out, r, piece)
 			"blind": _blind(out, r, piece)
+			"windmill": _windmill(out, r, piece)
+			"fallen_sail": _fallen_sail(out, r, piece)
 			"clamp": _clamp(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
@@ -1644,6 +1646,107 @@ static func _cairn(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		y += sz * 0.6
 		radius *= 0.72
 	_put(out, r, o, rot, "cairn_top", "RuinStone", Vector3(0.0, y + 0.3, 0.0), Vector3(0.22, 0.6, 0.18), STONE.darkened(0.05), Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+
+
+## A post mill: a ring of low stone wall (the roundhouse) round the crosstrees and the great
+## post, the boarded body on top with its pitched roof, the windshaft out of its breast (-z)
+## and the sails on it, all but piece.lost; a tail pole and a ladder down the back (+z). About
+## 12 m to the top sail's tip, drawn out to FAR_RANGE so you steer by it.
+static func _windmill(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	# The roundhouse: a ring of stone wall, a gap for the door at the back, a few stones down.
+	var ring := 2.9
+	var segs := 14
+	for i in segs:
+		var a := TAU * (float(i) + 0.5) / float(segs)
+		if absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.3:
+			continue # the door, at the back (+z)
+		var tall := rng.randf_range(0.9, 1.7) if rng.randf() > 0.15 else rng.randf_range(0.3, 0.6)
+		put.call("mill_round", "RuinStone", Vector3(cos(a) * ring, tall * 0.5, sin(a) * ring), Vector3(1.4, tall, 0.5),
+			STONE.lerp(MOSS, rng.randf_range(0.05, 0.25)).darkened(rng.randf_range(0.0, 0.12)), Basis(Vector3.UP, -a + PI * 0.5))
+	# Crosstrees, quarter bars and the great post.
+	var wood := OLD_TIMBER.darkened(0.05)
+	for k in 2:
+		put.call("mill_crosstree", "RuinWood", Vector3(0.0, 0.35, 0.0), Vector3(5.2, 0.3, 0.3), wood, Basis(Vector3.UP, PI * 0.5 * k))
+	for k in 4:
+		var a := PI * 0.5 * k
+		var d := Vector3(cos(a), 0.0, sin(a))
+		put.call("mill_quarter", "RuinWood", d * 1.2 + Vector3(0.0, 1.5, 0.0), Vector3(0.18, 2.9, 0.18), wood,
+			Basis(Vector3.UP, -a) * Basis(Vector3.BACK, 0.72))
+	var post_top := 5.0
+	put.call("mill_post", "RuinRound", Vector3(0.0, post_top * 0.5, 0.0), Vector3(0.55, post_top, 0.55), wood, Basis.IDENTITY, true)
+	# The body: boarded, leaning a little on its post, and the roof over it.
+	var lean := Basis(Vector3.BACK, float(piece.lean))
+	var bw := 3.2
+	var bh := 4.2
+	var bd := 3.8
+	var by := post_top + bh * 0.5
+	var boards := OLD_PLANK.darkened(rng.randf_range(0.0, 0.08))
+	put.call("mill_body", "RuinWood", lean * Vector3(0.0, by, 0.0), Vector3(bw, bh, bd), boards, lean, true)
+	var pitch := 0.6
+	var slope := (bw * 0.5 + 0.25) / cos(pitch)
+	for sx in [-1.0, 1.0]:
+		var c := Vector3(sx * (bw * 0.25 + 0.06), post_top + bh + tan(pitch) * bw * 0.25 + 0.05, 0.0)
+		put.call("mill_roof", "RuinWood", lean * c, Vector3(slope, 0.12, bd + 0.4), OLD_TIMBER.darkened(0.12), lean * Basis(Vector3.BACK, -sx * pitch), true)
+	# Windshaft and hub out of the breast.
+	var hub := lean * Vector3(0.0, post_top + bh * 0.72, -bd * 0.5 - 0.7)
+	put.call("mill_shaft", "RuinRound", lean * Vector3(0.0, post_top + bh * 0.72, -bd * 0.5 - 0.3), Vector3(0.4, 1.0, 0.4), wood, lean * Basis(Vector3.RIGHT, PI * 0.5), true)
+	var spin: float = piece.spin
+	var lost := int(piece.lost)
+	for k in 4:
+		if k == lost:
+			continue
+		var phi := spin + PI * 0.5 * k
+		var dir := Vector3(cos(phi), sin(phi), 0.0)
+		var along := Basis(Vector3.BACK, phi - PI * 0.5) # the part's y axis along the sail
+		var reach := 6.2
+		put.call("mill_stock", "RuinWood", hub + dir * reach * 0.5, Vector3(0.2, reach, 0.2), wood, along, true)
+		# The lattice: two rails and cross bars, to one side of the stock, a few bars gone.
+		var across := Vector3(-sin(phi), cos(phi), 0.0)
+		for w in [0.25, 1.55]:
+			put.call("mill_rail", "RuinWood", hub + dir * (reach * 0.5 + 0.6) + across * w, Vector3(0.08, reach - 1.6, 0.08), OLD_PLANK, along)
+		var bars := 7
+		for b in bars:
+			if rng.randf() < 0.18:
+				continue
+			var t := 1.6 + (reach - 1.8) * float(b) / float(bars - 1)
+			put.call("mill_bar", "RuinWood", hub + dir * t + across * 0.9, Vector3(0.06, 1.4, 0.06), OLD_PLANK.darkened(0.04), Basis(Vector3.BACK, phi))
+	# The tail pole down the back to the ground, and the ladder beside it.
+	var foot := 5.6
+	var top := Vector3(0.0, post_top + 0.4, bd * 0.5)
+	var tail_len := Vector2(foot - top.z, top.y - 0.3).length()
+	var tail_tilt := Basis(Vector3.RIGHT, atan2(foot - top.z, top.y - 0.3))
+	put.call("mill_tail", "RuinWood", Vector3(0.7, (top.y + 0.3) * 0.5, (top.z + foot) * 0.5), Vector3(0.22, tail_len, 0.22), wood, tail_tilt)
+	var steps_tilt := Basis(Vector3.RIGHT, atan2(foot - 0.6 - top.z, top.y))
+	var steps_len := Vector2(foot - 0.6 - top.z, top.y).length()
+	for sx in [-0.45, 0.45]:
+		put.call("mill_ladder", "RuinWood", Vector3(sx - 0.2, top.y * 0.5, (top.z + foot - 0.6) * 0.5), Vector3(0.1, steps_len, 0.14), OLD_TIMBER, steps_tilt)
+	var n := int(steps_len / 0.45)
+	for i in range(1, n):
+		if rng.randf() < 0.12:
+			continue
+		var t := float(i) / float(n)
+		var c := Vector3(-0.2, top.y * (1.0 - t), top.z + (foot - 0.6 - top.z) * t)
+		put.call("mill_step", "RuinWood", c, Vector3(0.9, 0.05, 0.22), OLD_PLANK)
+
+
+## The sail that fell: its stock and lattice flat in the grass, a few bars snapped off.
+static func _fallen_sail(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var flat := Basis(Vector3.RIGHT, PI * 0.5) # y along local z, lying down
+	_put(out, r, o, rot, "fallen_stock", "RuinWood", Vector3(0.0, 0.1, 0.0), Vector3(0.2, 6.0, 0.2), OLD_TIMBER, Basis(Vector3.UP, 0.04) * flat)
+	for w in [0.25, 1.55]:
+		_put(out, r, o, rot, "fallen_rail", "RuinWood", Vector3(w, 0.06, 0.4), Vector3(0.08, 4.4, 0.08), OLD_PLANK.darkened(0.06), flat)
+	for b in 6:
+		if rng.randf() < 0.3:
+			continue
+		_put(out, r, o, rot, "fallen_bar", "RuinWood", Vector3(0.9, 0.05, -1.6 + 0.75 * b), Vector3(1.4, 0.06, 0.06), OLD_PLANK.darkened(0.08), Basis(Vector3.UP, rng.randf_range(-0.12, 0.12)))
 
 
 ## A hunter's blind: four poles, a plank floor at `height`, a low rail on three sides, a
