@@ -53,6 +53,7 @@ const LABELS := {
 	"hermitage": "Hermitage",
 	"stone_circle": "Stone Circle",
 	"shipwreck": "Shipwreck",
+	"mountain_refuge": "Mountain Refuge",
 	"tithe_barn": "Tithe Barn",
 }
 ## Small finds between the places (IslandGen.FINDS, generator v4): sites like any other, with

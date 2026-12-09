@@ -1,0 +1,1 @@
+- **Mountain refuges.** Climb high enough into the hills and you'll find a low stone hut, the last shelter below the snow, with a waymark cairn outside. The climber who didn't come down left cloth, torches, hides and water behind.
