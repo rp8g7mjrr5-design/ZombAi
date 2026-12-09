@@ -13,16 +13,19 @@ const BACK_SPEED := 0.38 ## share straight back (about 2.3 m/s: a walk, the gait
 ## Returns the new position after walking with `input` (x = strafe, y = forward in world
 ## space, length clamped to 1) for `dt` seconds. Wading through marsh water is slower
 ## (Wade.factor, read where you stand), on the server and in the client's prediction alike.
+## Workbenches (and later the pieces you build) are solid: you walk round them, sliding along
+## the side you walk into (MoveSolids, Building 1). Standing still inside one (it was set down
+## on you) steps you out.
 static func step(pos: Vector3, input: Vector2, dt: float) -> Vector3:
 	if not is_finite(input.x) or not is_finite(input.y):
 		input = Vector2.ZERO
 	if input.length() > 1.0:
 		input = input.normalized()
 	if input == Vector2.ZERO:
-		return Terrain.clamp_to_world(pos)
+		return Terrain.clamp_to_world(MoveSolids.push_out(pos))
 	var speed := GameConfig.WALK_SPEED * Wade.factor(pos)
 	var next := pos + Vector3(input.x, 0, input.y) * speed * dt
-	return Terrain.clamp_to_world(next)
+	return Terrain.clamp_to_world(MoveSolids.push_out(next))
 
 
 ## How long a move pointing along `dir` (world x, z) may be for someone facing `yaw` (the

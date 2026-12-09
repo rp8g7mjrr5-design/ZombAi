@@ -1,0 +1,1 @@
+- **Workbenches are solid.** You and the Zombai now walk round a workbench instead of straight through it, sliding along its side, and a dodge stops against one. It's the first step toward walls that keep things out.
