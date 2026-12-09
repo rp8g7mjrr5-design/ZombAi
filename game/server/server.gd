@@ -886,6 +886,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += -ax1 * 2.7 + BuildPieces.axes(float(base.turn))[0] * 1.4
 		elif k == "barricade": # out in front of the doorway, across the way in
 			ahead -= ax1 * 5.4
+		elif k == "pit": # out in front, beside where the barricade goes
+			ahead += -ax1 * 5.4 + BuildPieces.axes(float(base.turn))[0] * 3.2
 		elif k == "brazier": # on the ground beside the boundary stone, towards you
 			ahead += ax1 * 3.4 - BuildPieces.axes(float(base.turn))[0] * 1.6
 	if k == "gate": # on from the end of your newest run nearer you, the way that run goes
@@ -1123,6 +1125,7 @@ func _siege_through(wid: int) -> void:
 const HP_SAVE_SECONDS := 5.0
 var _hp_dirty := {} ## piece id -> true: hit points not saved yet
 var _hp_saved_at := 0.0
+var _pit_busy := {} ## stake pit id -> when the walker lying in it is up again (BuildPieces.spring_pits)
 
 
 func _save_piece_hp() -> void:
@@ -1420,6 +1423,8 @@ func _tick_gloam(now: float) -> Dictionary:
 			continue
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
+	for sp in BuildPieces.spring_pits(pieces, gloam, now, _pit_busy):
+		print("[gloam] walker %d fell into a stake pit%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else ""])
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:
 		_save_piece_hp()
 		_hp_saved_at = now
