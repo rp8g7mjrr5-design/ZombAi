@@ -38,6 +38,8 @@ const FLASH_SECONDS := 0.22 ## a hit brightens the health fill for this long
 const FLASH_GLOW := Color(1.9, 1.7, 1.5)
 const LOW_SHARE := 0.3 ## at or under this share of max health the fill pulses
 const LOW_PERIOD := 0.9 ## seconds per pulse
+const HEARTH_GLOW := Color(1.25, 1.12, 0.9) ## the health fill by a fire under a roof: warm, breathing slowly
+const HEARTH_PERIOD := 2.4
 const WARN_SECONDS := 0.45 ## the stamina track stays red this long after a refusal
 const HOLD_SECONDS := 2.5 ## both full: the bars stay this long after the last change...
 const FADE_SECONDS := 0.6 ## ...then fade out over this
@@ -68,6 +70,7 @@ var _since_warn := INF
 var _since_thump := INF
 var _holds := {} ## press kind ("swing", "dodge") -> {points, age}, oldest first
 var _t := 0.0
+var shelter := 0 ## Shelter's level where you stand: by a fire under a roof the health fill glows warm while it mends
 
 
 ## Share of a bar, 0..1 (an empty or unknown max reads as full, never a divide by zero).
@@ -306,6 +309,14 @@ func step(delta: float) -> void:
 	_draw_bars()
 
 
+## The health fill's tint at `t` seconds while mending at a hearth (Shelter.HEARTH), white
+## otherwise: a slow warm breath, never a flash.
+static func hearth_tint(lvl: int, hurt: bool, t: float) -> Color:
+	if lvl != Shelter.HEARTH or not hurt:
+		return Color.WHITE
+	return Color.WHITE.lerp(HEARTH_GLOW, 0.5 + 0.5 * sin(t * TAU / HEARTH_PERIOD))
+
+
 ## Both bars full (or nothing known yet).
 func full() -> bool:
 	return not known or (hp >= max_hp and drawn_points(stamina, held) >= max_stamina)
@@ -353,7 +364,8 @@ func _draw_bars() -> void:
 	stamina_fill.size.x = bar_w * shown_stamina
 	var glow := Color.WHITE.lerp(FLASH_GLOW, flash_amount(_since_hit))
 	var pulse := low_pulse(fraction(hp, max_hp), _t)
-	health_fill.self_modulate = Color(glow.r * pulse, glow.g * pulse, glow.b * pulse, 1.0)
+	var warm := hearth_tint(shelter, hp < max_hp, _t)
+	health_fill.self_modulate = Color(glow.r * pulse * warm.r, glow.g * pulse * warm.g, glow.b * pulse * warm.b, 1.0)
 	var track_box := stamina_track.get_theme_stylebox("panel") as StyleBoxFlat
 	if track_box != null:
 		track_box.bg_color = TRACK_WARN if warning() else TRACK

@@ -674,6 +674,9 @@ func _move_vector() -> Vector2:
 
 func _process(delta: float) -> void:
 	perf_overlay.step(delta)
+	if avatars.has(my_id): # a roof and a fire mend you (Shelter): the health bar glows warm
+		var me_at: Vector3 = avatars[my_id].node.position
+		vitals_bar.shelter = Shelter.level(me_at, Shelter.warm_in(fires, me_at))
 	vitals_bar.step(delta)
 	hand_bar_view.step(delta, pack_window.visible)
 	needs_icon.step(delta)
