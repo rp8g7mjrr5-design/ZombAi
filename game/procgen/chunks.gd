@@ -15,6 +15,8 @@ const SIZE := 128.0 ## metres per chunk side for trees (see CHUNK_SIZES for the 
 ## Per-layer draw distance in metres (art bible: flowers 90 m, props about 160 m, trees about
 ## 300 m; past that the haze is nearly solid). 0 = no limit. Layers not listed have no limit.
 const RANGES := {
+	# the open land's landmarks (v4, CountryDressing): stones and haycocks read from far off
+	"CountryStone": 280.0, "CountryThatch": 240.0, "CountryCone": 240.0, "CountryRound": 240.0, "CountryWood": 180.0,
 	# scatter forest
 	"Trunks": 300.0, "AshCrowns": 300.0, "PineTiers": 300.0, "Rocks": 160.0,
 	# flora
