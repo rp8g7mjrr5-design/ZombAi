@@ -1,1 +1,0 @@
-- **The lake shores move too.** The birches round the lakes now sway gently in the same wind as the reeds.

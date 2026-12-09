@@ -111,6 +111,10 @@ var _gate_text := false
 var gate_refused := 0
 var gate_lines := 0
 var _lent := false
+const CAUSE_WAIT := 0.5 ## s a "moved" end waits for the dodge, guard or knock-down that caused it
+var _own_move_at := -INF ## our last own dodge, raised guard or knock-down (each ends a gather "moved")
+var forgiven_moves := 0
+var _lent_at := -INF ## last on_play another behaviour held the bot ("wildlife_stalking") or moved it
 ## When we last heard Vitals.KNOCKED_DOWN_TEXT (bot.elapsed). Since protocol v17 a knock-down
 ## drops half our two biggest stacks in a sack, so a payout check that spans one can see a
 ## smaller pack than before the gather: that is the sack, not a gathering bug.
@@ -130,6 +134,15 @@ func setup(net: Node) -> void:
 			_empty.erase(id))
 	net.system_message.connect(_on_system)
 	net.snapshot_ack.connect(_on_ack)
+	net.dodged.connect(func(peer: int, _yaw: float, _seconds: float, reason: String):
+		if peer == int(bot.my_id) and reason == "":
+			_own_move_at = bot.elapsed)
+	net.block_changed.connect(func(peer: int, raised: bool, _blocked: float, _reason: String):
+		if peer == int(bot.my_id) and raised:
+			_own_move_at = bot.elapsed)
+	net.system_message.connect(func(text: String):
+		if text == Vitals.KNOCKED_DOWN_TEXT:
+			_own_move_at = bot.elapsed)
 
 
 func on_login(_reconnect: bool, _character: Dictionary) -> void:
@@ -272,8 +285,13 @@ func on_play(_delta: float) -> void:
 		if bot.elapsed > float(_others[peer][1]):
 			fail("saw peer %d start gathering node %d but never saw it end" % [peer, _others[peer][0]])
 			_others.erase(peer)
+	# Another behaviour moving us while we stood at a node (bot.move is what went out last
+	# frame: we left it STILL) ends the gather "moved" the server's way: not a gathering bug.
+	if _step == Step.RUNNING and _test != Test.WALK_AWAY and bot.move != STILL:
+		_lent_at = bot.elapsed
 	if bot.get_meta("wildlife_stalking", false):
 		_lent = true
+		_lent_at = bot.elapsed
 		return
 	if _lent:
 		_lent = false
@@ -358,7 +376,7 @@ func _on_begun(peer: int, node_id: int, seconds: float) -> void:
 		_next_at = bot.elapsed + minf(0.5, seconds * 0.3)
 
 
-func _on_ended(peer: int, node_id: int, reason: String) -> void:
+func _on_ended(peer: int, node_id: int, reason: String, settled := false) -> void:
 	if peer != int(bot.my_id):
 		if _others.has(peer):
 			others_ended += 1
@@ -366,11 +384,24 @@ func _on_ended(peer: int, node_id: int, reason: String) -> void:
 		return
 	if node_id != _target:
 		return
+	# The server ends the gather before it sends what moved us (s2c_dodge, s2c_block, the
+	# knock-down line), so a "moved" end waits a moment for its cause before it is judged.
+	if reason in ["moved", "far"] and not settled:
+		bot.get_tree().create_timer(CAUSE_WAIT).timeout.connect(_on_ended.bind(peer, node_id, reason, true))
+		return
 	# gameplay_roster_v5 asks "Return to Spawn Meadow" in the bot's last seconds. If our gather
 	# start crossed that ask on the wire, the teleport ends it "moved" (or "far") while we
 	# stood still: that is the unstuck working, not a gathering bug. Stop testing; it's the end.
 	if reason in ["moved", "far"] and bot.elapsed - float(bot.get_meta("unstuck_at", -INF)) <= 3.0:
 		_step = Step.IDLE
+		return
+	# A dodge or a raised guard (gameplay_gloam's fight, or any behaviour's) ends a gather the
+	# server's way, and so does a knock-down by a stray Zombai: none is a gathering bug.
+	# So does a behaviour that borrowed us (or steered us) mid-gather.
+	if reason in ["moved", "far"] and (bot.elapsed - _own_move_at <= 3.0 or bot.elapsed - _lent_at <= 3.0):
+		forgiven_moves += 1
+		_step = Step.GOTO
+		_since = bot.elapsed
 		return
 	# gameplay_vitals knocks the bot down once (back to spawn). If our start crossed it on
 	# the wire, the "moved" end is the knock-down, not a gathering bug: carry on from spawn.
@@ -436,7 +467,7 @@ func _on_ended(peer: int, node_id: int, reason: String) -> void:
 						_test = Test.HOLD
 						_check_payout()
 					elif reason in ["moved", "far"]:
-						fail("cancel test: ended %s while standing still" % reason)
+						fail("cancel test: ended %s while standing still (move %s, lent %.1f s ago, own move %.1f s ago)" % [reason, bot.move, bot.elapsed - _lent_at, bot.elapsed - _own_move_at])
 						_step = Step.IDLE
 					else:
 						contested += 1
@@ -445,7 +476,7 @@ func _on_ended(peer: int, node_id: int, reason: String) -> void:
 					if reason == "done":
 						_check_payout()
 					elif reason in ["moved", "far", "stopped"]:
-						fail("gather ended %s while standing still at %s" % [reason, bot.my_pos])
+						fail("gather ended %s while standing still at %s (move %s, lent %.1f s ago, own move %.1f s ago)" % [reason, bot.my_pos, bot.move, bot.elapsed - _lent_at, bot.elapsed - _own_move_at])
 						_step = Step.IDLE
 					else:
 						contested += 1 # emptied by another bot while we worked
@@ -491,6 +522,7 @@ func _check_payout() -> void:
 
 
 func on_finish() -> void:
+	stat("forgiven_moves", forgiven_moves)
 	stat("started", started)
 	stat("completed", completed)
 	stat("walked_off", walked_off)

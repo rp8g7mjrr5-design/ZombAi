@@ -201,3 +201,21 @@ func test_the_server_opens_doors_and_takes_pieces_down() -> void:
 	srv.free()
 	srv2.free()
 	_clear()
+
+
+## Found by the bot test on main: a hut up a rise, its door's foot over 2 m above the ground
+## outside. E still reaches the door from there, but never one a storey up.
+func test_a_door_up_a_rise_opens_from_below() -> void:
+	var st := BuildPieces.new_state()
+	var top := 10.0
+	BuildPieces.restore(st, "fern", "foundation", Vector3(0, top, 0), 0.0, 2.5)
+	var ax := BuildPieces.axes(0.0)
+	var edge: Vector2 = -(ax[1] as Vector2) * 1.5
+	BuildPieces.restore(st, "fern", "doorway", Vector3(edge.x, top, edge.y), 0.0)
+	var door := BuildPieces.restore(st, "fern", "door", Vector3(edge.x, top, edge.y), 0.0)
+	check(not door.is_empty(), "the door hangs")
+	var out: Vector2 = edge - (ax[1] as Vector2) * 1.0
+	var feet := Vector3(out.x, top - BuildPieces.LEGS_MAX - BuildPieces.LIFT, out.y)
+	check_eq(int(BuildPieces.door_near(st, "Fern", feet).get("id", -1)), int(door.id), "reached from the foot of the legs")
+	feet.y = top - BuildPieces.WALL_H
+	check(BuildPieces.door_near(st, "Fern", feet).is_empty(), "not a storey below")

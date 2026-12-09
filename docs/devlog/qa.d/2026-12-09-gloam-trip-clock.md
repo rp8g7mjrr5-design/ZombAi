@@ -1,3 +1,0 @@
-## Bot fix: a trip that ended between two clock readings
-
-PR 380's bot test failed with "[gameplay_gloam] walker 0's trip came with 0.00 s left". Root cause: `Server._tick` read `now_seconds()` once for `_tick_gloam` (which flips a walker out of "trip" once `now >= until`) and `_send_gloam` read it again a few milliseconds later. A trip whose `until` fell between the two readings was still "trip" on the step but had 0 s left on the wire, which the bot rightly calls wrong (a client would show a walker lying down with no time left). Now the tick reads the clock once and the send uses the same reading as the step, so the wire never shows a finished trip or stumble. It is a one-tick window per trip, which is why it was rare.

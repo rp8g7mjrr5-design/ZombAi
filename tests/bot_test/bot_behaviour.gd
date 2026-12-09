@@ -99,3 +99,22 @@ static func _extends(script: Script, base: Script) -> bool:
 			return true
 		s = s.get_base_script()
 	return false
+
+
+## "/vitals heal" before a scripted fight (gameplay_brute, _crawler, _hound, _sprinter, _bow,
+## _gloam), so it starts at full health whatever the run did to the bot before (a brute's slam
+## on a bot already worn down by the sprinter knocked it home mid-test). Not while
+## gameplay_vitals is still checking that health holds where /hurt left it.
+func heal_for_fight() -> void:
+	if not vitals_done():
+		return
+	bot.send_command("/vitals heal", func(): pass)
+
+
+## Whether gameplay_vitals is done with this bot (or isn't running). Until it is, its own
+## "/hurt 30" and "/hurt 1000" can land in the middle of a fight and read as a blow.
+func vitals_done() -> bool:
+	for b in bot.behaviours:
+		if b.name == "gameplay_vitals" and int(b._step) != int(b.Step.DONE):
+			return false
+	return true

@@ -1,1 +1,0 @@
-- **Herds across the whole island (from the 7 January wipe).** Grazers don't only crowd round the landing any more: on new islands about a dozen more herds roam the meadows and moors far inland, and some climb up onto the pine hills. That's around 60 grazers to stalk across the island instead of 18 by the beach.
