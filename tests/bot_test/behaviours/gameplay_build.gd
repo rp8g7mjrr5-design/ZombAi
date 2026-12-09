@@ -12,6 +12,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      on and starts again from 1); the bot keeps its yaw while it builds;
 ##   3. /raise wall, /raise doorway, /raise floor: a hut's first cell, each answered "You raise";
 ##      the s2c_pieces after the floor holds at least four pieces marked its own;
+##   3b. /raise shelter: the server's reading of the shelter it stands in (Shelter) agrees with
+##      its own from the pieces it was sent (roofed or not);
 ##   4. /raise door hangs a door in the doorway; the bot walks up to it, outside (a walk that runs out of
 ##      time is counted, not failed), opens and shuts it (/place door), then faces it and takes
 ##      it down (/place unbuild): everything back, it was built a moment ago;
@@ -28,9 +30,14 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      list holds it as its own (a spot too near spawn, a road or another camp is counted);
 ##   5c. /raise palisade drives a run of stakes in behind the stone (milestone 2's palisade), and
 ##      the list holds it as its own (refused, say with no claim or on rough ground: counted);
+##   5d. /raise gate hangs a palisade gate on from the run's nearer end, and the list holds it
+##      as its own (refused, say out of reach or on rough ground: counted);
 ##   6. Building 6, a walker's breach: /raise siege batters its wall to three blows from
 ##      breaking and raises a walker bound to it just outside; the walker walks into the wall,
 ##      beats it down (s2c_pieces without the wall) and crumbles (a slow breach is counted);
+##   6b. after the breach, /raise brazier sets a brazier beside the stone and /raise feed feeds
+##      it ("You feed the brazier"; its fire reaches everyone as a campfire). Last, because a
+##      lit fire keeps walkers off (refused, say with no claim: counted);
 ##   7. after its next reconnect, the login's s2c_pieces still holds what stands.
 ## A login too short to finish is counted, not failed.
 
@@ -48,8 +55,8 @@ const SIEGE_LIMIT := 30.0 ## seconds the breach may take (three blows and a shor
 const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the server with the next inputs
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
-const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "siege", "breach"]
+const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "shelter", "door", "walk", "open", "shut", "takedown",
+	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "siege", "breach", "brazier", "feed"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -89,10 +96,16 @@ var mend_missed := 0
 var takedown_missed := 0
 var _takedown_tries := 0
 var _mend_tries := 0
+var shelter_checks := 0
 var _stone_tries := 0
 var claim_refused := 0
 var palisaded := 0
 var palisade_refused := 0
+var gated := 0
+var braziers := 0
+var fed := 0
+var brazier_refused := 0
+var gate_refused := 0
 var siege_timeouts := 0
 var mended := 0
 var batter_missed := 0
@@ -255,7 +268,7 @@ func _watch_breach() -> void:
 	if _mine < _pieces_before: # the wall, or the foundation under it with all it held
 		breached += 1
 		_built = _mine
-		_release(STEPS.size())
+		_step += 1 # on to the brazier: lit any earlier, it would keep the siege walker off
 	elif bot.elapsed > _breach_until:
 		siege_timeouts += 1
 		_built = _mine - 1 # it may yet fall before the relogin
@@ -301,6 +314,20 @@ func _on_system(text: String) -> void:
 			if text == Benches.refusal_text(key):
 				_walk_on(text)
 				return
+		return
+	if step == "shelter":
+		_sent_at = -1.0
+		if not text.begins_with("Shelter here: "):
+			fail("/raise shelter: %s" % text)
+			_release(STEPS.size())
+			return
+		var theirs := int(text.trim_prefix("Shelter here: ")) > Shelter.NONE
+		if theirs != Shelter.roofed(bot.my_pos):
+			fail("the server says roofed=%s here, the pieces it sent say %s" % [theirs, not theirs])
+			_release(STEPS.size())
+			return
+		shelter_checks += 1
+		_step += 1
 		return
 	if step == "batter":
 		_sent_at = -1.0
@@ -401,12 +428,16 @@ func _on_system(text: String) -> void:
 		raised += 1
 		_sent_at = -1.0
 		_step += 1
-		if step == "claim" or step == "palisade":
+		if step in ["claim", "palisade", "gate", "brazier"]:
 			if _list.any(func(p): return bool(p.mine) and str(p.kind) == step):
 				if step == "claim":
 					claimed += 1
-				else:
+				elif step == "palisade":
 					palisaded += 1
+				elif step == "brazier":
+					braziers += 1
+				else:
+					gated += 1
 				_built = _mine
 			else:
 				fail("raised a %s but s2c_pieces holds none of its own" % step)
@@ -420,13 +451,36 @@ func _on_system(text: String) -> void:
 			else:
 				fail("built a hut's first cell but s2c_pieces holds %d of its pieces" % _mine)
 		return
-	if (step == "claim" or step == "palisade") and BuildPieces.REFUSALS.values().has(text):
+	if step == "feed":
+		_sent_at = -1.0
+		if text.begins_with("You feed the brazier"):
+			fed += 1
+		elif BuildPieces.REFUSALS.values().has(text):
+			brazier_refused += 1 # too many fires in the world: counted
+			print("[gameplay_build] feed refused: %s" % text)
+		else:
+			fail("/raise feed: %s" % text)
+			_release(STEPS.size())
+			return
+		_step += 1
+		_built = _mine
+		_release(STEPS.size())
+		return
+	if step in ["claim", "palisade", "gate", "brazier"] and BuildPieces.REFUSALS.values().has(text):
 		# too near spawn, a road or another bot's camp (no claim, so no palisade); a palisade's
 		# ground too rough or wet: counted, and on to the siege
 		if step == "claim":
 			claim_refused += 1
-		else:
+		elif step == "palisade":
 			palisade_refused += 1
+			_step += 1 # no run, no gate to hang in it
+		elif step == "brazier":
+			brazier_refused += 1
+			_built = _mine
+			_release(STEPS.size()) # nothing to feed, and the brazier is the last step
+		else:
+			gate_refused += 1
+		print("[gameplay_build] %s refused: %s" % [step, text])
 		_sent_at = -1.0
 		_step += 1
 		return
@@ -476,7 +530,7 @@ func _on_chest(id: int, items: Dictionary) -> void:
 	if _step >= STEPS.size():
 		_built = _mine
 		_release(STEPS.size())
-	elif STEPS[_step] in ["claim", "palisade", "siege"]:
+	elif STEPS[_step] in ["claim", "palisade", "gate", "brazier", "feed", "siege"]:
 		_built = _mine # if the run ends here, what stands now is what comes back
 
 
@@ -519,9 +573,15 @@ func on_finish() -> void:
 	stat("stone_missed", stone_missed)
 	stat("mend_missed", mend_missed)
 	stat("takedown_missed", takedown_missed)
+	stat("shelter_checks", shelter_checks)
 	stat("claim_refused", claim_refused)
 	stat("palisaded", palisaded)
 	stat("palisade_refused", palisade_refused)
+	stat("gated", gated)
+	stat("gate_refused", gate_refused)
+	stat("braziers", braziers)
+	stat("fed", fed)
+	stat("brazier_refused", brazier_refused)
 	stat("siege_timeouts", siege_timeouts)
 	stat("mended", mended)
 	stat("batter_missed", batter_missed)

@@ -77,7 +77,7 @@ const WIRE_STRIDE := 10 ## floats per piece in s2c_pieces (protocol v26: hp join
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -88,8 +88,10 @@ const COST := {
 	"chest": {"ash_wood": 4},
 	"claim": {"stone": 6, "pine_wood": 2, "plant_fibre": 2},
 	"palisade": {"pine_wood": 4, "plant_fibre": 1},
+	"gate": {"pine_wood": 3, "ash_wood": 2, "plant_fibre": 2},
+	"brazier": {"stone": 6, "pine_wood": 1},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier"}
 ## Claimed land (milestone 2, "Stake your land"; vision "Claimed land"): a boundary stone you set
 ## down near your workbench claims the ground within CLAIM_RADIUS of it. You build anywhere on
 ## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
@@ -109,6 +111,22 @@ const PALISADE_HALF := Vector2(1.5, 0.16) ## a run, seen from above: half its le
 const PALISADE_H := 2.4 ## the stakes' height above the highest ground under the run
 const PALISADE_SPREAD := 1.2 ## metres of ground rise along a run past which it's too steep
 const PALISADE_SNAP := 2.5 ## metres from the aim that the end of one of yours pulls the next run to
+## A palisade gate: a run like the rest, laid and joined the same way, with a gate of stakes
+## GATE_W wide hung in its middle that opens for its builder only (E, like a door) and gives
+## first under the walkers' blows (DOOR_HP). On the wire its legs value carries the open flag
+## as GATE_OPEN added to its rise.
+const GATE_W := 1.6
+const GATE_OPEN := 100.0
+## A brazier (milestone 2, "threat at your walls"): a squat stone plinth on your own land with
+## a fire basin on top. Feed it pine wood (E) and it burns as a campfire up there
+## (Campfires; s2c_campfires draws it, the walkers keep Gloam.FIRE_KEEPAWAY from it, and it
+## warms you), BRAZIER_BURN real seconds a feed, never more than BRAZIER_MAX ahead.
+const BRAZIER_HALF := Vector2(0.8, 0.8)
+const BRAZIER_H := 1.0 ## the basin's top, where the fire sits
+const BRAZIER_FEED := {"pine_wood": 2}
+const BRAZIER_BURN := 600.0
+const BRAZIER_MAX := 1800.0
+const BRAZIER_REACH := 2.4 ## metres from its middle you feed it from
 const CHEST_HALF := Vector2(0.5, 0.32) ## a chest's footprint, half length and half depth
 const CHEST_H := 0.62
 const CHEST_SLOTS := 20 ## stacks (PackGrid.stack_size each) a chest holds
@@ -155,7 +173,11 @@ const REFUSALS := {
 	"stone_cost": "You don't have the stone.",
 	"claims": "You already have a claim: take its boundary stone down to move it.",
 	"claim_near": "Too close to someone else's land.",
-	"no_claim": "A palisade rings your own land: set your boundary stone down first.",
+	"no_claim": "That goes on your own land: set your boundary stone down first.",
+	"no_brazier": "No brazier of yours here.",
+	"feed_cost": "You need 2 pine wood to feed it.",
+	"burning": "It's stoked as high as it goes.",
+	"fires": "Too many fires are burning in the world.",
 	"road": "Not on the king's road.",
 	"spawn": "Too close to Spawn Meadow.",
 	"mend_cost": "You don't have the materials to mend it.",
@@ -186,7 +208,12 @@ static func is_lid(kind: String) -> bool:
 
 ## Set down freely, off the grid (a chest, a boundary stone, a palisade).
 static func is_free(kind: String) -> bool:
-	return kind == "chest" or kind == "claim" or kind == "palisade"
+	return kind == "chest" or kind == "claim" or kind == "brazier" or is_run(kind)
+
+
+## A palisade run or a gate: laid and joined end to end on your land.
+static func is_run(kind: String) -> bool:
+	return kind == "palisade" or kind == "gate"
 
 
 # ------------------------------------------------------------------ the grid
@@ -288,8 +315,10 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		return _no("claimed")
 	if kind == "claim":
 		return _plan_claim(state, who, aim, yaw, own_bench, benches)
-	if kind == "palisade":
-		return _plan_palisade(state, who, aim, yaw)
+	if is_run(kind):
+		return _plan_palisade(state, who, aim, yaw, kind)
+	if kind == "brazier":
+		return _plan_brazier(state, who, aim, yaw)
 	if is_free(kind):
 		return _plan_chest(state, who, aim, yaw, own_bench, feet_y)
 	var base := base_of(state, who)
@@ -452,7 +481,7 @@ static func _plan_claim(state: Dictionary, who: String, aim: Vector2, yaw: float
 
 ## A palisade aimed at `aim` facing `yaw`: across your view, or on from the nearest free end of
 ## one of yours within PALISADE_SNAP towards the aim. Only on your own claimed land.
-static func _plan_palisade(state: Dictionary, who: String, aim: Vector2, yaw: float) -> Dictionary:
+static func _plan_palisade(state: Dictionary, who: String, aim: Vector2, yaw: float, kind: String = "palisade") -> Dictionary:
 	var mine := claim_of(state, who)
 	if mine.is_empty():
 		return _no("no_claim")
@@ -485,12 +514,62 @@ static func _plan_palisade(state: Dictionary, who: String, aim: Vector2, yaw: fl
 	var ax := Vector2(cos(rot), -sin(rot))
 	for s in [-1.1, -0.55, 0.0, 0.55, 1.1]: # short of the ends, where the next run meets this one
 		var q: Vector2 = at + ax * float(s)
-		var feet := Vector3(q.x, Terrain.height(q.x, q.y) + 0.3, q.y)
+		var ground := Terrain.height(q.x, q.y)
+		var feet := Vector3(q.x, ground + 0.3, q.y)
 		if MoveSolids.push_out(feet, PALISADE_HALF.y).distance_to(feet) > 0.01:
 			return _no("taken") # in a wall, a stone, a bench or another run
-	var piece := {"owner": who, "kind": "palisade", "cell": Vector2i.ZERO, "side": 0, "y": float(span[0]),
+		if MoveSolids.floor_at(Vector3(q.x, ground + 6.0, q.y), ground + 6.0) > ground + 0.05:
+			return _no("taken") # under a foundation, a floor or a chest
+	var piece := {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": float(span[0]),
 		"legs": float(span[1]) - float(span[0]), "at": at, "rot": rot, "items": {}}
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
+
+
+## A brazier at `aim`: on the ground of your own land, clear of everything.
+static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: float) -> Dictionary:
+	var mine := claim_of(state, who)
+	if mine.is_empty():
+		return _no("no_claim")
+	if aim.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+		return _no("far")
+	if count_of(state, who) >= MAX_PIECES:
+		return _no("full")
+	var ax := Vector2(cos(yaw), -sin(yaw))
+	var lo := INF
+	var hi := -INF
+	for q in [aim, aim + ax * BRAZIER_HALF.x, aim - ax * BRAZIER_HALF.x, aim + Vector2(-ax.y, ax.x) * BRAZIER_HALF.y, aim - Vector2(-ax.y, ax.x) * BRAZIER_HALF.y]:
+		var h := Terrain.height(q.x, q.y)
+		if h < Terrain.water_level() + DRY_ABOVE_WATER:
+			return _no("water")
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	if hi - lo > 0.8:
+		return _no("steep")
+	if WorldGen.is_kingdom() and WorldGen.road_distance(aim.x, aim.y) < WorldGen.ROAD_HALF_WIDTH + 1.0:
+		return _no("road")
+	for r in Ruins.all():
+		if aim.distance_to(_flat(r.pos)) < float(r.radius) + 1.0:
+			return _no("ruin")
+	if not ResourceNodes.near(Vector3(aim.x, lo, aim.y), BRAZIER_HALF.x + 0.8).is_empty():
+		return _no("node")
+	var feet := Vector3(aim.x, lo + 0.3, aim.y)
+	if MoveSolids.push_out(feet, BRAZIER_HALF.x).distance_to(feet) > 0.01:
+		return _no("taken")
+	if MoveSolids.floor_at(Vector3(aim.x, hi + 6.0, aim.y), hi + 6.0) > hi + 0.05:
+		return _no("taken")
+	var piece := {"owner": who, "kind": "brazier", "cell": Vector2i.ZERO, "side": 0, "y": lo, "legs": 0.0,
+		"at": aim, "rot": wrapf(yaw, -PI, PI), "items": {}}
+	return {"ok": true, "reason": "", "piece": piece, "base": {}}
+
+
+## Where a brazier's fire burns: the top of its basin.
+static func brazier_fire(p: Dictionary) -> Vector3:
+	return Vector3((p.at as Vector2).x, float(p.y) + BRAZIER_H, (p.at as Vector2).y)
+
+
+## `owner`'s brazier nearest `pos` within BRAZIER_REACH of its middle, or {}.
+static func brazier_near(state: Dictionary, owner: String, pos: Vector3) -> Dictionary:
+	return _near(state, owner, pos, "brazier", BRAZIER_REACH)
 
 
 ## The lowest and highest ground along a palisade run centred at `at` turned `rot`: [lo, hi],
@@ -521,7 +600,7 @@ static func palisade_end_near(state: Dictionary, who: String, aim: Vector2) -> V
 	var ends: Array = []
 	for id in state.pieces:
 		var p: Dictionary = state.pieces[id]
-		if str(p.owner) == who and str(p.kind) == "palisade":
+		if str(p.owner) == who and is_run(str(p.kind)):
 			ends.append_array(palisade_ends(p))
 	var best := Vector2(NAN, NAN)
 	var best_d := PALISADE_SNAP
@@ -559,7 +638,7 @@ static func restore(state: Dictionary, owner: String, kind: String, pos: Vector3
 	if not is_kind(kind):
 		return {}
 	if is_free(kind):
-		var span := palisade_ground(_flat(pos), turn) if kind == "palisade" else []
+		var span := palisade_ground(_flat(pos), turn) if is_run(kind) else []
 		var rise := maxf(0.0, float(span[1]) - pos.y) if span.size() == 2 else 0.0
 		return add(state, {"piece": {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": pos.y, "legs": rise,
 			"at": _flat(pos), "rot": wrapf(turn, -PI, PI), "items": {}}, "base": {}})
@@ -609,8 +688,10 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += CHEST_H * 0.5
 		"claim":
 			y += CLAIM_H * 0.5
-		"palisade":
+		"palisade", "gate":
 			y += (float(p.legs) + PALISADE_H) * 0.5
+		"brazier":
+			y += BRAZIER_H * 0.5
 	return Vector3(c.x, y, c.y)
 
 
@@ -717,7 +798,7 @@ static func _unsupported(state: Dictionary, who: String) -> Array:
 static func max_hp(kind: String, tier: int = 0) -> int:
 	if tier >= 1:
 		return STONE_HP
-	return DOOR_HP if kind == "door" else HP
+	return DOOR_HP if kind == "door" or kind == "gate" else HP
 
 
 ## Piece `p`'s hit points when whole, at its tier.
@@ -762,7 +843,7 @@ static func placed_piece(id: int) -> Dictionary:
 ## Whether a walker beats on a piece of `kind` in its way: the grid pieces and a palisade; a
 ## chest or a boundary stone it walks round.
 static func bashable(kind: String) -> bool:
-	return is_kind(kind) and (not is_free(kind) or kind == "palisade")
+	return is_kind(kind) and (not is_free(kind) or is_run(kind))
 
 
 ## The piece in `placed` (list form) right in front of a body at `from` (feet) heading `dir`
@@ -884,7 +965,15 @@ static func remove(state: Dictionary, id: int) -> Dictionary:
 
 ## `owner`'s door nearest `pos` within DOOR_REACH of its middle, or {}.
 static func door_near(state: Dictionary, owner: String, pos: Vector3) -> Dictionary:
-	return _near(state, owner, pos, "door", DOOR_REACH)
+	var d := _near(state, owner, pos, "door", DOOR_REACH)
+	var g := _near(state, owner, pos, "gate", DOOR_REACH)
+	if g.is_empty():
+		return d
+	if d.is_empty():
+		return g
+	var md := middle(state, d)
+	var mg := middle(state, g)
+	return d if Vector2(md.x, md.z).distance_to(_flat(pos)) <= Vector2(mg.x, mg.z).distance_to(_flat(pos)) else g
 
 
 ## `owner`'s chest nearest `pos` within CHEST_REACH of its middle, or {}.
@@ -1007,6 +1096,8 @@ static func to_wire(state: Dictionary, viewer: String = "") -> PackedFloat32Arra
 	for p in list(state):
 		var pos: Vector3 = p.pos
 		var legs := (1.0 if bool(p.open) else 0.0) if str(p.kind) == "door" else float(p.legs)
+		if str(p.kind) == "gate" and bool(p.open):
+			legs += GATE_OPEN
 		out.append_array([float(p.id), float(KINDS.find(p.kind)), pos.x, pos.y, pos.z, float(p.turn), legs,
 			1.0 if who != "" and str(p.owner) == who else 0.0, float(p.hp), float(p.tier)])
 	return out
@@ -1021,9 +1112,10 @@ static func from_wire(data: PackedFloat32Array) -> Array:
 		if k < 0 or k >= KINDS.size():
 			continue
 		var door: bool = KINDS[k] == "door"
+		var gate_open: bool = KINDS[k] == "gate" and data[i + 6] >= GATE_OPEN * 0.5
 		out.append({"id": int(data[i]), "kind": KINDS[k], "pos": Vector3(data[i + 2], data[i + 3], data[i + 4]),
-			"turn": data[i + 5], "legs": 0.0 if door else data[i + 6], "mine": data[i + 7] > 0.5,
-			"open": door and data[i + 6] > 0.5, "hp": clampf(data[i + 8], 0.0, 1.0), "tier": clampi(int(data[i + 9]), 0, 1)})
+			"turn": data[i + 5], "legs": 0.0 if door else data[i + 6] - (GATE_OPEN if gate_open else 0.0), "mine": data[i + 7] > 0.5,
+			"open": (door and data[i + 6] > 0.5) or gate_open, "hp": clampf(data[i + 8], 0.0, 1.0), "tier": clampi(int(data[i + 9]), 0, 1)})
 	return out
 
 
@@ -1093,6 +1185,23 @@ static func boxes(p: Dictionary) -> Array:
 			return [_box(c, ax, CLAIM_HALF, y, y + CLAIM_H, false)]
 		"palisade":
 			return [_box(c, ax, PALISADE_HALF, y - 0.3, y + float(p.legs) + PALISADE_H, false)]
+		"brazier":
+			return [_box(c, ax, BRAZIER_HALF, y - 0.2, y + BRAZIER_H, true)]
+		"gate":
+			var top := y + float(p.legs) + PALISADE_H
+			var side := (PALISADE_HALF.x * 2.0 - GATE_W) * 0.5
+			var off := (GATE_W + side) * 0.5
+			var out := [
+				_box(c - ax * off, ax, Vector2(side * 0.5, PALISADE_HALF.y), y - 0.3, top, false),
+				_box(c + ax * off, ax, Vector2(side * 0.5, PALISADE_HALF.y), y - 0.3, top, false),
+			]
+			if not bool(p.get("open", false)):
+				out.append(_box(c, ax, Vector2(GATE_W * 0.5, DOOR_T), y - 0.3, top - 0.15, false))
+			else: # swung in round its hinge (the -x side), lying along the run's normal
+				var n := Vector2(-ax.y, ax.x)
+				var hinge := c - ax * (GATE_W * 0.5)
+				out.append(_box(hinge + n * (GATE_W * 0.5), n, Vector2(GATE_W * 0.5, DOOR_T), y - 0.3, top - 0.15, false))
+			return out
 		"door":
 			if not bool(p.get("open", false)):
 				return [_box(c, ax, Vector2(DOOR_W * 0.5, DOOR_T * 0.5), y, y + DOOR_H, false)]

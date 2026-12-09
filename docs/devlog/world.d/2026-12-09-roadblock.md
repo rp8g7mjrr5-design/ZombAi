@@ -8,3 +8,4 @@
 - `Loot.PLACES.roadblock`: spears, arrows, bandages, torches, food.
 - Shots: `/mnt/project-files/world/roadblock/`.
 - Seen in the along-the-road shot: up close at noon, the road ruts (#481) read as pale planks lying on the road. Next PR: make them darker than the track and flatter.
+- `test_world_site_ids`: v4 ids are unique and no non-find kind exceeds 8 per island. Added because a conflict merge dropped `_place_mottes`'s `id += 1 / placed += 1` (git matched it as the shared tail of the roadblock placer). The guard fails with 17 problems on that bug, and no other test caught it.

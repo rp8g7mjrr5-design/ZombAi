@@ -7,7 +7,9 @@ class_name RoadRuts
 ## nothing saved. Every island with roads gets them (looks only, so v3 too); Ashgrove has none.
 const STEP := 2.5 ## metres of road per rut strip
 const GAUGE := 0.75 ## metres from the road's centre line to each rut
-const WIDTH := 0.26 ## metres across a rut
+const WIDTH := 0.22 ## metres across a rut
+const TAPER := 0.3 ## the strip runs full width from -TAPER to +TAPER of its length, then narrows to a point
+const RUT_MUD := 0.65 ## how far a rut's colour goes from the track toward damp mud
 const KEEP := 0.65 ## share of strips drawn: the rest are where the grass grew back
 const LIFT := 0.02 ## metres above the ground, clear of the terrain's own facets
 const KEEP_SIDE := 0.85 ## share of each kept strip's two ruts drawn
@@ -21,9 +23,12 @@ static func enabled() -> bool:
 	return WorldGen.is_island() and not WorldGen.roads().is_empty()
 
 
-## The rut colour: the track's packed earth, darker and a touch damp. Muted (art bible).
+## The rut colour: the track's earth pressed down and damp, clearly darker than the road round
+## it, so the strips read as grooves, not boards lying on the track (they read as pale planks at
+## noon when they were only a little darker: the lit top of a flat strip shows lighter than the
+## terrain's own shading). Muted (art bible).
 static func colour(rng: RandomNumberGenerator) -> Color:
-	return Palette.ROAD_TRACK.lerp(Palette.ROCK, 0.25).darkened(rng.randf_range(0.08, 0.15))
+	return Palette.ROAD_TRACK.lerp(Palette.MUD, RUT_MUD).darkened(rng.randf_range(0.14, 0.24))
 
 
 ## Every strip: Array of [Transform3D, Color], world space. Deterministic per world.
@@ -105,4 +110,19 @@ static func build() -> Node3D:
 		var none := Node3D.new()
 		none.name = LAYER
 		return none
-	return Chunks.build(LAYER, RuinKit._meshes()["RuinStone"], instances(), Emberlight.material("solid"))
+	return Chunks.build(LAYER, mesh(), instances(), Emberlight.material("solid"))
+
+
+## One rut: a flat, up-facing strip a unit long and wide that narrows to a point at each end, so
+## a rut fades in and out of the track. A box read as a board laid on the road: its lit top and
+## baked sides drew a rim round every strip.
+static func mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts := [Vector3(0.0, 0.0, -0.5), Vector3(0.5, 0.0, -TAPER), Vector3(0.5, 0.0, TAPER), Vector3(0.0, 0.0, 0.5),
+		Vector3(-0.5, 0.0, TAPER), Vector3(-0.5, 0.0, -TAPER)]
+	for i in range(1, pts.size() - 1):
+		for v in [pts[0], pts[i], pts[i + 1]]: # wound so the face looks up
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v)
+	return Emberlight.bake(st.commit(), 0.0)

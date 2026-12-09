@@ -148,5 +148,64 @@ func test_a_palisade_on_the_wire_drawn_and_saved() -> void:
 func test_the_wheel_reaches_the_palisade() -> void:
 	check(BuildMode.WHEEL.has("palisade"), "on the wheel")
 	check_eq(BuildMode.step("claim", 1), "palisade", "after the boundary stone")
-	check_eq(BuildMode.step("palisade", 1), "foundation", "and round to the foundation")
+	check_eq(BuildMode.step("palisade", 1), "gate", "then its gate")
+	check_eq(BuildMode.step("gate", 1), "brazier", "then the brazier")
 	check(BuildMode.hint_text("palisade", "").begins_with("Palisade (4 pine wood, 1 plant fibre)"), BuildMode.hint_text("palisade", ""))
+
+
+func test_a_gate_hangs_in_a_run_and_opens() -> void:
+	var s := _claimed()
+	var st: Dictionary = s[0]
+	var bench: Dictionary = s[2]
+	var p := _run_spot(st, s[1], bench)
+	var run := BuildPieces.add(st, BuildPieces.plan(st, "Fern", "palisade", p, 0.0, bench))
+	BuildPieces.publish(BuildPieces.list(st))
+	var end: Vector2 = BuildPieces.palisade_ends(run)[1]
+	var r := BuildPieces.plan(st, "Fern", "gate", end + Vector2(1.5, 0.0), 0.0, bench)
+	check(r.ok, "a gate on from the run: %s" % r.reason)
+	if not r.ok:
+		_clear()
+		return
+	var gate := BuildPieces.add(st, r)
+	check(((BuildPieces.palisade_ends(gate)[0]) as Vector2).distance_to(end) < 0.01, "joined to the run's end")
+	check(BuildPieces.bashable("gate") and BuildPieces.max_hp("gate") == BuildPieces.DOOR_HP, "bashed, and gives first like a door")
+	var near := Vector3((gate.at as Vector2).x, float(gate.y), (gate.at as Vector2).y + 1.0)
+	check_eq(int(BuildPieces.door_near(st, "fern", near).get("id", -1)), int(gate.id), "E by it finds the gate")
+	check(BuildPieces.door_near(st, "ash", near).is_empty(), "nobody else's")
+	check_eq(BuildMode.door_text(gate), "[E] Open the gate", "the prompt names the gate")
+	# Shut, the opening is solid; open, the way through is clear.
+	var mid := Vector3((gate.at as Vector2).x, float(gate.y) + 1.0, (gate.at as Vector2).y)
+	var shut: Dictionary = BuildPieces.list(st).filter(func(q): return int(q.id) == int(gate.id))[0]
+	check_eq(BuildPieces.boxes(shut).size(), 3, "shut: three boxes, the gate across the gap")
+	gate.open = true
+	var wire := BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")).filter(func(q): return str(q.kind) == "gate")
+	check_eq(wire.size(), 1, "the gate on the wire")
+	check(bool(wire[0].open), "open on the wire")
+	check(absf(float(wire[0].legs) - float(gate.legs)) < 0.01, "with its rise as well (%.2f)" % float(wire[0].legs))
+	var bs := BuildPieces.boxes(wire[0])
+	var gap := Vector2(mid.x, mid.z)
+	var blocked := false
+	for b in bs:
+		var rel: Vector2 = gap - (b.c as Vector2)
+		if absf(rel.dot(b.ax)) <= (b.half as Vector2).x and absf(rel.dot(Vector2(-(b.ax as Vector2).y, (b.ax as Vector2).x))) <= (b.half as Vector2).y:
+			blocked = true
+	check(not blocked, "open: nothing stands in the gap")
+	for q in [wire[0], shut]:
+		var n := BuildPieceProps.parts(q).size()
+		check(n > 8 and n <= BuildPieceProps.MAX_PARTS, "drawn in %d boxes" % n)
+	_clear()
+
+
+func test_no_run_goes_under_a_floor() -> void:
+	var s := _claimed()
+	var st: Dictionary = s[0]
+	var at: Vector2 = s[1]
+	var bench: Dictionary = s[2]
+	var f := BuildPieces.plan(st, "Fern", "foundation", at, 0.0, bench)
+	check(f.ok, "a foundation: %s" % f.reason)
+	if f.ok:
+		BuildPieces.add(st, f)
+		BuildPieces.publish(BuildPieces.list(st))
+		check_eq(BuildPieces.plan(st, "Fern", "palisade", at, 0.0, bench).reason, "taken", "not through the deck")
+		check_eq(BuildPieces.plan(st, "Fern", "gate", at, 0.0, bench).reason, "taken", "nor a gate")
+	_clear()

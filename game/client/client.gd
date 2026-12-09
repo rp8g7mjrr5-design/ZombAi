@@ -674,6 +674,9 @@ func _move_vector() -> Vector2:
 
 func _process(delta: float) -> void:
 	perf_overlay.step(delta)
+	if avatars.has(my_id): # a roof and a fire mend you (Shelter): the health bar glows warm
+		var me_at: Vector3 = avatars[my_id].node.position
+		vitals_bar.shelter = Shelter.level(me_at, Shelter.warm_in(fires, me_at))
 	vitals_bar.step(delta)
 	hand_bar_view.step(delta, pack_window.visible)
 	needs_icon.step(delta)
@@ -834,7 +837,8 @@ func _update_bench(delta: float, my_pos: Vector3) -> void:
 	# A door of yours within reach takes E first (_update_door), and build mode keeps E for
 	# taking pieces down.
 	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty() and building == "" \
-		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty() and BuildPieces.chest_near(_my_build, "me", my_pos).is_empty()
+		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty() and BuildPieces.chest_near(_my_build, "me", my_pos).is_empty() \
+		and BuildPieces.brazier_near(_my_build, "me", my_pos).is_empty()
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
@@ -1518,8 +1522,8 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 		if ok:
 			sfx_craft.play() # the knock of the hammer, and the piece standing there, are the answer
 			return
-	if item == "door" and ok:
-		sfx_craft.play() # the door swinging is the answer
+	if item in ["door", "feed"] and ok:
+		sfx_craft.play() # the door swinging, or the brazier catching, is the answer
 		return
 	if item in ["repair", "upgrade"] and ok:
 		sfx_craft.play() # the knocks of the hammer, and the piece whole again, are the answer
@@ -1856,12 +1860,18 @@ func _update_door(my_pos: Vector3) -> void:
 	if not free or not gather_prompt.current_target().is_empty():
 		return
 	var d := BuildPieces.door_near(_my_build, "me", my_pos)
+	var word := "door"
+	var hint := BuildMode.door_text(d, NeedsIcon.key_name("interact", "E"))
+	if d.is_empty(): # a brazier of yours: E feeds it (milestone 2)
+		d = BuildPieces.brazier_near(_my_build, "me", my_pos)
+		word = "feed"
+		hint = BuildMode.brazier_text(d, NeedsIcon.key_name("interact", "E"))
 	if d.is_empty():
 		return
-	gather_prompt.show_hint(BuildMode.door_text(d, NeedsIcon.key_name("interact", "E")))
+	gather_prompt.show_hint(hint)
 	if Input.is_action_just_pressed("interact") and _now() - _door_sent > 0.3:
 		_door_sent = _now()
-		net.play.c2s_place.rpc_id(1, "door")
+		net.play.c2s_place.rpc_id(1, word)
 
 
 ## The spot the server will use: in front of you, the way you face (you turn to the camera
@@ -2018,6 +2028,9 @@ func _update_hand(id: int, a: Dictionary) -> void:
 	# Mid-draw, the old item stays until the hand reaches the hip, where the new one comes out.
 	if HeldItems.held(skel) != want and (a.anim as AvatarAnimator).swap_due():
 		HeldItems.attach(skel, want)
+	var t := DayNight.now_world_seconds()
+	HeldItems.light_torch(skel, id == my_id, t, Lamps.night_glow(DayNight.now_fraction()))
+	HeldItems.animate_flame(skel, t)
 
 
 ## Redraws avatar `id` in `look` (Appearance; {} = their seed look) where it stands, keeping

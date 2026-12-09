@@ -1,0 +1,1 @@
+- [x] Braziers (base building plan, milestone 3 "Hold the walls", pulled forward for milestone 2's "threat at your walls"): a stone plinth on your land; E feeds 2 pine wood for 10 minutes of fire (up to 30), a real campfire on top, so walkers keep off and it warms you. Follow-ups: braziers on foundations and floors; the Tolling and night rounds at your walls.

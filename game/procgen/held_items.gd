@@ -400,28 +400,48 @@ static var _meshes := {}
 
 
 ## The item as one ArrayMesh with its materials set (cached; null for anything not in IDS).
-static func mesh(id: String) -> ArrayMesh:
+## `flame` false leaves the torch's flame off: in a hand it is its own node (`flame_mesh`), so
+## it can gutter (`animate_flame`).
+static func mesh(id: String, flame := true) -> ArrayMesh:
 	if not has(id):
 		return null
-	if _meshes.has(id):
-		return _meshes[id]
+	var key := id if flame else id + "/bare"
+	if _meshes.has(key):
+		return _meshes[key]
 	var g := geometry(id)
 	var m := ArrayMesh.new()
-	for layer in ["solid", "glow"]:
-		var d: Dictionary = g[layer]
-		if (d.verts as PackedVector3Array).is_empty():
-			continue
-		var arr := []
-		arr.resize(Mesh.ARRAY_MAX)
-		arr[Mesh.ARRAY_VERTEX] = d.verts
-		arr[Mesh.ARRAY_NORMAL] = d.normals
-		arr[Mesh.ARRAY_COLOR] = d.colors
-		arr[Mesh.ARRAY_TEX_UV] = d.uvs
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		m.surface_set_material(m.get_surface_count() - 1, material() if layer == "solid" else Emberlight.material("glow"))
-	m.resource_name = "Held " + id
-	_meshes[id] = m
+	for layer in (["solid", "glow"] if flame else ["solid"]):
+		_add_layer(m, g[layer], layer, Vector3.ZERO)
+	m.resource_name = "Held " + key
+	_meshes[key] = m
 	return m
+
+
+## The torch's flame alone, its base (FLAME_BASE in item space) at the origin (cached).
+static func flame_mesh() -> ArrayMesh:
+	if _meshes.has("torch/flame"):
+		return _meshes["torch/flame"]
+	var m := ArrayMesh.new()
+	_add_layer(m, geometry("torch").glow, "glow", -FLAME_BASE)
+	m.resource_name = "Held torch flame"
+	_meshes["torch/flame"] = m
+	return m
+
+
+static func _add_layer(m: ArrayMesh, d: Dictionary, layer: String, offset: Vector3) -> void:
+	if (d.verts as PackedVector3Array).is_empty():
+		return
+	var verts := PackedVector3Array()
+	for v in d.verts:
+		verts.append(v + offset)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = d.normals
+	arr[Mesh.ARRAY_COLOR] = d.colors
+	arr[Mesh.ARRAY_TEX_UV] = d.uvs
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(m.get_surface_count() - 1, material() if layer == "solid" else Emberlight.material("glow"))
 
 
 ## A MeshInstance3D of the item in item space (null for anything not in IDS).
@@ -456,7 +476,85 @@ static func attach(skeleton: Skeleton3D, id: String) -> BoneAttachment3D:
 	var mi := node(id)
 	mi.transform = GRIP
 	ba.add_child(mi)
+	if id == "torch":
+		mi.mesh = mesh(id, false)
+		var fl := MeshInstance3D.new()
+		fl.name = FLAME_NODE
+		fl.mesh = flame_mesh()
+		fl.position = FLAME_BASE
+		fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.add_child(fl)
 	return ba
+
+
+## A torch's flame in a hand gutters: it stretches and shrinks, narrows as it leaps and leans
+## in the draught, each torch on its own rhythm. Call it every frame (nothing for other items).
+const FLAME_NODE := "TorchFlame"
+const FLAME_BASE := Vector3(0.0, 0.49, 0.0) ## item space: where the flame sits on the wrap
+const FLAME_LEAP := 0.22 ## height swings +- this share
+const FLAME_LEAN := 0.12 ## rad
+static func animate_flame(skeleton: Skeleton3D, seconds: float) -> Node3D:
+	var ba := skeleton.get_node_or_null(NODE_NAME)
+	if ba == null or ba.get_child_count() == 0:
+		return null
+	var fl := (ba.get_child(0) as Node).get_node_or_null(FLAME_NODE) as Node3D
+	if fl == null:
+		return null
+	var o := float(skeleton.get_instance_id() % 997) * 0.37
+	var u := flame_leap(seconds + o)
+	fl.scale = Vector3(1.0 - 0.45 * u, 1.0 + u, 1.0 - 0.45 * u)
+	fl.rotation = Vector3(FLAME_LEAN * sin(seconds * 3.1 + o), 0.0, FLAME_LEAN * sin(seconds * 2.3 + o * 1.7))
+	return fl
+
+
+## The flame's leap at `seconds`: -FLAME_LEAP..FLAME_LEAP, three quick waves never in step.
+static func flame_leap(seconds: float) -> float:
+	return FLAME_LEAP * (0.5 * sin(seconds * 11.0) + 0.3 * sin(seconds * 17.3 + 1.3) + 0.2 * sin(seconds * 26.9 + 2.9))
+
+
+## Your own torch lights the ground round you: a warm, flickering, unshadowed light at its
+## flame, faint by day and full at night, so the dark pulls back as far as you can throw it
+## (art bible section 7: every light but the sun unshadowed, and few of them, so only your own
+## torch carries one; everyone else's glows by its flame alone).
+const TORCH_LIGHT := "TorchLight"
+const TORCH_FLAME_AT := Vector3(0.0, 0.58, 0.0) ## item space, in the flame
+const TORCH_DAY := 0.25
+const TORCH_NIGHT := 1.9
+const TORCH_RANGE := 8.5
+const TORCH_ATTENUATION := 1.6
+const TORCH_FLICKER := 2.2 ## a torch gutters deeper than a lantern (Lamps.flicker's depth times this)
+const TORCH_INDEX := 97 ## Lamps.flicker offset: clear of the lanterns, bench, seeps and fires
+
+
+## Lights or puts out the torch light on `skeleton`'s held item: on only when `lit` and it holds
+## the torch. `glow` is Lamps.night_glow (0 day, 1 night), `seconds` the world clock for the
+## flicker. Call it every frame; returns the light, or null when there is none.
+static func light_torch(skeleton: Skeleton3D, lit: bool, seconds: float, glow: float) -> OmniLight3D:
+	var ba := skeleton.get_node_or_null(NODE_NAME) as BoneAttachment3D
+	var mi: Node3D = null if ba == null or ba.get_child_count() == 0 else ba.get_child(0) as Node3D
+	var omni: OmniLight3D = null if mi == null else mi.get_node_or_null(TORCH_LIGHT) as OmniLight3D
+	if not (lit and held(skeleton) == "torch" and mi != null):
+		if omni != null:
+			omni.queue_free()
+			omni.name = TORCH_LIGHT + "Out"
+		return null
+	if omni == null:
+		omni = OmniLight3D.new()
+		omni.name = TORCH_LIGHT
+		omni.position = TORCH_FLAME_AT
+		omni.light_color = Lamps.FLAME
+		omni.omni_range = TORCH_RANGE
+		omni.omni_attenuation = TORCH_ATTENUATION
+		omni.shadow_enabled = false
+		mi.add_child(omni)
+	omni.light_energy = torch_energy(seconds, glow)
+	return omni
+
+
+## The torch light's energy now (pure, for tests).
+static func torch_energy(seconds: float, glow: float) -> float:
+	var f := 1.0 + (Lamps.flicker(seconds, TORCH_INDEX) - 1.0) * TORCH_FLICKER
+	return lerpf(TORCH_DAY, TORCH_NIGHT, clampf(glow, 0.0, 1.0)) * maxf(f, 0.2)
 
 
 ## Which item `skeleton` holds now ("" for an empty hand).
