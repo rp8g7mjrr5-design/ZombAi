@@ -83,6 +83,7 @@ func test_shambles_by_day_quicker_at_night() -> void:
 	for night in [false, true]:
 		var g := Gloam.new_state()
 		var w := Gloam.rise(g, at, 0.0)
+		w.yaw = PI / 2.0 # facing the prey (by day it sees only ahead: Gloam.FRONT_HALF)
 		var prey := at + Vector3(10.0 if night else 7.0, 0, 0) # inside its sight either way
 		var start: Vector3 = w.pos
 		_run(g, [_p(1, prey)], [], 0.0, 1.0, night)
