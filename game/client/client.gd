@@ -2693,6 +2693,7 @@ func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
 var sfx_twang := {} ## heavy (bool) -> AudioStreamPlayer: your own bow loosing (Sfx.twang)
 var arrows_in_flight := {} ## peer id -> their last ArrowFlight, while it flies
 var arrows_loosed := 0 ## arrows drawn leaving a bow (tests, bot test)
+var arrows_stuck := 0 ## loosed arrows a wall or a crest stopped (ArrowPath): they stick and quiver
 
 
 ## A bow shot looses (Weapons.RANGED), unless a dodge cut the draw short since: the twang (yours
@@ -2723,7 +2724,11 @@ func _loose(peer_id: int, weapon: String, kind: String, token: int) -> void:
 	if node.get_parent() != null:
 		node.get_parent().add_child(flight)
 	var yaw := float(avatars[peer_id].get("yaw", node.rotation.y))
-	flight.launch(node.position, yaw, ArrowPath.stop(node.position, yaw, Weapons.reach(weapon, kind))) # stops at a wall
+	var reach := Weapons.reach(weapon, kind)
+	var stop := ArrowPath.stop(node.position, yaw, reach) # stops at a wall
+	flight.launch(node.position, yaw, stop, stop < reach - 0.05) # and sticks there, quivering
+	if stop < reach - 0.05:
+		arrows_stuck += 1
 	arrows_in_flight[peer_id] = flight
 	arrows_loosed += 1
 
