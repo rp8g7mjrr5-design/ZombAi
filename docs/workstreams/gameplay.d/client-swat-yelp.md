@@ -1,0 +1,1 @@
+- [x] The swat reads on the client: a jab on a hound's bite breaks it off on the frame with a twist and a yelp (follow-up from the swat, 2026-12-09).

@@ -37,6 +37,7 @@ var fallen := {}
 var updates := 0
 var windups := 0 ## raised grabs seen since the last clear()
 var downs := 0 ## walkers seen put down since the last clear()
+var swats := 0 ## hounds seen swatted off their bite (Gloam.HOUND_SWAT)
 
 
 ## One s2c_gloam at time `now`. Returns the moments it brought, each {id, event}: "appear",
@@ -78,6 +79,9 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		# the telegraph always shows (a death you can see coming).
 		if str(c.state) == "stagger" and not st in ["stagger", "grab", "stumble", "trip"] and now - float(c.stagger_at) < STAGGER_HOLD:
 			st = "stagger"
+		# A late update from before a swat still shows the bite winding up: it's off.
+		if str(c.state) == "recover" and st == "grab" and now - float(c.get("swat_at", -INF)) < STAGGER_HOLD:
+			st = "recover"
 		if st != str(c.state):
 			if st == "grab":
 				windups += 1
@@ -128,8 +132,19 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 		var c: Dictionary = walkers[id]
 		c.flinch_at = after
 		c.held_until = after
+		# Swatted (Gloam.HOUND_SWAT): any blow on a hound winding up its bite turns it away (a
+		# hound has no poise), so it breaks off on the frame: a jab twists it away with a yelp,
+		# a heavy rocks it back.
+		var bite := str(c.get("kind", "")) == "hound" and str(c.state) == "grab"
+		if bite and kind != "heavy":
+			c.state = "recover"
+			c.stagger_at = after
+			c.swat_at = after
+			swats += 1
+			events.append({"id": id, "event": "swatted"})
+			continue
 		# (The server says when one goes over; a brute never rocks back: Gloam.steady.)
-		if kind == "heavy" and not str(c.state) in ["grab", "stumble", "trip"] and not Gloam.steady(str(c.get("kind", "walker"))):
+		if kind == "heavy" and (bite or not str(c.state) in ["grab", "stumble", "trip"]) and not Gloam.steady(str(c.get("kind", "walker"))):
 			c.state = "stagger"
 			c.stagger_at = after
 		events.append({"id": id, "event": "struck"})
