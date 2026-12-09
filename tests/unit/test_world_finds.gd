@@ -3,7 +3,7 @@ extends TestCase
 ## traveller's rest, a lone grave and a cairn, two loot spots each, never on the map, while
 ## version 3, the live island, stays bit-for-bit what it was. Puts the world back to Ashgrove.
 
-const LOOT := {"travellers_rest": ["body", "sack"], "lone_grave": ["body", "crate"], "cairn_cache": ["crate", "sack"]}
+const LOOT := {"travellers_rest": ["body", "sack"], "lone_grave": ["body", "crate"], "cairn_cache": ["crate", "sack"], "hunters_blind": ["body", "sack"], "charcoal_camp": ["body", "crate"]}
 
 
 func _fingerprint() -> String:
@@ -40,9 +40,9 @@ func test_version_four_keeps_every_place_and_adds_finds_after_them() -> void:
 		for i in v3.size():
 			check_eq([v4[i].id, v4[i].kind, v4[i].pos.x, v4[i].pos.z], [v3[i].id, v3[i].kind, v3[i].pos.x, v3[i].pos.z], "site %d is where v3 has it" % i)
 		var finds := v4.slice(v3.size())
-		check(finds.size() >= 18 and finds.size() <= 30, "a 3 km island has a couple of dozen finds (%d)" % finds.size())
+		check(finds.size() >= 24 and finds.size() <= 36, "a 3 km island has about thirty finds (%d)" % finds.size())
 		for k in IslandGen.FINDS:
-			check(finds.filter(func(r): return r.kind == k).size() >= 5, "plenty of %s" % k)
+			check(finds.filter(func(r): return r.kind == k).size() >= 4, "plenty of %s" % k)
 		for r in finds:
 			check(Ruins.is_find(r.kind) and int(r.grade) == 1, "%s is a grade 1 find" % r.kind)
 			check(Vector2(r.pos.x, r.pos.z).distance_to(Vector2(WorldGen.spawn_point().x, WorldGen.spawn_point().z)) > 80.0, "%s is not on the spawn" % r.kind)
@@ -56,7 +56,9 @@ func test_version_four_keeps_every_place_and_adds_finds_after_them() -> void:
 func test_every_find_has_its_set_piece_and_loot() -> void:
 	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
 	var all := RuinLayout.all_loot_spots()
+	var seen := {}
 	for r in Ruins.all().filter(func(x): return Ruins.is_find(x.kind)):
+		seen[r.kind] = true
 		check(RuinLayout.has_plan(r.kind), "%s has a set piece" % r.kind)
 		var spots := RuinLayout.loot_spots(r)
 		var kinds := spots.map(func(l): return l.kind)
@@ -80,6 +82,8 @@ func test_every_find_has_its_set_piece_and_loot() -> void:
 			var on := ps.filter(func(p): return (p.name == l.kind or p.name == "body_cloak" and l.kind == "body") \
 				and Vector2(p.xform.origin.x - l.pos.x, p.xform.origin.z - l.pos.z).length() < 0.05)
 			check(on.size() == 1, "%s's %s drawn on its spot" % [r.kind, l.kind])
+	for kind in IslandGen.FINDS:
+		check(seen.has(kind), "the island has a %s" % kind)
 	WorldGen.reset()
 
 
@@ -95,6 +99,6 @@ func test_finds_are_not_on_the_map() -> void:
 
 
 func test_same_seed_same_find() -> void:
-	for f in [RuinLayout.travellers_rest, RuinLayout.lone_grave, RuinLayout.cairn_cache]:
+	for f in [RuinLayout.travellers_rest, RuinLayout.lone_grave, RuinLayout.cairn_cache, RuinLayout.hunters_blind, RuinLayout.charcoal_camp]:
 		check_eq(f.call(42), f.call(42), "deterministic")
 		check(str(f.call(42)) != str(f.call(43)), "another seed lays it out differently")
