@@ -92,3 +92,22 @@ func test_dev_fell_says_the_last_bolts() -> void:
 	check(not srv.gloam_command(1, "fell").contains("bolts"), "one down: cowed")
 	check(srv.gloam_command(1, "fell").ends_with("The last one bolts."), "two down: the last bolts")
 	srv.free()
+
+
+func _wire(id: int, kind: String, state: String) -> PackedFloat32Array:
+	return PackedFloat32Array([id, 0, 0, 0, Gloam.STATES.find(state), 0.0, Gloam.KIND_ORDER.find(kind)])
+
+
+func test_the_client_hears_it_turn_tail() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(5, "hound", "hunt"), 1.0)
+	var events := v.feed(_wire(5, "hound", "drawn"), 1.2)
+	check(events.any(func(e): return str(e.event) == "bolt"), "a hunting hound off to a run: it bolts")
+	check_eq(v.bolts, 1, "counted")
+	var w := ZombaiView.new()
+	w.feed(_wire(6, "walker", "hunt"), 1.0)
+	var quiet := w.feed(_wire(6, "walker", "drawn"), 1.2)
+	check(not quiet.any(func(e): return str(e.event) == "bolt"), "a walker losing you doesn't")
+	var x := ZombaiView.new()
+	x.feed(_wire(7, "hound", "wander"), 1.0)
+	check(not x.feed(_wire(7, "hound", "drawn"), 1.2).any(func(e): return str(e.event) == "bolt"), "a wandering hound drawn by a noise doesn't")
