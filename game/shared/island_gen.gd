@@ -139,6 +139,10 @@ const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
 ## Placed after the battlefield with its own rng, on a shore with the sea in front of it.
 const FISHING_LOOK := 16 ## spots by the sea weighed; the one furthest back from the wet sand wins
 const FISHING_VILLAGE := {"kind": "fishing_village", "grade": 2, "radius": 24.0, "band": [0.0, 0.4], "count": 1.0}
+## Version 4: a manor house, the seat of a lord of the old kingdom: the house, its kitchen, stable
+## and dovecote inside a low wall round a yard. Grade 3, on the map, the richest find outside the
+## castle and the town. Placed after the quarries with its own rng, in the settled middle band.
+const MANOR := {"kind": "manor_house", "grade": 3, "radius": 30.0, "band": [0.25, 0.7], "ground": ["farmland", "forest", "moor"], "count": 1.0}
 const QUARRY_BACK := 42.0 ## metres out where the hill behind the face is measured
 ## Version 4: deserters' camps, where soldiers who threw down the king's colours when the
 ## kingdom fell dug in: a ring of sharpened stakes, a lookout, tents round a cold fire, and
@@ -196,6 +200,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_beacons(L, seed, size)
 		_place_orchards(L, seed, size)
 		_place_quarries(L, seed, size)
+		_place_manors(L, seed, size)
 		_place_deserters(L, seed, size)
 		_place_battlefields(L, seed, size)
 		_place_fishing_villages(L, seed, size)
@@ -1073,6 +1078,30 @@ static func _place_fishing_villages(L: Dictionary, seed: int, size: float) -> vo
 		var pad: Dictionary = L.pads[L.pads.size() - 1]
 		pad.blend = clampf(best_wet - r - 1.0, 2.0, float(pad.blend)) # end before the wet sand
 		id += 1
+
+
+static func _place_manors(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 2459 + 97
+	var want := maxi(1, int(round(float(MANOR.count) * size * size / REF_AREA)))
+	var r: float = MANOR.radius
+	var band: Array = MANOR.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 400:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 250.0:
+			continue
+		if not _site_ok(L, p, r, 3, "", MANOR.ground, spacing):
+			continue
+		_add_site(L, {"id": id, "kind": MANOR.kind, "grade": int(MANOR.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+		placed += 1
 
 
 static func _place_battlefields(L: Dictionary, seed: int, size: float) -> void:

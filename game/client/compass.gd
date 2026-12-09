@@ -5,7 +5,9 @@ extends Control
 ## - a dot for every other player you can see on the strip, fading with distance,
 ## - a chevron pinned to the strip's edge for players outside its view, so you know
 ##   which way to turn to find them,
-## - an ember diamond for the Spawn Meadow, so new players can always find their way home.
+## - an ember diamond for the Spawn Meadow, so new players can always find their way home,
+## - a small muted notch for each herd of grazers in view, so a herd over the hill draws you
+##   out of the meadow (one mark a herd, never one a deer; none at the edges).
 ##
 ## North is -Z (Godot's forward), east is +X. Headings are radians clockwise from north.
 ## All the maths is in static functions so it can be unit-tested headless.
@@ -31,6 +33,9 @@ const LETTER_COLOR := Color(HudStyle.TEXT, 0.9)
 const NORTH_COLOR := HudStyle.EMBER ## the one accent, so north stands out
 const PLAYER_COLOR := Color(0.98, 0.95, 0.86)
 const HOME_COLOR := HudStyle.EMBER
+const HERD_COLOR := HudStyle.BRASS ## muted: a hint to go and look, not a waypoint
+const HERD_JOIN := 15.0 ## m: grazers this close to one another are one herd, one mark
+const HERD_HIDE_DISTANCE := 15.0 ## m: a herd this close is right in front of you, no mark
 
 var font: Font
 ## Set by the client each frame.
@@ -40,6 +45,8 @@ var others: Array = [] ## Array of Vector3, every other player's rendered positi
 var _timer := 0.0
 var _marks: Array = []
 var _home := {}
+var herds: Array = [] ## Array of Vector3, every grazer in view (HerdView)
+var _herd_marks: Array = []
 
 
 ## The compass heading of a camera with this yaw (the client's cam_yaw: the camera looks
@@ -116,6 +123,37 @@ static func home_mark(yaw: float, my_pos: Vector3, width: float = WIDTH) -> Dict
 	return {"x": sx[0], "edge": sx[1], "distance": dist}
 
 
+## One mark per herd on the strip: {x, alpha, count, distance}. Grazers within HERD_JOIN of
+## a herd's first member join it (greedy, in the order given); a herd's mark sits at its
+## middle. Herds off the strip or within HERD_HIDE_DISTANCE of you get no mark.
+static func herd_marks(yaw: float, my_pos: Vector3, positions: Array, width: float = WIDTH) -> Array:
+	var groups: Array = [] ## [{first: Vector3, sum: Vector3, count}]
+	for p in positions:
+		var pos: Vector3 = p
+		var joined := false
+		for g in groups:
+			var f: Vector3 = g.first
+			if Vector2(pos.x - f.x, pos.z - f.z).length() <= HERD_JOIN:
+				g.sum += pos
+				g.count += 1
+				joined = true
+				break
+		if not joined:
+			groups.append({"first": pos, "sum": pos, "count": 1})
+	var h := heading(yaw)
+	var out: Array = []
+	for g in groups:
+		var mid: Vector3 = g.sum / float(g.count)
+		var dist := Vector2(mid.x - my_pos.x, mid.z - my_pos.z).length()
+		if dist < HERD_HIDE_DISTANCE:
+			continue
+		var sx: Array = strip_x(relative(h, bearing(my_pos, mid)), width)
+		if sx[1]:
+			continue
+		out.append({"x": sx[0], "alpha": distance_alpha(dist), "count": g.count, "distance": dist})
+	return out
+
+
 ## Letters and ticks fade out over the last EDGE_FADE px of the strip so they slide in
 ## and out smoothly instead of hanging half off the end.
 static func edge_fade(x: float, width: float = WIDTH) -> float:
@@ -130,11 +168,13 @@ func setup(theme: Theme) -> void:
 
 
 ## Feed the latest camera and positions, then redraw now.
-func feed(p_cam_yaw: float, p_me: Vector3, p_others: Array) -> void:
+func feed(p_cam_yaw: float, p_me: Vector3, p_others: Array, p_herds: Array = []) -> void:
 	cam_yaw = p_cam_yaw
 	me = p_me
 	others = p_others
+	herds = p_herds
 	_marks = player_marks(cam_yaw, me, others, WIDTH)
+	_herd_marks = herd_marks(cam_yaw, me, herds, WIDTH)
 	_home = home_mark(cam_yaw, me, WIDTH)
 	queue_redraw()
 
@@ -179,6 +219,11 @@ func _draw() -> void:
 		else:
 			var y := 5.0
 			draw_colored_polygon(PackedVector2Array([Vector2(hx, y - 4), Vector2(hx + 4, y), Vector2(hx, y + 4), Vector2(hx - 4, y)]), HOME_COLOR)
+	# Herds: a small notch hanging from the top edge, muted, fading with distance.
+	for m in _herd_marks:
+		var hx: float = m.x
+		var a: float = m.alpha * edge_fade(hx, w)
+		draw_colored_polygon(PackedVector2Array([Vector2(hx - 3.5, 1.0), Vector2(hx + 3.5, 1.0), Vector2(hx, 6.0)]), Color(HERD_COLOR, 0.8 * a))
 	# Players: dots on the strip, chevrons at the edges for those out of view.
 	for m in _marks:
 		var col := Color(PLAYER_COLOR, m.alpha)

@@ -116,3 +116,29 @@ func test_client_feeds_other_players_only() -> void:
 	placed.free()
 	unplaced.free()
 	c.free()
+
+
+func test_a_herd_in_view_is_one_mark() -> void:
+	# Looking north (yaw 0): a herd of three 60 m ahead, a lone grazer 80 m east (off to the
+	# right but on the strip), one behind you, and one right next to you.
+	var herd := [Vector3(-4, 0, -60), Vector3(0, 0, -62), Vector3(5, 0, -58), Vector3(80, 0, 0), Vector3(0, 0, 70), Vector3(3, 0, 2)]
+	var marks := CompassStrip.herd_marks(0.0, Vector3.ZERO, herd)
+	check_eq(marks.size(), 2, "the herd ahead and the lone one east; none behind, none on top of you: %s" % [marks])
+	check_eq(int(marks[0].count), 3, "three grazers, one mark")
+	check(absf(float(marks[0].x) - CompassStrip.WIDTH * 0.5) < 6.0, "dead ahead sits mid-strip")
+	check(float(marks[1].x) > CompassStrip.WIDTH * 0.9, "east is at the right end when you face north")
+	check(float(marks[0].alpha) > float(CompassStrip.herd_marks(0.0, Vector3.ZERO, [Vector3(0, 0, -190)])[0].alpha), "a far herd is fainter")
+	check(CompassStrip.herd_marks(0.0, Vector3.ZERO, []).is_empty(), "no grazers, no marks")
+
+
+func test_client_feeds_the_herd_to_the_strip() -> void:
+	var c = ClientScript.new()
+	c.herd.feed(PackedFloat32Array([1.0, 0.0, -60.0, 0.0, 0.0, 2.0, 3.0, -61.0, 0.0, 0.0]), c._now())
+	var got: Array = c.herd_positions()
+	check_eq(got.size(), 2, "every grazer in view")
+	var strip := CompassStrip.new()
+	strip.setup(Theme.new())
+	strip.feed(0.0, Vector3.ZERO, [], got)
+	check_eq(strip._herd_marks.size(), 1, "two grazers side by side are one herd mark")
+	strip.free()
+	c.free()
