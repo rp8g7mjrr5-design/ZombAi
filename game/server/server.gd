@@ -826,6 +826,8 @@ func raise_command(id: int, word: String) -> String:
 	var k := word.strip_edges().to_lower()
 	if k == "":
 		k = "foundation"
+	if k == "shelter": # what shelter you stand in (the bot checks its own reading against it)
+		return "Shelter here: %d" % shelter_of(id)
 	if k == "batter":
 		return batter_command(id)
 	if k == "siege":
@@ -2330,9 +2332,17 @@ func _tick_vitals(now: float) -> void:
 			_lived_through_the_night(id, ws)
 		var v := vitals_of(id)
 		var tier := Needs.tick(s.character, v, GameConfig.TICK_DT)
-		Vitals.tick(v, now, GameConfig.TICK_DT, Needs.stamina_regen(s.character), Needs.can_heal(s.character))
+		var lvl := shelter_of(id)
+		Vitals.tick(v, now, GameConfig.TICK_DT, Needs.stamina_regen(s.character), Needs.can_heal(s.character),
+			Shelter.cap(lvl), Shelter.rate(lvl))
 		_send_vitals_if_changed(id)
 		_tick_needs(id, tier)
+
+
+## Player `id`'s shelter where they stand (Shelter): NONE, ROOF, or HEARTH by a lit fire.
+func shelter_of(id: int) -> int:
+	var pos := CharacterData.position(sessions[id].character)
+	return Shelter.level(pos, Campfires.is_warm(campfires, pos))
 
 
 func _send_vitals_if_changed(id: int) -> void:

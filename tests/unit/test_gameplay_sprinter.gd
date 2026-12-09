@@ -253,7 +253,7 @@ func test_the_swipe_can_be_parried() -> void:
 	var hp0 := float(srv.vitals_of(1).hp)
 	var t0: float = srv.test_now
 	var raised := false
-	while srv.test_now < t0 + 3.0 and str(w.state) != "stagger" and int(w.grabs) == 0:
+	while srv.test_now < t0 + 3.0 and not str(w.state) in ["stagger", "trip"] and int(w.grabs) == 0:
 		srv.test_now += DT
 		if not raised and str(w.state) == "grab" and float(w.grab_at) - srv.test_now <= 0.12:
 			srv.block_request(1, true)
@@ -261,7 +261,7 @@ func test_the_swipe_can_be_parried() -> void:
 			srv.test_outbox.clear()
 		srv._tick()
 	check(raised, "we saw the swipe coming")
-	check_eq(str(w.state), "stagger", "a late guard parries the swipe and it reels")
+	check_eq(str(w.state), "trip", "a late guard parries the swipe and throws it off its feet (tumbled)")
 	check_near(float(srv.vitals_of(1).hp), hp0, 0.001, "nothing got through")
 	var blocks := _sent(srv, "s2c_block")
 	check(blocks.any(func(a): return str(a[3]) == "parry" and absf(float(a[2]) - 8.0) < 0.01), "the crack names the whole swipe")

@@ -172,6 +172,9 @@ const WRECK := {"kind": "shipwreck", "grade": 2, "radius": 16.0, "band": [0.0, 0
 const WRECK_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand (past WRECK_WET) wins
 const WRECK_WET := 4.0 ## metres past the pad's edge the wet sand must stay, for the blend
 const TITHE_BARN := {"kind": "tithe_barn", "grade": 2, "radius": 20.0, "band": [0.12, 0.85], "count": 1.5}
+const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
+const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
+const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
 const REFUGE := {"kind": "mountain_refuge", "grade": 1, "radius": 8.0, "ground": ["stone_hills", "pine_hills"], "count": 1.0}
 const REFUGE_LOOK := 24 ## good spots weighed; the highest wins, the last shelter below the snow
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
@@ -256,6 +259,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_stone_circles(L, seed, size)
 		_place_wrecks(L, seed, size)
 		_place_tithe_barns(L, seed, size)
+		_place_mottes(L, seed, size)
 		_place_refuges(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -1201,6 +1205,42 @@ static func _place_drowned_chapels(L: Dictionary, seed: int, size: float) -> voi
 			placed += 1
 		if placed >= want:
 			return
+
+
+## Old mottes: a raised earth mound, its flat top ringed with stakes round a stone keep, out in
+## the farmland or moor. The pad itself is the mound: lifted MOTTE_LIFT over the land and falling
+## back over MOTTE_BLEND, kept off rivers and lakes like every pad.
+static func _place_mottes(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5501 + 173
+	var want := maxi(1, int(round(float(MOTTE.count) * size * size / REF_AREA)))
+	var r: float = MOTTE.radius
+	var band: Array = MOTTE.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 1500:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 300.0:
+			continue
+		if WorldGen._water_gap(p) < r + MOTTE_BLEND + 4.0:
+			continue # the mound's foot must stay dry
+		if WorldGen._sample(L.road_d, p.x, p.y) < r + MOTTE_BLEND + 2.0:
+			continue # no road runs up and over it
+		if not _site_ok(L, p, r, 2, "", MOTTE.ground, spacing):
+			continue
+		var site := {"id": id, "kind": MOTTE.kind, "grade": int(MOTTE.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU}
+		_add_site(L, site)
+		var pad: Dictionary = L.pads[L.pads.size() - 1]
+		pad.h = float(pad.h) + MOTTE_LIFT
+		pad.blend = MOTTE_BLEND
+		site.pos = Vector3(p.x, float(pad.h), p.y)
+		id += 1
+		placed += 1
 
 
 ## Mountain refuges: a stone hut on the highest good ground of the hills, the last shelter below
