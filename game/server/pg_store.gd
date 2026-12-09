@@ -218,6 +218,10 @@ func set_structure_contents(id: int, contents: String) -> bool:
 	return _q("UPDATE world_structures SET contents = $2 WHERE id = $1", [id, contents]) != null
 
 
+func set_structure_tier(id: int, tier: int) -> bool:
+	return _q("UPDATE world_structures SET tier = $2 WHERE id = $1", [id, tier]) != null
+
+
 func set_structure_hp(id: int, hp: int) -> bool:
 	return _q("UPDATE world_structures SET hp = $2 WHERE id = $1", [id, hp]) != null
 

@@ -178,6 +178,16 @@ const GRAB_REACH := 2.0 ## at the end of the windup, a player still this close i
 const GRAB_WINDUP := 0.9 ## arms up: the telegraph (Weapons.MAX_WINDUP for players is 0.9 too)
 const GRAB_RECOVER := 1.2 ## after a grab, hit or miss
 const STAGGER_SECONDS := 0.7 ## a heavy blow staggers it (and breaks a grab in its windup)
+## The shove (2026-12-09): a heavy blow that staggers a walker also drives it back STAGGER_SHOVE
+## metres, away from whoever struck it, over SHOVE_SECONDS at the start of the stagger. It rocks
+## back off you, room opens up, and the hit reads from across the field. Walls still stop it
+## (_place). A brute doesn't rock back (steady), so it isn't shoved either.
+const STAGGER_SHOVE := 0.8
+const SHOVE_SECONDS := 0.25
+## Knocked into (2026-12-09): a walker driven back by the shove into another of the dead on its
+## feet knocks it off balance: that one stumbles (stumble, as on a body underfoot). Swing into
+## the front of a pack and the ones behind it falter. Each shove knocks each walker once.
+const PAIR_GAP := 1.1 ## "/gloam pair": the second rises this far straight behind the first
 ## A grab parried (Guard.parries) staggers it this long: longer than a grab's own GRAB_RECOVER,
 ## so the parry buys you a free swing (a fist haymaker lands in about 0.6 s).
 const PARRY_STAGGER := 1.6
@@ -581,6 +591,7 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 			packs_busy[int(w.get("pack", -1))] = true # the rest of the pack waits its turn
 		_move(w, fires, dt, night, now)
 	state.walkers = keep
+	_knock_into(state, now)
 	_crowd(state, now, dt)
 	return out
 
@@ -679,8 +690,9 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				w.darting = false
 				var wall := BuildPieces.between(w.pos, prey.pos)
 				if wall >= 0:
-					_start_bash(w, wall, now) # you are behind a wall: it beats on that
-					return
+					if BuildPieces.bash_damage(str(w.kind), BuildPieces.placed_piece(wall)) > 0.0:
+						_start_bash(w, wall, now) # you are behind a wall: it beats on that
+					return # behind stone it can't hurt, it can only stand and wait
 				w.bash = -1
 				w.state = "grab"
 				w.grab_at = now + windup_seconds(str(w.kind))
@@ -788,6 +800,11 @@ static func _nearest(pos: Vector3, players: Array, radius: float) -> Dictionary:
 
 static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: float = 0.0) -> void:
 	var st := str(w.state)
+	if st == "stagger" and now < float(w.get("shove_until", -INF)):
+		# Rocked back by a heavy blow: it slides away from the hitter, walls still in the way.
+		var step: Vector2 = (w.shove as Vector2) * (STAGGER_SHOVE / SHOVE_SECONDS) * dt
+		_place(w, _flat(w.pos) + step)
+		return
 	if st in ["grab", "recover", "stagger"]:
 		return
 	if st in ["stumble", "trip"]:
@@ -835,8 +852,8 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 	# the plan says): a glancing slide along a wall walks on.
 	if st in ["hunt", "drawn"] and stride > 0.005 and (_flat(w.pos) - was).dot(dir) < stride * BASH_STUCK:
 		var pid := BuildPieces.blocking(w.pos, dir, MoveSolids.WALKER_RADIUS)
-		if pid >= 0:
-			_start_bash(w, pid, now)
+		if pid >= 0 and BuildPieces.bash_damage(str(w.kind), BuildPieces.placed_piece(pid)) > 0.0:
+			_start_bash(w, pid, now) # (stone holds against all but a brute)
 
 
 ## Walker `w` raises its arms at piece `pid` (BuildPieces), the grab's windup and state, so the
@@ -858,6 +875,28 @@ static func _place(w: Dictionary, at: Vector2) -> void:
 	out.x = clampf(out.x, -lim, lim)
 	out.z = clampf(out.z, -lim, lim)
 	w.pos = out
+
+
+## Every walker being shoved (STAGGER_SHOVE) that has come up against another walker on its feet
+## knocks that one into a stumble, once per shove. Returns the ids knocked.
+static func _knock_into(state: Dictionary, now: float) -> Array:
+	var knocked: Array = []
+	for w in state.walkers:
+		if str(w.state) != "stagger" or now >= float(w.get("shove_until", -INF)):
+			continue
+		var done: Array = w.get("knocked", [])
+		for o in state.walkers:
+			if o == w or done.has(int(o.id)):
+				continue
+			var reach := radius(str(w.kind)) + radius(str(o.kind)) + 0.05
+			if _flat(w.pos).distance_to(_flat(o.pos)) > reach:
+				continue
+			done.append(int(o.id))
+			if stumble(state, o, now, false):
+				knocked.append(int(o.id))
+				state.knocks = int(state.get("knocks", 0)) + 1
+		w.knocked = done
+	return knocked
 
 
 ## --- Clumsy dead ---
@@ -1096,6 +1135,9 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		broke = winding
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
+		var away := _flat(w.pos) - _flat(from)
+		w.shove = away.normalized() if away.length() > 0.01 else Vector2(sin(float(w.yaw)), cos(float(w.yaw))) * -1.0
+		w.shove_until = now + SHOVE_SECONDS
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from

@@ -69,7 +69,7 @@ const SECTIONS := [
 		["Hold up a campfire or workbench, or build with a hammer (wheel: next piece)", ["place"]],
 		["Set it down, put it away", ["click_use", "block"]],
 		["Open your door; in build mode, take a piece down", ["interact"]],
-		["In build mode, mend a battered piece", ["repair"]],
+		["In build mode, mend a battered piece or build it up in stone", ["repair"]],
 	]],
 	["Talking and menus", [
 		["Chat", ["=Enter"]],
