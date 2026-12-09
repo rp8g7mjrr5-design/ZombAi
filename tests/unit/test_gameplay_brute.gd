@@ -111,6 +111,7 @@ func test_nothing_breaks_or_rocks_it() -> void:
 	check_eq(str(w.state), "trip", "but caught off balance it goes over like any walker")
 	var n := 0
 	var b := Gloam.summon(g, 2, here, 0.0, 0.0, "brute")
+	b.state = "hunt" # it has seen you (an unaware one would take an ambush first, Gloam.AMBUSH)
 	while not bool(Gloam.strike(g, int(b.id), 2, here, 10.0 + n, Weapons.damage("wooden_club", "heavy"), true).get("down", false)):
 		n += 1
 		if n > 10:

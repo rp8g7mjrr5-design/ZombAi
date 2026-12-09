@@ -1242,3 +1242,38 @@ static func hit(weapon: String, target: String) -> AudioStreamWAV:
 		data.append(s16 & 0xFF)
 		data.append((s16 >> 8) & 0xFF)
 	return _wav(data)
+
+
+## A walker's blow on a built piece (Building 5): a dead fist on a timber wall, a hollow
+## boom of boards under the blow with the planks rattling in their pegs after it, about
+## 0.32 s. Lower and longer than thwack() (that is your weapon landing) and duller than
+## crack(): you hear it through the wall before you see it. Peak about 0.38 full scale.
+const BOARD_THUD_LENGTH := 0.32
+const BOARD_RATTLES := [0.07, 0.12, 0.18]
+
+
+static func board_thud() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7330
+	var data := PackedByteArray()
+	var lp := 0.0
+	var phase := 0.0
+	var n := int(RATE * BOARD_THUD_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		lp += 0.18 * (white - lp)
+		phase += TAU * (78.0 + 40.0 * exp(-t * 30.0)) / RATE
+		var boom := (sin(phase) + 0.45 * sin(phase * 2.7) + 0.2 * sin(phase * 4.1)) * exp(-t * 16.0)
+		var knock := lp * exp(-t * 70.0) * 1.4
+		var rattle := 0.0
+		for k in BOARD_RATTLES.size():
+			var dt := t - float(BOARD_RATTLES[k])
+			if dt >= 0.0:
+				rattle += lp * exp(-dt * 140.0) * (0.5 - 0.12 * k)
+		var fade := clampf((BOARD_THUD_LENGTH - t) / 0.03, 0.0, 1.0) * minf(1.0, t * 400.0)
+		var v := (boom * 0.6 + knock + rattle) * fade * 0.3
+		var s16 := int(clampf(v, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)

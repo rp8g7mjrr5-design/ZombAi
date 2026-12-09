@@ -24,6 +24,12 @@ class_name BuildPieces
 ## - chest (Building 4b): set down freely (not on the grid) where you aim, on the ground or on
 ##   your floor, turned your way; CHEST_SLOTS stacks, opened with E by its builder only, its
 ##   `items` saved with it. It comes down only when empty.
+## Bashing and mending (Building 5): every grid piece has hit points (`max_hp`: HP for timber,
+##   DOOR_HP for a door), kept as `hp` on the piece and saved in world_structures.hp. A walker
+##   that pushes at one and gets nowhere (Gloam, `blocking`), or has you behind one (`between`),
+##   beats on it, BASH_DAMAGE a blow; at nothing it breaks (`damage`) and everything of its
+##   owner's it held up falls with it. The hammer mends a piece you aim at back to whole for
+##   half its cost (`repair_cost`, R in build mode). Chests are walked round, never bashed.
 ##
 ## A state is {pieces: {id: piece}, bases: {owner: {origin: Vector2, turn: float}}, next_id}.
 ## A piece is {id, owner, kind, cell: Vector2i, side: int, y: float, legs: float}: `side` is the
@@ -51,6 +57,12 @@ const MAX_PIECES := 400
 const DRY_ABOVE_WATER := 0.3
 const NODE_CLEARANCE := 1.0 ## metres a resource node keeps clear of a foundation's edge
 const HP := 400 ## timber
+const DOOR_HP := 250 ## a door gives first (the plan: "doors and timber first")
+## A walker's blow on a piece in its way (Gloam.bash_damage): a timber wall falls to one
+## walker in about 40 s, a door in about 26 s (a blow every Gloam windup plus recover, 2.1 s).
+const BASH_DAMAGE := 20.0
+const WIRE_STRIDE := 9 ## floats per piece in s2c_pieces (protocol v26: hp joined)
+const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
 const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest"]
@@ -103,6 +115,8 @@ const REFUSALS := {
 	"not_empty": "Empty the chest first.",
 	"keep": "Tools and weapons stay in your pack.",
 	"chests": "You have as many chests as you can keep.",
+	"whole": "It needs no mending.",
+	"mend_cost": "You don't have the materials to mend it.",
 }
 
 static var placed: Array = []
@@ -362,9 +376,11 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 
 
 ## `owner`'s piece you look at standing at `from` facing `yaw`: the first one a line from
-## your eye straight ahead meets within TARGET_REACH (each of its solid boxes, a little
-## wider), then the same at your knees (a chest, a foundation's edge), then over your head (a
-## floor or roof above you). What E takes down in build mode. {} for none.
+## your eye straight ahead (or a little up), then looking further up (as high as a
+## foundation's legs lift a hut on a slope; never a foundation or a lid in these two passes) meets within TARGET_REACH (each of its solid boxes, a little
+## wider; not a foundation, whose raised side on a slope stands in front of its own doorway),
+## then the same at your knees (a chest, a foundation's edge), then over your head (a floor or
+## roof above you). What E takes down in build mode. {} for none.
 static func target(state: Dictionary, owner: String, from: Vector3, yaw: float) -> Dictionary:
 	var who := owner.to_lower()
 	var mine: Array = []
@@ -374,15 +390,19 @@ static func target(state: Dictionary, owner: String, from: Vector3, yaw: float) 
 	if mine.is_empty():
 		return {}
 	var dir := Vector2(sin(yaw), cos(yaw))
-	for h in [EYE, 0.3, WALL_H - 0.1]:
+	for pass_heights in [[EYE, EYE + 0.6, EYE + 1.2], [EYE + 1.8, EYE + 2.4], [0.3], [WALL_H - 0.1]]:
+		var eye: bool = float(pass_heights[0]) >= EYE
 		var d := 0.0
 		while d <= TARGET_REACH:
 			var at := Vector2(from.x, from.z) + dir * d
-			var y := from.y + float(h)
-			for p in mine:
-				for b in boxes(p):
-					if _inside(b, at, y, 0.12):
-						return state.pieces.get(int(p.id), {})
+			for h in pass_heights:
+				var y := from.y + float(h)
+				for p in mine:
+					if eye and (str(p.kind) == "foundation" or is_lid(str(p.kind))):
+						continue # a foundation's raised side on a slope (the knee pass finds it), a lid overhead (the last pass)
+					for b in boxes(p):
+						if _inside(b, at, y, 0.12):
+							return state.pieces.get(int(p.id), {})
 			d += 0.1
 	return {}
 
@@ -406,23 +426,31 @@ static func can_remove(state: Dictionary, id: int) -> bool:
 	for pid in state.pieces:
 		if pid != id and str(state.pieces[pid].owner) == who:
 			rest.pieces[pid] = state.pieces[pid]
+	return _unsupported(rest, who).is_empty()
+
+
+## `who`'s pieces in `state` that nothing holds up any more (see can_remove).
+static func _unsupported(state: Dictionary, who: String) -> Array:
+	var out: Array = []
 	var lids: Array = []
-	for pid in rest.pieces:
-		var p: Dictionary = rest.pieces[pid].duplicate()
+	for pid in state.pieces:
+		var p: Dictionary = state.pieces[pid]
+		if str(p.owner) != who:
+			continue
 		match str(p.kind):
 			"wall", "doorway":
-				if _on_foundation(rest, who, p) != "":
-					return false
+				if _on_foundation(state, who, p.duplicate()) != "":
+					out.append(p)
 			"door":
-				if _in_doorway(rest, who, p) != "":
-					return false
+				if _in_doorway(state, who, p.duplicate()) != "":
+					out.append(p)
 			"floor", "roof":
 				lids.append(p)
 	# Lids: held straight by a wall, or through a chain of floors back to one.
 	var held := {}
 	for p in lids:
 		for side in 4:
-			if not _piece_at(rest, who, key_of("wall", p.cell, side)).is_empty():
+			if not _piece_at(state, who, key_of("wall", p.cell, side)).is_empty():
 				held[p.id] = true
 				break
 	var grew := true
@@ -432,12 +460,124 @@ static func can_remove(state: Dictionary, id: int) -> bool:
 			if held.has(p.id):
 				continue
 			for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var lid := _piece_at(rest, who, key_of("floor", p.cell + n, 0))
+				var lid := _piece_at(state, who, key_of("floor", p.cell + n, 0))
 				if not lid.is_empty() and str(lid.kind) == "floor" and held.has(lid.id):
 					held[p.id] = true
 					grew = true
 					break
-	return held.size() == lids.size()
+	for p in lids:
+		if not held.has(p.id):
+			out.append(p)
+	return out
+
+
+# ------------------------------------------------------------------ bashing and mending (Building 5)
+
+## A piece's hit points when whole (the plan's timber tier: 400; a door gives first).
+static func max_hp(kind: String) -> int:
+	return DOOR_HP if kind == "door" else HP
+
+
+## Piece `p`'s hit points now (whole when it never took a blow).
+static func hp_of(p: Dictionary) -> float:
+	return clampf(float(p.get("hp", max_hp(str(p.kind)))), 0.0, float(max_hp(str(p.kind))))
+
+
+## Piece `p`'s hit points as a share of whole, 0 to 1 (the wire's ninth value).
+static func hp_share(p: Dictionary) -> float:
+	return hp_of(p) / float(max_hp(str(p.kind)))
+
+
+## Whether a walker beats on a piece of `kind` in its way: the grid pieces; a chest it walks round.
+static func bashable(kind: String) -> bool:
+	return is_kind(kind) and not is_free(kind)
+
+
+## The piece in `placed` (list form) right in front of a body at `from` (feet) heading `dir`
+## (flat, unit): what a walker that can't get on beats on. Its id, or -1.
+static func blocking(from: Vector3, dir: Vector2, radius: float) -> int:
+	if placed.is_empty() or dir == Vector2.ZERO:
+		return -1
+	var d := dir.normalized()
+	for p in placed:
+		if not bashable(str(p.kind)) or _far(p, Vector2(from.x, from.z), radius + BASH_REACH):
+			continue
+		var bs := boxes(p)
+		var r := 0.0
+		while r <= radius + BASH_REACH:
+			var at := Vector2(from.x, from.z) + d * r
+			for h in [0.5, 1.2]:
+				for b in bs:
+					if _inside(b, at, from.y + float(h), 0.0):
+						return int(p.id)
+			r += 0.05
+	return -1
+
+
+## The first piece in `placed` that stands between a walker at `from` (feet) and someone at
+## `to`: its blow can't reach through a wall, so it beats on that instead. Its id, or -1.
+static func between(from: Vector3, to: Vector3) -> int:
+	if placed.is_empty():
+		return -1
+	var a := Vector2(from.x, from.z)
+	var line := Vector2(to.x, to.z) - a
+	var steps := maxi(1, ceili(line.length() / 0.15))
+	for p in placed:
+		if not bashable(str(p.kind)) or _far(p, a + line * 0.5, line.length() * 0.5):
+			continue
+		var bs := boxes(p)
+		for i in range(1, steps):
+			var at := a + line * (float(i) / steps)
+			for h in [0.5, 1.2]:
+				for b in bs:
+					if _inside(b, at, from.y + float(h), 0.0):
+						return int(p.id)
+	return -1
+
+
+## Whether piece `p` (list form) is too far from the flat point `at` for anything within
+## `reach` of it to touch: a quick skip before the box tests.
+static func _far(p: Dictionary, at: Vector2, reach: float) -> bool:
+	var pos: Vector3 = p.pos
+	return Vector2(pos.x, pos.z).distance_to(at) > CELL * 0.75 + reach
+
+
+## Takes `amount` hit points off piece `id`. When it reaches nothing it breaks: it goes, and so
+## does everything of its owner's it held up (a wall's door, the roof on it). Returns
+## {hp, broken: bool, gone: [pieces taken out, the broken one first]}; {} for no such piece.
+static func damage(state: Dictionary, id: int, amount: float) -> Dictionary:
+	if not state.pieces.has(id):
+		return {}
+	var p: Dictionary = state.pieces[id]
+	p.hp = maxf(0.0, hp_of(p) - maxf(0.0, amount))
+	if float(p.hp) > 0.0:
+		return {"hp": float(p.hp), "broken": false, "gone": []}
+	var who := str(p.owner)
+	var gone: Array = [p]
+	state.pieces.erase(id)
+	var fell := _unsupported(state, who)
+	while not fell.is_empty():
+		for f in fell:
+			state.pieces.erase(int(f.id))
+			gone.append(f)
+		fell = _unsupported(state, who)
+	if count_of(state, who) == 0:
+		state.bases.erase(who)
+	return {"hp": 0.0, "broken": true, "gone": gone}
+
+
+## What mending a piece of `kind` costs: half of building it, each item rounded up.
+static func repair_cost(kind: String) -> Dictionary:
+	var out := {}
+	var need: Dictionary = COST.get(kind, {})
+	for item in need:
+		out[item] = (int(need[item]) + 1) >> 1
+	return out
+
+
+## Whether piece `p` has taken a blow worth mending.
+static func needs_mending(p: Dictionary) -> bool:
+	return not p.is_empty() and hp_of(p) < float(max_hp(str(p.kind)))
 
 
 ## What taking `kind` down gives back: all of COST within REFUND_FULL_SECONDS of building it
@@ -554,7 +694,8 @@ static func turn_of(base: Dictionary, piece: Dictionary) -> float:
 	return t
 
 
-## Where every piece stands, for the wire and the solids: [{id, kind, pos, turn, y, legs}].
+## Where every piece stands, for the wire and the solids: [{id, kind, pos, turn, legs, owner,
+## open, hp}], hp the share of whole (hp_share).
 static func list(state: Dictionary) -> Array:
 	var out: Array = []
 	for id in state.pieces:
@@ -562,7 +703,7 @@ static func list(state: Dictionary) -> Array:
 		var base := base_of(state, str(p.owner))
 		var c := centre(base, p)
 		out.append({"id": int(p.id), "kind": str(p.kind), "pos": Vector3(c.x, float(p.y), c.y), "turn": turn_of(base, p),
-			"legs": float(p.legs), "owner": str(p.owner), "open": bool(p.get("open", false))})
+			"legs": float(p.legs), "owner": str(p.owner), "open": bool(p.get("open", false)), "hp": hp_share(p)})
 	out.sort_custom(func(a, b): return a.id < b.id)
 	return out
 
@@ -577,8 +718,9 @@ static func count_of(state: Dictionary, owner: String) -> int:
 
 
 ## s2c_pieces' payload for the player named `viewer`: [id, kind index, x, y, z, turn, legs,
-## mine (1 or 0)] per piece, by id. `mine` lets the client's build ghost snap to its own grid.
-## A door has no legs: that value is 1 when it stands open.
+## mine (1 or 0), hp] per piece (WIRE_STRIDE values), by id. `mine` lets the client's build
+## ghost snap to its own grid. A door has no legs: that value is 1 when it stands open. `hp` is
+## the share of whole, 0 to 1 (Building 5, protocol v26): the breaking look and mending.
 static func to_wire(state: Dictionary, viewer: String = "") -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var who := viewer.to_lower()
@@ -586,21 +728,22 @@ static func to_wire(state: Dictionary, viewer: String = "") -> PackedFloat32Arra
 		var pos: Vector3 = p.pos
 		var legs := (1.0 if bool(p.open) else 0.0) if str(p.kind) == "door" else float(p.legs)
 		out.append_array([float(p.id), float(KINDS.find(p.kind)), pos.x, pos.y, pos.z, float(p.turn), legs,
-			1.0 if who != "" and str(p.owner) == who else 0.0])
+			1.0 if who != "" and str(p.owner) == who else 0.0, float(p.hp)])
 	return out
 
 
-## s2c_pieces' payload back to [{id, kind, pos, turn, legs, mine}]; unknown kinds are skipped.
+## s2c_pieces' payload back to [{id, kind, pos, turn, legs, mine, open, hp}]; unknown kinds are
+## skipped.
 static func from_wire(data: PackedFloat32Array) -> Array:
 	var out: Array = []
-	for i in range(0, data.size() - 7, 8):
+	for i in range(0, data.size() - (WIRE_STRIDE - 1), WIRE_STRIDE):
 		var k := int(data[i + 1])
 		if k < 0 or k >= KINDS.size():
 			continue
 		var door: bool = KINDS[k] == "door"
 		out.append({"id": int(data[i]), "kind": KINDS[k], "pos": Vector3(data[i + 2], data[i + 3], data[i + 4]),
 			"turn": data[i + 5], "legs": 0.0 if door else data[i + 6], "mine": data[i + 7] > 0.5,
-			"open": door and data[i + 6] > 0.5})
+			"open": door and data[i + 6] > 0.5, "hp": clampf(data[i + 8], 0.0, 1.0)})
 	return out
 
 
@@ -610,12 +753,16 @@ static func mine_state(pieces: Array) -> Dictionary:
 	var st := new_state()
 	for p in pieces:
 		if bool(p.get("mine", false)) and str(p.kind) == "foundation":
-			restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
+			var f := restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
+			if not f.is_empty():
+				f.hp = float(p.get("hp", 1.0)) * max_hp(str(p.kind))
 	for p in pieces:
 		if bool(p.get("mine", false)) and str(p.kind) != "foundation":
 			var back := restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
 			if not back.is_empty() and bool(p.get("open", false)):
 				back.open = true
+			if not back.is_empty():
+				back.hp = float(p.get("hp", 1.0)) * max_hp(str(p.kind))
 	return st
 
 
