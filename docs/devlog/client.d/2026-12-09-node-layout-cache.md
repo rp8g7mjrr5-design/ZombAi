@@ -1,0 +1,8 @@
+### Basics 3: the resource nodes' layout in WorldCache's file (2026-12-09)
+
+- Split NodeProps: the pure data half (`parts()`, `layout()`, `tier_of`, `trunk_radius`, `vein_cracks`, `solid_columns` and the colours and layer names they use) moved to the new `NodeParts` (game/procgen/node_parts.gd). NodeProps keeps every old name as a const alias or a one-line wrapper, so no caller changed. The draw-only consts (chunk sizes, ranges, seep lights, HIDDEN) and `inside_solid` (it reaches `WorldSolids`, which is camera code) stayed in NodeProps.
+- `NodeParts.world_layout()` caches the layout of `ResourceNodes.all()` per world config; `NodeProps.build()` with no nodes reads it. `WorldCache` rolls it, keeps it as "node_layout" in the file and installs it (FORMAT 2, so every old file is rolled again once). `NodeParts` is a `WorldCache.ROOTS` entry, and the closure test proves it pulls in no client script.
+- Measured on seed 5 at 1500 m (1019 nodes, this box): `layout()` 82 ms, reading it back from the zstd file 36 ms, so about 45 ms off a return landing here; the backlog's 0.37 s was a bigger island on a slower machine, where the saving scales the same way. The file grows by about 0.86 MB.
+- Tried first (earlier the same night): putting `NodeProps.layout` itself in ROOTS. It pulled NodeFx, Lamps and client scripts into the key and the closure test failed, hence the split.
+- Art lint: the 9 colour literals moved with the parts, so the allowance moved from node_props.gd (11) to node_parts.gd (9).
+- Next: `NodeProps.build`'s chunking (0.5 s on the backlog's island) is now the biggest piece of the node draw.
