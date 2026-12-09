@@ -1,0 +1,1 @@
+- **Quicker landings near ruins.** Each ruin is now worked out once when you land instead of three times, which takes about a third of a second off setting up a big island.
