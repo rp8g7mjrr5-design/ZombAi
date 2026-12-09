@@ -43,6 +43,8 @@ const SPRINTER_RASP_PITCH := 1.35 ## its rasp, quicker and higher: over well ins
 const BRUTE_SCALE := Vector3(1.3, 1.16, 1.3) ## broad and tall, a big man gone to rot, not a giant
 const BRUTE_PITCH := 0.72 ## its groans and rasp, lower
 const BRUTE_HEAR := 55.0
+## The hound (Gloam's pack): its growl and snarl are the walker's voice pitched well up.
+const HOUND_PITCH := 1.7
 
 var _meshes: Array = [] ## ArrayMesh per ZombaiBody variant
 var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
@@ -157,9 +159,16 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			f.kind = "crawler" # it lost its legs in a fall: the same body, dragging itself now
 		var spm := SprinterBody.strides_per_metre(float(f.speed)) if f.kind == "sprinter" \
 			else (ZombaiBody.CRAWL_PULLS_PER_METRE if f.kind == "crawler" else ZombaiBody.strides_per_metre(float(f.speed)))
+		if f.kind == "hound":
+			spm = 1.0 / HoundBody.STRIDE
 		f.phase = fposmod(float(f.phase) + moved * spm, 1.0)
 		f.t = float(f.t) + delta
 		f.last = pos
+		if f.kind == "hound":
+			_sync_hound(f, view, id, st, pos, now)
+			_figs[id] = f
+			drawn += 1
+			continue
 		var sd := ZombaiBody.lean_side(id)
 		var target := pose_for(st, f.phase, f.speed, f.t, view.windup(id, now), view.since_stagger(id, now),
 			view.since_flinch(id, now), view.since_down(id, now), sd, str(f.kind), view.since_trip(id, now), view.fell_prone(id))
@@ -190,6 +199,29 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			_drop(id)
 
 
+## A hound (Gloam's pack) has no skeleton: HoundBody poses its few nodes. Its sounds: a
+## snarl now and then, a yelp-thud when it goes down.
+func _sync_hound(f: Dictionary, view: ZombaiView, id: int, st: String, pos: Vector3, now: float) -> void:
+	var node: Node3D = f.node
+	node.position = pos
+	node.rotation = Vector3(0.0, view.facing(id, now), 0.0)
+	var down := view.since_down(id, now) if st == "down" else INF
+	var hit := view.since_stagger(id, now)
+	var p := HoundBody.pose(st, float(f.phase), float(f.speed), float(f.t), view.windup(id, now), hit, down)
+	poses[id] = p
+	f.pose = p
+	HoundBody.apply(node, p)
+	if st != str(f.get("st", st)):
+		f.thudded = false
+	f.st = st
+	if st == "down" and not bool(f.thudded) and down >= 0.35:
+		f.thudded = true
+		_say(f, _thud, 0.8, -6.0)
+	elif st != "down" and now >= float(f.groan_at):
+		_say(f, _groans[posmod(id + int(f.t), _groans.size())], HOUND_PITCH + 0.1 * fposmod(float(id) * 0.37, 1.0), -6.0)
+		f.groan_at = now + _next_groan(id, st, float(f.t), "sprinter")
+
+
 ## Plays a feed's or a blow's moments: a rasp when arms come up, a groan when one turns on
 ## someone. Returns how many sounds it started.
 func play_events(events: Array, view: ZombaiView, now: float) -> int:
@@ -202,6 +234,8 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 			"windup":
 				if f.kind == "sprinter":
 					_say(f, _rasp, SPRINTER_RASP_PITCH, 1.0)
+				elif f.kind == "hound":
+					_say(f, _rasp, HOUND_PITCH, 0.0) # the snarl as it gathers to spring
 				elif f.kind == "brute":
 					_say(f, _rasp, BRUTE_PITCH * 0.9, 3.0)
 				else:
@@ -263,6 +297,18 @@ func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 	if kind == "brute":
 		node.scale = BRUTE_SCALE
 	var sk: Skeleton3D
+	if kind == "hound":
+		node.scale = Vector3.ONE * (0.95 + 0.1 * fposmod(float(id) * 0.6180339, 1.0))
+		node.add_child(HoundBody.build())
+		var hv := AudioStreamPlayer3D.new()
+		hv.name = "Voice"
+		hv.unit_size = 5.0
+		hv.max_distance = HEAR_RANGE
+		hv.position = Vector3(0.0, 0.7, 0.4)
+		node.add_child(hv)
+		add_child(node)
+		return {"node": node, "sk": null, "voice": hv, "last": pos, "phase": fposmod(float(id) * 0.37, 1.0),
+			"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + 0.5 + fposmod(float(id) * 0.71, 1.0), "thudded": false, "kind": kind}
 	if kind == "sprinter":
 		sk = SprinterBody.rig(SprinterBody.variant_of(id))
 	else:
