@@ -64,3 +64,12 @@ func test_the_orchard_keeps_apples_and_the_battlefield_arms() -> void:
 		for item in Loot.roll(2, "body", rng, "old_battlefield"):
 			got[str(item)] = true
 	check(got.has("stone_spear") or got.has("wooden_spear"), "and you find them there")
+
+
+func test_the_manor_and_the_fishing_village_have_their_own() -> void:
+	for place in ["manor_house", "fishing_village"]:
+		check(Loot.PLACES.has(place), "%s adds its own loot" % place)
+	var items := func(place: String) -> Array:
+		return (Loot.PLACES[place] as Array).map(func(e): return str(e[0]))
+	check("cloth" in items.call("manor_house"), "the manor keeps the lord's cloth")
+	check("cooked_meat" in items.call("fishing_village"), "the fishers' smoked catch")

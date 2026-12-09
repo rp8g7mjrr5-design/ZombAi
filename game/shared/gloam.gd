@@ -80,6 +80,10 @@ class_name Gloam
 ##   10 damage, and any heavy blow breaks it. Easy to walk away from, nasty to back into in
 ##   a crowd, and a quick finish for the one who knocked it down. Its health carries over.
 ##
+## - **Finish the fallen** (2026-12-09). A haymaker on a walker that is down on the ground (a
+##   trip, while it lies there, or a crawler) hits GROUND_HEAVY times as hard: knock one over
+##   and you have a moment to finish it, so the clumsy dead's trips are a reward you earn.
+##
 ## - **Clumsy dead** (owner, 2026-12-07: "zombies shouldn't walk in a straight line and they
 ##   should trip and fall and trip over each other"). A walker on the move never beelines: its
 ##   heading weaves either side of the line to its target (WEAVE_ANGLE, two slow sines of its
@@ -222,6 +226,10 @@ const BRUTE_GRADE := 3 ## a ruin of this grade or worse keeps one among its nigh
 const CRUSH_SHARE := 0.35
 const CRUSH_LOCK := 0.9 ## seconds before a crushed guard can come up again
 const WEAVE_BRUTE := 0.22 ## rad: it lumbers nearly straight at you
+
+## Finishing the fallen (see the header): a heavy blow on a walker that is down (is_down: face
+## down after a trip, or a crawler) hits this many times as hard.
+const GROUND_HEAVY := 2.0
 
 ## The crawler (see the header).
 const CRAWLER_SPEED := 1.0 ## m/s, day or night: a slow drag, but it never stops coming
@@ -867,12 +875,16 @@ static func id_of_key(key: Variant) -> int:
 ## A blow of `damage` from player `by` standing at `from` lands on walker `id`. A heavy blow
 ## (`stagger`) staggers it; in a grab's windup only one of at least BREAK_POISE does, and
 ## breaks the grab (a weaker one leaves the grab coming). Any blow turns it on whoever
-## struck it. At 0 hp it is gone. Returns {down: bool, broke_grab: bool} or {} for an unknown id.
+## struck it. A heavy blow on one that is down hits GROUND_HEAVY as hard. At 0 hp it is gone.
+## Returns {down: bool, broke_grab: bool, grounded: bool} or {} for an unknown id.
 static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool) -> Dictionary:
 	var w := get_by_id(state, id)
 	if w.is_empty():
 		return {}
 	w.struck = int(w.struck) + 1
+	var grounded := is_down(w, now)
+	if grounded and stagger:
+		damage *= GROUND_HEAVY # a haymaker on one that's down: the finish
 	w.hp = maxf(float(w.hp) - maxf(damage, 0.0), 0.0)
 	if float(w.hp) <= 0.0:
 		state.walkers.erase(w)
@@ -880,7 +892,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		if not state.has("bodies"):
 			state.bodies = []
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
-		return {"down": true, "broke_grab": false}
+		return {"down": true, "broke_grab": false, "grounded": grounded}
 	var broke := false
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
@@ -903,7 +915,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke}
+	return {"down": false, "broke_grab": broke, "grounded": grounded}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for

@@ -8,7 +8,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   3. s2c_gloam shows it as a crawler (kind 3) once it has lain its beat, dragging itself in
 ##      no faster than Gloam.CRAWLER_SPEED (plus slack for the 5 Hz wire);
 ##   4. its lunge lands: s2c_vitals drops by Gloam.grab_damage("crawler") (10);
-##   5. "/gloam rest": it crumbles ("Crawler N crumbles.").
+##   5. finishes it (Gloam.GROUND_HEAVY): a crawler is down on the ground, so bare-handed
+##      haymakers aimed where the wire shows it hit twice as hard and FINISH_SWINGS of them
+##      put it down ("/gloam status" answers "Your walker N is down."), where a walker on its
+##      feet takes four;
+##   6. if anything went wrong, "/gloam rest" lays it to rest ("Crawler N crumbles.").
 ## A login too short to finish, or "can't go down now" (it was already reaching for us), is
 ## counted, not failed.
 
@@ -20,7 +24,10 @@ const ANSWER_TIMEOUT := 4.0
 const CLAW_WITHIN := 16.0 ## the fall and lie (1.75 s), 7 m at 1 m/s, the lunge, slack
 const SPEED_SLACK := 0.35
 
-enum Step { WAIT, SUMMON, CRIPPLE, CRAWL, REST, DONE }
+const FINISH_SWINGS := 2 ## 30 hp, bare haymaker 9, doubled on the ground
+const SWING_TIMEOUT := 3.0
+
+enum Step { WAIT, SUMMON, CRIPPLE, CRAWL, FINISH, STATUS, REST, DONE }
 
 var _me := false
 var _step := Step.WAIT
@@ -37,6 +44,11 @@ var crippled := 0
 var kind_seen := ""
 var crawl_speed := 0.0
 var claws := 0
+var finish_swings := 0
+var finished := 0
+var _seen := Vector2.INF
+var _swinging := false
+var _swing_at := 0.0
 var rested := 0
 var skipped := 0
 
@@ -45,6 +57,8 @@ func setup(net: Node) -> void:
 	net.system_message.connect(_on_system)
 	net.vitals_changed.connect(_on_vitals)
 	net.gloam_changed.connect(_on_gloam)
+	net.swing_landed.connect(_on_landed)
+	net.attack_refused.connect(_on_refused)
 
 
 func on_login(reconnect: bool, _character: Dictionary) -> void:
@@ -107,7 +121,23 @@ func on_play(_delta: float) -> void:
 			elif _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
 				fail("no answer to /gloam")
 				_release(Step.DONE)
-		Step.CRIPPLE, Step.REST:
+		Step.FINISH:
+			if _swinging:
+				if bot.elapsed - _swing_at > SWING_TIMEOUT:
+					fail("a finishing haymaker never landed")
+					_rest()
+				return
+			if bot.elapsed < _next_at:
+				return
+			_swinging = true
+			_swing_at = bot.elapsed
+			if _seen.is_finite():
+				var d := _seen - Vector2(bot.my_pos.x, bot.my_pos.z)
+				if d.length() > 0.3:
+					_face = atan2(d.x, d.y)
+			bot.yaw = _face
+			bot.send_play("c2s_attack", ["heavy", _face])
+		Step.CRIPPLE, Step.STATUS, Step.REST:
 			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
 				fail("no answer to %s" % ("/gloam crawl" if _step == Step.CRIPPLE else "/gloam rest"))
 				_release(Step.DONE)
@@ -147,6 +177,17 @@ func _on_system(text: String) -> void:
 			elif text.contains("can't go down now"):
 				skipped += 1
 				_rest()
+		Step.STATUS:
+			if text == "Your walker %d is down." % _walker:
+				finished += 1
+				_release(Step.DONE)
+			elif text.begins_with("Crawler %d:" % _walker):
+				_sent_at = -1.0
+				if finish_swings >= FINISH_SWINGS:
+					fail("the crawler still stood after %d haymakers on the ground: %s" % [finish_swings, text])
+					_rest()
+					return
+				_step = Step.FINISH
 		Step.REST:
 			if text == "Crawler %d crumbles." % _walker or text.begins_with("Zombai %d crumbles" % _walker) or text.begins_with("Your walker"):
 				rested += 1
@@ -160,16 +201,20 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 			fail("a crawler's lunge took %d health, not %d" % [drop, roundi(Gloam.grab_damage("crawler"))])
 		claws += 1
 		_hp = hp
-		_rest()
+		_step = Step.FINISH
+		_next_at = bot.elapsed + 0.3
 		return
 	_hp = hp
 
 
 func _on_gloam(entries: PackedFloat32Array) -> void:
-	if _walker < 0 or _step != Step.CRAWL:
+	if _walker < 0 or not _step in [Step.CRAWL, Step.FINISH, Step.STATUS]:
 		return
 	for w in Gloam.from_wire(entries):
 		if int(w.id) != _walker or str(w.kind) != "crawler":
+			continue
+		_seen = Vector2(float(w.x), float(w.z))
+		if _step != Step.CRAWL:
 			continue
 		kind_seen = "crawler"
 		var at := Vector2(float(w.x), float(w.z))
@@ -180,12 +225,35 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			crawl_speed = maxf(crawl_speed, _first.distance_to(at) / (bot.elapsed - _first_at))
 
 
+func _on_landed(peer: int, kind: String, _ids: Array) -> void:
+	if peer != bot.my_id or not _swinging or kind != "heavy" or _step != Step.FINISH:
+		return
+	_swinging = false
+	finish_swings += 1
+	_next_at = _swing_at + Weapons.swing_seconds(Weapons.FISTS, "heavy") + 0.1
+	_step = Step.STATUS
+	_send("/gloam status")
+
+
+func _on_refused(_kind: String, reason: String) -> void:
+	if not _swinging:
+		return
+	_swinging = false
+	if reason in ["busy", "tired", "winded"]:
+		_next_at = bot.elapsed + 0.5
+	else:
+		fail("a finishing haymaker was refused: %s" % reason)
+		_rest()
+
+
 func on_finish() -> void:
 	stat("summoned", summoned)
 	stat("crippled", crippled)
 	stat("kind_seen", kind_seen)
 	stat("crawl_speed", snappedf(crawl_speed, 0.01))
 	stat("claws", claws)
+	stat("finish_swings", finish_swings)
+	stat("finished", finished)
 	stat("rested", rested)
 	stat("skipped", skipped)
 	if crippled == 0 or skipped > 0:
@@ -196,3 +264,5 @@ func on_finish() -> void:
 		fail("the crawler closed at %.2f m/s, faster than it can drag itself" % crawl_speed)
 	if claws == 0:
 		fail("the crawler never clawed at us")
+	elif finished == 0:
+		fail("never finished the crawler on the ground")

@@ -3,7 +3,7 @@ extends TestCase
 ## traveller's rest, a lone grave and a cairn, two loot spots each, never on the map, while
 ## version 3, the live island, stays bit-for-bit what it was. Puts the world back to Ashgrove.
 
-const LOOT := {"travellers_rest": ["body", "sack"], "lone_grave": ["body", "crate"], "cairn_cache": ["crate", "sack"], "hunters_blind": ["body", "sack"], "charcoal_camp": ["body", "crate"]}
+const LOOT := {"travellers_rest": ["body", "sack"], "lone_grave": ["body", "crate"], "cairn_cache": ["crate", "sack"], "hunters_blind": ["body", "sack"], "charcoal_camp": ["body", "crate"], "barrow_tomb": ["body", "chest"]}
 
 
 func _fingerprint() -> String:
@@ -99,6 +99,6 @@ func test_finds_are_not_on_the_map() -> void:
 
 
 func test_same_seed_same_find() -> void:
-	for f in [RuinLayout.travellers_rest, RuinLayout.lone_grave, RuinLayout.cairn_cache, RuinLayout.hunters_blind, RuinLayout.charcoal_camp]:
+	for f in [RuinLayout.travellers_rest, RuinLayout.lone_grave, RuinLayout.cairn_cache, RuinLayout.hunters_blind, RuinLayout.charcoal_camp, RuinLayout.barrow_tomb]:
 		check_eq(f.call(42), f.call(42), "deterministic")
 		check(str(f.call(42)) != str(f.call(43)), "another seed lays it out differently")
