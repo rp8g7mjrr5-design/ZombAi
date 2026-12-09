@@ -18,6 +18,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   4. "/archery done" hands back the bow and what is left of the arrows ("You hand back the
 ##      bow ..."), and the bar goes back to what it was;
 ##   5. if the walker still stands, "/gloam rest".
+## Every arrow that strikes our walker must have flown no further than ArrowPath.stop allows
+## from where we stand (arrows stop at walls and built pieces): one through a wall fails.
 ## A login too short to finish is counted, not failed. Arrows that came to rest on the ground
 ## (s2c_drops) are counted too: whether one survives is a roll.
 
@@ -69,6 +71,7 @@ var backs_turned := 0
 var unseen_behind := 0
 var ambush_downs := 0
 var skipped := 0
+var walled_shots := 0 ## shots whose flight a solid cut short (ArrowPath.stop under the bow's reach)
 
 
 func setup(net: Node) -> void:
@@ -158,11 +161,18 @@ func on_play(_delta: float) -> void:
 			_shooting = true
 			_shot_at = bot.elapsed
 			shots += 1
+			if _flight() < Weapons.reach(Weapons.RANGED[0], "heavy") - 0.01:
+				walled_shots += 1
 			bot.send_play("c2s_attack", ["heavy", _face])
 		Step.SUMMON, Step.REST_FAR, Step.DISARM, Step.REST:
 			if _timed_out():
 				fail("no answer in step %s" % Step.keys()[_step])
 				_release(Step.DONE)
+
+
+## How far a full draw from where we stand, the way we face, flies before a solid stops it.
+func _flight() -> float:
+	return ArrowPath.stop(bot.my_pos, _face, Weapons.reach(Weapons.RANGED[0], "heavy"))
 
 
 func _timed_out() -> bool:
@@ -291,7 +301,10 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 		return
 	_round_hits += 1
 	if _seen.is_finite():
-		longest_hit_m = maxf(longest_hit_m, _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)))
+		var d := _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z))
+		longest_hit_m = maxf(longest_hit_m, d)
+		if d > _flight() + 1.5: # the walker moves on between the wire and the blow
+			fail("an arrow struck walker %d %.1f m off, past the wall that stops it at %.1f m" % [_walker, d, _flight()])
 	if _far:
 		far_hits += 1
 		var unaware := _round_hits == 1 and _seen_state in Gloam.UNAWARE
@@ -357,6 +370,7 @@ func on_finish() -> void:
 	stat("backs_turned", backs_turned)
 	stat("unseen_behind", unseen_behind)
 	stat("skipped", skipped)
+	stat("walled_shots", walled_shots)
 	if armed == 0 or skipped > 0:
 		return
 	if summoned == 0:
