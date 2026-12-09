@@ -312,3 +312,30 @@ func test_draw_is_one_arm_and_never_over_a_fight() -> void:
 	_run(anim, 0.3, func(_t): return {"pos": Vector3.ZERO})
 	check(anim.draw(), "a draw over a draw plays")
 	check(not anim.swap_due(), "from the start")
+
+
+## Putting a bandage on (H, follow-up from #282): the left forearm comes up in front, the right
+## hand winds round it, and it ends; never over a swing or a raised guard.
+func test_bandage_winds_round_the_forearm_then_ends() -> void:
+	var anim := AvatarAnimator.new()
+	_run(anim, 0.3, func(_t): return {"pos": Vector3.ZERO})
+	check(anim.bandage(), "a bandage plays over an idle body")
+	check_eq(anim.action, "bandage")
+	_run(anim, AvatarClips.BANDAGE + DT * 2, func(_t): return {"pos": Vector3.ZERO})
+	check_eq(anim.action, "", "and ends")
+	var rest_l := _at(AvatarClips.rest(), "LeftHand")
+	var mid := AvatarClips.bandage(AvatarClips.BANDAGE * 0.45)
+	var left := _at(mid, "LeftHand")
+	var right := _at(mid, "RightHand")
+	check(left.z > rest_l.z + 0.2 and left.y > rest_l.y + 0.2, "the left forearm comes up in front (%s)" % left)
+	check(left.distance_to(right) < 0.35, "the right hand works at it (%.2f m apart)" % left.distance_to(right))
+	var a := _at(AvatarClips.bandage(AvatarClips.BANDAGE * 0.219), "RightHand") # a quarter turn in: over
+	var b := _at(AvatarClips.bandage(AvatarClips.BANDAGE * 0.356), "RightHand") # three quarters: under
+	check(a.distance_to(b) > 0.03, "and moves while it winds")
+	check(AvatarClips.bandage(0.0).get("LeftUpperArm", Vector3.ZERO).length() < 0.05, "it starts from the arms down")
+	anim = AvatarAnimator.new()
+	anim.swing("light", 0.12, 0.10, 0.22)
+	check(not anim.bandage(), "no bandage over a swing")
+	anim = AvatarAnimator.new()
+	anim.block(true)
+	check(not anim.bandage(), "no bandage over a raised guard")

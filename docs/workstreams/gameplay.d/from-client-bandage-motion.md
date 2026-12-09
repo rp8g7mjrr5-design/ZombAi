@@ -1,0 +1,1 @@
+Request (from client, 2026-12-09): tell everyone in view when a traveller puts a bandage on (ride the next protocol bump), so client can play `AvatarAnimator.bandage()` on them too; today only the bandager is answered (s2c_place_result).

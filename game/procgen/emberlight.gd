@@ -280,6 +280,10 @@ uniform float night_rim = 1.5; // extra moonlit rim at full night (x rim_strengt
 #ifdef FOLIAGE
 uniform float sway = 0.06; // metres of sway per metre of height up the mesh
 uniform float sway_base = -1.3; // local height where the sway starts
+uniform float sway_world = 0.0; // > 0: metres the tip sways in WORLD units, for unit meshes scaled per instance (reeds)
+uniform float sway_foot = -0.5; // with sway_world: the mesh's foot and tip heights (local)
+uniform float sway_tip = 0.5;
+uniform float sway_fixed = -1.0; // >= 0: with sway_world, the whole mesh moves this share of a tip's sway (a seed head partway up a blade)
 #endif
 #ifdef GLOW
 uniform float vein_energy = 2.0;
@@ -316,10 +320,20 @@ float value_noise(vec2 p) {
 void vertex() {
 #ifdef FOLIAGE
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float h = max(VERTEX.y - sway_base, 0.0);
 	float phase = TIME * 1.1 + origin.x * 0.21 + origin.z * 0.17;
-	VERTEX.x += sin(phase) * sway * h;
-	VERTEX.z += sin(phase * 0.73 + 1.7) * sway * 0.6 * h;
+	if (sway_world > 0.0) {
+		// Sway in metres, whatever the instance's scale: bend more toward the tip, and turn
+		// the world offset back into the mesh's own units before adding it.
+		float t = clamp((VERTEX.y - sway_foot) / (sway_tip - sway_foot), 0.0, 1.0);
+		float k = sway_fixed >= 0.0 ? sway_fixed : t * t;
+		float gust = 0.75 + 0.25 * sin(TIME * 0.37 + origin.x * 0.05);
+		vec3 w = vec3(sin(phase), 0.0, sin(phase * 0.73 + 1.7) * 0.6) * sway_world * gust * k;
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * w;
+	} else {
+		float h = max(VERTEX.y - sway_base, 0.0);
+		VERTEX.x += sin(phase) * sway * h;
+		VERTEX.z += sin(phase * 0.73 + 1.7) * sway * 0.6 * h;
+	}
 #endif
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_nrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
