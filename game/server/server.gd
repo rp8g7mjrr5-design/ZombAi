@@ -392,10 +392,13 @@ func _tick() -> void:
 	_tick_swings(now_seconds())
 	_tick_wildlife(now_seconds())
 	_tick_campfires(now_seconds())
-	_tick_gloam(now_seconds())
+	# One clock reading for the walkers' step and their send: read twice, a trip or stumble
+	# that ends between the two readings went out as "trip" with 0 s left.
+	var gloam_now := now_seconds()
+	_tick_gloam(gloam_now)
 	if tick % WILDLIFE_SEND_TICKS == 0:
 		_send_wildlife()
-		_send_gloam()
+		_send_gloam(gloam_now)
 	_flush_inventories()
 	_flush_roster()
 	if entries.is_empty():
@@ -726,8 +729,7 @@ func _say_round(rounds: Dictionary) -> void:
 ## s2c_gloam to every logged-in player (protocol v10): the walkers within GameConfig.VIEW_RANGE
 ## of them, with the grab's windup, on the same 5 Hz beat and goodbye rule as s2c_wildlife.
 ## Nothing goes out while nobody has a walker in view.
-func _send_gloam() -> void:
-	var now := now_seconds()
+func _send_gloam(now: float) -> void:
 	for id in sessions:
 		var s: Dictionary = sessions[id]
 		if not s.logged_in:
