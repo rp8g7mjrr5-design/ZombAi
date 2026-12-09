@@ -149,7 +149,7 @@ func test_the_wheel_reaches_the_palisade() -> void:
 	check(BuildMode.WHEEL.has("palisade"), "on the wheel")
 	check_eq(BuildMode.step("claim", 1), "palisade", "after the boundary stone")
 	check_eq(BuildMode.step("palisade", 1), "gate", "then its gate")
-	check_eq(BuildMode.step("gate", 1), "foundation", "and round to the foundation")
+	check_eq(BuildMode.step("gate", 1), "brazier", "then the brazier")
 	check(BuildMode.hint_text("palisade", "").begins_with("Palisade (4 pine wood, 1 plant fibre)"), BuildMode.hint_text("palisade", ""))
 
 
