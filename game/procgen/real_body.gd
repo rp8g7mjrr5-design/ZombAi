@@ -400,7 +400,7 @@ static func _shirt(b: float, g: float, z: bool) -> Dictionary:
 		return S.smax(d, 0.79 - y, 0.004) # the flare never drops the hem
 	return {"fn": fn, "lo": Vector3(-0.29, 0.77, -0.19), "hi": Vector3(0.29, 1.57, 0.2), "cell": 0.019 * (1.2 if z else 1.0),
 		"kind": CLOTH if z else TUNIC, "region": R_ZSHIRT if z else R_SHIRT, "occ": func(p: Vector3) -> float: return S.eval(over, p),
-		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, true)}
+		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, true, Vector2(100.0, 0.3))}
 
 
 ## The x of an arm's bone at height `y`, at rest (shoulder, elbow, wrist).
@@ -442,7 +442,7 @@ static func _sleeves(b: float, g: float, z: bool) -> Dictionary:
 		return d
 	return {"fn": fn, "lo": Vector3(-0.36, 0.85, -0.12), "hi": Vector3(0.36, 1.5, 0.12), "cell": 0.0165 * (1.2 if z else 1.0),
 		"kind": CLOTH if z else TUNIC, "region": R_SLEEVE, "occ": func(p: Vector3) -> float: return S.eval(body, p),
-		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, true)}
+		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, true, Vector2(101.0, 0.3))}
 
 
 ## Leather bracers laced over the forearms, from above the wrist to below the elbow.
@@ -600,7 +600,7 @@ static func _trousers(b: float, g: float, z: bool) -> Dictionary:
 		return d
 	return {"fn": fn, "lo": Vector3(-0.24, 0.17 if z else 0.33, -0.21), "hi": Vector3(0.24, 0.96, 0.17), "cell": 0.019 * (1.2 if z else 1.0),
 		"kind": CLOTH if z else TROUSERS, "region": R_TROUSER, "occ": func(p: Vector3) -> float: return S.eval(over, p),
-		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, false)}
+		"paint": func(p: Vector3) -> Color: return _paint_cloth(p, z, false, Vector2(102.0, 0.35))}
 
 
 static func _boot_ops() -> Array:
@@ -863,6 +863,9 @@ const RAG_GREY := 0.4
 const NIGHT_RIM := 0.14 ## how bright the moonlit edge on a figure is at full night (art bible section 5: restrained)
 const SHEEN_WOOL := 0.45 ## how much a wool garment's edges lift (the nap catching light), against its face
 const SHEEN_LINEN := 0.25 ## the same for linen (tunics, a Zombai's rags)
+const TEAR_BAND := 0.2 ## how far (in the holes' noise) a Zombai's torn cloth darkens before the hole
+const TEAR_DARK := 0.85 ## how dark that frayed, grimy edge goes
+const ROT_VEIN := 0.75 ## how dark the veins marbling a Zombai's skin are, up close (0 none)
 const BLINK_GAP := 4.0 ## seconds: a living face blinks about this often, at a varying moment in each gap
 
 
@@ -875,7 +878,9 @@ static func bleach(c: Color, amount: float) -> Color:
 
 
 ## Cloth: a multiplier pattern on the dye (0.5 = the dye), or for a Zombai its final colour.
-static func _paint_cloth(p: Vector3, z: bool, shirt: bool) -> Color:
+## `tear` is a Zombai garment's holes (the noise seed and level its shape cuts at, see the
+## garment's `fn`): the cloth darkens and frays toward a hole's edge, so a tear reads as torn.
+static func _paint_cloth(p: Vector3, z: bool, shirt: bool, tear := Vector2.ZERO) -> Color:
 	var w := _fbm(p, 12.0, 2, 31.0)
 	if z:
 		var base := Palette.WOOL.darkened(0.1) if shirt else Palette.TROUSERS.lightened(0.1)
@@ -884,6 +889,9 @@ static func _paint_cloth(p: Vector3, z: bool, shirt: bool) -> Color:
 		if shirt:
 			var blood := clampf(_blob(p, Vector3(-0.06, 1.42, 0.06), Vector3(0.07, 0.12, 0.08)) * (1.3 + _n(p, 30.0, 35.0)), 0.0, 1.0)
 			c = c.lerp(Palette.BLOOD_DRY, 0.85 * blood)
+		if tear.x > 0.0:
+			var fray := _ss(tear.y - TEAR_BAND, tear.y, _fbm(p, 14.0, 2, tear.x))
+			c = c.lerp(Palette.GRIME.darkened(0.35), TEAR_DARK * fray * (0.7 + 0.3 * _n(p, 90.0, tear.x)))
 		return c
 	var m := 0.5 * (1.0 + 0.08 * w)
 	var c2 := Color(m, m, m)
@@ -1431,6 +1439,7 @@ const float NIGHT_RIM = %NIGHT_RIM%;
 const float SHEEN_WOOL = %SHEEN_WOOL%;
 const float SHEEN_LINEN = %SHEEN_LINEN%;
 const float BLINK_GAP = %BLINK_GAP%;
+const float ROT_VEIN = %ROT_VEIN%;
 varying vec3 lp;
 varying vec3 ln;
 varying flat int kind;
@@ -1443,7 +1452,12 @@ float vn(vec3 x) {
 		mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 float height(vec3 p, int k) {
-	if (k == 0 || k == 8) return vn(p * 900.0) * 0.6 + vn(p * 2070.0) * 0.4; // pores
+	if (k == 0) return vn(p * 900.0) * 0.6 + vn(p * 2070.0) * 0.4; // pores
+	if (k == 8) { // dead skin: pores, and fine cracks where it has dried
+		float dry = smoothstep(0.45, 0.7, vn(p * 22.0 + vec3(9.0)) * 0.7 + vn(p * 55.0) * 0.3);
+		float crack = 1.0 - pow(1.0 - abs(vn(p * 420.0) * 2.0 - 1.0), 6.0);
+		return vn(p * 900.0) * 0.5 + 0.9 * dry * crack;
+	}
 	if (k == 1) return vn(p * vec3(2400.0, 500.0, 260.0)); // strands
 	if (k == 4) return vn(p * 260.0) * 0.6 + vn(p * 600.0) * 0.4; // grain
 	if (k == 5) return vn(p * 500.0);
@@ -1664,7 +1678,17 @@ void fragment() {
 		rough = mix(rough, 0.6, lid); spec = mix(spec, 0.4, lid);
 		CLEARCOAT = 1.0 - lid; CLEARCOAT_ROUGHNESS = 0.02;
 	}
-	else if (k == 8) { c = pow(pat, vec3(2.2)); rough = 0.62; spec = 0.4; amp = 0.00022; }
+	else if (k == 8) {
+		// dead skin, up close: a fine marbling of veins under it, dry and cracked in patches,
+		// tight and waxy over the bone between them; the colour still all from the vertices
+		c = pow(pat, vec3(2.2)); amp = 0.00022;
+		float vein = pow(1.0 - abs(vn(lp * 70.0 + vec3(2.0)) * 2.0 - 1.0), 10.0) * (0.5 + 0.5 * vn(lp * 9.0));
+		vein = max(vein, 0.6 * pow(1.0 - abs(vn(lp * 160.0 + vec3(7.0)) * 2.0 - 1.0), 14.0));
+		c = mix(c, c * vec3(0.55, 0.5, 0.62), vein * ROT_VEIN);
+		float dry = smoothstep(0.45, 0.7, vn(lp * 22.0 + vec3(9.0)) * 0.7 + vn(lp * 55.0) * 0.3);
+		c *= 1.0 + 0.08 * dry;
+		rough = mix(0.5, 0.86, dry); spec = mix(0.45, 0.3, dry);
+	}
 	else {
 		c = pow(pat, vec3(2.2)); rough = 0.95; amp = 0.00022;
 		if (k == 7 && rag_bleach > 0.0) { // a Zombai's rags bleached pale (RealBody.bleach mirrors this)
@@ -1759,7 +1783,8 @@ static func material() -> ShaderMaterial:
 		sh.code = SHADER.replace("%RAG_LIFT%", "%.4f" % RAG_LIFT).replace("%RAG_GREY%", "%.4f" % RAG_GREY) \
 				.replace("%NIGHT_RIM%", "%.4f" % NIGHT_RIM).replace("%SHEEN_WOOL%", "%.4f" % SHEEN_WOOL) \
 				.replace("%SHEEN_LINEN%", "%.4f" % SHEEN_LINEN) \
-				.replace("%BLINK_GAP%", "%.4f" % BLINK_GAP)
+				.replace("%BLINK_GAP%", "%.4f" % BLINK_GAP) \
+				.replace("%ROT_VEIN%", "%.4f" % ROT_VEIN)
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)
