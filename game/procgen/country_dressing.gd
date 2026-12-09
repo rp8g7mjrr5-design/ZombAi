@@ -18,18 +18,18 @@ const WALL_CLEAR := 4.0 ## metres from a field wall or hedge
 const BY_BIOME := {
 	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.5], ["skeps", 1.0], ["broken_fence", 2.0], ["wayside_cross", 0.7], ["dead_tree", 0.6]],
 	"moor": [["standing_stone", 3.0], ["barrow", 2.0], ["stone_circle", 0.7], ["boulders", 1.5], ["wayside_cross", 0.5], ["dead_tree", 2.0], ["peat_cuttings", 1.0]],
-	"forest": [["fallen_log", 3.0], ["stumps", 2.0], ["dead_tree", 1.0]],
-	"pine_hills": [["fallen_log", 2.0], ["stumps", 1.5], ["boulders", 1.0], ["standing_stone", 1.0], ["dead_tree", 1.0]],
+	"forest": [["fallen_log", 3.0], ["stumps", 2.0], ["dead_tree", 1.0], ["lean_to", 1.2], ["feeding_ground", 1.0]],
+	"pine_hills": [["fallen_log", 2.0], ["stumps", 1.5], ["boulders", 1.0], ["standing_stone", 1.0], ["dead_tree", 1.0], ["lean_to", 0.8]],
 	"stone_hills": [["boulders", 2.5], ["standing_stone", 1.5], ["dead_tree", 1.0]],
 	"marsh": [["dead_tree", 2.0], ["fallen_log", 1.0], ["peat_cuttings", 2.5], ["sunk_cart", 1.0]],
 }
 const KINDS := ["haycocks", "scarecrow", "plough", "skeps", "standing_stone", "barrow", "stone_circle", "dead_tree", "fallen_log",
-	"broken_fence", "stumps", "boulders", "wayside_cross", "peat_cuttings", "sunk_cart"]
+	"broken_fence", "stumps", "boulders", "wayside_cross", "peat_cuttings", "sunk_cart", "lean_to", "feeding_ground"]
 ## How far each kind reaches from its spot (metres), for the clearances.
 const REACH := {"haycocks": 4.0, "scarecrow": 1.0, "plough": 2.0, "skeps": 1.5, "standing_stone": 1.5,
 	"barrow": 6.0, "stone_circle": 9.0, "dead_tree": 2.5, "fallen_log": 4.0,
 	"broken_fence": 3.8, "stumps": 4.0, "boulders": 4.0, "wayside_cross": 1.0,
-	"peat_cuttings": 4.5, "sunk_cart": 3.0}
+	"peat_cuttings": 4.5, "sunk_cart": 3.0, "lean_to": 3.0, "feeding_ground": 3.5}
 
 static var _cache: Array = []
 static var _cache_key := ""
@@ -352,6 +352,42 @@ static func dress(out: Array, s: Dictionary) -> void:
 			put.call("cart_hub", "RuinRound", Vector3(0.6, 0.4, 0.86), Vector3(0.22, 0.16, 0.22), RuinKit.IRON, wheel)
 			put.call("cart_shaft", "RuinWood", Vector3(-1.9, 0.05, 0.35), Vector3(1.6, 0.08, 0.08), wood.darkened(0.1), Basis(Vector3.UP, 0.1) * Basis(Vector3.BACK, -0.08))
 			put.call("bog_water", "RuinStone", Vector3(-0.4, 0.02, 0.0), Vector3(3.6, 0.03, 2.4), Palette.MARSH.lerp(Palette.BARE_EARTH, 0.3).darkened(0.3))
+		"lean_to":
+			# Someone sheltered here on the run: a ridge pole on two forked posts, branches laid
+			# against it on the weather side, a bed of bracken under it, a cold ring of stones.
+			var wood := bark.darkened(rng.randf_range(0.0, 0.1))
+			for x in [-1.3, 1.3]:
+				put.call("lean_fork", "RuinWood", Vector3(x, 0.65, 0.0), Vector3(0.1, 1.3, 0.1), wood)
+			put.call("lean_ridge", "RuinWood", Vector3(0.0, 1.28, 0.0), Vector3(3.0, 0.1, 0.1), wood)
+			for k in 7:
+				var x := -1.3 + float(k) * (2.6 / 6.0) + rng.randf_range(-0.08, 0.08)
+				put.call("lean_branch", "RuinWood", Vector3(x, 0.65, -0.7), Vector3(0.07, 1.6, 0.07), wood.darkened(rng.randf_range(0.0, 0.1)),
+					Basis(Vector3.RIGHT, -0.85 + rng.randf_range(-0.08, 0.08)))
+			put.call("lean_thatch", "RuinThatch", Vector3(0.0, 0.62, -0.6), Vector3(2.7, 0.06, 1.5), Palette.SCRUB_DRY.lerp(Palette.BARE_EARTH, 0.55).darkened(0.3), Basis(Vector3.RIGHT, -0.85)) # dead bracken
+			put.call("lean_bed", "RuinThatch", Vector3(0.0, 0.05, -0.2), Vector3(1.9, 0.1, 0.8), Palette.SCRUB_DRY.lerp(Palette.BARE_EARTH, 0.4).darkened(0.1))
+			for k in 6: # the fire ring out front, long cold
+				var a := TAU * float(k) / 6.0
+				put.call("lean_ring", "RuinStone", Vector3(cos(a) * 0.45, 0.08, 1.4 + sin(a) * 0.45), Vector3(0.22, 0.16, 0.2), stone, Basis(Vector3.UP, a))
+			put.call("lean_ash", "RuinStone", Vector3(0.0, 0.02, 1.4), Vector3(0.6, 0.03, 0.6), RuinKit.STONE_SOOT)
+		"feeding_ground":
+			# Where the dead fed: a deer pulled down and stripped, its ribs up out of the grass,
+			# the long bones dragged about, the grass trampled flat and dark. A warning, not loot.
+			var bone := Palette.LINEN.lerp(Palette.ROCK, 0.5).darkened(rng.randf_range(0.15, 0.25)) # old bone, weathered grey, never white
+			for k in 3: # trampled flat in overlapping scuffs, not a clean patch
+				var a := rng.randf() * TAU
+				put.call("trampled", "RuinThatch", Vector3(cos(a) * 0.6, 0.015, sin(a) * 0.6), Vector3(rng.randf_range(1.2, 1.8), 0.02, rng.randf_range(0.9, 1.4)),
+					Palette.BARE_EARTH.lerp(Palette.MOSS, 0.5).darkened(rng.randf_range(0.2, 0.3)), Basis(Vector3.UP, rng.randf() * TAU))
+			put.call("spine", "RuinRound", Vector3(0.0, 0.08, 0.0), Vector3(0.1, 1.3, 0.1), bone, Basis(Vector3.BACK, PI * 0.5))
+			for k in 6: # the ribs, curved up in pairs
+				var x := -0.45 + floorf(float(k) / 2.0) * 0.3
+				var side := 1.0 if k % 2 == 0 else -1.0
+				put.call("rib", "RuinWood", Vector3(x, 0.22, side * 0.16), Vector3(0.04, 0.42, 0.05), bone, Basis(Vector3.RIGHT, side * 0.55))
+			put.call("skull", "RuinStone", Vector3(0.85, 0.1, 0.05), Vector3(0.32, 0.16, 0.18), bone.darkened(0.05), Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)))
+			for k in rng.randi_range(3, 5): # the legs, dragged off
+				var a := rng.randf() * TAU
+				var d := rng.randf_range(1.0, 2.6)
+				put.call("long_bone", "RuinRound", Vector3(cos(a) * d, 0.04, sin(a) * d), Vector3(0.06, rng.randf_range(0.4, 0.6), 0.06), bone,
+					Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, PI * 0.5))
 
 
 ## A stook's cone: wide at the foot, near a point at the top, baked darker toward the ground.
