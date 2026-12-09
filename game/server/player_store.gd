@@ -86,6 +86,11 @@ func set_structure_contents(_id: int, _contents: String) -> bool:
 	return false
 
 
+## Milestone 2: structure `id`'s tier now (world_structures.tier: 0 timber, 1 stone). False on failure.
+func set_structure_tier(_id: int, _tier: int) -> bool:
+	return false
+
+
 ## Building 5: structure `id`'s hit points now (world_structures.hp). False on failure.
 func set_structure_hp(_id: int, _hp: int) -> bool:
 	return false

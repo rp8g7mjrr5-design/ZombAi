@@ -685,8 +685,9 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				w.darting = false
 				var wall := BuildPieces.between(w.pos, prey.pos)
 				if wall >= 0:
-					_start_bash(w, wall, now) # you are behind a wall: it beats on that
-					return
+					if BuildPieces.bash_damage(str(w.kind), BuildPieces.placed_piece(wall)) > 0.0:
+						_start_bash(w, wall, now) # you are behind a wall: it beats on that
+					return # behind stone it can't hurt, it can only stand and wait
 				w.bash = -1
 				w.state = "grab"
 				w.grab_at = now + windup_seconds(str(w.kind))
@@ -846,8 +847,8 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 	# the plan says): a glancing slide along a wall walks on.
 	if st in ["hunt", "drawn"] and stride > 0.005 and (_flat(w.pos) - was).dot(dir) < stride * BASH_STUCK:
 		var pid := BuildPieces.blocking(w.pos, dir, MoveSolids.WALKER_RADIUS)
-		if pid >= 0:
-			_start_bash(w, pid, now)
+		if pid >= 0 and BuildPieces.bash_damage(str(w.kind), BuildPieces.placed_piece(pid)) > 0.0:
+			_start_bash(w, pid, now) # (stone holds against all but a brute)
 
 
 ## Walker `w` raises its arms at piece `pid` (BuildPieces), the grab's windup and state, so the

@@ -104,14 +104,28 @@ static func take_down_text(target: Dictionary, key: String = "E") -> String:
 
 
 ## The line that says R mends the piece you aim at, and what it costs ("" when it is whole).
+## Once it is whole, R builds a timber piece up in stone instead (milestone 2), and the line says so.
 static func mend_text(target: Dictionary, key: String = "R") -> String:
-	if not BuildPieces.needs_mending(target):
-		return ""
+	var label := str(BuildPieces.LABELS.get(str(target.get("kind", "")), target.get("kind", "")))
+	if BuildPieces.needs_mending(target):
+		return "[%s] Mend the %s (%s)" % [key, label, _cost_text(BuildPieces.repair_cost(str(target.kind), int(target.get("tier", 0))))]
+	if BuildPieces.can_upgrade(target):
+		return "[%s] Build the %s up in stone (%s)" % [key, label, _cost_text(BuildPieces.STONE_COST[str(target.kind)])]
+	return ""
+
+
+## What R does to `target` on the wire: "repair", "upgrade", or "" for nothing.
+static func r_word(target: Dictionary) -> String:
+	if BuildPieces.needs_mending(target):
+		return "repair"
+	return "upgrade" if BuildPieces.can_upgrade(target) else ""
+
+
+static func _cost_text(need: Dictionary) -> String:
 	var cost := PackedStringArray()
-	var need := BuildPieces.repair_cost(str(target.kind))
 	for item in need:
 		cost.append("%d %s" % [int(need[item]), Inventory.label(item)])
-	return "[%s] Mend the %s (%s)" % [key, str(BuildPieces.LABELS.get(str(target.kind), target.kind)), ", ".join(cost)]
+	return ", ".join(cost)
 
 
 ## The prompt by one of your chests ("" when none is in reach).
