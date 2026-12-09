@@ -114,6 +114,7 @@ var _lent := false
 const CAUSE_WAIT := 0.5 ## s a "moved" end waits for the dodge, guard or knock-down that caused it
 var _own_move_at := -INF ## our last own dodge, raised guard or knock-down (each ends a gather "moved")
 var forgiven_moves := 0
+var _lent_at := -INF ## last on_play another behaviour held the bot ("wildlife_stalking") or moved it
 ## When we last heard Vitals.KNOCKED_DOWN_TEXT (bot.elapsed). Since protocol v17 a knock-down
 ## drops half our two biggest stacks in a sack, so a payout check that spans one can see a
 ## smaller pack than before the gather: that is the sack, not a gathering bug.
@@ -284,8 +285,13 @@ func on_play(_delta: float) -> void:
 		if bot.elapsed > float(_others[peer][1]):
 			fail("saw peer %d start gathering node %d but never saw it end" % [peer, _others[peer][0]])
 			_others.erase(peer)
+	# Another behaviour moving us while we stood at a node (bot.move is what went out last
+	# frame: we left it STILL) ends the gather "moved" the server's way: not a gathering bug.
+	if _step == Step.RUNNING and _test != Test.WALK_AWAY and bot.move != STILL:
+		_lent_at = bot.elapsed
 	if bot.get_meta("wildlife_stalking", false):
 		_lent = true
+		_lent_at = bot.elapsed
 		return
 	if _lent:
 		_lent = false
@@ -391,7 +397,8 @@ func _on_ended(peer: int, node_id: int, reason: String, settled := false) -> voi
 		return
 	# A dodge or a raised guard (gameplay_gloam's fight, or any behaviour's) ends a gather the
 	# server's way, and so does a knock-down by a stray Zombai: none is a gathering bug.
-	if reason in ["moved", "far"] and bot.elapsed - _own_move_at <= 3.0:
+	# So does a behaviour that borrowed us (or steered us) mid-gather.
+	if reason in ["moved", "far"] and (bot.elapsed - _own_move_at <= 3.0 or bot.elapsed - _lent_at <= 3.0):
 		forgiven_moves += 1
 		_step = Step.GOTO
 		_since = bot.elapsed
@@ -460,7 +467,7 @@ func _on_ended(peer: int, node_id: int, reason: String, settled := false) -> voi
 						_test = Test.HOLD
 						_check_payout()
 					elif reason in ["moved", "far"]:
-						fail("cancel test: ended %s while standing still" % reason)
+						fail("cancel test: ended %s while standing still (move %s, lent %.1f s ago, own move %.1f s ago)" % [reason, bot.move, bot.elapsed - _lent_at, bot.elapsed - _own_move_at])
 						_step = Step.IDLE
 					else:
 						contested += 1
@@ -469,7 +476,7 @@ func _on_ended(peer: int, node_id: int, reason: String, settled := false) -> voi
 					if reason == "done":
 						_check_payout()
 					elif reason in ["moved", "far", "stopped"]:
-						fail("gather ended %s while standing still at %s" % [reason, bot.my_pos])
+						fail("gather ended %s while standing still at %s (move %s, lent %.1f s ago, own move %.1f s ago)" % [reason, bot.my_pos, bot.move, bot.elapsed - _lent_at, bot.elapsed - _own_move_at])
 						_step = Step.IDLE
 					else:
 						contested += 1 # emptied by another bot while we worked

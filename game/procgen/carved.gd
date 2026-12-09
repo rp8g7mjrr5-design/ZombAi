@@ -224,7 +224,11 @@ static func parts(st: Dictionary) -> Array:
 		_cyl(out, "Head", hc + Vector3(0, 0.05, 0.0), hr.x + 0.028, hr.x + 0.028, 0.012, tunic.darkened(0.36), 8, Vector3(-0.12, 0, 0)) # brim
 	if hood:
 		var hcol: Color = st.hood_col
-		_ball(out, "Head", hc + Vector3(0, 0.022, -0.045), hr + Vector3(0.022, 0.018, 0.016), hcol, 7, 5)
+		# loose cloth, not a cap: fuller round the skull, a point falling from the crown down the back (the
+		# outline that says "hood" at 32 m and past), and the edge round the face in shadow
+		_ball(out, "Head", hc + Vector3(0, 0.03, -0.05), hr + Vector3(0.034, 0.03, 0.026), hcol, 7, 5)
+		_seg(out, "Head", hc + Vector3(0, hr.y * 0.75, -hr.z * 0.55), hc + Vector3(0, -0.07, -hr.z - 0.06), 0.05, 0.02, hcol.darkened(0.04), 6)
+		_ball(out, "Head", hc + Vector3(0, 0.035, -0.005), Vector3(hr.x + 0.03, hr.y + 0.022, hr.z * 0.6), hcol.darkened(0.3), 7, 4)
 		_cyl(out, "Neck", W.Neck + Vector3(0, 0.03, -0.01), 0.1, 0.175 * B, 0.1, hcol, 7, Vector3.ZERO, 0.8) # cowl on the shoulders
 	# --- arms, hands with fingers ---
 	for s in ["Left", "Right"]:
