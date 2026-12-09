@@ -158,5 +158,25 @@ static func _boards(put: Callable, x0: float, x1: float, y0: float, y1: float) -
 		put.call(Vector3((x0 + x1) * 0.5, y0 + h * (i + 0.5), 0), Vector3(x1 - x0, h - 0.02, BuildPieces.WALL_T), shade)
 
 
+## The edge of claimed land, shown in build mode (milestone 2): a ring of thin marker pegs
+## CLAIM_PEG_GAP apart round a boundary stone at `at` (the flat point), each standing on the
+## ground under it; none in water. [Transform3D] for a MultiMesh of unit boxes.
+const CLAIM_PEG_GAP := 3.0
+const CLAIM_PEG := Vector3(0.07, 0.55, 0.07)
+
+
+static func claim_pegs(at: Vector2) -> Array:
+	var out: Array = []
+	var n := ceili(TAU * BuildPieces.CLAIM_RADIUS / CLAIM_PEG_GAP)
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		var q := at + Vector2(cos(a), sin(a)) * BuildPieces.CLAIM_RADIUS
+		var h := Terrain.height(q.x, q.y)
+		if h < Terrain.water_level():
+			continue
+		out.append(Transform3D(Basis.from_scale(CLAIM_PEG), Vector3(q.x, h + CLAIM_PEG.y * 0.5 - 0.08, q.y)))
+	return out
+
+
 static func mesh() -> Mesh:
 	return Emberlight.bake(BoxMesh.new(), 0.25)
