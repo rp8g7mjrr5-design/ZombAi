@@ -680,6 +680,25 @@ static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 	return {"pieces": pieces, "loot": loot, "square": sq, "streets": streets, "church": church, "bare": bare}
 
 
+## Pieces with walls round a floor: grass doesn't grow inside them (is_bare).
+const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
+const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
+
+
+## The floors inside a plan's walled pieces, as bare footprints [{pos, rot, half}] in the plan's
+## own frame: a roofless cottage reads as a house, not a hedge. Looks only (the grass), so it
+## holds on every generator.
+static func floors(p: Dictionary) -> Array:
+	var out: Array = []
+	for piece in p.get("pieces", []):
+		if not str(piece.get("piece", "")) in FLOORED or not piece.has("size"):
+			continue
+		var half: Vector2 = (piece.size as Vector2) * 0.5 - Vector2(FLOOR_INSET, FLOOR_INSET)
+		if half.x > 0.2 and half.y > 0.2:
+			out.append({"pos": piece.pos, "rot": float(piece.get("rot", 0.0)), "half": half})
+	return out
+
+
 static var _bare_key := Vector3i(-1, -1, -1)
 static var _bare_sites: Array = [] ## [Vector3(x, z, radius)] per ruin with bare ground
 static var _bare_rects: Array = [] ## per site: [[centre: Vector2, x axis: Vector2, half: Vector2], ...] in world x, z
@@ -697,11 +716,12 @@ static func is_bare(x: float, z: float) -> bool:
 		var all_rects: Array = []
 		for r in Ruins.all():
 			var p := plan(r)
-			if not p.has("bare"):
+			var fps: Array = (p.get("bare", []) as Array) + floors(p)
+			if fps.is_empty():
 				continue
 			var yaw := float(r.get("rot", 0.0))
 			var rects: Array = []
-			for fp in p.bare:
+			for fp in fps:
 				var c: Vector2 = (fp.pos as Vector2).rotated(-yaw) + Vector2(r.pos.x, r.pos.z)
 				rects.append([c, Vector2(1.0, 0.0).rotated(-yaw - float(fp.rot)), fp.half])
 			sites.append(Vector3(r.pos.x, r.pos.z, float(r.radius)))
