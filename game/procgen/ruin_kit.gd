@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -125,7 +125,8 @@ static func layout(r: Dictionary) -> Dictionary:
 	return layers
 
 
-## The "Ruins" node the client adds to the world: every set piece on the map (none on Ashgrove).
+## The "Ruins" node the client adds to the world: every set piece on the map (none on Ashgrove),
+## and from generator v4 the bridges where roads cross rivers ("Bridges").
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = NODE_NAME
@@ -133,7 +134,76 @@ static func build() -> Node3D:
 		var n := build_ruin(r)
 		if n != null:
 			root.add_child(n)
+	# One node per bridge, like a ruin: visibility ranges count from each one's own bounds.
+	var bridges := WorldGen.bridges()
+	if not bridges.is_empty():
+		var node := Node3D.new()
+		node.name = "Bridges"
+		var meshes := _meshes()
+		for i in bridges.size():
+			var layers := {}
+			for part in bridge_parts(bridges[i]):
+				if not layers.has(part.layer):
+					layers[part.layer] = []
+				layers[part.layer].append([part.xform, part.color])
+			var one := Node3D.new()
+			one.name = "Bridge%d" % i
+			for key in layers:
+				var mmi := _multimesh(key, meshes[key], layers[key])
+				mmi.visibility_range_end = FAR_RANGE
+				mmi.visibility_range_end_margin = 20.0
+				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+				one.add_child(mmi)
+			node.add_child(one)
+		root.add_child(node)
 	return root
+
+
+## One stone bridge (WorldGen.bridges(): {a, b, ha, hb}) as parts in world space, like parts():
+## a cobbled deck on the risen ground, low parapets with a few stones gone, side walls down into
+## the river with dark arches where the water runs under, and rough stones piled at its feet.
+static func bridge_parts(b: Dictionary) -> Array:
+	var out: Array = []
+	var a: Vector2 = b.a
+	var e: Vector2 = b.b
+	var length := a.distance_to(e)
+	var dir := (e - a) / length
+	var side := Vector2(-dir.y, dir.x)
+	var yaw := Basis(Vector3.UP, -dir.angle())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(int(a.x * 10.0), int(a.y * 10.0)))
+	var half := IslandGen.BRIDGE_HALF
+	var water := WorldGen.KINGDOM_WATER
+	var n := maxi(2, int(ceil(length / 2.0)))
+	var seg := length / float(n)
+	var put := func(nm: String, layer: String, at: Vector2, y: float, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		out.append({"name": nm, "layer": layer, "color": c, "far": true,
+			"xform": Transform3D(yaw * tilt * Basis.from_scale(sz), Vector3(at.x, y, at.y))})
+	for i in n:
+		var t := (float(i) + 0.5) / float(n)
+		var m := a + dir * (seg * (float(i) + 0.5))
+		var deck := Terrain.height(m.x, m.y)
+		put.call("bridge_deck", "RuinStone", m, deck - 0.12, Vector3(seg + 0.04, 0.3, half * 2.0), STREET_COBBLE.darkened(rng.randf_range(0.0, 0.08)))
+		var over_water := t > 0.18 and t < 0.82
+		for sgn in [-1.0, 1.0]:
+			var edge: Vector2 = m + side * sgn * (half - 0.2)
+			if rng.randf() > 0.12:
+				put.call("bridge_parapet", "RuinStone", edge, deck + 0.4, Vector3(seg + 0.04, 0.8, 0.36), DRESSED.darkened(rng.randf_range(0.02, 0.12)))
+			var bed := WorldGen.RIVER_BED - 0.2
+			var wall: Vector2 = m + side * sgn * (half - 0.15)
+			put.call("bridge_wall", "RuinStone", wall, (bed + deck) * 0.5, Vector3(seg + 0.04, deck - bed, 0.5), DRESSED.lerp(MOSS, 0.15).darkened(rng.randf_range(0.04, 0.14)))
+			if over_water and i % 3 == 1:
+				var face: Vector2 = m + side * sgn * (half + 0.12)
+				var top := deck - 0.75
+				if top > water + 0.2:
+					put.call("bridge_arch", "RuinStone", face, (water - 0.3 + top) * 0.5, Vector3(seg * 1.4, top - water + 0.3, 0.06), STONE_SOOT)
+			if over_water:
+				for k in rng.randi_range(1, 2):
+					var st: Vector2 = m + dir * rng.randf_range(-seg * 0.5, seg * 0.5) + side * sgn * (half + rng.randf_range(0.5, 1.8))
+					var sz := rng.randf_range(0.6, 1.1)
+					put.call("rubble", "RuinStone", st, water + sz * 0.1, Vector3(sz, sz * 0.6, sz * 0.8), STONE.lerp(MOSS, 0.2).darkened(rng.randf_range(0.0, 0.15)),
+						Basis(Vector3.UP, rng.randf() * TAU))
+	return out
 
 
 ## One ruin's node ("Ruin<id>"), or null for a kind without a set piece.
