@@ -458,6 +458,45 @@ static func whoosh(heavy: bool) -> AudioStreamWAV:
 	return wav
 
 
+## A bow loosing (Weapons.RANGED): the string's low twang as it snaps forward, a plucked note
+## that dies fast under the dull thump of the limbs, and a breath of air as the arrow goes,
+## about 0.3 s. Lower and shorter-lived than any chime, so it reads as wood and fibre, not music.
+## A full draw (heavy) is a little lower and louder. Peak about 0.4 full scale.
+const TWANG_LENGTH := 0.3
+
+
+static func twang(heavy: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9300 if heavy else 9310
+	var f := 98.0 if heavy else 116.0
+	var gain := 0.4 if heavy else 0.32
+	# Karplus-Strong: a short burst of noise round a delay line, averaged as it goes, is a
+	# plucked string; a heavy damping makes it fibre, not steel.
+	var period := int(RATE / f)
+	var line := PackedFloat32Array()
+	line.resize(period)
+	for i in period:
+		line[i] = rng.randf_range(-1.0, 1.0)
+	var data := PackedByteArray()
+	var lp := 0.0
+	var n := int(RATE * TWANG_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		var j := i % period
+		var nxt := (j + 1) % period
+		var pluck := line[j]
+		line[j] = 0.5 * (line[j] + line[nxt]) * 0.985
+		var thump := sin(TAU * 70.0 * t) * exp(-t * 45.0)
+		lp += 0.2 * (rng.randf_range(-1.0, 1.0) - lp)
+		var whisk := lp * exp(-pow((t - 0.05) / 0.03, 2.0)) * 0.8
+		var env := minf(1.0, t * 1500.0) * exp(-t * 14.0)
+		var fade := clampf((TWANG_LENGTH - t) / 0.02, 0.0, 1.0)
+		var s16 := int(clampf((pluck * env * 0.9 + thump * 0.6 + whisk) * fade * gain, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## Your swing connecting (s2c_swing_hits with someone in it): a short dull smack, a low
 ## knock under a tight burst of noise, about 0.12 s. Duller than nope() and shorter than
 ## hurt(), so landing a blow and taking one never sound alike. Peak about 0.35 full scale.
@@ -1155,6 +1194,7 @@ const HIT_SHAPES := {
 	"stone_maul": [0.17, 92.0, 60.0, 24.0, 0.30, 1.7, 0.42, 1750.0, 0.0],
 	"wooden_spear": [0.11, 185.0, 90.0, 50.0, 0.34, 1.3, 0.32, 0.0, 1.0],
 	"stone_spear": [0.12, 175.0, 90.0, 48.0, 0.38, 1.3, 0.34, 2400.0, 1.0],
+	"short_bow": [0.09, 230.0, 120.0, 60.0, 0.42, 1.1, 0.3, 0.0, 1.0], # an arrow going in: a quick, high thunk
 }
 
 
