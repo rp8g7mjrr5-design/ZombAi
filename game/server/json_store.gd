@@ -148,6 +148,14 @@ func set_structure_contents(id: int, contents: String) -> bool:
 	return false
 
 
+func set_structure_hp(id: int, hp: int) -> bool:
+	for st in _data.structures:
+		if int(st.id) == id:
+			st.hp = hp
+			return _flush()
+	return false
+
+
 func remove_structure(id: int) -> bool:
 	for st in _data.structures:
 		if int(st.id) == id and not bool(st.get("removed", false)):

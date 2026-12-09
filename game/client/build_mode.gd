@@ -103,6 +103,17 @@ static func take_down_text(target: Dictionary, key: String = "E") -> String:
 	return "[%s] Take down the %s" % [key, str(BuildPieces.LABELS.get(str(target.kind), target.kind))]
 
 
+## The line that says R mends the piece you aim at, and what it costs ("" when it is whole).
+static func mend_text(target: Dictionary, key: String = "R") -> String:
+	if not BuildPieces.needs_mending(target):
+		return ""
+	var cost := PackedStringArray()
+	var need := BuildPieces.repair_cost(str(target.kind))
+	for item in need:
+		cost.append("%d %s" % [int(need[item]), Inventory.label(item)])
+	return "[%s] Mend the %s (%s)" % [key, str(BuildPieces.LABELS.get(str(target.kind), target.kind)), ", ".join(cost)]
+
+
 ## The prompt by one of your chests ("" when none is in reach).
 static func chest_text(chest: Dictionary, key: String = "E") -> String:
 	if chest.is_empty():

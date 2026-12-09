@@ -1,5 +1,5 @@
 extends "res://tests/bot_test/bot_behaviour.gd"
-## Bot behaviour (gameplay): base building, Buildings 3 and 4 (BuildPieces; protocol v24).
+## Bot behaviour (gameplay): base building, Buildings 3 to 5 (BuildPieces; protocol v26).
 ##
 ## Every bot keeps BuildPieces.placed in step with s2c_pieces (what the client's BuiltPieces
 ## does), so gameplay_move_solids' "never inside a solid" check covers built walls and doors,
@@ -15,6 +15,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   4. /raise door hangs a door in the doorway; the bot walks up to it, outside (a walk that runs out of
 ##      time is counted, not failed), opens and shuts it (/place door), then faces it and takes
 ##      it down (/place unbuild): everything back, it was built a moment ago;
+##   4b. still facing the doorway, /raise batter: the piece it looks at takes a walker's blow
+##      (Server.bash_piece), and the s2c_pieces before the answer shows it below whole; then
+##      /place repair mends it ("You mend the ...") and the next list shows it whole (nothing
+##      in its sights is counted, not failed);
 ##   5. /raise chest sets a chest on the ground beside the doorway; the bot opens it
 ##      (c2s_chest "open"), puts the door's 2 ash wood in, takes them out and shuts it, each
 ##      answered by s2c_chest with what it holds (a chest out of reach is counted, not failed);
@@ -30,10 +34,11 @@ const WALK_LIMIT := 12.0
 const OUTSIDE := 1.0 ## metres in front of the door, outside, the walk goes to
 const ARRIVED := 0.45 ## metres from that spot that count as there
 const MAX_TRIES := 8
+const FACE_SECONDS := 0.4 ## a turn reaches the server with the next inputs
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown",
-	"chest", "chest_open", "chest_put", "chest_take", "chest_close"]
+	"batter", "mend", "chest", "chest_open", "chest_put", "chest_take", "chest_close"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -51,6 +56,10 @@ var _list: Array = []
 var _built := 0
 var _walk_until := 0.0
 var _yaw := 0.0 ## held while building, so the bench, the hut and the bot stay where /raise put them
+var _faced := false ## turned to the door and waited, before taking it down
+var _post_faced := false ## turned to a doorway post, before the blow
+var _post_yaw := NAN ## the yaw that faces the door, then the doorway post: held through the takedown, the blow, the mend and the stone
+var _door_was: Dictionary = {} ## the door taken down: where its doorway is
 var _await_relogin := false
 var _relogin_at := 0.0
 var raised := 0
@@ -58,6 +67,9 @@ var hut_seen := 0
 var door_swung := 0
 var taken_down := 0
 var chest_moves := 0
+var battered := 0
+var mended := 0
+var batter_missed := 0
 var chest_out_of_reach := 0
 var walk_timeouts := 0
 var back_after_login := 0
@@ -128,8 +140,10 @@ func on_play(_delta: float) -> void:
 		return
 	if _holding and bot.elapsed >= _next_at:
 		bot.move = Vector2.ZERO
-	if _holding and STEPS[_step] not in ["walk", "open", "shut", "takedown"]:
+	if _holding and STEPS[_step] not in ["walk", "open", "shut", "takedown", "batter", "mend"]:
 		bot.yaw = _yaw
+	if _holding and not is_nan(_post_yaw) and STEPS[_step] in ["takedown", "batter", "mend", "stone"]:
+		bot.yaw = _post_yaw # the bot's own wander turns it every few seconds: hold the post in its sights
 	if bot.elapsed < _next_at:
 		return
 	if _sent_at >= 0.0:
@@ -157,8 +171,23 @@ func on_play(_delta: float) -> void:
 			_walk()
 		"open", "shut":
 			_send("/place door")
+		"batter":
+			if not _post_faced:
+				# Turn to the doorway's post beside where the door hung (the gap has nothing to hit).
+				_post_faced = true
+				_face_post()
+				_next_at = bot.elapsed + FACE_SECONDS
+				return
+			_send("/raise batter")
+		"mend":
+			_send("/place repair")
 		"takedown":
 			_face_door()
+			if not _faced:
+				# The server aims along the yaw of the last input: turn first, then ask.
+				_faced = true
+				_next_at = bot.elapsed + FACE_SECONDS
+				return
 			_send("/place unbuild")
 		"chest_open", "chest_put", "chest_take", "chest_close":
 			_sent_at = bot.elapsed
@@ -198,7 +227,19 @@ func _face_door() -> void:
 		return
 	var d := _my_door()
 	if not d.is_empty():
+		_door_was = d
 		bot.yaw = atan2(d.pos.x - bot.my_pos.x, d.pos.z - bot.my_pos.z)
+		_post_yaw = bot.yaw
+
+
+## Faces the doorway's post beside where the door hung (a door is DOOR_W wide, the post beyond).
+func _face_post() -> void:
+	if _door_was.is_empty():
+		return
+	var t := float(_door_was.turn)
+	var post := Vector2(_door_was.pos.x, _door_was.pos.z) + Vector2(cos(t), -sin(t)) * (BuildPieces.DOOR_W * 0.5 + 0.35)
+	bot.yaw = atan2(post.x - bot.my_pos.x, post.y - bot.my_pos.z)
+	_post_yaw = bot.yaw
 
 
 func _send(line: String) -> void:
@@ -219,6 +260,33 @@ func _on_system(text: String) -> void:
 			if text == Benches.refusal_text(key):
 				_walk_on(text)
 				return
+		return
+	if step == "batter":
+		_sent_at = -1.0
+		if text.contains("takes a blow"):
+			battered += 1
+			_step += 1
+			if not _list.any(func(p): return bool(p.mine) and float(p.hp) < 0.999):
+				fail("a piece took a blow but s2c_pieces shows all of its own whole")
+				_release(STEPS.size())
+		elif text == BuildPieces.refusal_text("nothing"):
+			batter_missed += 1
+			_step += 2
+		else:
+			fail("/raise batter: %s" % text)
+			_release(STEPS.size())
+		return
+	if step == "mend":
+		_sent_at = -1.0
+		if not text.begins_with("You mend the "):
+			fail("/place repair: %s" % text)
+			_release(STEPS.size())
+			return
+		mended += 1
+		_step += 1
+		if _list.any(func(p): return bool(p.mine) and float(p.hp) < 0.999):
+			fail("mended but s2c_pieces still shows a piece of its own below whole")
+			_release(STEPS.size())
 		return
 	if LINES.has(step):
 		_sent_at = -1.0
@@ -324,6 +392,9 @@ func on_finish() -> void:
 	stat("door_swung", door_swung)
 	stat("taken_down", taken_down)
 	stat("chest_moves", chest_moves)
+	stat("battered", battered)
+	stat("mended", mended)
+	stat("batter_missed", batter_missed)
 	stat("chest_out_of_reach", chest_out_of_reach)
 	stat("walk_timeouts", walk_timeouts)
 	stat("back_after_login", back_after_login)

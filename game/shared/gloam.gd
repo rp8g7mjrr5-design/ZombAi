@@ -155,6 +155,9 @@ const DAY_SPEED := 1.8
 const NIGHT_SPEED := 3.4
 const WANDER_SPEED := 0.8 ## idle shuffle around where it rose
 const WANDER_RADIUS := 8.0
+## Building 5: a walker heading on that gains less than this share of its stride is held up,
+## and beats on the built piece in front of it (BuildPieces.blocking).
+const BASH_STUCK := 0.4
 
 ## Senses, metres.
 const NOISE_RADIUS := 25.0
@@ -204,6 +207,7 @@ const GUARD_EVERY_NIGHT := 20.0
 const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to after a knock-down)
 const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
 const SUMMON_DISTANCE := 7.0 ## /gloam raises a walker this far in front of you
+const SUMMON_FAR := 16.0 ## "/gloam far" raises one this far off, past any walker's sight, unbound and unaware
 
 ## Night rounds (see the header). With WorldClock's 40-minute day a night is 1056 s: rounds
 ## 1 to 4 are a full wave and lull each (240 s), round 5 a short last wave cut off by dawn.
@@ -296,6 +300,11 @@ const CLOTH_PITY := 3
 const STATES := ["wander", "drawn", "hunt", "grab", "recover", "stagger", "wary", "stumble", "trip"]
 ## States that are already busy: noise doesn't draw them, a blow doesn't redirect them.
 const BUSY := ["hunt", "grab", "recover", "stagger", "stumble", "trip"]
+## States in which a walker hasn't seen anyone: wandering, or shuffling toward a noise. The first
+## blow on one there is an ambush and lands AMBUSH times as hard (a quiet arrow, a club from
+## behind): sneaking up pays.
+const UNAWARE := ["wander", "drawn"]
+const AMBUSH := 2.0
 
 
 ## A fresh, empty Gloam: {walkers: Array, next_id, rng, rise_at: {player_key: seconds},
@@ -545,7 +554,7 @@ static func noise(state: Dictionary, pos: Vector3, now: float, radius: float = N
 ## (lit campfires and torches). Returns {grabs: [{walker, player, damage}], missed: [walker
 ## ids whose grab closed on air], crumbled: [ids]}.
 static func step(state: Dictionary, players: Array, fires: Array, now: float, dt: float, night: bool) -> Dictionary:
-	var out := {"grabs": [], "missed": [], "crumbled": []}
+	var out := {"grabs": [], "missed": [], "crumbled": [], "bashes": []}
 	var keep: Array = []
 	var packs_busy := {} # pack id -> a packmate is darting or biting: the rest keep circling
 	for w in state.walkers:
@@ -619,6 +628,15 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				w.erase("crawl")
 			w.state = "hunt" if int(w.prey) >= 0 else ("drawn" if bool(w.get("was_drawn", false)) else "wander")
 		"grab":
+			if int(w.get("bash", -1)) >= 0:
+				# Building 5: the blow lands on the piece in its way (the server takes the hit points).
+				if now < float(w.grab_at):
+					return
+				w.state = "recover"
+				w.until = now + blow_recover(str(w.kind))
+				out.bashes.append({"walker": int(w.id), "piece": int(w.bash)})
+				w.bash = -1
+				return
 			var prey := _player(cands, int(w.prey))
 			if now < float(w.grab_at):
 				if not prey.is_empty():
@@ -626,7 +644,8 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				return
 			w.state = "recover"
 			w.until = now + blow_recover(str(w.kind))
-			if not prey.is_empty() and _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_reach(str(w.kind)):
+			if not prey.is_empty() and _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_reach(str(w.kind)) \
+					and BuildPieces.between(w.pos, prey.pos) < 0:
 				w.grabs = int(w.grabs) + 1
 				out.grabs.append({"walker": int(w.id), "player": int(prey.id), "damage": grab_damage(str(w.kind))})
 			else:
@@ -649,6 +668,11 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 					return
 			if _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_start(str(w.kind)):
 				w.darting = false
+				var wall := BuildPieces.between(w.pos, prey.pos)
+				if wall >= 0:
+					_start_bash(w, wall, now) # you are behind a wall: it beats on that
+					return
+				w.bash = -1
 				w.state = "grab"
 				w.grab_at = now + windup_seconds(str(w.kind))
 				w.yaw = _yaw_to(w.pos, prey.pos)
@@ -761,13 +785,29 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 			w.yaw = atan2(dir.x, dir.y)
 		return
 	var stride := minf(v * dt, to.length()) if st != "wary" else v * dt
-	_place(w, _flat(w.pos) + dir * stride)
+	var was := _flat(w.pos)
+	_place(w, was + dir * stride)
 	w.yaw = atan2(dir.x, dir.y)
+	# Building 5: pushing at something built and getting nowhere, it beats on it (no pathfinding,
+	# the plan says): a glancing slide along a wall walks on.
+	if st in ["hunt", "drawn"] and stride > 0.005 and (_flat(w.pos) - was).dot(dir) < stride * BASH_STUCK:
+		var pid := BuildPieces.blocking(w.pos, dir, MoveSolids.WALKER_RADIUS)
+		if pid >= 0:
+			_start_bash(w, pid, now)
+
+
+## Walker `w` raises its arms at piece `pid` (BuildPieces), the grab's windup and state, so the
+## client draws the same telegraph; the blow lands in Gloam.step's "bashes".
+static func _start_bash(w: Dictionary, pid: int, now: float) -> void:
+	w.darting = false # (a hound's dart ends at the wall)
+	w.state = "grab"
+	w.bash = pid
+	w.grab_at = now + windup_seconds(str(w.kind))
 
 
 ## Moves walker `w` to the flat point `at`, inside the world, on the ground. It walks round a
-## workbench (or a wall) instead of through it, sliding along the side it meets (MoveSolids):
-## Building 5 is where they start beating on what is in the way.
+## workbench (or a wall) instead of through it, sliding along the side it meets (MoveSolids);
+## when that gets it nowhere it beats on the piece in the way (`_move`, Building 5).
 static func _place(w: Dictionary, at: Vector2) -> void:
 	var y: float = (w.pos as Vector3).y if w.has("pos") else Terrain.height(at.x, at.y)
 	var lim := WorldGen.half_size() - 1.0
@@ -944,6 +984,11 @@ static func _crowd(state: Dictionary, now: float, dt: float) -> void:
 
 ## --- Being struck ---
 
+## True while walker `w` hasn't seen anyone (UNAWARE): a blow now is an ambush.
+static func unaware(w: Dictionary) -> bool:
+	return str(w.get("state", "")) in UNAWARE
+
+
 ## Every walker as a hit target for Weapons.targets_hit: [{id: "w<id>", pos, radius}]. The
 ## string ids keep walkers apart from the grazers' int ids in one swing.
 static func targets(state: Dictionary) -> Array:
@@ -976,8 +1021,11 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		return {}
 	w.struck = int(w.struck) + 1
 	var grounded := is_down(w, now)
+	var ambush := unaware(w)
 	if grounded and stagger:
 		damage *= GROUND_HEAVY # a haymaker on one that's down: the finish
+	elif ambush:
+		damage *= AMBUSH # it never saw you coming
 	w.hp = maxf(float(w.hp) - maxf(damage, 0.0), 0.0)
 	if float(w.hp) <= 0.0:
 		state.walkers.erase(w)
@@ -985,7 +1033,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		if not state.has("bodies"):
 			state.bodies = []
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
-		return {"down": true, "broke_grab": false, "grounded": grounded}
+		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush}
 	var broke := false
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
@@ -1008,7 +1056,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
@@ -1271,8 +1319,8 @@ static func good_ground(x: float, z: float) -> bool:
 
 ## The hidden /gloam dev command: a walker (or `kind`, "/gloam sprinter") bound to player `id`
 ## rises SUMMON_DISTANCE in front of `pos` along `yaw`. Returns it.
-static func summon(state: Dictionary, id: int, pos: Vector3, yaw: float, now: float, kind: String = "walker") -> Dictionary:
-	var at := Vector3(pos.x + sin(yaw) * SUMMON_DISTANCE, 0.0, pos.z + cos(yaw) * SUMMON_DISTANCE)
+static func summon(state: Dictionary, id: int, pos: Vector3, yaw: float, now: float, kind: String = "walker", distance: float = SUMMON_DISTANCE) -> Dictionary:
+	var at := Vector3(pos.x + sin(yaw) * distance, 0.0, pos.z + cos(yaw) * distance)
 	var w := rise(state, at, now, id, kind if KINDS.has(kind) else "walker")
 	w.yaw = _yaw_to(w.pos, pos)
 	return w
