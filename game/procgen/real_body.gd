@@ -934,6 +934,8 @@ const WINCE_SQUINT := 0.55 ## how far a full wince narrows the eyes
 const WINCE_STEPS := 3 ## wince levels a face can show (0, half, full): a material each, swapped on the near body
 const MUD_STEPS := 4 ## levels of mud a traveller shows (clean, splashed, caked, to the knees)
 const BLOOD_STEPS := 3 ## levels of blood (none, spattered, soaked)
+const WET_STEPS := 4 ## levels of wet (dry, damp boots, to the knees, to the waist)
+const WET_HEIGHT := 1.0 ## m up the body the wet reaches at its worst (waded to the waist)
 const MUD_HEIGHT := 0.55 ## m up the legs the mud reaches at its worst
 const BLINK_GAP := 4.0 ## seconds: a living face blinks about this often, at a varying moment in each gap
 
@@ -1460,12 +1462,15 @@ static func set_wince(sk: Skeleton3D, amount: float) -> int:
 
 ## Shows how muddy (`mud`, 0..1: from the boots up) and bloodied (`blood`, 0..1: spattered on
 ## the hands, forearms and chest) `sk` is, on the near and far bodies (Grime keeps the amounts).
-static func set_wear(sk: Skeleton3D, mud: float, blood: float) -> void:
+## `wet` (0..1) darkens the clothes from the feet up to WET_HEIGHT times it, drying from the top.
+static func set_wear(sk: Skeleton3D, mud: float, blood: float, wet := 0.0) -> void:
 	var m := _step(mud, MUD_STEPS)
 	var b := _step(blood, BLOOD_STEPS)
-	if int(sk.get_meta("mud_step", 0)) != m or int(sk.get_meta("blood_step", 0)) != b:
+	var wt := _step(wet, WET_STEPS)
+	if int(sk.get_meta("mud_step", 0)) != m or int(sk.get_meta("blood_step", 0)) != b or int(sk.get_meta("wet_step", 0)) != wt:
 		sk.set_meta("mud_step", m)
 		sk.set_meta("blood_step", b)
+		sk.set_meta("wet_step", wt)
 		_apply_state(sk)
 
 
@@ -1482,7 +1487,8 @@ static func _apply_state(sk: Skeleton3D) -> void:
 	var w := int(sk.get_meta("wince_step", 0))
 	var m := int(sk.get_meta("mud_step", 0))
 	var b := int(sk.get_meta("blood_step", 0))
-	var want := {"Real0": state_material(base, w, m, b), "Real1": state_material(base, 0, m, b), "RealShadow": base}
+	var wt := int(sk.get_meta("wet_step", 0))
+	var want := {"Real0": state_material(base, w, m, b, wt), "Real1": state_material(base, 0, m, b, wt), "RealShadow": base}
 	for n in want:
 		var mi := sk.get_node_or_null(n) as MeshInstance3D
 		if mi != null:
@@ -1491,15 +1497,16 @@ static func _apply_state(sk: Skeleton3D) -> void:
 
 ## `base` (a look's material) at wince level `w`, mud level `m` and blood level `b`: the same
 ## material when all are 0, else a copy, shared by everyone wearing that look in that state.
-static func state_material(base: ShaderMaterial, w: int, m: int, b: int) -> ShaderMaterial:
-	if w <= 0 and m <= 0 and b <= 0:
+static func state_material(base: ShaderMaterial, w: int, m: int, b: int, wt := 0) -> ShaderMaterial:
+	if w <= 0 and m <= 0 and b <= 0 and wt <= 0:
 		return base
-	var key := "%d|%d|%d|%d" % [base.get_instance_id(), w, m, b]
+	var key := "%d|%d|%d|%d|%d" % [base.get_instance_id(), w, m, b, wt]
 	if not _state_materials.has(key):
 		var mat := base.duplicate() as ShaderMaterial
 		mat.set_shader_parameter("wince", float(w) / float(WINCE_STEPS - 1))
 		mat.set_shader_parameter("mud", float(m) / float(MUD_STEPS - 1))
 		mat.set_shader_parameter("blood", float(b) / float(BLOOD_STEPS - 1))
+		mat.set_shader_parameter("wet", float(wt) / float(WET_STEPS - 1))
 		_state_materials[key] = mat
 	return _state_materials[key]
 
@@ -1564,6 +1571,7 @@ uniform vec3 leather_tint = vec3(1.0); // how this traveller's leathers were tan
 uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
 uniform float wince = 0.0; // 0..1: the face screwed up, straining or hurt (RealBody.set_wince)
 uniform float mud = 0.0; // 0..1: mud from the boots up (RealBody.set_wear)
+uniform float wet = 0.0; // 0..1: soaked from the feet up to WET_HEIGHT times it (RealBody.set_wear)
 uniform float blood = 0.0; // 0..1: blood spattered on the hands, forearms and chest
 global uniform float ember_night;
 const float RAG_LIFT = %RAG_LIFT%;
@@ -1575,6 +1583,7 @@ const float BLINK_GAP = %BLINK_GAP%;
 const float ROT_VEIN = %ROT_VEIN%;
 const float WINCE_SQUINT = %WINCE_SQUINT%;
 const float MUD_HEIGHT = %MUD_HEIGHT%;
+const float WET_HEIGHT = %WET_HEIGHT%;
 const vec3 MUD_COL = vec3(%MUD_COL%);
 const vec3 BLOOD_COL = vec3(%BLOOD_COL%);
 varying vec3 lp;
@@ -1884,6 +1893,13 @@ void fragment() {
 			rough = mix(rough, 0.85, sp);
 		}
 	}
+	if (wet > 0.0 && (k == 2 || k == 3 || k == 4 || k == 7)) {
+		// soaked: cloth and leather go dark and lose their dry nap up to a soft, uneven line
+		float wl = WET_HEIGHT * wet * (0.94 + 0.12 * vn(lp * vec3(9.0, 1.0, 9.0)));
+		float soak = smoothstep(wl, wl - 0.05, lp.y);
+		c *= mix(1.0, k == 4 ? 0.6 : 0.42, soak);
+		rough = mix(rough, rough * (k == 4 ? 0.6 : 0.8), soak);
+	}
 	if (k != 6 && mud > 0.0) {
 		// mud: caked to a ragged line that climbs with it, spattered a hand's width above
 		float line = MUD_HEIGHT * mud * (0.7 + 0.6 * vn(lp * vec3(14.0, 2.0, 14.0)));
@@ -1962,7 +1978,7 @@ static func material() -> ShaderMaterial:
 				.replace("%BLINK_GAP%", "%.4f" % BLINK_GAP) \
 				.replace("%ROT_VEIN%", "%.4f" % ROT_VEIN) \
 				.replace("%WINCE_SQUINT%", "%.4f" % WINCE_SQUINT) \
-				.replace("%MUD_HEIGHT%", "%.4f" % MUD_HEIGHT).replace("%MUD_COL%", _lin(Palette.MUD.darkened(0.5))) \
+				.replace("%MUD_HEIGHT%", "%.4f" % MUD_HEIGHT).replace("%WET_HEIGHT%", "%.4f" % WET_HEIGHT).replace("%MUD_COL%", _lin(Palette.MUD.darkened(0.5))) \
 				.replace("%BLOOD_COL%", _lin(Palette.BLOOD_DRY))
 		_material = ShaderMaterial.new()
 		_material.shader = sh

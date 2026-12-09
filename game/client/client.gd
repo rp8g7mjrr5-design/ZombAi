@@ -723,7 +723,7 @@ func _process(delta: float) -> void:
 		anim.apply(a.skel)
 		RealBody.set_wince(a.skel, anim.wince()) # straining, hurt: on the near face only
 		grime.step(id, n.position, delta)
-		RealBody.set_wear(a.skel, grime.mud(id), grime.blood(id)) # mud and blood, washed off in water
+		RealBody.set_wear(a.skel, grime.mud(id), grime.blood(id), grime.wet(id)) # mud, blood, wet
 		_update_hand(id, a)
 		footsteps.step(id, n, anim, my_id, ear)
 	if not logged_in:
