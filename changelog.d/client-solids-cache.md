@@ -1,0 +1,1 @@
+- **Back on the island faster.** The second time you join an island, the game no longer works out again where every tree, wall and wreck stands for the camera: it remembers them with the rest of the island. About a third of a second off every landing on the live island.
