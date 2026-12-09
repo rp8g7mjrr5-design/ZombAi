@@ -152,6 +152,8 @@ static func tint(item: String) -> Color:
 			return Palette.COOKED_MEAT.lightened(0.25)
 		"berries":
 			return Palette.BERRY.lightened(0.3)
+		"apples":
+			return Palette.APPLE.lightened(0.25)
 		"waterskin", "full_waterskin":
 			return Palette.WATERSKIN.lightened(0.3)
 		"workbench":
@@ -575,6 +577,20 @@ static func _recipe(item: String) -> Array:
 				_circle(Vector2(0.30, 0.54), 0.03, Palette.BERRY_SHINE, {"outline": false, "shade": 0.0}),
 				_circle(Vector2(0.52, 0.58), 0.028, Palette.BERRY_SHINE, {"outline": false, "shade": 0.0}),
 				_circle(Vector2(0.40, 0.74), 0.028, Palette.BERRY_SHINE, {"outline": false, "shade": 0.0}),
+			]
+		"apples":
+			# Two windfall apples off an old orchard's grass: a russet one in front, a yellowing
+			# green one behind, each with a short dark stalk, a dull highlight, and one small
+			# bruise. A leaf on the back one. Muted on purpose: an old tree's fruit, not a sweet.
+			return [
+				_circle(Vector2(0.62, 0.48), 0.20, Palette.APPLE_GREEN, {"shade": 0.3}),
+				_capsule(Vector2(0.62, 0.30), Vector2(0.66, 0.20), 0.014, Palette.TRUNK, {"outline": false, "shade": 0.0}),
+				_poly([Vector2(0.66, 0.24), Vector2(0.76, 0.14), Vector2(0.88, 0.16), Vector2(0.80, 0.26)], Palette.SCRUB_LEAF, {"shade": 0.2}),
+				_circle(Vector2(0.42, 0.64), 0.24, Palette.APPLE, {"shade": 0.3}),
+				_capsule(Vector2(0.42, 0.42), Vector2(0.39, 0.32), 0.016, Palette.TRUNK, {"outline": false, "shade": 0.0}),
+				_circle(Vector2(0.34, 0.56), 0.04, Palette.APPLE.lightened(0.3), {"outline": false, "shade": 0.0}),
+				_circle(Vector2(0.52, 0.74), 0.035, Palette.APPLE.darkened(0.35), {"outline": false, "shade": 0.0}),
+				_circle(Vector2(0.56, 0.40), 0.03, Palette.APPLE_GREEN.lightened(0.25), {"outline": false, "shade": 0.0}),
 			]
 		"waterskin", "full_waterskin":
 			# A sewn hide water bag: a teardrop body of oiled hide with a stitched seam, a

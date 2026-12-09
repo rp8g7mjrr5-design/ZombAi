@@ -18,13 +18,15 @@ const HIGHLIGHT := Color(1.0, 0.74, 0.40) ## warm ember gold, the same for every
 const FADE_IN := 0.15 ## seconds for the glow to come up (and go down)
 
 const SHAKE_TIME := {"ash": 0.6, "pine": 0.6, "stone": 0.35, "scrub": 0.5,
-	"driftwood": 0.35, "beach_stones": 0.3, "kelp": 0.5, "wreck_crate": 0.35}
+	"driftwood": 0.35, "beach_stones": 0.3, "kelp": 0.5, "wreck_crate": 0.35,
+	"windfall": 0.4}
 ## Layers that move when hit (a kind not listed moves all of its layers).
 const SHAKE_LAYERS := {}
 
 const BIT_POOL := 64 ## flying bits shared by every node; the oldest is reused when full
 const BITS := {"ash": 7, "pine": 7, "stone": 6, "scrub": 8,
-	"driftwood": 5, "beach_stones": 5, "kelp": 6, "wreck_crate": 7}
+	"driftwood": 5, "beach_stones": 5, "kelp": 6, "wreck_crate": 7,
+	"windfall": 5}
 const GRAVITY := 9.8
 const LEAF_FALL := 1.4 ## m/s, leaves drift down instead of dropping
 const CHIP := Color(0.66, 0.63, 0.58)
@@ -65,7 +67,7 @@ static func shake(kind: String, t: float, axis_angle: float = 0.0) -> Transform3
 			var j := 0.025 * sin(t * 70.0) * fade
 			var sq := 1.0 - 0.03 * fade
 			return Transform3D(Basis.from_scale(Vector3(1.0 / sq, sq, 1.0 / sq)), Vector3(j * cos(axis_angle), 0.0, j * sin(axis_angle)))
-		"scrub", "kelp":
+		"scrub", "kelp", "windfall":
 			# A quick rustle: the mounds shiver side to side, low and fast.
 			var axis := Vector3(cos(axis_angle), 0.0, sin(axis_angle))
 			return Transform3D(Basis(axis, 0.06 * sin(t * 40.0) * fade), Vector3.ZERO)
@@ -140,6 +142,14 @@ static func spawn_bits(node: Dictionary, hit_no: int = 0) -> Array:
 				else:
 					b.size = Vector3(0.04, 0.03, rng.randf_range(0.14, 0.26))
 					b.color = (Palette.PLANK if crate else Palette.DRIFTWOOD).lightened(rng.randf() * 0.12)
+			"windfall":
+				# Leaves and grass flicked up as the apples are scooped, drifting back down.
+				b.p0 = base + dir * rng.randf_range(0.2, 0.6) * s + Vector3.UP * 0.2 * s
+				b.v = dir * rng.randf_range(0.3, 0.7) + Vector3.UP * rng.randf_range(0.8, 1.3)
+				b.life = rng.randf_range(0.7, 1.1)
+				b.fall = "drift"
+				b.size = Vector3(0.06, 0.01, 0.04)
+				b.color = Palette.SCRUB_LEAF.darkened(rng.randf() * 0.15)
 			"kelp":
 				# Wet strands flicked up, flopping back down.
 				b.p0 = base + dir * rng.randf_range(0.3, 0.9) * s + Vector3.UP * 0.25 * s
