@@ -93,6 +93,7 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 			c.windup_left = float(w.windup_left)
 			c.windup_at = now
 		c.state = st
+		c.kind = str(w.kind) # a walker that lost its legs comes up a crawler
 	for id in walkers.keys():
 		if not seen.has(id):
 			walkers.erase(id)

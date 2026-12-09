@@ -715,7 +715,7 @@ func _tick_gloam(now: float) -> Dictionary:
 			s.crushed_guards = int(s.get("crushed_guards", 0)) + 1
 			_lower_guard(pid) # the arms are beaten down for CRUSH_LOCK (the client keeps asking while held)
 			s.guard_beaten_until = now + Gloam.CRUSH_LOCK
-		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), {"sprinter": "swiped", "brute": "slammed"}.get(kind, "grabbed"),
+		print("[gloam] walker %d %s %s for %d%s%s" % [int(g.walker), {"sprinter": "swiped", "brute": "slammed", "crawler": "clawed at"}.get(kind, "grabbed"),
 			s.character.name, roundi(float(hit.get("taken", 0.0))),
 			(" through a crushed guard" if crush else " through a block") if float(hit.get("blocked", 0.0)) > 0.0 else "",
 			" and knocked them down" if bool(hit.get("knocked_down", false)) else ""])
@@ -2486,13 +2486,18 @@ func gloam_command(id: int, arg: String) -> String:
 		if Gloam.trip(gloam, int(mine.id), now_seconds()):
 			return "%s %d trips." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id)]
 		return "%s %d can't trip now (%s)." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id), str(mine.state)]
+	if not mine.is_empty() and arg.strip_edges().to_lower() == "crawl":
+		# "/gloam crawl" (bots, dev servers): your walker goes over now and comes up a crawler.
+		if Gloam.cripple(gloam, int(mine.id), now_seconds()):
+			return "Zombai %d goes down and won't get up." % int(mine.id)
+		return "%s %d can't go down now (%s)." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id), str(mine.state)]
 	if not mine.is_empty() and arg.strip_edges().to_lower() == "rest":
 		# "/gloam rest" (bots, dev servers): yours crumbles where it stands (a test that is done with it).
 		gloam.walkers.erase(mine)
 		return "%s %d crumbles." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id)]
 	if not mine.is_empty():
 		return Gloam.describe_walker(mine, pos)
-	if arg.strip_edges().to_lower() in ["status", "rest"]:
+	if arg.strip_edges().to_lower() in ["status", "rest", "crawl"]:
 		if int(s.get("gloam_summoned", -1)) >= 0:
 			return "Your walker %d is down." % int(s.gloam_summoned)
 		var left := ashore_grace_left(id)

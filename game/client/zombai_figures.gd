@@ -73,7 +73,7 @@ func setup() -> void:
 
 ## The pose a walker should be in this frame, before blending: pure, for tests.
 ## `st` is the view's state; `k` the windup (0..1); the times are seconds since a stagger,
-## a flinch and going down; `kind` the view's kind ("walker" or "sprinter"); `since_trip`
+## a flinch and going down; `kind` the view's kind ("walker", "sprinter", "brute", "crawler"); `since_trip`
 ## the seconds since a stumble or trip began; `prone_body` a body put down face down.
 static func pose_for(st: String, phase: float, speed: float, t: float, k: float, since_stagger: float,
 		since_flinch: float, since_down: float, sd: float, kind: String = "walker", since_trip: float = 0.0, prone_body: bool = false) -> Dictionary:
@@ -81,6 +81,18 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 	var sprinter := kind == "sprinter"
 	var brute := kind == "brute"
 	var pace := clip_pace(kind)
+	if kind == "crawler":
+		# On the ground for good: it drags itself, lunges low, and a blow only jerks it there.
+		match st:
+			"down":
+				return ZombaiBody.prone(0.0, sd)
+			"grab":
+				p = ZombaiBody.ankle_grab(k, sd)
+			"recover":
+				p = ZombaiBody.ankle_grab(1.0, sd)
+			_:
+				p = ZombaiBody.crawl(phase, speed if st != "stagger" else 0.0, t, sd)
+		return _flinch(p, since_flinch)
 	match st:
 		"down":
 			# Put down where it lay after a trip: it stays face down and goes still.
@@ -99,6 +111,11 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 			p = ZombaiBody.trip(minf(since_trip, Gloam.TRIP_SECONDS), sd)
 		_:
 			p = SprinterBody.lope(phase, speed, t, sd) if sprinter else ZombaiBody.shamble(phase, speed, t, sd)
+	return _flinch(p, since_flinch)
+
+
+## A struck walker's upper body jerks back for ZombaiView.FLINCH_SECONDS.
+static func _flinch(p: Dictionary, since_flinch: float) -> Dictionary:
 	if since_flinch >= 0.0 and since_flinch < ZombaiView.FLINCH_SECONDS:
 		var j := FLINCH_KICK * (1.0 - since_flinch / ZombaiView.FLINCH_SECONDS)
 		p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) - Vector3(j, 0.0, 0.0)
@@ -136,8 +153,10 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		# Short dragging steps, as many a metre as the legs' gait needs for a planted foot to
 		# hold still on the ground (no skating, at a day shuffle or a night hunt).
 		# A sprinter lopes on its longer legs at a run's cadence.
+		if f.kind == "walker" and view.has(id) and view.kind(id) == "crawler":
+			f.kind = "crawler" # it lost its legs in a fall: the same body, dragging itself now
 		var spm := SprinterBody.strides_per_metre(float(f.speed)) if f.kind == "sprinter" \
-			else ZombaiBody.strides_per_metre(float(f.speed))
+			else (ZombaiBody.CRAWL_PULLS_PER_METRE if f.kind == "crawler" else ZombaiBody.strides_per_metre(float(f.speed)))
 		f.phase = fposmod(float(f.phase) + moved * spm, 1.0)
 		f.t = float(f.t) + delta
 		f.last = pos
