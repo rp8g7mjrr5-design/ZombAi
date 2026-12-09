@@ -44,11 +44,12 @@ const LABELS := {
 	"drowned_chapel": "Drowned Chapel",
 	"old_gallows": "Old Gallows",
 	"plague_hamlet": "Plague Hamlet",
+	"wayside_smithy": "Wayside Smithy",
 	"fishing_village": "Fishing Village",
-	"burning_ground": "Burning Ground",
 	"hunters_blind": "Hunter's Blind",
 	"charcoal_camp": "Charcoal Burner's Camp",
 	"barrow_tomb": "Barrow",
+	"burning_ground": "Burning Ground",
 }
 ## Small finds between the places (IslandGen.FINDS, generator v4): sites like any other, with
 ## loot and a guard, but never marked on the map. You stumble on them.
