@@ -1,0 +1,1 @@
+- [x] Building 1: movement solids. `MoveSolids` (shared) for players (`Movement.step`, `Dodge.advance`) and walkers (`Gloam._place`), workbenches today; Building 3 adds its pieces to the same list.

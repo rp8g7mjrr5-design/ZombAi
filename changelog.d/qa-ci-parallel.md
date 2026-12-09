@@ -1,0 +1,1 @@
+- **Fixes reach you sooner.** Every change to the game is still checked by the full test run, bots and all, but the checks now run side by side and finish in about half the time.

@@ -72,6 +72,18 @@ class_name Gloam
 ##   (KINDS.brute.recover) after it slams the ground. A trip still drops it like any walker.
 ##   In the open it is the night's and crumbles at dawn like a sprinter.
 ##
+## - **The crawler** (owner, 2026-12-07, the clumsy dead; 2026-12-09). A walker already cut
+##   down to CRAWL_HP of its health that trips hard enough to go face down may not get up:
+##   about CRAWL_CHANCE of those trips it stays down and becomes a crawler, dragging itself
+##   after you at CRAWLER_SPEED, never stumbling again (it's on the ground), and the others go
+##   over it like a body. Its blow is a lunge for your ankles: a shorter tell, shorter reach,
+##   10 damage, and any heavy blow breaks it. Easy to walk away from, nasty to back into in
+##   a crowd, and a quick finish for the one who knocked it down. Its health carries over.
+##
+## - **Finish the fallen** (2026-12-09). A haymaker on a walker that is down on the ground (a
+##   trip, while it lies there, or a crawler) hits GROUND_HEAVY times as hard: knock one over
+##   and you have a moment to finish it, so the clumsy dead's trips are a reward you earn.
+##
 ## - **Clumsy dead** (owner, 2026-12-07: "zombies shouldn't walk in a straight line and they
 ##   should trip and fall and trip over each other"). A walker on the move never beelines: its
 ##   heading weaves either side of the line to its target (WEAVE_ANGLE, two slow sines of its
@@ -113,10 +125,15 @@ const KINDS := {
 	"brute": {"label": "Brute", "hp": 110.0, "radius": 0.6, "grab_damage": 30.0,
 		"windup": 1.3, "start": 1.9, "reach": 2.6, "recover": 2.0, "poise": 1000.0,
 		"steady": true, "crush": true},
+	# The crawler (see the header): a walker whose legs went in a bad fall. Its blow is a
+	# lunge for your ankles; any heavy breaks it.
+	"crawler": {"label": "Crawler", "hp": 30.0, "radius": 0.45, "grab_damage": 10.0,
+		"windup": 0.7, "start": 1.3, "reach": 1.7, "recover": 1.4, "poise": 0.0},
 }
 ## Kinds on the wire (protocol v21), by index. The brute (index 2) needs no bump: a client
 ## that doesn't know an index draws a walker, timed by the server's windup_left all the same.
-const KIND_ORDER := ["walker", "sprinter", "brute"]
+## The crawler (index 3) likewise: an older client draws a walker standing where it crawls.
+const KIND_ORDER := ["walker", "sprinter", "brute", "crawler"]
 
 ## Movement, m/s. GameConfig.WALK_SPEED is 6.
 const DAY_SPEED := 1.8
@@ -209,6 +226,16 @@ const BRUTE_GRADE := 3 ## a ruin of this grade or worse keeps one among its nigh
 const CRUSH_SHARE := 0.35
 const CRUSH_LOCK := 0.9 ## seconds before a crushed guard can come up again
 const WEAVE_BRUTE := 0.22 ## rad: it lumbers nearly straight at you
+
+## Finishing the fallen (see the header): a heavy blow on a walker that is down (is_down: face
+## down after a trip, or a crawler) hits this many times as hard.
+const GROUND_HEAVY := 2.0
+
+## The crawler (see the header).
+const CRAWLER_SPEED := 1.0 ## m/s, day or night: a slow drag, but it never stops coming
+const CRAWL_HP := 0.5 ## a walker trips into a crawler only at or under this share of its health ...
+const CRAWL_CHANCE := 0.5 ## ... and then about half the time
+const WEAVE_CRAWLER := 0.12
 
 ## Clumsy dead (see the header).
 const WEAVE_ANGLE := 0.5 ## rad a walker's heading swings either side of its target
@@ -380,6 +407,8 @@ static func speed_of(w: Dictionary, night: bool) -> float:
 			return SPRINTER_SPEED
 		"brute":
 			return BRUTE_NIGHT_SPEED if night else BRUTE_DAY_SPEED
+		"crawler":
+			return CRAWLER_SPEED
 	return speed(night)
 
 
@@ -522,10 +551,15 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 	var cands := _candidates(w, players)
 	match str(w.state):
 		"stagger", "recover", "stumble", "trip":
-			if now < float(w.until):
+			var crawls := str(w.state) == "trip" and bool(w.get("crawl", false)) \
+				and now >= float(w.get("tripped_at", now)) + TRIP_FALL + TRIP_LIE
+			if now < float(w.until) and not crawls:
 				return
 			if str(w.state) in ["stumble", "trip"]:
 				w.steady_until = now + CLUMSY_REST
+			if str(w.state) == "trip" and bool(w.get("crawl", false)):
+				w.kind = "crawler" # its legs are gone: it never gets up, it drags itself on
+				w.erase("crawl")
 			w.state = "hunt" if int(w.prey) >= 0 else ("drawn" if bool(w.get("was_drawn", false)) else "wander")
 		"grab":
 			var prey := _player(cands, int(w.prey))
@@ -637,8 +671,13 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 	w.yaw = atan2(dir.x, dir.y)
 
 
-## Moves walker `w` to the flat point `at`, inside the world, on the ground.
+## Moves walker `w` to the flat point `at`, inside the world, on the ground. It walks round a
+## workbench (or a wall) instead of through it, sliding along the side it meets (MoveSolids):
+## Building 5 is where they start beating on what is in the way.
 static func _place(w: Dictionary, at: Vector2) -> void:
+	var y: float = (w.pos as Vector3).y if w.has("pos") else Terrain.height(at.x, at.y)
+	var out := MoveSolids.push_out(Vector3(at.x, y, at.y), MoveSolids.WALKER_RADIUS)
+	at = Vector2(out.x, out.z)
 	var lim := WorldGen.half_size() - 1.0
 	var x := clampf(at.x, -lim, lim)
 	var z := clampf(at.y, -lim, lim)
@@ -654,7 +693,7 @@ static func weave(w: Dictionary, now: float, dist: float) -> float:
 	if int(w.get("bound", -1)) >= 0:
 		return 0.0
 	var id := int(w.id)
-	var amp := WEAVE_SPRINTER if str(w.kind) == "sprinter" else (WEAVE_BRUTE if str(w.kind) == "brute" else WEAVE_ANGLE)
+	var amp := {"sprinter": WEAVE_SPRINTER, "brute": WEAVE_BRUTE, "crawler": WEAVE_CRAWLER}.get(str(w.kind), WEAVE_ANGLE) as float
 	var fade := smoothstep(blow_start(str(w.kind)), WEAVE_NEAR, dist)
 	var period := lerpf(WEAVE_PERIOD.x, WEAVE_PERIOD.y, fposmod(float(id) * 0.6180339, 1.0))
 	var ph := float(id) * 2.399963
@@ -667,6 +706,8 @@ static func weave(w: Dictionary, now: float, dist: float) -> float:
 ## steady after the last one. Returns whether it did.
 static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) -> bool:
 	var st := str(w.state)
+	if str(w.kind) == "crawler":
+		return false # already on the ground
 	if not st in ["hunt", "drawn", "wander", "stumble"] or (st == "stumble" and not trip):
 		return false
 	if st != "stumble" and now < float(w.get("steady_until", -INF)):
@@ -675,6 +716,10 @@ static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) ->
 		w.was_drawn = st == "drawn" # what it goes back to when it is up (hunting wins if it has prey)
 	w.state = "trip" if trip else "stumble"
 	w.tripped_at = now
+	if trip and str(w.kind) == "walker" and int(w.bound) < 0 and float(w.hp) <= max_hp("walker") * CRAWL_HP:
+		var rng: RandomNumberGenerator = state.get("trip_rng", null)
+		if rng != null and rng.randf() < CRAWL_CHANCE:
+			_will_crawl(w, now)
 	w.until = now + (TRIP_SECONDS if trip else STUMBLE_SECONDS)
 	if trip:
 		state.trips = int(state.get("trips", 0)) + 1
@@ -688,6 +733,23 @@ static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) ->
 static func trip(state: Dictionary, id: int, now: float) -> bool:
 	var w := get_by_id(state, id)
 	return not w.is_empty() and stumble(state, w, now, true)
+
+
+## The hidden "/gloam crawl": walker `id` trips now and won't get up: it comes up a crawler.
+## Returns whether it went over.
+static func cripple(state: Dictionary, id: int, now: float) -> bool:
+	var w := get_by_id(state, id)
+	if w.is_empty() or str(w.kind) != "walker" or not stumble(state, w, now, true):
+		return false
+	_will_crawl(w, now)
+	return true
+
+
+## Walker `w`, going over at `now`, won't get up: it lies its TRIP_LIE and then drags itself
+## on as a crawler (see _think), with no get-up. (Its trip keeps the full TRIP_SECONDS on the
+## wire, so a client times the fall as for any trip.)
+static func _will_crawl(w: Dictionary, _now: float) -> void:
+	w.crawl = true
 
 
 ## A stumbling walker lurches on slowly along its heading; a tripping one pitches forward as it
@@ -705,8 +767,11 @@ static func _lurch(w: Dictionary, dt: float, night: bool, now: float) -> void:
 		_place(w, _flat(w.pos) + fwd * step)
 
 
-## Whether walker `w` is down on the ground (a trip, past going over and before it is up).
+## Whether walker `w` is down on the ground (a trip, past going over and before it is up; a
+## crawler always: the others go over it).
 static func is_down(w: Dictionary, now: float) -> bool:
+	if str(w.kind) == "crawler":
+		return true
 	if str(w.state) != "trip":
 		return false
 	var t := now - float(w.get("tripped_at", now))
@@ -747,7 +812,7 @@ static func _crowd(state: Dictionary, now: float, dt: float) -> void:
 	var rng: RandomNumberGenerator = state.trip_rng
 	for w in walkers:
 		var st := str(w.state)
-		if int(w.bound) >= 0 or not st in ["hunt", "drawn", "wander"] or now < float(w.get("steady_until", -INF)):
+		if int(w.bound) >= 0 or not st in ["hunt", "drawn", "wander"] or now < float(w.get("steady_until", -INF)) or str(w.kind) == "crawler":
 			continue
 		var fwd := Vector2(sin(float(w.yaw)), cos(float(w.yaw)))
 		var here := _flat(w.pos)
@@ -810,12 +875,16 @@ static func id_of_key(key: Variant) -> int:
 ## A blow of `damage` from player `by` standing at `from` lands on walker `id`. A heavy blow
 ## (`stagger`) staggers it; in a grab's windup only one of at least BREAK_POISE does, and
 ## breaks the grab (a weaker one leaves the grab coming). Any blow turns it on whoever
-## struck it. At 0 hp it is gone. Returns {down: bool, broke_grab: bool} or {} for an unknown id.
+## struck it. A heavy blow on one that is down hits GROUND_HEAVY as hard. At 0 hp it is gone.
+## Returns {down: bool, broke_grab: bool, grounded: bool} or {} for an unknown id.
 static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool) -> Dictionary:
 	var w := get_by_id(state, id)
 	if w.is_empty():
 		return {}
 	w.struck = int(w.struck) + 1
+	var grounded := is_down(w, now)
+	if grounded and stagger:
+		damage *= GROUND_HEAVY # a haymaker on one that's down: the finish
 	w.hp = maxf(float(w.hp) - maxf(damage, 0.0), 0.0)
 	if float(w.hp) <= 0.0:
 		state.walkers.erase(w)
@@ -823,7 +892,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		if not state.has("bodies"):
 			state.bodies = []
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
-		return {"down": true, "broke_grab": false}
+		return {"down": true, "broke_grab": false, "grounded": grounded}
 	var broke := false
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
@@ -846,7 +915,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke}
+	return {"down": false, "broke_grab": broke, "grounded": grounded}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for

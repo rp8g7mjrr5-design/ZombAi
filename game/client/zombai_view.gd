@@ -93,6 +93,7 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 			c.windup_left = float(w.windup_left)
 			c.windup_at = now
 		c.state = st
+		c.kind = str(w.kind) # a walker that lost its legs comes up a crawler
 	for id in walkers.keys():
 		if not seen.has(id):
 			walkers.erase(id)
@@ -218,6 +219,19 @@ func windup(id: int, now: float) -> float:
 		return 0.0
 	var left := float(c.windup_left) - (now - float(c.windup_at))
 	return clampf(1.0 - left / Gloam.windup_seconds(kind(id)), 0.0, 1.0)
+
+
+## Whether walker `id` is down on the ground at `now`, as Gloam.is_down has it on the server
+## (face down in a trip, or a crawler): a haymaker there is a finishing blow.
+func grounded(id: int, now: float) -> bool:
+	if not walkers.has(id):
+		return false
+	if kind(id) == "crawler":
+		return true
+	if state(id) != "trip":
+		return false
+	var t := since_trip(id, now)
+	return t >= Gloam.TRIP_FALL * 0.6 and t < Gloam.TRIP_FALL + Gloam.TRIP_LIE + Gloam.TRIP_GETUP * 0.5
 
 
 ## Walker `id`'s kind ("walker", "sprinter": protocol v21; "brute"), "walker" if unknown.
