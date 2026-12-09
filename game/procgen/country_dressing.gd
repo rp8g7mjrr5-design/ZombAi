@@ -77,9 +77,21 @@ static func _make_spots() -> Array:
 			if table.is_empty():
 				continue
 			var kind := _pick(table, roll)
+			if kind == "scree":
+				yaw = _downhill_yaw(p, yaw) # the fan spills down the slope (+z downhill)
 			if _ok(p, float(REACH[kind]), sites, sp, walls):
 				out.append({"kind": kind, "pos": p, "yaw": yaw, "seed": seed})
 	return out
+
+
+## The yaw that points a piece's +z down the slope at p; `fallback` where the ground is flat.
+static func _downhill_yaw(p: Vector2, fallback: float) -> float:
+	var gx := WorldGen.height(p.x + 2.0, p.y) - WorldGen.height(p.x - 2.0, p.y)
+	var gz := WorldGen.height(p.x, p.y + 2.0) - WorldGen.height(p.x, p.y - 2.0)
+	var down := -Vector2(gx, gz)
+	if down.length() < 0.05:
+		return fallback
+	return atan2(down.x, down.y) # +z of Basis(UP, yaw) is (sin yaw, cos yaw)
 
 
 static func _pick(table: Array, roll: float) -> String:

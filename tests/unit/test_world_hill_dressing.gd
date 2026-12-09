@@ -32,3 +32,20 @@ func test_a_shelter_and_a_scree_are_built() -> void:
 	check(stones >= 14, "a spill of stones (%d)" % stones)
 	for p in out:
 		check(p.color.s < 0.45 and p.color.v > 0.12, "%s is muted" % p.name)
+
+
+func test_scree_spills_downhill() -> void:
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
+	var checked := 0
+	for sp in CountryDressing.spots():
+		if sp.kind != "scree":
+			continue
+		var fwd := Vector2(sin(float(sp.yaw)), cos(float(sp.yaw)))
+		var a: Vector2 = sp.pos - fwd * 2.5
+		var b: Vector2 = sp.pos + fwd * 2.5
+		if absf(WorldGen.height(a.x, a.y) - WorldGen.height(b.x, b.y)) < 0.1:
+			continue # flat ground: any way will do
+		check(WorldGen.height(b.x, b.y) < WorldGen.height(a.x, a.y), "the scree's wide end lies downhill")
+		checked += 1
+	check(checked > 0, "some scree on a slope")
+	WorldGen.reset()
