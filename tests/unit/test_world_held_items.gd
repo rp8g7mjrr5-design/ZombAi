@@ -16,7 +16,8 @@ func _span(id: String) -> Array:
 func test_every_tool_weapon_and_the_torch_has_a_shape() -> void:
 	for id in Crafting.RECIPE_ORDER:
 		var r: Dictionary = Crafting.RECIPES[id]
-		if r.get("tool", false) or Weapons.exists(id) or id == "torch":
+		# The hammer (Building 3) opens build mode from the pack; holding it comes later.
+		if (r.get("tool", false) and id != BuildPieces.HAMMER) or Weapons.exists(id) or id == "torch":
 			check(HeldItems.has(id), "%s can be held" % id)
 	for id in Weapons.ORDER:
 		check(HeldItems.has(id), "weapon %s can be held" % id)

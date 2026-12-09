@@ -158,6 +158,8 @@ static func tint(item: String) -> Color:
 			return Palette.WATERSKIN.lightened(0.3)
 		"workbench":
 			return Workbench.ASH_WOOD
+		"hammer":
+			return STONE.lightened(0.2)
 	return CLOTH
 
 
@@ -635,6 +637,15 @@ static func _recipe(item: String) -> Array:
 				_box(Vector2(0.55, 0.23), Vector2(0.06, 0.04), 0.3, STONE, {"shade": 0.3, "round": 0.01}),
 				_circle(Vector2(0.72, 0.29), 0.035, STONE_DARK, {"shade": 0.3}),
 				_circle(Vector2(0.80, 0.30), 0.025, STONE, {"shade": 0.3}),
+			]
+		"hammer":
+			# A builder's hammer: a short ash handle, a squared stone head lashed across its
+			# top, smaller and neater than the maul.
+			return [
+				_capsule(Vector2(0.30, 0.86), Vector2(0.58, 0.36), 0.034, HANDLE),
+				_box(Vector2(0.60, 0.30), Vector2(0.16, 0.08), -0.5, STONE, {"shade": 0.3, "round": 0.02}),
+				_capsule(Vector2(0.50, 0.22), Vector2(0.70, 0.36), 0.009, QUARTZ, {"outline": false, "shade": 0.0}),
+				_box(Vector2(0.58, 0.33), Vector2(0.04, 0.07), 0.98, LASHING, {"outline": false, "round": 0.01}),
 			]
 		FALLBACK:
 			return [
