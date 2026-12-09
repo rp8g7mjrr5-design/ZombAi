@@ -1275,7 +1275,8 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		ambushes_seen += 1
 	finish = finish or ambush
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
-	zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)
+	if zombai_figures != null:
+		zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)
 	var ranged := Weapons.ranged(hand_kit.weapon_of(peer_id))
 	if not walker_ids.is_empty() and ranged:
 		_cut_arrow(peer_id, zombai.position(int(walker_ids[0]), _now()))
