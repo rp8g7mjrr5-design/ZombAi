@@ -430,6 +430,15 @@ static func roads() -> Array:
 	return _L.roads
 
 
+## Version 4's bridges where roads cross rivers: [{a, b: Vector2 ends on the banks, ha, hb}]
+## (IslandGen._place_bridges). Empty before version 4.
+static func bridges() -> Array:
+	if _gen < ISLAND_FINDS:
+		return []
+	_ensure()
+	return _L.get("bridges", [])
+
+
 ## Rivers as polylines from source to mouth. Empty on Ashgrove.
 static func rivers() -> Array:
 	if _gen == ASHGROVE:
