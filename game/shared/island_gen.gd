@@ -44,6 +44,7 @@ const SEA_DEPTH := -10.0
 ## Past this shape() the coast's sea fade (`land`'s smoothstep up to 1.08 - 0.05 x cliff) is
 ## whole: the ground is SEA_DEPTH before the lakes and rivers, which only lower it toward beds
 ## that are under the water too (WorldGen.open_sea). Keep it at or above that fade's top.
+const LAKE_REACH := 1.4 ## a lake reaches its land out to radius * 1.15 * 1.15 + 6 m at most (its wobble is within ±1); this leaves room
 const OPEN_SEA_SHAPE := 1.08
 const BEACH_H := 0.9 ## the flat beach band's height above the sea
 const HEART_REACH := 0.62 ## mountains rise within this fraction of the radius from the heart
@@ -105,6 +106,17 @@ const LOCATIONS := {
 	## The old Spawn Meadow, now one more place you might stumble on (owner, 2026-11-26).
 	"old_meadow": {"grade": 1, "radius": 30.0, "band": [0.1, 0.45], "ground": ["farmland", "forest"], "near": "", "count": 1.0, "must": 0, "chance": 0.7},
 }
+## Version 4: windmills on the rises of the open farmland and moor, the island's tallest
+## wooden landmark, its sails seen from far off (owner 2026-12-07, "a field of nothing").
+## Grade 2, on the map. Placed after the carts and before the finds, with their own rng, so
+## every version 3 site is where it was; each takes the most prominent of a few spots.
+const WINDMILL := {"kind": "windmill", "grade": 2, "radius": 14.0, "band": [0.15, 0.7], "ground": ["farmland", "moor"], "count": 2.0}
+const WINDMILL_LOOK := 12 ## spots weighed for each windmill; the one standing highest over its surroundings wins
+## Version 4: a beacon tower on a cliff headland, the coast's landmark: a ruined round tower
+## seen from the sea and from far along the shore. Grade 2, on the map. Placed after the
+## windmills with its own rng; it takes the highest good spot over the cliffs.
+const BEACON := {"kind": "beacon_tower", "grade": 2, "radius": 12.0, "count": 1.0, "cliff": 0.55, "band": [0.86, 0.95]}
+const BEACON_LOOK := 16 ## good spots weighed; the highest wins
 ## Placed after the roads, on them.
 const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
 ## Version 4: small finds in the open land between the places, so a walk across the island
@@ -152,6 +164,8 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 	_place_roads(L, rng, size)
 	_place_carts(L, rng, size)
 	if int(L.get("v", 2)) >= 4:
+		_place_windmills(L, seed, size)
+		_place_beacons(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -327,28 +341,38 @@ static func marsh_at(L: Dictionary, x: float, z: float) -> float:
 
 
 static func _land3(L: Dictionary, x: float, z: float) -> float:
-	var s := shape(L, x, z)
+	# shape(), cliff(), _mount(), hill_weight() and WorldGen._uplift() inline, shape and cliff
+	# sharing the one angle from the centre: the same sums in the same order, so the same land
+	# to the last bit (test_world_land_speed holds it), only fewer calls.
+	var p := Vector2(x, z) - (L.center as Vector2)
+	var a := p.angle()
+	var half: float = L.half
+	var radius: float = L.radius
+	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var inl := clampf(1.0 - s, 0.0, 1.0)
-	var u := WorldGen._uplift(x, z)
+	var u := clampf((L.uplift as FastNoiseLite).get_noise_2d(x, z) * 0.85 + 0.5, 0.0, 1.0) # WorldGen._uplift
 	var road_k := 1.0 - smoothstep(WorldGen.ROAD_HALF_WIDTH, WorldGen.ROAD_SOFT, WorldGen._sample(L.road_d, x, z))
 	var soft := 1.0 - 0.85 * road_k # only the small bumps go: the roads climb the hills, never cut trenches
 	var detail: float = (L.detail as FastNoiseLite).get_noise_2d(x, z) * (1.0 + 3.0 * u * inl)
 	var swell: float = (L.swell as FastNoiseLite).get_noise_2d(x, z) * lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, inl))
-	var mount := _mount(L, x, z)
+	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
+	var mount := smoothstep(0.0, 1.0, 1.0 - dh)
 	var rr := 1.0 - absf((L.ridge as FastNoiseLite).get_noise_2d(x, z))
 	var crags := mount * (V3_MOUNT.x + V3_MOUNT.y * rr * rr * rr * (0.5 + 0.7 * u))
-	var hill := hill_weight(L, x, z, inl, mount)
+	var hill: float = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * smoothstep(0.10, 0.30, inl) * (1.0 - mount) # hill_weight
 	var hills := 0.0
 	if hill > 0.0:
 		var b := 1.0 - absf((L.knolls as FastNoiseLite).get_noise_2d(x, z)) # rounded crests
 		hills = hill * (V3_HILL_FLOOR + V3_HILL_PEAK * b * b)
 	var h := 2.0 + V3_BASE_RISE * inl + swell + hills + crags + detail * soft
-	var wet := marsh_weight(L, x, z, inl, hill, mount)
+	# marsh_weight, asked only where the fen noise could make one (most of an island is no fen).
+	var wet := 0.0 if (L.fen as FastNoiseLite).get_noise_2d(x, z) <= 0.08 else marsh_weight(L, x, z, inl, hill, mount)
 	if wet > 0.0:
 		var pool: float = (L.pool as FastNoiseLite).get_noise_2d(x, z)
 		h = lerpf(h, V3_MARSH_H + pool * V3_POOL, smoothstep(0.0, 0.7, wet))
 	# The coast, the lakes and the rivers, as version 2.
-	var c := cliff(L, x, z)
+	var c := smoothstep(0.18, 0.45, _ang(L.cliff_n, a))
 	var beach := smoothstep(0.93, 0.99, s) * (1.0 - c)
 	h = lerpf(h, BEACH_H, beach)
 	if L.has("dunes"):
@@ -358,9 +382,14 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 			h += V4_DUNE_H * smoothstep(0.0, 1.0, ridge) * tall * (1.0 - c) * soft
 	var sea := smoothstep(0.995, 1.08 - 0.05 * c, s)
 	h = lerpf(h, SEA_DEPTH, sea)
+	var wobble := INF # read once, and only when a lake is in reach
 	for l in L.lakes:
 		var d: float = Vector2(x, z).distance_to(l.center)
-		var lr: float = l.radius * (1.0 + (L.wobble as FastNoiseLite).get_noise_2d(x * 2.0, z * 2.0) * 0.15)
+		if d >= float(l.radius) * LAKE_REACH + 6.0:
+			continue # past the widest a lake's wobble can take its shore: no change here
+		if wobble == INF:
+			wobble = (L.wobble as FastNoiseLite).get_noise_2d(x * 2.0, z * 2.0)
+		var lr: float = l.radius * (1.0 + wobble * 0.15)
 		var k := 1.0 - smoothstep(lr * 0.55, lr * 1.15 + 6.0, d)
 		if k > 0.0:
 			h = lerpf(h, WorldGen.LAKE_BED, k)
@@ -776,6 +805,83 @@ static func bridge_at(L: Dictionary, x: float, z: float) -> Vector2:
 ## Version 4's small finds (FINDS), spread over the land between the places: on firm ground,
 ## off the water, away from spawn and FIND_GAP clear of every other pad. The kinds take turns,
 ## so every island has some of each.
+static func _place_windmills(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7919 + 23
+	var want := maxi(1, int(round(float(WINDMILL.count) * size * size / REF_AREA)))
+	var r: float = WINDMILL.radius
+	var band: Array = WINDMILL.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_rise := -INF
+		var looked := 0
+		for attempt in 400:
+			if looked >= WINDMILL_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 120.0:
+				continue
+			if not _site_ok(L, p, r, 2, "", WINDMILL.ground, spacing):
+				continue
+			looked += 1
+			# How far it stands over the ground 60 m round: a mill wants the wind.
+			var h := land(L, p.x, p.y)
+			var around := 0.0
+			for k in 8:
+				var q := p + Vector2.from_angle(TAU * k / 8.0) * 60.0
+				around += land(L, q.x, q.y)
+			var rise := h - around / 8.0
+			if rise > best_rise:
+				best_rise = rise
+				best = p
+		if best == Vector2.INF:
+			continue
+		_add_site(L, {"id": id, "kind": WINDMILL.kind, "grade": int(WINDMILL.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+
+
+static func _place_beacons(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6271 + 41
+	var want := maxi(1, int(round(float(BEACON.count) * size * size / REF_AREA)))
+	var r: float = BEACON.radius
+	var band: Array = BEACON.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_h := -INF
+		var looked := 0
+		for attempt in 600:
+			if looked >= BEACON_LOOK:
+				break
+			var a := rng.randf() * TAU
+			if smoothstep(0.18, 0.45, _ang(L.cliff_n, a)) < float(BEACON.cliff):
+				continue # a beach here, not a cliff
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(a) * float(L.radius) * rng.randf_range(0.7, 1.0)
+			var s := shape(L, p.x, p.y)
+			if s < float(band[0]) or s > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if not _site_ok(L, p, r, 2, "", [], spacing):
+				continue
+			looked += 1
+			var h := land(L, p.x, p.y)
+			if h > best_h:
+				best_h = h
+				best = p
+		if best == Vector2.INF:
+			continue
+		# The door faces inland, the beacon's back to the sea.
+		var inward := ((L.center as Vector2) - best).angle()
+		_add_site(L, {"id": id, "kind": BEACON.kind, "grade": int(BEACON.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - inward}) # the pad's +z inland
+		id += 1
+
+
 static func _place_finds(L: Dictionary, seed: int, size: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed * 4877 + 61
