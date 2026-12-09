@@ -191,6 +191,12 @@ const PAIR_GAP := 1.1 ## "/gloam pair": the second rises this far straight behin
 ## A grab parried (Guard.parries) staggers it this long: longer than a grab's own GRAB_RECOVER,
 ## so the parry buys you a free swing (a fist haymaker lands in about 0.6 s).
 const PARRY_STAGGER := 1.6
+## The parry shove (2026-12-09): a parried grab also rocks the walker back PARRY_SHOVE metres,
+## away from whoever parried it, over SHOVE_SECONDS (as the heavy blow's shove; walls still stop
+## it, and it can knock one pressed up behind it off balance). Only a short step: from where a
+## grab starts (GRAB_START) it stays inside bare hands' reach, so the parry's free swing is still
+## free (checked in test_gameplay_parry_shove.gd). A brute is never shoved.
+const PARRY_SHOVE := 0.35
 ## A heavy blow must hit this hard to break a grab in its windup: every crafted weapon's heavy
 ## does (16 and up), bare hands' haymaker (9) doesn't (checked in test_gameplay_gloam.gd).
 ## Outside the windup any heavy blow still staggers. The client mirrors it (ZombaiView.struck).
@@ -802,7 +808,7 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 	var st := str(w.state)
 	if st == "stagger" and now < float(w.get("shove_until", -INF)):
 		# Rocked back by a heavy blow: it slides away from the hitter, walls still in the way.
-		var step: Vector2 = (w.shove as Vector2) * (STAGGER_SHOVE / SHOVE_SECONDS) * dt
+		var step: Vector2 = (w.shove as Vector2) * (float(w.get("shove_m", STAGGER_SHOVE)) / SHOVE_SECONDS) * dt
 		_place(w, _flat(w.pos) + step)
 		return
 	if st in ["grab", "recover", "stagger"]:
@@ -1135,9 +1141,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		broke = winding
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
-		var away := _flat(w.pos) - _flat(from)
-		w.shove = away.normalized() if away.length() > 0.01 else Vector2(sin(float(w.yaw)), cos(float(w.yaw))) * -1.0
-		w.shove_until = now + SHOVE_SECONDS
+		_shove(w, from, now, STAGGER_SHOVE)
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
@@ -1146,14 +1150,27 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
 ## PARRY_STAGGER instead of its usual recovery. Returns false for an unknown id.
-static func parried(state: Dictionary, id: int, now: float) -> bool:
+## With `from` (the parrier's position) it is also rocked back PARRY_SHOVE from there.
+static func parried(state: Dictionary, id: int, now: float, from: Variant = null) -> bool:
 	var w := get_by_id(state, id)
 	if w.is_empty():
 		return false
 	w.state = "stagger"
 	w.until = now + PARRY_STAGGER
 	w.parried = int(w.get("parried", 0)) + 1
+	if from is Vector3 and not steady(str(w.kind)):
+		_shove(w, from, now, PARRY_SHOVE)
 	return true
+
+
+## Starts walker `w` sliding `metres` away from `from` over SHOVE_SECONDS (_move), knocking
+## anyone it backs into once (_knock_into).
+static func _shove(w: Dictionary, from: Vector3, now: float, metres: float) -> void:
+	var away := _flat(w.pos) - _flat(from)
+	w.shove = away.normalized() if away.length() > 0.01 else Vector2(sin(float(w.yaw)), cos(float(w.yaw))) * -1.0
+	w.shove_m = metres
+	w.shove_until = now + SHOVE_SECONDS
+	w.erase("knocked")
 
 
 ## --- Rising near players ---

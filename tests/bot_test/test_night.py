@@ -109,9 +109,26 @@ class ArmedNight(unittest.TestCase):
         self.assertEqual(r.armed_night_problems(self.rows((5, 4, 2), (12, 8, 2)), "wooden_club"), [])
 
     def test_club_no_better_fails(self):
-        probs = r.armed_night_problems(self.rows((9, 8, 2), (12, 8, 2)), "wooden_club")
+        rows = self.rows((9, 8, 2), (12, 8, 2))
+        rows["a"]["weapons"]["wooden_club"]["solo_blows"] = 5  # alone: 5 a down against bare hands' 4
+        probs = r.armed_night_problems(rows, "wooden_club")
         self.assertEqual(len(probs), 1)
         self.assertIn("didn't matter", probs[0])
+
+    def test_alone_beats_the_shared_tally(self):
+        # CI 2026-12-09: 1.75 = 1.75 over shared downs, but alone the club took 1 a down, fists 2.
+        rows = self.rows((7, 7, 4), (7, 7, 4))
+        rows["a"]["weapons"]["wooden_club"].update(solo_blows=2, solo_downs=2)
+        rows["b"]["weapons"]["fists"].update(solo_blows=2, solo_downs=1)
+        self.assertEqual(r.armed_night_problems(rows, "wooden_club"), [])
+
+    def test_shared_downs_fail_only_when_bare_hands_really_fought(self):
+        def shared(club, bare):
+            rows = self.rows(club, bare)
+            rows["b"]["weapons"]["fists"]["solo_downs"] = 0
+            return r.armed_night_problems(rows, "wooden_club")
+        self.assertEqual(shared((7, 7, 4), (7, 7, 4)), [])  # 1.75 each: fists only finished walkers off
+        self.assertIn("didn't matter", shared((12, 12, 3), (9, 9, 3))[0])  # 4 a down against 3
 
     def test_no_downs_is_reported_not_failed(self):
         self.assertEqual(r.armed_night_problems(self.rows((5, 3, 0), (12, 8, 2)), "wooden_club"), [])
@@ -154,6 +171,11 @@ class RepairNight(unittest.TestCase):
 
     def test_repaired_passes(self):
         self.assertEqual(r.repair_night_problems(self.row(), "wooden_spear"), [])
+
+    def test_never_reaching_the_bench_is_reported_not_failed(self):
+        row = self.row(repaired=False)
+        row["repair"]["walk_secs"] = -1.0
+        self.assertEqual(r.repair_night_problems(row, "wooden_spear"), [])
 
     def test_lost_to_the_sack_or_too_little_lull_is_reported_not_failed(self):
         self.assertEqual(r.repair_night_problems(self.row(repaired=False, lost=True), "wooden_spear"), [])

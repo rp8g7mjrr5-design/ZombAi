@@ -194,6 +194,33 @@ func test_figures_draw_hide_and_kick_dust() -> void:
 	f.free()
 
 
+func test_your_blow_holds_the_struck_grazer() -> void:
+	var f := GrazerFigures.new()
+	f.setup()
+	var h := HerdView.new()
+	h.feed(_wire([[0, 50.0, 10.0, 0.0, "graze"], [1, 52.0, 10.0, 0.0, "graze"]]), 0.0)
+	f.sync(h, 0.0, 0.016)
+	h.feed(_wire([[0, 56.0, 10.0, 0.0, "flee"], [1, 58.0, 10.0, 0.0, "flee"]]), 0.1)
+	var stop := HitFeel.stop_seconds("heavy")
+	var at: Transform3D = f.bodies[0]
+	f.bolt(0, h, 0.1, true, stop)
+	f.bolt(1, h, 0.1, true) # someone else's blow: no hold
+	check_near(float(f.held[0]), 0.1 + stop, 0.0001, "held for your swing's hit-stop")
+	check(not f.held.has(1), "another player's blow holds nothing")
+	var other: Transform3D = f.bodies[1]
+	f.sync(h, 0.1 + stop * 0.5, 0.016)
+	check_eq(f.bodies[0], at, "caught in the blow: it stays where it was struck")
+	check(not (f.bodies[1] as Transform3D).is_equal_approx(other), "the one struck by someone else carries on at once")
+	check_eq(f.drawn, 2, "a held grazer is still drawn")
+	for p in f._puffs.filter(func(p): return int(p.slot) < GrazerFigures.DUST_PER_BOLT):
+		check_near(float(p.born), 0.1 + stop, 0.0001, "its dust kicks off when the hold ends")
+	check(GrazerFigures.dust_xform(Vector3.ZERO, Vector3.ONE, -0.01).basis.get_scale().is_zero_approx(), "no dust before then")
+	f.sync(h, 0.1 + stop + 0.02, 0.016)
+	check(not f.held.has(0), "the hold lets go")
+	check(not (f.bodies[0] as Transform3D).is_equal_approx(at), "and it bolts on")
+	f.free()
+
+
 func test_snort_is_short_and_audible() -> void:
 	var w := Sfx.snort()
 	var seconds := float(w.data.size()) / 2.0 / Sfx.RATE
