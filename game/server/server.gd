@@ -2990,6 +2990,15 @@ func vitals_command(id: int, line: String) -> String:
 				_set_wear(id, w)
 				_send_wear(id)
 			return "Wear: %s" % JSON.stringify(Wear.to_wire(wear_of(id), sessions[id].character.inventory))
+		if arg.size() >= 1 and arg[0] == "heal":
+			# "/vitals heal" (bots, dev servers): full health and stamina, so a bot's scripted
+			# fight starts the same whatever the run did to it before.
+			var v := vitals_of(id)
+			v.hp = float(v.get("max_hp", Vitals.MAX_HP))
+			v.stamina = float(v.get("max_stamina", Vitals.MAX_STAMINA))
+			v.winded_until = -INF
+			_send_vitals_if_changed(id)
+			return Vitals.describe(v, now_seconds())
 		if arg.size() >= 1 and arg[0] == "thirst":
 			# "/vitals thirst" reads thirst, "/vitals thirst 30" sets it (bots, dev servers).
 			if arg.size() == 2 and arg[1].is_valid_float():
