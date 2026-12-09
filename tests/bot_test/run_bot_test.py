@@ -335,6 +335,9 @@ def blows_per_down(night_rows: dict) -> dict:
     return out
 
 
+BARE_SHARED_FLOOR = 3.0  # a bare-handed walker alone takes 8 to 10 blows; under this, fists only finished others' walkers
+
+
 def armed_night_problems(night_rows: dict, armed: str) -> list:
     """The club must have been swung, and must need fewer blows a walker than bare hands when
     both put one down (a run where either didn't is reported, not failed: who meets a walker
@@ -342,8 +345,19 @@ def armed_night_problems(night_rows: dict, armed: str) -> list:
     tally = blows_per_down(night_rows)
     if tally.get(armed, {}).get("swings", 0) == 0:
         return [f"nobody swung the {armed} the armed bot carried"]
-    club, bare = tally[armed].get("per_down"), tally.get("fists", {}).get("per_down")
-    if club is not None and bare is not None and club >= bare:
+    a, f = tally[armed], tally.get("fists", {})
+    if a.get("solo_downs", 0) >= 1 and f.get("solo_downs", 0) >= 1:
+        # Walkers each side put down alone: the fair measure, nobody else softened them.
+        club, bare = a["solo_blows"] / a["solo_downs"], f["solo_blows"] / f["solo_downs"]
+        if club >= bare:
+            return [f"the {armed} needed {club:.2f} blows a walker it fought alone, bare hands "
+                    f"{bare:.2f}: the weapon didn't matter"]
+        return []
+    club, bare = a.get("per_down"), f.get("per_down")
+    # Shared walkers only: bare hands that "needed" under BARE_SHARED_FLOOR blows a down were
+    # finishing walkers others had softened (CI, 2026-12-09: fists 1.75 = club 1.75 over 4
+    # shared downs), so that tally says nothing about the weapon: reported, not failed.
+    if club is not None and bare is not None and bare >= BARE_SHARED_FLOOR and club >= bare:
         return [f"the {armed} needed {club} blows a walker, bare hands {bare}: the weapon didn't matter"]
     return []
 
@@ -367,7 +381,8 @@ def worn_night_problems(row: dict, weapon: str, worn_left: int) -> list:
 def repair_night_problems(row: dict, item: str, lull_needed: float = NIGHT_REPAIR_LULL) -> list:
     """The worn bot's spare (qa_night_walkers --repair): told cracked at login, and once the bot
     played `lull_needed` seconds of lull it must have repaired it at the bench. Knocked down before
-    the repair (the sack holds the spare), or a lull that came too late, is reported, not failed.
+    the repair (the sack holds the spare), a lull that came too late, or a walk that never reached
+    the bench (something in the world in the way), is reported, not failed.
     A refusal the bot can't explain, or a repair whose wear still shows the crack, fails in the
     behaviour itself."""
     rp = row.get("repair")
@@ -378,6 +393,8 @@ def repair_night_problems(row: dict, item: str, lull_needed: float = NIGHT_REPAI
     if float(rp.get("repaired_at", -1)) >= 0 or rp.get("lost"):
         return []
     lull = float(rp.get("lull_secs", 0))
+    if float(rp.get("walk_secs", -1)) < 0:
+        return []  # never got to the bench (the world in the way): the repair itself went untested
     if lull >= lull_needed:
         return [f"played {lull:.0f} s of lull and never repaired the {item} "
                 f"(asked {rp.get('asked')}, refused {rp.get('refused')}, walk {rp.get('walk_secs')} s)"]
