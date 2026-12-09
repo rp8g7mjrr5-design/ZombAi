@@ -316,15 +316,17 @@ func craft() -> void:
 		action_t = 0.0
 
 
-## A new thing comes into the hand off the bar (AvatarClips.draw): only over an idle upper body
+## A new thing comes into the hand off the bar (AvatarClips.draw; `from_back` for a long weapon,
+## drawn over the shoulder, HeldItems.drawn_from_back): only over an idle upper body
 ## or another draw (which starts again), never over a swing, a gather, a block or the bench, and
 ## not lying, sitting or mid-dodge. Returns whether it plays; when it doesn't, the hand simply
 ## changes (swap_due is true).
-func draw() -> bool:
+func draw(from_back := false) -> bool:
 	if not body in ["move", "land"] or not action in ["", "draw"]:
 		return false
 	action = "draw"
 	action_t = 0.0
+	action_args = {"back": from_back}
 	return true
 
 
@@ -577,7 +579,7 @@ func action_pose() -> Dictionary:
 		"block":
 			return AvatarClips.block(jolt, shove())
 		"draw":
-			return AvatarClips.draw(action_t)
+			return AvatarClips.draw(action_t, bool(action_args.get("back", false)))
 		"bandage":
 			return AvatarClips.bandage(action_t)
 		"swing":

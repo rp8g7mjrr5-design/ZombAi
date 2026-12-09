@@ -1253,6 +1253,11 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	var hold := HitFeel.stop_seconds(kind) if peer_id == my_id else 0.0
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
+	# So does an ambush (Gloam.AMBUSH): a blow on one that hadn't seen anyone yet.
+	var ambush := walker_ids.any(func(w): return zombai.has(int(w)) and zombai.state(int(w)) in Gloam.UNAWARE)
+	if ambush:
+		ambushes_seen += 1
+	finish = finish or ambush
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
 	var ranged := Weapons.ranged(hand_kit.weapon_of(peer_id))
 	if not walker_ids.is_empty() and ranged:
@@ -1631,7 +1636,7 @@ func _on_held(peer_id: int, item: String, how: String) -> void:
 	if how == "broke":
 		_play_at(peer_id, "Snap", sfx_snap)
 	elif changed:
-		(avatars[peer_id].anim as AvatarAnimator).draw()
+		(avatars[peer_id].anim as AvatarAnimator).draw(HeldItems.drawn_from_back(item))
 
 
 ## Plays `own`'s sound from where traveller `peer_id` stands (a 3D player named `player_name` on
@@ -1665,7 +1670,7 @@ func _take_in_hand(slot: int) -> void:
 			sfx_draw.pitch_scale = HandBarView.draw_pitch(now != "")
 			sfx_draw.play()
 			if avatars.has(my_id): # the hand goes to the hip for it (AvatarClips.draw)
-				(avatars[my_id].anim as AvatarAnimator).draw()
+				(avatars[my_id].anim as AvatarAnimator).draw(HeldItems.drawn_from_back(now))
 	net.play.c2s_hand.rpc_id(1, slot)
 
 
@@ -1741,6 +1746,10 @@ func _build_plan(my_pos: Vector3) -> Dictionary:
 	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
 	var aim := BuildMode.aim(my_pos, yaw, building)
 	var plan := BuildPieces.plan(_my_build, "me", building, aim, yaw, _own_bench_for(aim), Benches.placed)
+	var theirs := BuildPieces.others_refusal(_pieces, building, aim) if bool(plan.ok) else ""
+	if theirs != "":
+		plan.ok = false
+		plan.reason = theirs
 	plan.aim = aim
 	plan.yaw = yaw
 	return plan
@@ -2688,6 +2697,7 @@ func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
 var sfx_twang := {} ## heavy (bool) -> AudioStreamPlayer: your own bow loosing (Sfx.twang)
 var arrows_in_flight := {} ## peer id -> their last ArrowFlight, while it flies
 var arrows_loosed := 0 ## arrows drawn leaving a bow (tests, bot test)
+var arrows_stuck := 0 ## loosed arrows a wall or a crest stopped (ArrowPath): they stick and quiver
 
 
 ## A bow shot looses (Weapons.RANGED), unless a dodge cut the draw short since: the twang (yours
@@ -2717,7 +2727,12 @@ func _loose(peer_id: int, weapon: String, kind: String, token: int) -> void:
 	flight.name = "Arrow"
 	if node.get_parent() != null:
 		node.get_parent().add_child(flight)
-	flight.launch(node.position, float(avatars[peer_id].get("yaw", node.rotation.y)), Weapons.reach(weapon, kind))
+	var yaw := float(avatars[peer_id].get("yaw", node.rotation.y))
+	var reach := Weapons.reach(weapon, kind)
+	var stop := ArrowPath.stop(node.position, yaw, reach) # stops at a wall
+	flight.launch(node.position, yaw, stop, stop < reach - 0.05) # and sticks there, quivering
+	if stop < reach - 0.05:
+		arrows_stuck += 1
 	arrows_in_flight[peer_id] = flight
 	arrows_loosed += 1
 
@@ -2973,7 +2988,8 @@ var _hit_streams := {}
 
 
 var hits_heard_from_others := 0 ## others' landed blows played on their bodies (tests, bot test)
-const FINISH_PITCH := 0.78 ## your smack on a walker that's down: deeper (Gloam.GROUND_HEAVY)
+const FINISH_PITCH := 0.78 ## your smack on a walker that's down, or ambushed: deeper (Gloam.GROUND_HEAVY, AMBUSH)
+var ambushes_seen := 0 ## blows on walkers that hadn't seen anyone (tests)
 
 
 ## Someone else's blow landed (s2c_gloam_hits, s2c_swing_hits): the same smack per weapon and

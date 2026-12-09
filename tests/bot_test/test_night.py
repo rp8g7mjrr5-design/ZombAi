@@ -165,6 +165,27 @@ class RepairNight(unittest.TestCase):
         self.assertIn("no repair", r.repair_night_problems({}, "wooden_spear")[0])
 
 
+class SackNightTest(unittest.TestCase):
+    """Basics 2, the walk back at night: the fallen bot takes its sack back in the lull."""
+
+    @staticmethod
+    def row(dropped=1, fetched=1, lull=32.0, gave_up=False):
+        return {"sack": {"dropped": dropped, "fetched": fetched, "lull_secs": lull, "gave_up": gave_up,
+                         "fell_at": 20.0, "set_off_at": 41.0, "walk_secs": 9.0, "opened": 1, "refused": {}}}
+
+    def test_fetched_passes(self):
+        self.assertEqual(r.sack_night_problems(self.row()), [])
+
+    def test_no_fall_or_too_little_lull_is_reported_not_failed(self):
+        self.assertEqual(r.sack_night_problems(self.row(dropped=0, fetched=0)), [])
+        self.assertEqual(r.sack_night_problems(self.row(fetched=0, lull=10.0)), [])
+        self.assertEqual(r.sack_night_problems(self.row(fetched=0, gave_up=True)), [])  # the bot failed it itself
+
+    def test_failures(self):
+        self.assertIn("never took its sack back", r.sack_night_problems(self.row(fetched=0))[0])
+        self.assertIn("no sack story", r.sack_night_problems({})[0])
+
+
 class NightDefenceTest(unittest.TestCase):
     """Combat 6: the night bots' block, parry and dodge, added up and checked."""
 

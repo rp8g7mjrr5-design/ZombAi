@@ -339,3 +339,33 @@ func test_bandage_winds_round_the_forearm_then_ends() -> void:
 	anim = AvatarAnimator.new()
 	anim.block(true)
 	check(not anim.bandage(), "no bandage over a raised guard")
+
+
+func test_an_idle_traveller_fidgets_now_and_then() -> void:
+	# one small gesture every FIDGET_PERIOD or so, of each kind, eased in and out, never in the
+	# first period, and never two at once
+	var kinds := {}
+	var count := 0
+	var was := false
+	var t := 0.0
+	while t < AvatarClips.FIDGET_PERIOD:
+		check(int(AvatarClips.fidget_at(t)[0]) < 0, "a fresh idle settles first")
+		t += 0.05
+	t = 0.0
+	var dt := 0.02
+	var last := AvatarClips.idle(0.0)
+	var most := 0.0
+	while t < 600.0:
+		var f := AvatarClips.fidget_at(t)
+		var on := int(f[0]) >= 0
+		if on and not was:
+			count += 1
+			kinds[int(f[0])] = true
+		was = on
+		var p := AvatarClips.idle(t)
+		most = maxf(most, ((p.Head as Vector3) - (last.Head as Vector3)).length())
+		last = p
+		t += dt
+	check(count >= 35 and count <= 50, "about one every %.0f s: %d in ten minutes" % [AvatarClips.FIDGET_PERIOD, count])
+	check(kinds.size() == AvatarClips.FIDGETS, "every kind shows up (%d)" % kinds.size())
+	check(most < 0.05, "the head turns at a person's pace, never jumps (%.3f rad)" % most)

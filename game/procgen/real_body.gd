@@ -1465,13 +1465,16 @@ static func blink_seed(key: String) -> float:
 static func look_material(st: Dictionary) -> ShaderMaterial:
 	var d := {"skin_dye": st.get("skin", Palette.skin_tone(3)), "hair_dye": st.get("hair_col", Palette.HAIR[1]),
 		"tunic_dye": st.get("tunic", Palette.CLOTH[0]), "trousers_dye": st.get("trousers", Palette.TROUSERS),
-		"rag_bleach": clampf(float(st.get("rag_bleach", 0.0)), 0.0, 1.0)}
-	var key := "%s %s %s %s %.3f" % [(d.skin_dye as Color).to_html(), (d.hair_dye as Color).to_html(),
-		(d.tunic_dye as Color).to_html(), (d.trousers_dye as Color).to_html(), d.rag_bleach]
+		"rag_bleach": clampf(float(st.get("rag_bleach", 0.0)), 0.0, 1.0),
+		"leather_tint": st.get("leather_tint", Palette.LEATHER_TINTS[0])}
+	var key := "%s %s %s %s %.3f %s" % [(d.skin_dye as Color).to_html(), (d.hair_dye as Color).to_html(),
+		(d.tunic_dye as Color).to_html(), (d.trousers_dye as Color).to_html(), d.rag_bleach, str(d.leather_tint)] # str: a tint can pass 1.0, which to_html clamps
 	if not _look_materials.has(key):
 		var m := material().duplicate() as ShaderMaterial
 		for k in d:
 			m.set_shader_parameter(k, d[k])
+		var lt: Color = d.leather_tint
+		m.set_shader_parameter("leather_tint", Vector3(lt.r, lt.g, lt.b))
 		m.set_shader_parameter("blink_seed", blink_seed(key))
 		_look_materials[key] = m
 	return _look_materials[key]
@@ -1492,6 +1495,7 @@ uniform vec4 dead_eye : source_color;
 uniform vec4 lip_tint : source_color;
 uniform vec4 dead_lid : source_color;
 uniform float rag_bleach = 0.0;
+uniform vec3 leather_tint = vec3(1.0); // how this traveller's leathers were tanned (Carved.leather_tint)
 uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
 uniform float wince = 0.0; // 0..1: the face screwed up, straining or hurt (RealBody.set_wince)
 uniform float mud = 0.0; // 0..1: mud from the boots up (RealBody.set_wear)
@@ -1713,7 +1717,7 @@ void fragment() {
 	else if (k == 3) { c = trousers_dye.rgb * pat * 2.0; rough = 0.97; spec = 0.25; amp = 0.00018; }
 	else if (k == 4) {
 		// leather: dull and dry in the creases, burnished where hands and straps rub it
-		c = pow(pat, vec3(2.2)); amp = 0.0003;
+		c = pow(pat, vec3(2.2)) * leather_tint; amp = 0.0003;
 		float rub = smoothstep(0.55, 0.95, ao) * (0.55 + 0.45 * vn(lp * 16.0 + vec3(5.0)));
 		c *= mix(0.88, 1.1, rub);
 		rough = mix(0.74, 0.36, rub); spec = mix(0.32, 0.55, rub);

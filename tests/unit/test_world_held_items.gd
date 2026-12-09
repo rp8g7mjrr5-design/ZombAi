@@ -50,16 +50,30 @@ func test_real_sizes_in_hand() -> void:
 	check(widest > 0.015 and widest < 0.04, "the grip fits a hand (radius %.3f)" % widest)
 
 
-func test_flat_carved_and_grounded_colours() -> void:
+func test_stone_faceted_wood_round_and_grounded_colours() -> void:
 	for id in HeldItems.IDS:
 		var g := HeldItems.geometry(id)
 		var cols: PackedColorArray = g.solid.colors
 		var normals: PackedVector3Array = g.solid.normals
-		var bad := 0
+		var uvs: PackedVector2Array = g.solid.uvs
+		check_eq(uvs.size(), normals.size(), "%s: every vertex carries its kind" % id)
+		var flat_stone := 0
+		var round_wood := 0
+		var kinds := {}
 		for i in range(0, normals.size(), 3):
-			if not (normals[i].is_equal_approx(normals[i + 1]) and normals[i].is_equal_approx(normals[i + 2])):
-				bad += 1
-		check_eq(bad, 0, "%s: flat facets" % id)
+			var k := int(uvs[i].x)
+			kinds[k] = true
+			check(k == int(uvs[i + 1].x) and k == int(uvs[i + 2].x), "%s: one kind per triangle" % id)
+			var flat := normals[i].is_equal_approx(normals[i + 1]) and normals[i].is_equal_approx(normals[i + 2])
+			if k == HeldItems.K_STONE:
+				flat_stone += 0 if flat else 1
+			elif k == HeldItems.K_WOOD and not flat:
+				round_wood += 1
+		check_eq(flat_stone, 0, "%s: knapped stone keeps flat facets" % id)
+		check(round_wood > 0, "%s: the wooden haft is shaded round" % id)
+		check(kinds.has(HeldItems.K_STONE) == id.begins_with("stone_"), "%s: stone where it should be" % id)
+		if id.begins_with("stone_"):
+			check(kinds.has(HeldItems.K_FIBRE), "%s: the stone head is lashed on" % id)
 		for c in cols:
 			var s := c.linear_to_srgb()
 			if s.s > 0.6 or c.a < 1.0:
@@ -74,7 +88,10 @@ func test_flat_carved_and_grounded_colours() -> void:
 func test_mesh_materials() -> void:
 	var m := HeldItems.mesh("stone_axe")
 	check_eq(m.get_surface_count(), 1, "one draw call")
-	check(m.surface_get_material(0) == Carved.material(), "the carved material, no grain")
+	check(m.surface_get_material(0) == HeldItems.material(), "the held material")
+	check(HeldItems.mesh("wooden_club").surface_get_material(0) == m.surface_get_material(0), "every item shares it")
+	var code: String = (HeldItems.material().shader as Shader).code
+	check(not code.contains("%"), "every constant is filled in")
 	check(HeldItems.mesh("stone_axe") == m, "cached")
 	var t := HeldItems.mesh("torch")
 	check_eq(t.get_surface_count(), 2, "the torch adds its flame")

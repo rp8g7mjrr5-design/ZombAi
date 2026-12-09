@@ -1,0 +1,1 @@
+- **Nobody stands frozen.** A traveller left standing now and then glances back over a shoulder, rolls their shoulders loose or stretches their neck, each on their own time.

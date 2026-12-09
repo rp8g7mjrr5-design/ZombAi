@@ -22,7 +22,12 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   5. /raise chest sets a chest on the ground beside the doorway; the bot opens it
 ##      (c2s_chest "open"), puts the door's 2 ash wood in, takes them out and shuts it, each
 ##      answered by s2c_chest with what it holds (a chest out of reach is counted, not failed);
-##   6. after its next reconnect, the login's s2c_pieces still holds what stands.
+##   5b. /raise claim sets its boundary stone behind the hut (milestone 2: claimed land), and the
+##      list holds it as its own (a spot too near spawn, a road or another camp is counted);
+##   6. Building 6, a walker's breach: /raise siege batters its wall to three blows from
+##      breaking and raises a walker bound to it just outside; the walker walks into the wall,
+##      beats it down (s2c_pieces without the wall) and crumbles (a slow breach is counted);
+##   7. after its next reconnect, the login's s2c_pieces still holds what stands.
 ## A login too short to finish is counted, not failed.
 
 const MY_SUFFIX := "_6"
@@ -34,11 +39,13 @@ const WALK_LIMIT := 12.0
 const OUTSIDE := 1.0 ## metres in front of the door, outside, the walk goes to
 const ARRIVED := 0.45 ## metres from that spot that count as there
 const MAX_TRIES := 8
-const FACE_SECONDS := 0.4 ## a turn reaches the server with the next inputs
+const FACE_SECONDS := 0.4
+const SIEGE_LIMIT := 30.0 ## seconds the breach may take (three blows and a short walk: about 8)
+const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the server with the next inputs
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "chest", "chest_open", "chest_put", "chest_take", "chest_close"]
+	"batter", "mend", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "siege", "breach"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -59,6 +66,8 @@ var _yaw := 0.0 ## held while building, so the bench, the hut and the bot stay w
 var _faced := false ## turned to the door and waited, before taking it down
 var _post_faced := false ## turned to a doorway post, before the blow
 var _post_yaw := NAN ## the yaw that faces the door, then the doorway post: held through the takedown, the blow, the mend and the stone
+var _pieces_before := 0
+var _breach_until := 0.0
 var _door_was: Dictionary = {} ## the door taken down: where its doorway is
 var _await_relogin := false
 var _relogin_at := 0.0
@@ -68,6 +77,10 @@ var door_swung := 0
 var taken_down := 0
 var chest_moves := 0
 var battered := 0
+var breached := 0
+var claimed := 0
+var claim_refused := 0
+var siege_timeouts := 0
 var mended := 0
 var batter_missed := 0
 var chest_out_of_reach := 0
@@ -181,6 +194,8 @@ func on_play(_delta: float) -> void:
 			_send("/raise batter")
 		"mend":
 			_send("/place repair")
+		"breach":
+			_watch_breach()
 		"takedown":
 			_face_door()
 			if not _faced:
@@ -219,6 +234,20 @@ func _walk() -> void:
 		return
 	bot.move = to.normalized()
 	bot.yaw = atan2(to.x, to.y)
+
+
+## Building 6: the siege walker beats the wall (or, on a slope, the foundation under it) down
+## (s2c_pieces with fewer of its own pieces) within SIEGE_LIMIT;
+## a slow one is counted, not failed (the walker crumbles when the bot logs out).
+func _watch_breach() -> void:
+	if _mine < _pieces_before: # the wall, or the foundation under it with all it held
+		breached += 1
+		_built = _mine
+		_release(STEPS.size())
+	elif bot.elapsed > _breach_until:
+		siege_timeouts += 1
+		_built = _mine - 1 # it may yet fall before the relogin
+		_release(STEPS.size())
 
 
 ## Keeps the bot facing its door (taking down aims the way you face).
@@ -276,6 +305,16 @@ func _on_system(text: String) -> void:
 			fail("/raise batter: %s" % text)
 			_release(STEPS.size())
 		return
+	if step == "siege":
+		_sent_at = -1.0
+		if not text.begins_with(SIEGE_REPLY):
+			fail("/raise siege: %s" % text)
+			_release(STEPS.size())
+			return
+		_pieces_before = _mine
+		_breach_until = bot.elapsed + SIEGE_LIMIT
+		_step += 1
+		return
 	if step == "mend":
 		_sent_at = -1.0
 		if not text.begins_with("You mend the "):
@@ -304,6 +343,13 @@ func _on_system(text: String) -> void:
 		raised += 1
 		_sent_at = -1.0
 		_step += 1
+		if step == "claim":
+			if _list.any(func(p): return bool(p.mine) and str(p.kind) == "claim"):
+				claimed += 1
+			else:
+				fail("raised a boundary stone but s2c_pieces holds none of its own")
+				_release(STEPS.size())
+			return
 		if step == "floor":
 			# The list that went out before this line holds the hut.
 			_built = _mine
@@ -311,6 +357,11 @@ func _on_system(text: String) -> void:
 				hut_seen += 1
 			else:
 				fail("built a hut's first cell but s2c_pieces holds %d of its pieces" % _mine)
+		return
+	if step == "claim" and BuildPieces.REFUSALS.values().has(text):
+		claim_refused += 1 # too near spawn, a road or another bot's camp: counted, and on to the siege
+		_sent_at = -1.0
+		_step += 1
 		return
 	if step == "chest" and BuildPieces.REFUSALS.values().has(text):
 		chest_out_of_reach += 1 # the ground beside the door wouldn't take it: counted
@@ -358,6 +409,8 @@ func _on_chest(id: int, items: Dictionary) -> void:
 	if _step >= STEPS.size():
 		_built = _mine
 		_release(STEPS.size())
+	elif STEPS[_step] in ["claim", "siege"]:
+		_built = _mine # if the run ends here, what stands now is what comes back
 
 
 ## A chest refusal (s2c_place_result "chest"): out of reach is counted, anything else fails.
@@ -393,6 +446,10 @@ func on_finish() -> void:
 	stat("taken_down", taken_down)
 	stat("chest_moves", chest_moves)
 	stat("battered", battered)
+	stat("breached", breached)
+	stat("claimed", claimed)
+	stat("claim_refused", claim_refused)
+	stat("siege_timeouts", siege_timeouts)
 	stat("mended", mended)
 	stat("batter_missed", batter_missed)
 	stat("chest_out_of_reach", chest_out_of_reach)
