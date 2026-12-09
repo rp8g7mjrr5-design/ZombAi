@@ -637,8 +637,13 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 	w.yaw = atan2(dir.x, dir.y)
 
 
-## Moves walker `w` to the flat point `at`, inside the world, on the ground.
+## Moves walker `w` to the flat point `at`, inside the world, on the ground. It walks round a
+## workbench (or a wall) instead of through it, sliding along the side it meets (MoveSolids):
+## Building 5 is where they start beating on what is in the way.
 static func _place(w: Dictionary, at: Vector2) -> void:
+	var y: float = (w.pos as Vector3).y if w.has("pos") else Terrain.height(at.x, at.y)
+	var out := MoveSolids.push_out(Vector3(at.x, y, at.y), MoveSolids.WALKER_RADIUS)
+	at = Vector2(out.x, out.z)
 	var lim := WorldGen.half_size() - 1.0
 	var x := clampf(at.x, -lim, lim)
 	var z := clampf(at.y, -lim, lim)
