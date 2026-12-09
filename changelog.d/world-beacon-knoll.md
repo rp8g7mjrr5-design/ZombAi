@@ -1,0 +1,1 @@
+- **Beacon towers stand on the headland now.** Each one sits on its own grassy knoll right above the beach, so you can see it from along the shore and see the whole coast from its foot.
