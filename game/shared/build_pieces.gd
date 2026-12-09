@@ -16,7 +16,11 @@ class_name BuildPieces
 ## - floor: a flat lid over a cell, WALL_H up, held by a wall or doorway on one of its edges or
 ##   by a floor next to it.
 ## - roof: a sloped lid, held the same way, falling towards the side you face as you set it.
-## Doors, chests and taking pieces down are Building 4; stone and iron tiers come later.
+## - door (Building 4): hangs in one of your doorways; you open and shut it with E, and only you
+##   can (factions come later). Shut it is solid; open it swings in against the frame.
+## Taking a piece down (Building 4, `can_remove`, `refund`): your own, and only once nothing
+## else of yours leans on it; everything back within REFUND_FULL_SECONDS of building it, half
+## after. Chests are next; stone and iron tiers come later.
 ##
 ## A state is {pieces: {id: piece}, bases: {owner: {origin: Vector2, turn: float}}, next_id}.
 ## A piece is {id, owner, kind, cell: Vector2i, side: int, y: float, legs: float}: `side` is the
@@ -44,15 +48,23 @@ const MAX_PIECES := 400
 const DRY_ABOVE_WATER := 0.3
 const NODE_CLEARANCE := 1.0 ## metres a resource node keeps clear of a foundation's edge
 const HP := 400 ## timber
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof"]
+## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
+## skips a kind it doesn't know).
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
 	"doorway": {"pine_wood": 3},
 	"floor": {"pine_wood": 3},
 	"roof": {"pine_wood": 3, "plant_fibre": 2},
+	"door": {"ash_wood": 2, "plant_fibre": 2},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door"}
+const DOOR_T := 0.08 ## a door's thickness
+const DOOR_REACH := 2.5 ## metres from a door's middle you open it from
+const REFUND_FULL_SECONDS := 60.0 ## a piece taken down this soon gives everything back; later, half
+const TARGET_REACH := 2.2 ## metres from where you aim to the middle of a piece you take down
+const EYE := 1.2 ## metres above your feet that taking down aims from
 const HAMMER := "hammer" ## the item build mode opens with
 const REFUSALS := {
 	"no_hammer": "You need a hammer to build.",
@@ -70,6 +82,10 @@ const REFUSALS := {
 	"kind": "You can't build that.",
 	"down": "Not while you're down.",
 	"reach": "Too far away to build there.",
+	"no_doorway": "A door hangs in a doorway.",
+	"nothing": "Nothing of yours to take down there.",
+	"holds": "Something stands on it: take that down first.",
+	"no_door": "No door of yours to open here.",
 }
 
 static var placed: Array = []
@@ -88,7 +104,7 @@ static func is_kind(kind: String) -> bool:
 
 
 static func is_edge(kind: String) -> bool:
-	return kind == "wall" or kind == "doorway"
+	return kind == "wall" or kind == "doorway" or kind == "door"
 
 
 static func is_lid(kind: String) -> bool:
@@ -162,6 +178,10 @@ static func side_for_yaw(base: Dictionary, yaw: float) -> int:
 
 ## The key a piece holds its place by: one piece per spot.
 static func key_of(kind: String, cell: Vector2i, side: int) -> String:
+	if kind == "door":
+		var d := canonical_edge(cell, side)
+		var dc: Vector2i = d[0]
+		return "d:%d:%d:%d" % [dc.x, dc.y, int(d[1])]
 	if is_edge(kind):
 		var e := canonical_edge(cell, side)
 		var c: Vector2i = e[0]
@@ -209,6 +229,8 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 			why = _foundation(state, who, base, piece, benches)
 		"wall", "doorway":
 			why = _on_foundation(state, who, piece)
+		"door":
+			why = _in_doorway(state, who, piece)
 		"floor", "roof":
 			why = _held_lid(state, who, piece)
 	if why != "":
@@ -266,6 +288,121 @@ static func legs_at(pos: Vector3, turn: float) -> float:
 	return maxf(0.0, pos.y - lo)
 
 
+# ------------------------------------------------------------------ taking down, doors
+
+## The middle of a piece, in the world: where taking it down aims at.
+static func middle(state: Dictionary, p: Dictionary) -> Vector3:
+	var c := centre(base_of(state, str(p.owner)), p)
+	var y := float(p.y)
+	match str(p.kind):
+		"wall", "doorway":
+			y += WALL_H * 0.5
+		"door":
+			y += DOOR_H * 0.5
+	return Vector3(c.x, y, c.y)
+
+
+## `owner`'s piece nearest the point `aim` (on the flat) at the height `eye`, within
+## TARGET_REACH: what E takes down in build mode. {} for none.
+static func target(state: Dictionary, owner: String, aim: Vector2, eye: float) -> Dictionary:
+	var who := owner.to_lower()
+	var best := {}
+	var best_d := TARGET_REACH
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.owner) != who:
+			continue
+		var d := middle(state, p).distance_to(Vector3(aim.x, eye, aim.y))
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+## Whether taking piece `id` down leaves everything else of its owner's standing: walls on a
+## foundation, doors in a doorway, lids held by a wall or by a held floor beside them.
+static func can_remove(state: Dictionary, id: int) -> bool:
+	if not state.pieces.has(id):
+		return false
+	var who := str(state.pieces[id].owner)
+	var rest := {"pieces": {}, "bases": state.bases, "next_id": state.next_id}
+	for pid in state.pieces:
+		if pid != id and str(state.pieces[pid].owner) == who:
+			rest.pieces[pid] = state.pieces[pid]
+	var lids: Array = []
+	for pid in rest.pieces:
+		var p: Dictionary = rest.pieces[pid].duplicate()
+		match str(p.kind):
+			"wall", "doorway":
+				if _on_foundation(rest, who, p) != "":
+					return false
+			"door":
+				if _in_doorway(rest, who, p) != "":
+					return false
+			"floor", "roof":
+				lids.append(p)
+	# Lids: held straight by a wall, or through a chain of floors back to one.
+	var held := {}
+	for p in lids:
+		for side in 4:
+			if not _piece_at(rest, who, key_of("wall", p.cell, side)).is_empty():
+				held[p.id] = true
+				break
+	var grew := true
+	while grew:
+		grew = false
+		for p in lids:
+			if held.has(p.id):
+				continue
+			for n in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var lid := _piece_at(rest, who, key_of("floor", p.cell + n, 0))
+				if not lid.is_empty() and str(lid.kind) == "floor" and held.has(lid.id):
+					held[p.id] = true
+					grew = true
+					break
+	return held.size() == lids.size()
+
+
+## What taking `kind` down gives back: all of COST within REFUND_FULL_SECONDS of building it
+## (`age` seconds ago), half of each (rounded down) after. A piece from before a restart has
+## no age (INF): half.
+static func refund(kind: String, age: float) -> Dictionary:
+	var out := {}
+	var need: Dictionary = COST.get(kind, {})
+	for item in need:
+		var n := int(need[item]) if age <= REFUND_FULL_SECONDS else int(need[item]) >> 1
+		if n > 0:
+			out[item] = n
+	return out
+
+
+## Takes piece `id` out of the state (the caller checked can_remove). A base with no pieces
+## left is forgotten, so the next first foundation sets a new grid.
+static func remove(state: Dictionary, id: int) -> Dictionary:
+	var p: Dictionary = state.pieces.get(id, {})
+	state.pieces.erase(id)
+	if not p.is_empty() and count_of(state, str(p.owner)) == 0:
+		state.bases.erase(str(p.owner))
+	return p
+
+
+## `owner`'s door nearest `pos` within DOOR_REACH of its middle, or {}.
+static func door_near(state: Dictionary, owner: String, pos: Vector3) -> Dictionary:
+	var who := owner.to_lower()
+	var best := {}
+	var best_d := DOOR_REACH
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.owner) != who or str(p.kind) != "door":
+			continue
+		var m := middle(state, p)
+		var d := Vector2(m.x, m.z).distance_to(Vector2(pos.x, pos.z))
+		if d < best_d and absf(pos.y - float(p.y)) < 2.0:
+			best_d = d
+			best = p
+	return best
+
+
 ## The piece's centre on the flat.
 static func centre(base: Dictionary, piece: Dictionary) -> Vector2:
 	var c := cell_centre(base, piece.cell)
@@ -279,7 +416,7 @@ static func centre(base: Dictionary, piece: Dictionary) -> Vector2:
 static func turn_of(base: Dictionary, piece: Dictionary) -> float:
 	var t := float(base.turn)
 	match str(piece.kind):
-		"wall", "doorway":
+		"wall", "doorway", "door":
 			return t + (PI * 0.5 if int(piece.side) == 0 else 0.0)
 		"roof":
 			return t + [PI * 0.5, 0.0, -PI * 0.5, PI][int(piece.side) % 4]
@@ -294,7 +431,7 @@ static func list(state: Dictionary) -> Array:
 		var base := base_of(state, str(p.owner))
 		var c := centre(base, p)
 		out.append({"id": int(p.id), "kind": str(p.kind), "pos": Vector3(c.x, float(p.y), c.y), "turn": turn_of(base, p),
-			"legs": float(p.legs), "owner": str(p.owner)})
+			"legs": float(p.legs), "owner": str(p.owner), "open": bool(p.get("open", false))})
 	out.sort_custom(func(a, b): return a.id < b.id)
 	return out
 
@@ -310,12 +447,14 @@ static func count_of(state: Dictionary, owner: String) -> int:
 
 ## s2c_pieces' payload for the player named `viewer`: [id, kind index, x, y, z, turn, legs,
 ## mine (1 or 0)] per piece, by id. `mine` lets the client's build ghost snap to its own grid.
+## A door has no legs: that value is 1 when it stands open.
 static func to_wire(state: Dictionary, viewer: String = "") -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var who := viewer.to_lower()
 	for p in list(state):
 		var pos: Vector3 = p.pos
-		out.append_array([float(p.id), float(KINDS.find(p.kind)), pos.x, pos.y, pos.z, float(p.turn), float(p.legs),
+		var legs := (1.0 if bool(p.open) else 0.0) if str(p.kind) == "door" else float(p.legs)
+		out.append_array([float(p.id), float(KINDS.find(p.kind)), pos.x, pos.y, pos.z, float(p.turn), legs,
 			1.0 if who != "" and str(p.owner) == who else 0.0])
 	return out
 
@@ -327,8 +466,10 @@ static func from_wire(data: PackedFloat32Array) -> Array:
 		var k := int(data[i + 1])
 		if k < 0 or k >= KINDS.size():
 			continue
+		var door: bool = KINDS[k] == "door"
 		out.append({"id": int(data[i]), "kind": KINDS[k], "pos": Vector3(data[i + 2], data[i + 3], data[i + 4]),
-			"turn": data[i + 5], "legs": data[i + 6], "mine": data[i + 7] > 0.5})
+			"turn": data[i + 5], "legs": 0.0 if door else data[i + 6], "mine": data[i + 7] > 0.5,
+			"open": door and data[i + 6] > 0.5})
 	return out
 
 
@@ -341,7 +482,9 @@ static func mine_state(pieces: Array) -> Dictionary:
 			restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
 	for p in pieces:
 		if bool(p.get("mine", false)) and str(p.kind) != "foundation":
-			restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
+			var back := restore(st, "me", str(p.kind), p.pos, float(p.turn), float(p.legs))
+			if not back.is_empty() and bool(p.get("open", false)):
+				back.open = true
 	return st
 
 
@@ -384,6 +527,13 @@ static func boxes(p: Dictionary) -> Array:
 			]
 		"floor", "roof":
 			return [_box(c, ax, Vector2(CELL, CELL) * 0.5, y - LID_T, y, true)]
+		"door":
+			if not bool(p.get("open", false)):
+				return [_box(c, ax, Vector2(DOOR_W * 0.5, DOOR_T * 0.5), y, y + DOOR_H, false)]
+			# Open, it swings in round its hinge (the frame's -x side) and lies along the wall's normal.
+			var n := Vector2(-ax.y, ax.x)
+			var hinge := c - ax * (DOOR_W * 0.5)
+			return [_box(hinge + n * (DOOR_W * 0.5), n, Vector2(DOOR_W * 0.5, DOOR_T * 0.5), y, y + DOOR_H, false)]
 	return []
 
 
@@ -439,6 +589,14 @@ static func _on_foundation(state: Dictionary, who: String, piece: Dictionary) ->
 	if y == -INF:
 		return "no_support"
 	piece.y = y
+	return ""
+
+
+static func _in_doorway(state: Dictionary, who: String, piece: Dictionary) -> String:
+	var d := _piece_at(state, who, key_of("doorway", piece.cell, piece.side))
+	if d.is_empty() or str(d.kind) != "doorway":
+		return "no_doorway"
+	piece.y = float(d.y)
 	return ""
 
 
