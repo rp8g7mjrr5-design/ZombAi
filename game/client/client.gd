@@ -1253,6 +1253,11 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	var hold := HitFeel.stop_seconds(kind) if peer_id == my_id else 0.0
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
+	# So does an ambush (Gloam.AMBUSH): a blow on one that hadn't seen anyone yet.
+	var ambush := walker_ids.any(func(w): return zombai.has(int(w)) and zombai.state(int(w)) in Gloam.UNAWARE)
+	if ambush:
+		ambushes_seen += 1
+	finish = finish or ambush
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
 	var ranged := Weapons.ranged(hand_kit.weapon_of(peer_id))
 	if not walker_ids.is_empty() and ranged:
@@ -2963,7 +2968,8 @@ var _hit_streams := {}
 
 
 var hits_heard_from_others := 0 ## others' landed blows played on their bodies (tests, bot test)
-const FINISH_PITCH := 0.78 ## your smack on a walker that's down: deeper (Gloam.GROUND_HEAVY)
+const FINISH_PITCH := 0.78 ## your smack on a walker that's down, or ambushed: deeper (Gloam.GROUND_HEAVY, AMBUSH)
+var ambushes_seen := 0 ## blows on walkers that hadn't seen anyone (tests)
 
 
 ## Someone else's blow landed (s2c_gloam_hits, s2c_swing_hits): the same smack per weapon and

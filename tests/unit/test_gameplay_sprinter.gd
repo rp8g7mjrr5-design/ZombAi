@@ -115,6 +115,7 @@ func test_two_bare_haymakers_put_it_down() -> void:
 	var here := _field()
 	var g := Gloam.new_state()
 	var w := Gloam.summon(g, 1, here, 0.0, 0.0, "sprinter")
+	w.state = "hunt" # it has seen you (an unaware one takes an ambush first, Gloam.AMBUSH)
 	var heavy := Weapons.damage(Weapons.FISTS, "heavy")
 	check(not bool(Gloam.strike(g, int(w.id), 1, here, 1.0, heavy, true).down), "one isn't enough")
 	check(bool(Gloam.strike(g, int(w.id), 1, here, 2.0, heavy, true).down), "two is")
