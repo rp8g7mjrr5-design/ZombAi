@@ -1,0 +1,1 @@
+- Keep `main` green and CI quick: CI's checks now run as three parallel jobs (unit, bots, smoke) joined by the required "Test" job; about 13 minutes a PR instead of 24. Next if needed: split the 10.6-minute bot test's phases across two runners.
