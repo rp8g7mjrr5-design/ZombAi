@@ -6,8 +6,6 @@ extends TestCase
 
 func test_every_set_piece_kind_has_loot_of_its_own() -> void:
 	for kind in RuinLayout.KINDS:
-		if kind == "stone_circle":
-			continue # its own PR (#467) adds it
 		check(Loot.PLACES.has(kind), "%s adds loot of its own" % kind)
 
 

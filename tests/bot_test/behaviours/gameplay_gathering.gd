@@ -81,6 +81,11 @@ func on_login(reconnect: bool, character: Dictionary) -> void:
 func on_play(_delta: float) -> void:
 	if not _active or bot.elapsed < _start_at:
 		return
+	if bot.get_meta("wildlife_stalking", false):
+		# Another behaviour holds the bot for a scripted fight (2026-12-09: it walked the brute
+		# bot off to a pine mid-fight, "brute never raised a slam"). Wait, then carry on.
+		_target_since = bot.elapsed
+		return
 	if _target < 0 or bot.elapsed - _target_since > TARGET_TIMEOUT or _tries >= MAX_TRIES:
 		if not _next_target():
 			_active = false

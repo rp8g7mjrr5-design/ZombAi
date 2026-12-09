@@ -108,6 +108,7 @@ const PLACES := {
 	"old_gallows": [["plant_fibre", 2, 3, 12], ["cloth", 1, 1, 8], ["wooden_club", 1, 1, 4]],
 	"burning_ground": [["torch", 1, 2, 14], ["cloth", 1, 3, 12], ["bandage", 1, 2, 8], ["waterskin", 1, 1, 4]],
 	"hermitage": [["berries", 2, 4, 12], ["plant_fibre", 2, 3, 10], ["bandage", 1, 2, 8], ["cloth", 1, 1, 6]],
+	"stone_circle": [["torch", 1, 2, 12], ["cloth", 1, 2, 10], ["stone_maul", 1, 1, 6], ["berries", 1, 3, 6]],
 	"roadside_shrine": [["bandage", 1, 1, 8], ["cloth", 1, 2, 8], ["torch", 1, 1, 6]],
 	"wrecked_cart": [["plant_fibre", 2, 4, 10], ["cooked_meat", 1, 2, 8], ["cloth", 1, 2, 6], ["waterskin", 1, 1, 4]],
 	"old_meadow": [["berries", 2, 4, 12], ["plant_fibre", 2, 3, 8]],

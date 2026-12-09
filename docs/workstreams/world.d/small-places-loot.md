@@ -1,1 +1,0 @@
-- [ ] Drop the stone_circle exception in `test_world_small_places_loot.gd` once #467 lands.
