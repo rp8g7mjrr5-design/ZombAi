@@ -1,0 +1,1 @@
+- [x] Buried: a close-call dodge on a brute buries its fists for BRUTE_BURIED longer (2026-12-09).

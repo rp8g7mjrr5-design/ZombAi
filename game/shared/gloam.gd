@@ -163,6 +163,9 @@ const BASH_STUCK := 0.4
 ## along it, then heads in again. No pathfinding: enough to round a bench or a hut's corner, so
 ## nobody is safe just standing behind a bench.
 const DETOUR_TURN := PI * 0.5
+## A brute's slam dodged late (a close call, overreach) buries its fists: its recovery runs this
+## much longer than KINDS.brute.recover.
+const BRUTE_BURIED := 1.2
 const DETOUR_SECONDS := 1.4
 
 ## Senses, metres.
@@ -1011,11 +1014,19 @@ static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) ->
 ## The overreach (2026-12-09): walker `id`'s grab just closed on air because its prey dodged it
 ## late (a close call, Dodge.CLOSE_CALL): it lunges after nothing and lurches off balance, a
 ## stumble as long as its recovery would have been (blow_recover), so a heavy blow now knocks it
-## over (strike). Not a brute (steady) or a hound (sure-footed). Returns whether it did.
+## over (strike). Not a hound (sure-footed); a brute (steady) keeps its feet but is buried
+## (BRUTE_BURIED). Returns whether it did either.
 static func overreach(state: Dictionary, id: int, now: float) -> bool:
 	var w := get_by_id(state, id)
-	if w.is_empty() or str(w.state) != "recover" or steady(str(w.kind)) or str(w.kind) in ["crawler", "hound"]:
+	if w.is_empty() or str(w.state) != "recover" or str(w.kind) in ["crawler", "hound"]:
 		return false
+	if steady(str(w.kind)):
+		# Buried (2026-12-09): a brute doesn't lose its feet, but a slam that met only earth
+		# leaves its fists in the ground BRUTE_BURIED longer: the window to punish it.
+		w.until = float(w.until) + BRUTE_BURIED
+		w.buried = int(w.get("buried", 0)) + 1
+		state.buried = int(state.get("buried", 0)) + 1
+		return true
 	w.was_drawn = false
 	w.state = "stumble"
 	w.tripped_at = now
