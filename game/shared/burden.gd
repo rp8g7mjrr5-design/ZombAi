@@ -30,6 +30,7 @@ const KG := {
 	"wooden_club": 1.8, "wooden_spear": 1.5, "stone_maul": 5.0, "stone_spear": 2.0,
 	"bandage": 0.05, "cloth": 0.1, "cloth_bandage": 0.08, "torch": 0.5, "campfire": 4.0,
 	"waterskin": 0.3, "full_waterskin": 1.3, "workbench": 12.0, "hammer": 1.2,
+	"short_bow": 0.8, "arrow": 0.03,
 }
 const DEFAULT_KG := 0.5
 ## What the pack window calls each class.

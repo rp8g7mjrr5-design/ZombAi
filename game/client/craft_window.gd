@@ -143,7 +143,7 @@ static func toast_text(id: String) -> String:
 	var label := str(r.label)
 	label = label.left(1).to_upper() + label.substr(1)
 	if int(r.makes) > 1:
-		return "Crafted: %d %ses!" % [int(r.makes), label]
+		return "Crafted: %d %s!" % [int(r.makes), Crafting.plural(label)]
 	return "Crafted: %s!" % label
 
 

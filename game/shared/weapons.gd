@@ -23,6 +23,13 @@ class_name Weapons
 ## that is a real commitment but never a long lock (windup at most MAX_WINDUP); and you can
 ## always bail out of a windup with a dodge (`can_cancel`), so a misread never stuns you.
 ##
+## - **Short bow** (combat plan milestone 2, "Bring a bow"): the one weapon that reaches past
+##   arm's length. Each shot spends an arrow (`ARROW`) from the pack, and the arrow lies where it
+##   ended up for you to pick back up (Server: GroundDrops). A light click is a snap shot; a held
+##   click draws it full, for a harder, longer shot. It hits only the first thing down a narrow
+##   line, so aim matters even more than with the spear. Not in ORDER: an old save's bar never
+##   picks it for you.
+##
 ## Facing follows the rest of the game: `yaw`'s forward is Vector3(sin(yaw), 0, cos(yaw))
 ## (see Wildlife). Distances are flat (x, z), like VIEW_RANGE and gathering.
 
@@ -41,6 +48,13 @@ const ATTACKS := ["light", "heavy"]
 const TOOLS := ["wooden_pickaxe", "wooden_axe", "stone_pickaxe", "stone_axe"]
 ## The tier of each tool, to compare it with that tier's weapons (TIERS).
 const TOOL_TIER := {"wooden_pickaxe": 0, "wooden_axe": 0, "stone_pickaxe": 1, "stone_axe": 1}
+## Weapons that shoot (data "ranged"): each shot spends one ARROW from the pack.
+const RANGED := ["short_bow"]
+const ARROW := "arrow"
+## The share of arrows that survive a shot and lie on the ground to pick back up; the rest
+## splinter. Higher on a miss (it slides into the grass) than on a hit (it breaks in the body).
+const ARROW_KEPT_MISS := 0.8
+const ARROW_KEPT_HIT := 0.5
 
 ## Per weapon: label, reach (m, from the attacker's centre to the target's edge), arc (degrees,
 ## the full width of the swing), max_targets per swing, and per attack (no levels or mastery:
@@ -88,6 +102,14 @@ const WEAPONS := {
 		"light": {"damage": 7.0, "windup": 0.22, "active": 0.10, "recovery": 0.30, "stamina": 0.85, "lunge": 0.0, "stagger": false},
 		"heavy": {"damage": 17.0, "windup": 0.55, "active": 0.12, "recovery": 0.45, "stamina": 1.0, "lunge": 0.0, "stagger": false},
 	},
+	# Reach is the shot's range; the narrow arc is the line the arrow flies (a target's own
+	# width still widens it, Weapons.in_swing). The windup is the draw: short for a snap shot,
+	# the longest allowed for a full draw, which flies further (its "lunge") and hits harder.
+	"short_bow": {
+		"label": "Short bow", "reach": 22.0, "arc": 4.0, "max_targets": 1, "ranged": true,
+		"light": {"damage": 9.0, "windup": 0.45, "active": 0.05, "recovery": 0.35, "stamina": 0.5, "lunge": 0.0, "stagger": false},
+		"heavy": {"damage": 22.0, "windup": 0.9, "active": 0.05, "recovery": 0.4, "stamina": 0.7, "lunge": 10.0, "stagger": false},
+	},
 	"stone_maul": {
 		"label": "Stone maul", "reach": 2.1, "arc": 110.0, "max_targets": 3,
 		"light": {"damage": 13.0, "windup": 0.32, "active": 0.14, "recovery": 0.46, "stamina": 1.25, "lunge": 0.0, "stagger": false},
@@ -104,6 +126,11 @@ const BALANCE_BAND := 1.35
 
 static func exists(id: String) -> bool:
 	return WEAPONS.has(id)
+
+
+## True for a weapon that shoots (the short bow): each shot spends an ARROW.
+static func ranged(id: String) -> bool:
+	return bool(data(id).get("ranged", false))
 
 
 ## True for an axe or pickaxe (swung as a weak weapon), false for a weapon or bare hands.
@@ -215,6 +242,7 @@ const REFUSALS := {
 	"winded": "You're winded. Catch your breath.",
 	"tired": "Not enough stamina for that swing.",
 	"dead": "",
+	"arrows": "No arrows. Make some from ash wood and plant fibre.",
 	"busy": "",
 	"gathering": "",
 	"unknown": "",

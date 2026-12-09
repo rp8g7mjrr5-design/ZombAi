@@ -407,15 +407,44 @@ static func block(jolt: float = 0.0, shove: float = 0.0) -> Dictionary:
 const FINISH_DROP := 0.22 ## how far the hips drop as the finishing chop lands (m)
 
 
-## A swing of `kind` ("light", "heavy" or "finish") `t` seconds in, with the weapon's phase lengths
+## A swing of `kind` ("light", "heavy", "finish" or "shoot") `t` seconds in, with the weapon's phase lengths
 ## (Weapons: windup, active, recovery). Bare-handed for now, like the server (PR 180):
 ## light is a quick left jab, heavy a loaded right haymaker that turns the whole body.
 ## "finish" is the heavy aimed at a Zombai down on the ground (client.swing_clip): the right
 ## arm goes up over the head and chops straight down as the body folds and drops onto it.
+## "shoot" is the short bow (client.swing_clip): the bow arm comes up at the target, the other
+## hand draws the string back to the cheek, holds through the windup and flies open as it looses.
 static func swing(kind: String, t: float, windup: float, active: float, recovery: float) -> Dictionary:
 	var g := guard()
 	var keys: Array
-	if kind == "finish":
+	if kind == "shoot":
+		var nock := make({
+			"Spine": Vector3(0.05, -0.3, 0.0), "Chest": Vector3(0.03, -0.2, 0.0),
+			"Neck": Vector3(0.0, 0.25, 0.0), "Head": Vector3(0.0, 0.15, 0.0),
+			"armLeft": {"x": -1.2, "y": 0.55, "elbow": -1.4},
+			"armRight": {"x": -1.2, "z": 0.1, "elbow": -0.3},
+		})
+		nock.crouch = 0.05
+		nock.feet = Vector2(0.26, -0.2)
+		var drawn := make({
+			"Spine": Vector3(0.02, -0.5, 0.0), "Chest": Vector3(0.0, -0.35, 0.0),
+			"Neck": Vector3(-0.05, 0.45, 0.0), "Head": Vector3(0.0, 0.3, 0.0),
+			"armLeft": {"x": -1.45, "y": 0.35, "z": 0.25, "elbow": -2.3},
+			"armRight": {"x": -1.5, "z": 0.05, "elbow": -0.05},
+		})
+		drawn.crouch = 0.06
+		drawn.feet = Vector2(0.3, -0.22)
+		var loosed := make({
+			"Spine": Vector3(0.02, -0.5, 0.0), "Chest": Vector3(0.0, -0.35, 0.0),
+			"Neck": Vector3(-0.05, 0.45, 0.0), "Head": Vector3(0.0, 0.3, 0.0),
+			"armLeft": {"x": -1.3, "y": 0.0, "z": 0.45, "elbow": -1.6, "hand": -0.3},
+			"armRight": {"x": -1.5, "z": 0.05, "elbow": -0.05},
+		})
+		loosed.crouch = 0.06
+		loosed.feet = Vector2(0.3, -0.22)
+		keys = [[0.0, g], [windup * 0.35, nock, "smooth"], [windup, drawn, "smooth"], [windup + active, loosed, "snap"],
+			[windup + active + recovery * 0.4, loosed, "out"], [windup + active + recovery, g, "smooth"]]
+	elif kind == "finish":
 		var raise := make({
 			"Spine": Vector3(-0.12, 0.15, 0.0), "Chest": Vector3(-0.1, 0.1, 0.0),
 			"Neck": Vector3(0.05, -0.1, 0.0), "Head": Vector3(0.12, 0.0, 0.0),
