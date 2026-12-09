@@ -31,7 +31,16 @@ func _init() -> void:
 			continue
 		var got := Vector3(ch.x, ch.y, ch.z)
 		var want := Vector3(e[0], e[1], e[2])
-		if got.distance_to(want) > 0.05:
+		# Loading settles a character on what stands under it (CharacterData.normalize), and
+		# nothing built is loaded here: one last seen on a built floor or foundation comes back
+		# on the ground under the same spot. The server loads what stands first, so in the game
+		# it stands where it was.
+		var ground := Terrain.height(want.x, want.z)
+		var on_built := want.y > ground + 0.01 and absf(got.y - ground) <= 0.01 \
+			and want.y - ground <= BuildPieces.LEGS_MAX + BuildPieces.LIFT + BuildPieces.WALL_H + 0.1
+		if on_built and Vector2(got.x, got.z).distance_to(Vector2(want.x, want.z)) <= 0.05:
+			print("verify: %s was last on something built (%.2f m up); saved over the same spot" % [bot_name, want.y - ground])
+		elif got.distance_to(want) > 0.05:
 			printerr("verify: %s saved at %s but was last at %s" % [bot_name, got, want])
 			bad += 1
 			continue

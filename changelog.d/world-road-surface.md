@@ -1,1 +1,0 @@
-- **You can see the roads.** The king's roads were always there (the map drew them, and the ground was levelled for them) but out in the world they were the same green as the fields around them. Now they're a worn track of packed earth fading into the verge, so you can follow one from place to place. This is on the live island today, not only fresh worlds.

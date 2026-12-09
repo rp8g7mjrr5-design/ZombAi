@@ -1,1 +1,0 @@
-Done: The held tool does the gathering (follow-up from #324) (claude/project-thread-xo2ti5): decided to keep the best tool in the pack doing the work, since the client already puts it in your hand for the gather; the reasons are in the devlog, and `test_gameplay_held_tool.gd` pins it.

@@ -115,6 +115,7 @@ func on_play(_delta: float) -> void:
 					return
 				bot.set_meta("wildlife_stalking", true)
 				_face = bot.yaw
+				heal_for_fight() # start the fight whole, whatever the run did before
 				_send("/archery")
 			elif _timed_out():
 				fail("no answer to /archery")

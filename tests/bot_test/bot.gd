@@ -101,6 +101,10 @@ func start(p_net: Node, p_args: Dictionary) -> void:
 	net.login_result.connect(_on_login_result)
 	net.snapshot.connect(_on_snapshot)
 	net.world_config.connect(func(c): WorldGen.apply(c)) # the server's world, as the client does
+	# What players built, as the client's BuiltPieces keeps it: the desync check below stands a
+	# body on a built floor or foundation (MoveSolids.off_ground), so every bot needs the list,
+	# not only those running gameplay_build.
+	net.pieces_changed.connect(func(entries): BuildPieces.publish(BuildPieces.from_wire(entries)))
 	net.chat_message.connect(_on_chat)
 	net.player_joined.connect(func(id, _n, _s): _others[id] = true)
 	net.player_left.connect(func(id): _others.erase(id))

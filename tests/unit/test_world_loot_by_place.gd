@@ -85,3 +85,8 @@ func test_a_barrow_keeps_its_grave_goods() -> void:
 		for item in Loot.roll(1, "chest", rng, "barrow_tomb"):
 			got[str(item)] = true
 	check(got.has("stone_maul") or got.has("cloth"), "and the chest turns them up")
+
+
+func test_an_inn_keeps_food_drink_and_light() -> void:
+	var items: Array = (Loot.PLACES.get("coaching_inn", []) as Array).map(func(e): return str(e[0]))
+	check("cooked_meat" in items and "waterskin" in items and "torch" in items, "the inn's kitchen, cellar and lamps")

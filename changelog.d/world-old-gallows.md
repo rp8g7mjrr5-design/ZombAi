@@ -1,1 +1,0 @@
-- **Old gallows (from the 7 January wipe).** Beside the kingdom's roads stand the old hanging places: a gallows on its timber stage, cut ropes still on the beam, and a gibbet with its empty iron cage. You'll see the frame against the sky from down the road. Check the dead under them, and mind the graves behind: someone dug them open from below. It's on the map.

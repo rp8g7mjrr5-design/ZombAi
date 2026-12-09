@@ -1,2 +1,0 @@
-- **A door of your own.** In build mode, the wheel now has a **door** (2 ash wood, 2 plant fibre) that hangs in one of your doorways. Walk up to it and press **E** to open or shut it. Only you can, and shut it stops everyone, the Zombai included.
-- **Changed your mind? Take it down.** In build mode, aim at one of your pieces and press **E** to take it down. Within a minute of building it you get everything back; after that, half. Anything still leaning on a piece has to come down first.

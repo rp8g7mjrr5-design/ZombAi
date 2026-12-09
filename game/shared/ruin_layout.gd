@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "wayside_smithy"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -46,6 +46,8 @@ const FORT_YARD := 40.0 ## metres: the fort's walls, towers and the ground befor
 const CASTLE_YARD := 55.0 ## metres: the castle's curtain, towers, keep and gate (pad is 60)
 const INN_YARD := 20.0 ## metres: everything at a coaching inn stands inside this radius (pad is 22)
 const FISHING_YARD := 21.5 ## metres: everything in a fishing village stands inside this radius (pad is 24)
+const PLAGUE_YARD := 24.0 ## metres: everything at a plague hamlet stands inside this radius (pad is 26)
+const PLAGUE_CORDON := 15.5 ## metres: the radius of the cordon of stakes round the hamlet
 const SMITHY_YARD := 11.5 ## metres: everything at a wayside smithy stands inside this radius (pad is 13)
 const DROWNED_YARD := 14.5 ## metres: everything at a drowned chapel stands inside this radius (pad is 16)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
@@ -112,6 +114,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return fishing_village(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"manor_house":
 			return manor(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"plague_hamlet":
+			return plague_hamlet(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"wayside_smithy":
 			return smithy(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"drowned_chapel":
@@ -1807,6 +1811,58 @@ static func old_gallows(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> D
 	var gy := Vector2(rng.randf_range(-1.0, 1.0), -rng.randf_range(4.8, 5.4))
 	pieces.append({"piece": "graves", "pos": gy, "rot": rng.randf_range(-0.2, 0.2), "cols": 3, "rows": 1, "open": rng.randf() < 0.5, "seed": rng.randi()})
 	loot.append({"kind": "sack", "pos": gy + Vector2(side * rng.randf_range(3.0, 3.6), rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A plague hamlet (grade 3, v4): the first hamlet the sickness took, which the kingdom shut in
+## rather than help. A cordon of sharpened stakes and rope all round (PLAGUE_CORDON), one gap
+## barricaded with a cart and crates, a warning post outside it. Inside, three or four
+## cottages round the well, doors boarded shut from outside, the dead cart in the middle.
+## Outside the cordon by the gate, the graves dug for them, opened from below. Rich, and
+## full of the dead: grade 3. Loot: a chest in each cottage that kept its roof, bodies at the
+## cart and the barricade, sacks and a crate.
+static func plague_hamlet(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var gate := rng.randf() * TAU
+	var gate_dir := Vector2.from_angle(gate)
+	pieces.append({"piece": "cordon", "pos": Vector2.ZERO, "rot": 0.0, "radius": PLAGUE_CORDON, "gate": gate, "seed": rng.randi()})
+	var bpos := gate_dir * PLAGUE_CORDON
+	var brot := _facing(bpos, bpos + gate_dir) # the barricade's front faces out
+	pieces.append({"piece": "barricade", "pos": bpos, "rot": brot, "width": 5.6, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": gate_dir * (PLAGUE_CORDON - 1.6) + gate_dir.orthogonal() * rng.randf_range(-1.5, 1.5), "rot": rng.randf() * TAU})
+	var post := gate_dir * (PLAGUE_CORDON + 3.5) + gate_dir.orthogonal() * (3.2 if rng.randf() < 0.5 else -3.2)
+	pieces.append({"piece": "warning_post", "pos": post, "rot": _facing(post, post + gate_dir), "seed": rng.randi()})
+	var gy := gate_dir.rotated(rng.randf_range(0.55, 0.75) * (1.0 if rng.randf() < 0.5 else -1.0)) * (PLAGUE_CORDON + 4.5)
+	pieces.append({"piece": "graves", "pos": gy, "rot": _facing(gy, Vector2.ZERO), "cols": 3, "rows": 2, "open": true, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": gy * 1.25, "rot": rng.randf() * TAU})
+	# The well in the middle, the dead cart beside it.
+	pieces.append({"piece": "well", "pos": Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var cart := gate_dir * rng.randf_range(3.5, 4.5) + gate_dir.orthogonal() * rng.randf_range(-1.0, 1.0)
+	pieces.append({"piece": "cart", "pos": cart, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": cart + gate_dir.orthogonal() * 1.6, "rot": rng.randf() * TAU})
+	# The cottages round the well, away from the gate, doors in, boarded from outside.
+	var n := rng.randi_range(3, 4)
+	var chests := 0
+	for k in n:
+		var a := gate + PI + (float(k) - float(n - 1) * 0.5) * (TAU * 0.62 / float(n)) + rng.randf_range(-0.1, 0.1)
+		var size := Vector2(rng.randf_range(4.6, 5.4), rng.randf_range(3.8, 4.2))
+		var hpos := Vector2.from_angle(a) * rng.randf_range(9.5, 10.5)
+		var hrot := _facing(hpos, Vector2.ZERO)
+		var roof := "whole" if (k == 0 or rng.randf() < 0.4) else ("half" if rng.randf() < 0.6 else "gone")
+		var door_x := rng.randf_range(-0.4, 0.4)
+		pieces.append({"piece": "cottage", "pos": hpos, "rot": hrot, "size": size, "roof": roof,
+			"door_x": door_x, "table_side": 1.0, "seed": rng.randi()})
+		if roof != "gone":
+			pieces.append({"piece": "door_boards", "pos": _hut_at(hpos, hrot, Vector2(door_x, size.y * 0.5 + 0.12)), "rot": hrot, "seed": rng.randi()})
+		if roof == "whole":
+			chests += 1
+			loot.append({"kind": "chest", "pos": _hut_at(hpos, hrot, Vector2(rng.randf_range(-0.8, 0.8), -size.y * 0.5 + 1.05)), "rot": hrot + rng.randf_range(-0.2, 0.2)})
+		else:
+			loot.append({"kind": "body", "pos": _hut_at(hpos, hrot, Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.5, 0.5))), "rot": rng.randf() * TAU})
+	loot.append({"kind": "crate", "pos": cart + gate_dir * 1.4, "rot": rng.randf() * TAU})
+	loot.append({"kind": "sack", "pos": Vector2.from_angle(gate + PI * 0.5) * rng.randf_range(5.0, 6.0), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
 
 
