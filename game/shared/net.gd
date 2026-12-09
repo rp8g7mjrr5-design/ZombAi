@@ -138,6 +138,9 @@ signal wear_changed(left: Dictionary, broke: String)
 # --- protocol v22, carried by Net/Play: dropping puts the stack on the ground ---
 ## Every stack lying on the ground: [id, x, y, z, item index, count] per drop (GroundDrops.to_wire).
 signal drops_changed(entries: PackedFloat32Array)
+# --- protocol v23, carried by Net/Play: others see what you hold ---
+## peer_id holds `item` at rest ("" for bare hands); `how` is "broke" when one of theirs just broke.
+signal held_changed(peer_id: int, item: String, how: String)
 
 var last_ack_seq := -1
 var play: Node

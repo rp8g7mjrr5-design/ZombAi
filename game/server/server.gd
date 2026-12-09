@@ -1434,7 +1434,10 @@ func _send_world_state(id: int) -> void:
 		_send_sack(id) # v17: the sack you dropped and haven't fetched yet
 	if GroundDrops.count(drops) > 0:
 		_send(id, "s2c_drops", [GroundDrops.to_wire(drops)]) # v22: stacks lying on the ground
-	_send_hands(id) # v19: your hand bar
+	_send_hands(id) # v19: your hand bar (and, v23, what you hold to everyone else)
+	for pid in sessions: # v23: what everyone already here holds
+		if pid != id and sessions[pid].logged_in:
+			_send(id, "s2c_held", [pid, held_of(pid), ""])
 	_send_wear(id) # v20: how worn your tools and weapons are
 	sessions[id].inv_dirty = false
 
@@ -1556,6 +1559,7 @@ func wear_use(id: int, item: String) -> String:
 			s.broken = int(s.get("broken", 0)) + 1
 			print("[wear] %s's %s broke" % [s.character.name, Weapons.label(item).to_lower()])
 			_send_wear(id, item)
+			_held_changed(id, "broke") # everyone else hears it snap (v23)
 			_send_hands(id)
 		"cracked", "notch":
 			_send_wear(id)
@@ -2081,6 +2085,29 @@ func _set_hands(id: int, bar: Dictionary) -> void:
 func _send_hands(id: int) -> void:
 	var wire := HandBar.to_wire(hands_of(id))
 	_send(id, "s2c_hands", [wire[0], wire[1]])
+	_held_changed(id)
+
+
+## What player `id` holds at rest (HandBar.held_item; "" for bare hands).
+func held_of(id: int) -> String:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return ""
+	return HandBar.held_item(hands_of(id), sessions[id].character.get("inventory", {}))
+
+
+## s2c_held (v23) to everyone else online when what player `id` holds changed since they were
+## last told, or always with `how` "broke" (the snap of one of theirs breaking).
+func _held_changed(id: int, how: String = "") -> void:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return
+	var s: Dictionary = sessions[id]
+	var item := held_of(id)
+	if how == "" and s.has("_held_sent") and str(s._held_sent) == item:
+		return
+	s._held_sent = item
+	for pid in sessions:
+		if pid != id and sessions[pid].logged_in:
+			_send(pid, "s2c_held", [id, item, how])
 
 
 ## Keys 1 to 4 (c2s_hand): take slot `slot` in hand, or put it away (HandBar.select). A swing
@@ -2664,6 +2691,8 @@ func take_item(id: int, item: String, qty: int) -> bool:
 		_relayout(sessions[id].character)
 		sessions[id].inv_dirty = true
 		print("[inventory] %s -%d %s" % [sessions[id].character.name, qty, item])
+		if HandBar.holdable(item):
+			_held_changed(id) # the thing in hand may be gone (dropped, crafted away)
 	return ok
 
 

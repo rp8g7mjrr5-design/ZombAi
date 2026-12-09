@@ -111,10 +111,11 @@ static func inside_prop(p: Vector3, node: Dictionary, margin: float) -> bool:
 
 ## Everything the camera keeps out of near `pos`: the resource node props
 ## (`ResourceNodes.near`) plus world's decorative solids (`WorldSolids.near`: scatter trees and
-## rocks, birches, boulders, meadow lanterns, the workbench). Only the camera uses decoration;
+## rocks, birches, boulders, meadow lanterns, the workbench) and every workbench players set down
+## (`WorldSolids.near_placed`). Only the camera uses decoration;
 ## gathering and look-to-interact keep using `ResourceNodes.near` (decoration isn't gatherable).
 static func camera_solids(pos: Vector3, radius: float = DIST_MAX + 3.0) -> Array:
-	return ResourceNodes.near(pos, radius) + WorldSolids.near(pos, radius)
+	return ResourceNodes.near(pos, radius) + WorldSolids.near(pos, radius) + WorldSolids.near_placed(pos, radius)
 
 
 ## How long the arm can be, up to `want`, before the camera would sit within CLEARANCE of

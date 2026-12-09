@@ -63,6 +63,16 @@ const V3_SWELL := Vector2(1.2, 9.0) ## broad swells: this high by the sea, this 
 const V4_DUNE_AT := 0.947
 const V4_DUNE_HALF := 0.018
 const V4_DUNE_H := 2.6
+## Version 4: a stone bridge wherever a road crosses a river (parked follow-up "bridges where
+## roads cross rivers"). The land under its deck rises to the deck, so you walk across dry;
+## RuinKit.bridge_parts draws the stone over it. Half its width, how far past the water each
+## end reaches onto the bank, the deck's least height over the water, and the longest
+## crossing that is still a river (anything longer is a lake or a bay: no bridge).
+const BRIDGE_HALF := 2.4
+const BRIDGE_REACH := 3.0
+const BRIDGE_CLEAR := 1.1
+const BRIDGE_MAX := 40.0
+const BRIDGE_DRY := 0.6 ## a bridge's end sits where the bank is this far over the water
 const V3_HILL_FLOOR := 9.0 ## a pine-hill patch's lowest hill
 const V3_HILL_PEAK := 30.0 ## and how much more its tallest crests add
 const V3_MOUNT := Vector2(16.0, 46.0) ## the heart: its base lift, and its crags on top
@@ -146,6 +156,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
 		L.dunes = WorldGen._noise(25, 1.0 / 90.0, 2) ## where the dune ridge stands tall, low or breaks
+		_place_bridges(L)
 	WorldGen._index_pads(L)
 
 
@@ -358,6 +369,10 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 		var bank := clampf(10.0 + 0.5 * maxf(h - WorldGen.KINGDOM_WATER, 0.0), 10.0, 40.0)
 		var k := 1.0 - smoothstep(WorldGen.RIVER_HALF_WIDTH, WorldGen.RIVER_HALF_WIDTH + bank, rd)
 		h = lerpf(h, minf(h, WorldGen.RIVER_BED), k)
+	if L.has("bridges") and not (L.bridges as Array).is_empty():
+		var br := bridge_at(L, x, z)
+		if br.y > 0.0:
+			h = lerpf(h, maxf(h, br.x), br.y)
 	return h
 
 
@@ -691,6 +706,71 @@ static func _place_roads(L: Dictionary, rng: RandomNumberGenerator, size: float)
 		var track: bool = grades[e[0]] == 1 or grades[e[1]] == 1
 		L.road_kinds.append("track" if track else "king")
 		WorldGen._stamp(L.road_d, line, WorldGen.ROAD_CAP)
+
+
+## Version 4's bridges: walks every road a metre at a time and puts one over each stretch where
+## it runs in a river (inside the river's half width and a little more), from BRIDGE_REACH
+## before the water to BRIDGE_REACH after it. Each is {a, b: Vector2 (its ends on the banks),
+## ha, hb: the banks' heights there}; set last, so nothing placed before it sees a bridge.
+static func _place_bridges(L: Dictionary) -> void:
+	var out: Array = []
+	var wet_at := WorldGen.RIVER_HALF_WIDTH + 1.5
+	for line in L.roads:
+		var pts := line as PackedVector2Array
+		var start := Vector2.INF
+		for i in range(pts.size() - 1):
+			var a := pts[i]
+			var b := pts[i + 1]
+			var n := maxi(1, int(ceil(a.distance_to(b))))
+			for k in n:
+				var p := a.lerp(b, float(k) / float(n))
+				var wet := WorldGen._sample(L.river_d, p.x, p.y) < wet_at and land(L, p.x, p.y) < WorldGen.KINGDOM_WATER + 0.5
+				if wet and start == Vector2.INF:
+					start = p
+				elif not wet and start != Vector2.INF:
+					var dir := (p - start).normalized()
+					var span := start.distance_to(p)
+					if span > 2.0 and span < BRIDGE_MAX and dir != Vector2.ZERO:
+						var e0 := _dry_end(L, start, -dir)
+						var e1 := _dry_end(L, p, dir)
+						out.append({"a": e0, "b": e1, "ha": land(L, e0.x, e0.y), "hb": land(L, e1.x, e1.y)})
+					start = Vector2.INF
+	L.bridges = out
+
+
+## From where a road leaves the water, BRIDGE_REACH on and then on again until the bank stands
+## clear of the water (BRIDGE_DRY over it), at most BRIDGE_REACH + 15 m: where a bridge's end
+## sits on the ground.
+static func _dry_end(L: Dictionary, p: Vector2, dir: Vector2) -> Vector2:
+	var e := p + dir * BRIDGE_REACH
+	for i in 15:
+		if land(L, e.x, e.y) >= WorldGen.KINGDOM_WATER + BRIDGE_DRY:
+			break
+		e += dir
+	return e
+
+
+## The bridge deck over (x, z): x is the deck's height, y how much of the land rises to it (1
+## on the deck, falling to 0 just past its edge); (-INF, 0) off every bridge.
+static func bridge_at(L: Dictionary, x: float, z: float) -> Vector2:
+	for br in L.bridges:
+		var a: Vector2 = br.a
+		var b: Vector2 = br.b
+		var ab := b - a
+		var len2 := ab.length_squared()
+		var t := (Vector2(x, z) - a).dot(ab) / len2
+		if t < 0.0 or t > 1.0:
+			continue
+		var side := absf((Vector2(x, z) - a).cross(ab)) / sqrt(len2)
+		if side > BRIDGE_HALF + 0.4:
+			continue
+		# Up from each bank to its height over the water in the first and last third, level between.
+		var low := minf(float(br.ha), float(br.hb))
+		var top := maxf(WorldGen.KINGDOM_WATER + BRIDGE_CLEAR, low)
+		var deck := maxf(lerpf(float(br.ha), float(br.hb), t), lerpf(low, top, smoothstep(0.0, 0.3, minf(t, 1.0 - t))))
+		var k := 1.0 - smoothstep(BRIDGE_HALF - 0.3, BRIDGE_HALF + 0.4, side)
+		return Vector2(deck, k)
+	return Vector2(-INF, 0.0)
 
 
 ## Version 4's small finds (FINDS), spread over the land between the places: on firm ground,

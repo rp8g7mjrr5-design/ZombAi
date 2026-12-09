@@ -23,7 +23,8 @@ class_name WorldSolids
 ## CELL_SIZE across along its own axes, one column per cell holding that cell's corners
 ## (`box_columns`): a 5 m wall becomes a row of thin columns that hug it.
 ##
-## Usage (client): `WorldSolids.near(pos, radius)` next to `ResourceNodes.near(pos, radius)`.
+## Usage (client): `WorldSolids.near(pos, radius)` next to `ResourceNodes.near(pos, radius)`, and
+## `near_placed` for the workbenches players set down (they come and go, so they're kept apart).
 
 const KIND := "deco"
 const CELL := 16.0 ## grid cell for near(): about the camera's reach, so a query reads a few cells
@@ -38,6 +39,8 @@ static var _max_reach := 0.0
 static var _verts: Dictionary = {} # mesh instance id -> PackedVector3Array (unique vertices)
 static var _profiles: Dictionary = {} # mesh instance id -> [r_xz, y_min, y_max]
 static var _boxes: Dictionary = {} # mesh instance id -> AABB of its vertices
+static var _bench_key := "" ## Benches.placed as text, when _bench_solids was built for it
+static var _bench_solids: Array = []
 
 
 ## Every decorative solid, built once (deterministic: the same world on every machine).
@@ -63,6 +66,31 @@ static func near(pos: Vector3, radius: float) -> Array:
 				if d <= radius + s.reach:
 					out.append(s)
 	return out
+
+
+## The placed workbenches' solids (placed_bench_solids) within `radius` of `pos`, like near().
+static func near_placed(pos: Vector3, radius: float) -> Array:
+	var out: Array = []
+	for s in placed_bench_solids():
+		var d := Vector2(s.pos.x - pos.x, s.pos.z - pos.z).length()
+		if d <= radius + s.reach:
+			out.append(s)
+	return out
+
+
+## The solids of every workbench players set down (Benches.placed, which the client keeps from
+## s2c_benches), from the very parts `PlacedBenches` draws, so the camera never ends up inside
+## your own camp's furniture. Rebuilt only when the list changes (a few benches at most).
+static func placed_bench_solids() -> Array:
+	var key := str(Benches.placed)
+	if key != _bench_key:
+		_bench_key = key
+		_bench_solids = []
+		var meshes := Workbench._meshes()
+		for b in Benches.placed:
+			var spot := {"pos": b.pos, "rot": float(b.rot)}
+			_bench_solids.append(solid_of("workbench", b.pos, Workbench.parts(spot), meshes))
+	return _bench_solids
 
 
 ## True if `p` is inside `solid` (one of all()), or within `margin` of it.
@@ -205,6 +233,13 @@ static func landmark_solids() -> Array:
 		for part in RuinKit.parts(r):
 			if str(part.name) in RuinKit.FLAT_PARTS:
 				continue # lying flat on the ground: nothing for the camera to keep out of
+			var s := part_solid("ruin", part.xform, ruin_meshes[part.layer])
+			if not s.is_empty():
+				out.append(s)
+	for br in WorldGen.bridges(): # v4: parapets and walls; the deck is flat
+		for part in RuinKit.bridge_parts(br):
+			if str(part.name) in RuinKit.FLAT_PARTS:
+				continue
 			var s := part_solid("ruin", part.xform, ruin_meshes[part.layer])
 			if not s.is_empty():
 				out.append(s)

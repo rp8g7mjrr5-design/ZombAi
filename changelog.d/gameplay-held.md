@@ -1,0 +1,3 @@
+- **See what your friends are holding.** When another traveller takes a spear or club in hand, you see them draw it from the hip, and their hand shows it at rest, not just mid-swing.
+- **Hear a friend's weapon break.** When someone's club snaps mid-fight, everyone nearby hears the crack.
+- Needs the new update (protocol v23); the game updates itself when you launch it.
