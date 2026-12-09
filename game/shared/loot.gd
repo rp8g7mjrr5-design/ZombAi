@@ -121,6 +121,7 @@ const PLACES := {
 	"shipwreck": [["cloth", 1, 3, 12], ["plant_fibre", 2, 4, 10], ["waterskin", 1, 1, 8], ["torch", 1, 1, 6], ["stone_maul", 1, 1, 4]],
 	"tithe_barn": [["plant_fibre", 3, 5, 14], ["apples", 2, 4, 10], ["berries", 2, 4, 8], ["cloth", 1, 2, 8], ["stone_axe", 1, 1, 3]],
 	"old_motte": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 6], ["arrow", 2, 5, 10], ["torch", 1, 2, 8], ["cloth", 1, 2, 6], ["stone_maul", 1, 1, 4]],
+	"tannery": [["hide", 1, 3, 14], ["cloth", 1, 2, 8], ["plant_fibre", 2, 4, 8], ["waterskin", 1, 1, 6], ["stone_axe", 1, 1, 3]],
 	"mountain_refuge": [["cloth", 1, 3, 12], ["torch", 1, 2, 10], ["hide", 1, 2, 8], ["waterskin", 1, 1, 8], ["bandage", 1, 2, 6], ["stone_pickaxe", 1, 1, 4]],
 	"holy_well": [["waterskin", 1, 1, 14], ["bandage", 1, 2, 12], ["cloth", 1, 2, 10], ["cloth_bandage", 1, 1, 4], ["torch", 1, 1, 4]],
 	"roadblock": [["wooden_spear", 1, 1, 10], ["stone_spear", 1, 1, 6], ["arrow", 2, 5, 10], ["bandage", 1, 2, 8], ["torch", 1, 2, 8], ["cooked_meat", 1, 2, 6]],

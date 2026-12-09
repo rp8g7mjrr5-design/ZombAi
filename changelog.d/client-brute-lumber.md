@@ -1,0 +1,1 @@
+- **The brute walks heavy.** It no longer shambles like a walker: it sinks onto each leg as its weight comes over, its shoulders roll against the stride, and both arms hang forward from the bulk and swing with the step. You can tell it's a brute by the way it moves, long before it raises a slam.

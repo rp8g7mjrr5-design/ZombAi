@@ -1,0 +1,1 @@
+- **Tanneries.** Follow a river and you may smell one before you see it: a tanner's log shed, four plank-lined pits of dark liquor, and hides still stretched on their frames. The tanner left hides, cloth and fibre behind.

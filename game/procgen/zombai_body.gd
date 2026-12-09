@@ -30,6 +30,9 @@ class_name ZombaiBody
 const VARIANTS := 4 ## distinct bodies built once; walker id picks one
 const HUNCH := 0.32 ## rad the spine and chest pitch forward between them
 const LOLL := 0.28 ## rad the head hangs to one side
+const LUMBER_SINK := 0.045 ## m the brute sinks onto each leg as its weight comes over it (lumber)
+const LUMBER_ROLL := 0.12 ## rad its shoulders roll against the stride
+const LUMBER_SWING := 0.3 ## rad its hanging arms swing with the step
 const STAGGER := 0.7 ## seconds a stagger plays (Gloam.STAGGER_SECONDS)
 const FALL := AvatarClips.KNOCKDOWN ## seconds to go over
 
@@ -135,6 +138,25 @@ static func shamble(phase: float, speed: float, t: float, sd: float = 1.0) -> Di
 	p[dead + "UpperArm"] = Vector3(0.05 - 0.18 * sway * go, 0.0, AvatarClips.side(dead) * 0.06)
 	p[dead + "LowerArm"] = Vector3(-0.08, 0.0, 0.0)
 	p[dead + "Hand"] = Vector3(0.1, 0.0, 0.0)
+	return p
+
+
+## The brute's heavy walk (Gloam's heavy kind): the shamble with the weight in it. It sinks onto
+## each leg in turn, its shoulders roll and swing against the stride, and both arms hang forward
+## and out from the bulk, swinging with the step: no reaching arm, nothing dead about the swing.
+static func lumber(phase: float, speed: float, t: float, sd: float = 1.0) -> Dictionary:
+	var p := shamble(phase, speed, t, sd)
+	var sway := sin(TAU * phase)
+	var go := clampf(speed / 0.8, 0.0, 1.0)
+	p.root_pos = (p.root_pos as Vector3) + Vector3(0.0, -LUMBER_SINK * (0.4 + absf(sway) * go), 0.0)
+	var chest: Vector3 = p["Chest"]
+	p["Chest"] = Vector3(chest.x, chest.y + LUMBER_ROLL * 0.8 * sway * go, chest.z - LUMBER_ROLL * sway * go)
+	for arm in ["Left", "Right"]:
+		var s := AvatarClips.side(arm)
+		var swing := sway * s * go # back as its own side's foot comes through, forward as it trails
+		p[arm + "UpperArm"] = Vector3(-0.28 + LUMBER_SWING * swing, 0.0, s * 0.26)
+		p[arm + "LowerArm"] = Vector3(-0.42 - 0.08 * maxf(swing, 0.0), 0.0, 0.0)
+		p[arm + "Hand"] = Vector3(-0.15, 0.0, 0.0)
 	return p
 
 
