@@ -1,0 +1,1 @@
+- **The small places pay off too.** Roadside shrines keep alms (bandages, cloth, a torch), wrecked carts their load, old meadows their berries, lone graves a shroud, and cairns a traveller's hidden cache, sometimes with arrows.
