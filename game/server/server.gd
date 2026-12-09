@@ -880,6 +880,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += ax1 * 5.6 - BuildPieces.axes(float(base.turn))[0] * 1.0
 		elif k == "bedroll": # on the ground outside, the other side of the doorway from the chest
 			ahead += -ax1 * 2.7 + BuildPieces.axes(float(base.turn))[0] * 1.4
+		elif k == "barricade": # out in front of the doorway, across the way in
+			ahead -= ax1 * 5.4
 		elif k == "brazier": # on the ground beside the boundary stone, towards you
 			ahead += ax1 * 3.4 - BuildPieces.axes(float(base.turn))[0] * 1.6
 	if k == "gate": # on from the end of your newest run nearer you, the way that run goes
@@ -1396,7 +1398,11 @@ func _tick_gloam(now: float) -> Dictionary:
 	r.risen = risen
 	for b in r.bashes:
 		var struck: Dictionary = pieces.pieces.get(int(b.piece), {})
-		var hit := bash_piece(int(b.piece), BuildPieces.bash_damage(_walker_kind(int(b.walker)), struck), "walker %d" % int(b.walker))
+		var dealt := BuildPieces.bash_damage(_walker_kind(int(b.walker)), struck)
+		var hit := bash_piece(int(b.piece), dealt, "walker %d" % int(b.walker))
+		if str(struck.get("kind", "")) == "barricade" and dealt > 0.0 and BuildPieces.spike(gloam, int(b.walker), now):
+			print("[gloam] walker %d died on a spiked barricade" % int(b.walker))
+			continue
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:
