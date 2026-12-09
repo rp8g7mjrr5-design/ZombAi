@@ -1874,7 +1874,7 @@ func _finish_search(id: int, now: float) -> void:
 	if k == Sacks.SPOT_KEY:
 		found = _empty_sack_into_pack(id)
 	elif not Loot.is_empty(loot, k, now):
-		var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng)
+		var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng, Loot.place_of(spot, loot_ruins))
 		for item in rolled:
 			var added := give_item(id, str(item), int(rolled[item]))
 			if added > 0:
@@ -1904,7 +1904,7 @@ func loot_command(id: int, arg: String) -> String:
 	var k := Loot.key(spot) if int(spot.ruin_id) >= 0 else "test:0"
 	if Loot.is_empty(loot, k, now):
 		return Loot.text("empty", str(spot.kind))
-	var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng)
+	var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng, Loot.place_of(spot, loot_ruins))
 	var found := {}
 	for item in rolled:
 		var added := give_item(id, str(item), int(rolled[item]))
