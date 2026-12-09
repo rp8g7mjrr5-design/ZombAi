@@ -1,0 +1,1 @@
+- **More out in the open.** Twice as many haycocks, standing stones, dead trees, fallen logs, peat cuttings and the rest between the places, so a walk across the fields always has something coming into view.

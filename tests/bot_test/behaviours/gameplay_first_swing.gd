@@ -35,6 +35,15 @@ var landed := 0
 var busy := 0
 var refusals := {}
 var vitals_at_login := 0
+var cut := 0 ## swings the server dropped before they landed (a dodge, /unstuck, a knock-down): tried again
+
+
+func _cut() -> void:
+	if _step in [Step.SWUNG, Step.PROBED]:
+		cut += 1
+		_step = Step.SWING
+		_sent_at = -1.0
+		_next_at = bot.elapsed + RETRY_AFTER
 
 
 func setup(net: Node) -> void:
@@ -42,6 +51,17 @@ func setup(net: Node) -> void:
 	net.swing_begun.connect(_on_swing)
 	net.swing_landed.connect(_on_landed)
 	net.attack_refused.connect(_on_refused)
+	# The server drops a swing still winding up when we dodge, unstick or are knocked down
+	# (another behaviour on this bot can do any of these): then there is no s2c_swing_hits.
+	net.dodged.connect(func(peer: int, _yaw: float, _seconds: float, reason: String):
+		if peer == bot.my_id and reason == "":
+			_cut())
+	net.unstuck_result.connect(func(ok: bool, _text: String, _wait: float):
+		if ok:
+			_cut())
+	net.system_message.connect(func(text: String):
+		if text == Vitals.KNOCKED_DOWN_TEXT:
+			_cut())
 
 
 func on_login(_reconnect: bool, _character: Dictionary) -> void:
@@ -163,6 +183,7 @@ func on_finish() -> void:
 	stat("busy", busy)
 	stat("refusals", refusals)
 	stat("vitals_at_login", vitals_at_login)
+	stat("cut", cut)
 	if vitals_at_login == 0 and _login_at >= 0.0:
 		fail("no s2c_vitals right after any login")
 	if _longest >= NEEDED and landed == 0 and not stats.has("never_swung"):

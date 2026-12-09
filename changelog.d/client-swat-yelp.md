@@ -1,0 +1,1 @@
+- **Hear the swat.** Turn a hound off its bite and it twists away with a short yelp, right on the frame your jab lands. A heavy blow on a biting hound now rocks it back at once too.
