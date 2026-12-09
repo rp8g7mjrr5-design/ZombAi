@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -97,6 +97,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return lone_grave(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"cairn_cache":
 			return cairn_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"old_orchard":
+			return orchard(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"beacon_tower":
 			return beacon_tower(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"windmill":
@@ -1236,6 +1238,48 @@ static func cairn_cache(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> D
 		{"kind": "sack", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(1.6, 2.0) * (-1.0 if rng.randf() < 0.5 else 1.0), rng.randf_range(1.6, 2.4))), "rot": rng.randf() * TAU},
 	]
 	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
+
+
+## An old orchard (grade 1, v4): rows of gnarled fruit trees gone wild, a few fallen to stumps
+## and a few dead, round the cider press shed at one end, a ladder left against a tree and the
+## picking baskets in the grass. Loot: a crate in the shed, a sack of windfalls under the trees,
+## and the picker under the ladder.
+static func orchard(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var pieces: Array = []
+	var cols := 6
+	var rows := 5
+	var gap := 5.2
+	var trees: Array = []
+	for i in cols:
+		for j in rows:
+			var local := Vector2((float(i) - (cols - 1) * 0.5) * gap, (float(j) - (rows - 1) * 0.5) * gap - 2.0) + Vector2(rng.randf_range(-0.7, 0.7), rng.randf_range(-0.7, 0.7))
+			var roll := rng.randf()
+			var state := "stump" if roll < 0.12 else ("dead" if roll < 0.25 else "live")
+			var p := _house_side(local, rot)
+			pieces.append({"piece": "fruit_tree", "pos": p, "rot": rng.randf() * TAU, "state": state,
+				"size": rng.randf_range(0.85, 1.2), "seed": rng.randi()})
+			if state == "live":
+				trees.append(p)
+	# The press shed past the last row.
+	var shed := _house_side(Vector2(rng.randf_range(-4.0, 4.0), (rows - 1) * 0.5 * gap + 4.0), rot)
+	var shed_rot := rot + PI
+	var size := Vector2(rng.randf_range(4.2, 4.8), rng.randf_range(3.0, 3.4))
+	pieces.append({"piece": "hut", "pos": shed, "rot": shed_rot, "size": size, "door_x": 0.0,
+		"chimney_end": -1.0 if rng.randf() < 0.5 else 1.0, "caved": rng.randf() < 0.5, "seed": rng.randi()})
+	var ladder_tree: Vector2 = trees[rng.randi() % trees.size()] if not trees.is_empty() else Vector2(gap, 0.0)
+	var lean_dir := rng.randf() * TAU
+	pieces.append({"piece": "orchard_ladder", "pos": ladder_tree + Vector2.from_angle(lean_dir) * 1.1, "rot": PI * 0.5 - lean_dir, "seed": rng.randi()})
+	var loot: Array = [
+		{"kind": "crate", "pos": _hut_at(shed, shed_rot, Vector2(rng.randf_range(-0.8, 0.8), -size.y * 0.5 + 0.6)), "rot": shed_rot + rng.randf_range(-0.25, 0.25)},
+		{"kind": "body", "pos": ladder_tree + Vector2.from_angle(lean_dir + rng.randf_range(-0.6, 0.6)) * 2.6, "rot": rng.randf() * TAU},
+	]
+	var under: Vector2 = trees[rng.randi() % trees.size()] if trees.size() > 1 else Vector2(-gap, 0.0)
+	if under.distance_to(ladder_tree) < 3.0:
+		under = _house_side(Vector2(-gap * 1.5, gap * 0.5), rot)
+	loot.append({"kind": "sack", "pos": under + Vector2.from_angle(rng.randf() * TAU) * 1.4, "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
 
 
 ## A beacon tower on the cliffs (grade 2, v4): a round stone tower that once held a fire to
