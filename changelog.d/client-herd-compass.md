@@ -1,0 +1,1 @@
+- **Herds on the compass.** A small brass notch on the compass strip marks each herd of grazers in sight, fainter the farther it is, so a herd over the hill is easy to go after.
