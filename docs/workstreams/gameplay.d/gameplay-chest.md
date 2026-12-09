@@ -1,0 +1,1 @@
+- [x] Building 4b: the chest. Free placement near your bench (4 ash), 20 stacks, owner only, contents saved (migration 0015), comes down only when empty. Protocol v25: c2s_chest and s2c_chest. Follow-ups: drag a single stack in part (shift-click for half, with the pack's split-stacks follow-up); a chest's contents on the map tooltip; factions widen "owner only".
