@@ -234,6 +234,16 @@ func grounded(id: int, now: float) -> bool:
 	return t >= Gloam.TRIP_FALL * 0.6 and t < Gloam.TRIP_FALL + Gloam.TRIP_LIE + Gloam.TRIP_GETUP * 0.5
 
 
+## Whether a haymaker with `weapon` swung from `from` facing `yaw` at `now` would land on a
+## walker that is down (grounded): then the swing is drawn as a downward finishing chop
+## (AvatarClips "finish") instead of the level haymaker that would sail over its back.
+func grounded_in_swing(from: Vector3, yaw: float, weapon: String, now: float) -> bool:
+	for id in walkers:
+		if grounded(id, now) and Weapons.in_swing(from, yaw, position(id, now), Gloam.radius(kind(id)), weapon, "heavy"):
+			return true
+	return false
+
+
 ## Walker `id`'s kind ("walker", "sprinter": protocol v21; "brute"), "walker" if unknown.
 func kind(id: int) -> String:
 	return str(walkers.get(id, {}).get("kind", "walker"))

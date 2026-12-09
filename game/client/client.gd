@@ -1252,6 +1252,8 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	if peer_id == my_id and not events.is_empty():
 		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 		_feel_blow(kind)
+	elif peer_id != my_id and not events.is_empty():
+		_play_hit_at(peer_id, Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 
 
 ## Vitals.KNOCKED_DOWN_TEXT arrived: you were knocked down and the server moved you to Spawn
@@ -2623,7 +2625,7 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 		return
 	var total := float(a.windup) + float(a.active) + float(a.recovery)
 	var k := seconds / total if seconds > 0.0 and total > 0.0 else 1.0
-	(avatars[peer_id].anim as AvatarAnimator).swing(kind, float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
+	(avatars[peer_id].anim as AvatarAnimator).swing(swing_clip(kind, peer_id, weapon), float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
 	hand_kit.swung(peer_id, weapon, _now(), seconds if seconds > 0.0 else total)
 	if peer_id == my_id:
 		_swing_until = _now() + (seconds if seconds > 0.0 else total)
@@ -2631,6 +2633,18 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 	var token := int(avatars[peer_id].get("swing_token", 0)) + 1
 	avatars[peer_id].swing_token = token
 	get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+
+
+## Which body clip a swing plays: a haymaker at a Zombai down on the ground in front of the
+## swinger is a downward finishing chop ("finish", AvatarClips.swing), so the killing blow on
+## a crawler or a tripped walker looks like one. Everything else plays as swung.
+func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
+	if kind != "heavy" or not avatars.has(peer_id):
+		return kind
+	var n: Node3D = avatars[peer_id].node
+	if zombai.grounded_in_swing(n.position, float(avatars[peer_id].yaw), weapon, _now()):
+		return "finish"
+	return kind
 
 
 ## The blow's whoosh, unless a dodge cut that swing short since (its token moved on).
@@ -2860,6 +2874,8 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 	if peer_id == my_id and not creature_ids.is_empty():
 		_play_hit(Sfx.HIT_GRAZER)
 		_feel_blow(kind)
+	elif peer_id != my_id and not creature_ids.is_empty():
+		_play_hit_at(peer_id, Sfx.HIT_GRAZER)
 
 
 ## Your blow's smack, per weapon in hand and per target (Sfx.hit): built once per pair, then
@@ -2867,7 +2883,36 @@ func _on_swing_landed(peer_id: int, kind: String, creature_ids: Array) -> void:
 var _hit_streams := {}
 
 
+var hits_heard_from_others := 0 ## others' landed blows played on their bodies (tests, bot test)
 const FINISH_PITCH := 0.78 ## your smack on a walker that's down: deeper (Gloam.GROUND_HEAVY)
+
+
+## Someone else's blow landed (s2c_gloam_hits, s2c_swing_hits): the same smack per weapon and
+## target as yours (HitSound), from where they stand, so a friend's maul across the camp sounds
+## like a maul. Their weapon is the one their last s2c_swing named (HandKit.weapon_of).
+func _play_hit_at(peer_id: int, target: String, pitch: float = 1.0) -> void:
+	if not avatars.has(peer_id):
+		return
+	var node: Node3D = avatars[peer_id].node
+	if node == null or not is_instance_valid(node):
+		return
+	var key := HitSound.key(hand_kit.weapon_of(peer_id), target)
+	if not _hit_streams.has(key):
+		_hit_streams[key] = HitSound.stream(key)
+	var p := node.get_node_or_null("HitSmack") as AudioStreamPlayer3D
+	if p == null:
+		p = AudioStreamPlayer3D.new()
+		p.name = "HitSmack"
+		p.unit_size = 3.0
+		p.max_distance = Footsteps.HEAR_RANGE
+		p.volume_db = -3.0
+		p.position = Vector3(0.0, 1.2, 0.6) # out at the end of their arm, where the blow lands
+		node.add_child(p)
+	p.stream = _hit_streams[key]
+	p.pitch_scale = pitch
+	if p.is_inside_tree():
+		p.play()
+	hits_heard_from_others += 1
 
 
 func _play_hit(target: String, pitch: float = 1.0) -> void:

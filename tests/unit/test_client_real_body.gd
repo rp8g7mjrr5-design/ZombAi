@@ -247,3 +247,21 @@ func test_living_faces_blink_out_of_step() -> void:
 	var code: String = (RealBody.material().shader as Shader).code
 	check(code.contains("UV.y > 0.5 ? 0.0 : blink("), "the dead never blink")
 	RealBody.forget()
+
+
+func test_a_zombai_tear_frays_at_its_edge() -> void:
+	# a Zombai's cloth darkens toward a hole's edge; the living's cloth and the cloth far from a
+	# hole keep their colour
+	var dark := 0
+	var n := 0
+	for i in 400:
+		var p := Vector3(-0.2 + 0.001 * i, 1.0 + 0.0007 * i, 0.15)
+		var a := RealBody._paint_cloth(p, true, true)
+		var b := RealBody._paint_cloth(p, true, true, Vector2(100.0, 0.3))
+		check(b.get_luminance() <= a.get_luminance() + 0.0001, "a tear only darkens")
+		n += 1
+		if b.get_luminance() < a.get_luminance() - 0.02:
+			dark += 1
+	check(dark > 0 and dark < n, "some of the shirt frays, not all of it (%d of %d)" % [dark, n])
+	check(RealBody._paint_cloth(Vector3(0, 1.1, 0.15), false, true, Vector2(100.0, 0.3)) == RealBody._paint_cloth(Vector3(0, 1.1, 0.15), false, true), "the living's cloth has no tears")
+	check(RealBody.ROT_VEIN > 0.0 and RealBody.ROT_VEIN < 1.0, "the veins darken, never blacken")

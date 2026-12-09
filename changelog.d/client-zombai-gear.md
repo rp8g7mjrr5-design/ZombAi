@@ -1,0 +1,1 @@
+- **What the dead carry swings.** The knife and pouch on a Zombai's belt now sway and bounce as it shambles, swing out when it turns on you, and jump when your blow lands.
