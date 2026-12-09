@@ -236,6 +236,13 @@ static func landmark_solids() -> Array:
 			var s := part_solid("ruin", part.xform, ruin_meshes[part.layer])
 			if not s.is_empty():
 				out.append(s)
+	for br in WorldGen.bridges(): # v4: parapets and walls; the deck is flat
+		for part in RuinKit.bridge_parts(br):
+			if str(part.name) in RuinKit.FLAT_PARTS:
+				continue
+			var s := part_solid("ruin", part.xform, ruin_meshes[part.layer])
+			if not s.is_empty():
+				out.append(s)
 	var beach_meshes := BeachProps.meshes()
 	for b in BeachGen.all():
 		for lm in b.landmarks:
