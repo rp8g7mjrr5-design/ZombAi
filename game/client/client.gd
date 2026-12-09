@@ -674,6 +674,9 @@ func _move_vector() -> Vector2:
 
 func _process(delta: float) -> void:
 	perf_overlay.step(delta)
+	if avatars.has(my_id): # a roof and a fire mend you (Shelter): the health bar glows warm
+		var me_at: Vector3 = avatars[my_id].node.position
+		vitals_bar.shelter = Shelter.level(me_at, Shelter.warm_in(fires, me_at))
 	vitals_bar.step(delta)
 	hand_bar_view.step(delta, pack_window.visible)
 	needs_icon.step(delta)
@@ -2018,6 +2021,8 @@ func _update_hand(id: int, a: Dictionary) -> void:
 	# Mid-draw, the old item stays until the hand reaches the hip, where the new one comes out.
 	if HeldItems.held(skel) != want and (a.anim as AvatarAnimator).swap_due():
 		HeldItems.attach(skel, want)
+	var t := DayNight.now_world_seconds()
+	HeldItems.light_torch(skel, id == my_id, t, Lamps.night_glow(DayNight.now_fraction()))
 
 
 ## Redraws avatar `id` in `look` (Appearance; {} = their seed look) where it stands, keeping

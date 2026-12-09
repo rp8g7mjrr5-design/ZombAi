@@ -826,6 +826,8 @@ func raise_command(id: int, word: String) -> String:
 	var k := word.strip_edges().to_lower()
 	if k == "":
 		k = "foundation"
+	if k == "shelter": # what shelter you stand in (the bot checks its own reading against it)
+		return "Shelter here: %d" % shelter_of(id)
 	if k == "batter":
 		return batter_command(id)
 	if k == "siege":
@@ -862,6 +864,18 @@ func raise_command(id: int, word: String) -> String:
 			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
 		elif k == "palisade": # a run of stakes behind the boundary stone, along the hut's back
 			ahead += ax1 * 5.6 - BuildPieces.axes(float(base.turn))[0] * 1.0
+	if k == "gate": # on from the end of your newest run nearer you, the way that run goes
+		var run := {}
+		for pid in pieces.pieces:
+			var p: Dictionary = pieces.pieces[pid]
+			if str(p.owner) == name.to_lower() and BuildPieces.is_run(str(p.kind)) and (run.is_empty() or int(p.id) > int(run.id)):
+				run = p
+		if not run.is_empty():
+			var ends: Array = BuildPieces.palisade_ends(run)
+			var flat := Vector2(me.x, me.z)
+			var near: Vector2 = ends[0] if (ends[0] as Vector2).distance_to(flat) <= (ends[1] as Vector2).distance_to(flat) else ends[1]
+			var far: Vector2 = ends[1] if near == ends[0] else ends[0]
+			ahead = near + (near - far).normalized() * BuildPieces.PALISADE_HALF.x
 	var r := build_request(id, k, ahead.x, ahead.y, yaw)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
 	if int(lent[BuildPieces.HAMMER]) > 0:
@@ -884,7 +898,8 @@ func door_request(id: int) -> Dictionary:
 		return {"ok": false, "reason": "no_door", "text": BuildPieces.refusal_text("no_door"), "fire_id": -1}
 	d.open = not bool(d.get("open", false))
 	_pieces_changed()
-	return {"ok": true, "reason": "open" if d.open else "shut", "text": "You open the door." if d.open else "You shut the door.", "fire_id": -1}
+	var what := "gate" if str(d.kind) == "gate" else "door"
+	return {"ok": true, "reason": "open" if d.open else "shut", "text": ("You open the %s." if d.open else "You shut the %s.") % what, "fire_id": -1}
 
 
 ## Building 4: player `id` takes down their piece they look at (BuildPieces.target along the
@@ -2317,9 +2332,17 @@ func _tick_vitals(now: float) -> void:
 			_lived_through_the_night(id, ws)
 		var v := vitals_of(id)
 		var tier := Needs.tick(s.character, v, GameConfig.TICK_DT)
-		Vitals.tick(v, now, GameConfig.TICK_DT, Needs.stamina_regen(s.character), Needs.can_heal(s.character))
+		var lvl := shelter_of(id)
+		Vitals.tick(v, now, GameConfig.TICK_DT, Needs.stamina_regen(s.character), Needs.can_heal(s.character),
+			Shelter.cap(lvl), Shelter.rate(lvl))
 		_send_vitals_if_changed(id)
 		_tick_needs(id, tier)
+
+
+## Player `id`'s shelter where they stand (Shelter): NONE, ROOF, or HEARTH by a lit fire.
+func shelter_of(id: int) -> int:
+	var pos := CharacterData.position(sessions[id].character)
+	return Shelter.level(pos, Campfires.is_warm(campfires, pos))
 
 
 func _send_vitals_if_changed(id: int) -> void:

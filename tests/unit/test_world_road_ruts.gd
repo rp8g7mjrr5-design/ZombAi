@@ -30,3 +30,12 @@ func test_same_world_same_ruts_and_none_on_ashgrove() -> void:
 	WorldGen.reset()
 	check(RoadRuts.instances().is_empty(), "Ashgrove has no roads, so no ruts")
 	check_eq(RoadRuts.build().get_child_count(), 0, "and builds nothing")
+
+
+func test_a_rut_is_clearly_darker_than_the_track() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for i in 50:
+		var c := RoadRuts.colour(rng)
+		check(c.v < Palette.ROAD_TRACK.v * 0.8, "a rut reads as a groove, darker than the track (%.2f vs %.2f)" % [c.v, Palette.ROAD_TRACK.v])
+		check(c.s < 0.45 and c.v > 0.12, "and still a muted earth")

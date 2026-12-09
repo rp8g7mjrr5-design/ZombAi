@@ -113,6 +113,44 @@ static func parts(p: Dictionary) -> Array:
 				put.call(Vector3(x, t, 0), Vector3(0.18, 0.18, w - 0.07), BOARD, Basis(Vector3.BACK, PI * 0.25))
 			for y in [float(p.get("legs", 0.0)) + 0.5, top - 0.5]:
 				put.call(Vector3(0, y, 0.17), Vector3(BuildPieces.PALISADE_HALF.x * 2.0, 0.1, 0.08), BEAM.darkened(0.12))
+		"gate":
+			# A palisade gate: two stakes either side, like the run's, a taller post at each
+			# side of the opening, and a gate of five stakes cut level, held by two rails and a
+			# brace, hung on the -x post. Open, it swings a quarter turn in round that post, as
+			# a door does.
+			var top := float(p.get("legs", 0.0)) + BuildPieces.PALISADE_H
+			var half := BuildPieces.PALISADE_HALF.x
+			var gw := BuildPieces.GATE_W * 0.5
+			var sw := (half - gw) / 2.0
+			for i in 4:
+				var x := (-half + sw * (i + 0.5)) if i < 2 else (gw + sw * (i - 2 + 0.5))
+				var g := origin + turn * Vector3(x, 0, 0)
+				var foot := Terrain.height(g.x, g.z) - origin.y - 0.3
+				var t: float = top + [0.08, -0.05, 0.12, -0.02][i]
+				put.call(Vector3(x, (t + foot) * 0.5, 0), Vector3(sw - 0.03, t - foot, sw - 0.05), BEAM.darkened(0.05 * ((i * 2) % 3)))
+				put.call(Vector3(x, t, 0), Vector3(0.18, 0.18, sw - 0.07), BOARD, Basis(Vector3.BACK, PI * 0.25))
+			var sill := -INF # the gate hangs clear of the highest ground it swings over
+			for x in [-gw, 0.0, gw]:
+				var g := origin + turn * Vector3(x, 0, 0)
+				sill = maxf(sill, Terrain.height(g.x, g.z) - origin.y)
+			for x in [-gw, gw]:
+				var g := origin + turn * Vector3(x, 0, 0)
+				var foot := Terrain.height(g.x, g.z) - origin.y - 0.3
+				put.call(Vector3(x, (top + 0.3 + foot) * 0.5, 0), Vector3(0.24, top + 0.3 - foot, 0.24), BEAM.darkened(0.1))
+			var hinge := Vector3(-gw, 0, 0)
+			var swing := Basis(Vector3.UP, -PI * 0.5) if bool(p.get("open", false)) else Basis.IDENTITY
+			var hang := func(local: Vector3, size: Vector3, color: Color, tilt: Basis = Basis.IDENTITY) -> void:
+				put.call(hinge + swing * (local - hinge), size, color, swing * tilt)
+			var lo := sill + 0.08
+			var hi := top - 0.15
+			var lw := (gw * 2.0 - 0.24) / 5.0
+			for i in 5:
+				hang.call(Vector3(-gw + 0.12 + lw * (i + 0.5), (lo + hi) * 0.5, 0), Vector3(lw - 0.02, hi - lo, 0.14), BEAM.darkened(0.04 * ((i * 2) % 3)))
+			for y in [lo + 0.35, hi - 0.35]:
+				hang.call(Vector3(0, y, 0.1), Vector3(gw * 2.0 - 0.3, 0.12, 0.07), BOARD.darkened(0.08))
+			var rise := (hi - lo) - 0.7
+			var run := gw * 2.0 - 0.4
+			hang.call(Vector3(0, (lo + hi) * 0.5, 0.1), Vector3(sqrt(run * run + rise * rise), 0.11, 0.06), BOARD.darkened(0.12), Basis(Vector3.BACK, atan2(rise, run)))
 		"roof":
 			# Boards running along x, the whole lid tilted to fall towards +z.
 			var a := atan2(BuildPieces.ROOF_RISE, c)
