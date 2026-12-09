@@ -51,6 +51,7 @@ const LABELS := {
 	"barrow_tomb": "Barrow",
 	"burning_ground": "Burning Ground",
 	"hermitage": "Hermitage",
+	"stone_circle": "Stone Circle",
 	"tithe_barn": "Tithe Barn",
 }
 ## Small finds between the places (IslandGen.FINDS, generator v4): sites like any other, with

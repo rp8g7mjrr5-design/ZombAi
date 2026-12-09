@@ -1,0 +1,1 @@
+- **The hermit's garden still gives.** Hermitages now turn up berries and herbs from the hermit's garden and the bandages they kept for travellers.
