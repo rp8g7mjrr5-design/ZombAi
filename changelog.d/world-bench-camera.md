@@ -1,0 +1,1 @@
+- **The camera stays out of your workbench.** Backing up against a bench you set down no longer drops the camera inside its planks: it pulls in and slides around it, like it already did for the one at Spawn Meadow.
