@@ -60,10 +60,11 @@ const RIVER_REACH := 5.0
 ## Ids are Inventory ids. `hurt`: health lost (raw meat turns your stomach).
 const FOODS := {
 	"cooked_meat": {"hunger": 40.0, "hurt": 0.0},
+	"apples": {"hunger": 14.0, "hurt": 0.0}, ## windfalls from the old orchards: a little better than berries
 	"berries": {"hunger": 10.0, "hurt": 0.0},
 	"raw_meat": {"hunger": 15.0, "hurt": 8.0},
 }
-const EAT_ORDER := ["cooked_meat", "berries", "raw_meat"]
+const EAT_ORDER := ["cooked_meat", "apples", "berries", "raw_meat"]
 
 ## What a cook at a fire turns into what (all of it at once).
 const COOKS := {"raw_meat": "cooked_meat"}

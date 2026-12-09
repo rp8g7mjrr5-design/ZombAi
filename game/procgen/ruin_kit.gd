@@ -124,6 +124,10 @@ static func parts(r: Dictionary) -> Array:
 			"brazier": _brazier(out, r, piece)
 			"fallen_sail": _fallen_sail(out, r, piece)
 			"clamp": _clamp(out, r, piece)
+			"shield_line": _shield_line(out, r, piece)
+			"trebuchet": _trebuchet(out, r, piece)
+			"war_banner": _war_banner(out, r, piece)
+			"war_graves": _war_graves(out, r, piece)
 			"dovecote": _dovecote(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
@@ -2465,6 +2469,181 @@ static func _multimesh(node_name: String, mesh: Mesh, instances: Array) -> Multi
 	mmi.multimesh = mm
 	mmi.material_override = Emberlight.material("solid")
 	return mmi
+
+
+# --- the old battlefield (v4) ------------------------------------------------------------
+
+## A run of the battle line, `width` long across the piece's x, facing +z: a low bank of turned
+## earth, round shields of faded painted boards dropped along it (some flat, some leaning on the
+## bank, one split), spears and pikes still stuck in the ground at angles, arrows in the turf in
+## front and in the shields, a dented helm.
+static func _shield_line(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var w: float = piece.width
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var earth := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.15)
+	# The bank, in two or three lumps so it isn't one box.
+	var lumps := maxi(2, int(w / 3.5))
+	for i in lumps:
+		var x := (float(i) + 0.5) / lumps * w - w * 0.5
+		# A round log of a mesh on its side, half sunk: a rounded bank, not a plank deck.
+		put.call("line_bank", "RuinRound", Vector3(x, 0.02, 0.7), Vector3(0.9, w / lumps + 0.4, 1.8), earth.darkened(rng.randf_range(0.0, 0.08)),
+			Basis(Vector3.UP, rng.randf_range(-0.06, 0.06)) * Basis(Vector3.BACK, PI * 0.5), true)
+	var n := int(w / 1.3)
+	for i in n:
+		var x := (float(i) + 0.5) / n * w - w * 0.5 + rng.randf_range(-0.3, 0.3)
+		var roll := rng.randf()
+		var paint: Color = Palette.CLOTH[rng.randi() % Palette.CLOTH.size()].lerp(OLD_PLANK, rng.randf_range(0.6, 0.8))
+		paint.s = minf(paint.s, 0.4) # the brightest cloth stays muted too
+		if roll < 0.6:
+			# A shield propped on the front of the bank where it was set down, face out to where
+			# they came from, leaning back on the earth.
+			var lean := rng.randf_range(0.15, 0.4)
+			var face := Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)) * Basis(Vector3.RIGHT, PI * 0.5 - lean)
+			var at := Vector3(x, 0.5, 1.75)
+			put.call("shield", "RuinRound", at, Vector3(0.9, 0.05, 0.9), paint, face, true)
+			put.call("shield_boss", "RuinRound", at + face * Vector3(0.0, 0.05, 0.0), Vector3(0.18, 0.08, 0.18), Palette.IRON_RUST, face)
+		elif roll < 0.82:
+			# Dropped flat in the grass behind the line.
+			var at := Vector3(x, 0.03, rng.randf_range(-1.6, -0.4))
+			put.call("shield", "RuinRound", at, Vector3(0.82, 0.05, 0.82), paint.darkened(0.06), Basis(Vector3.RIGHT, rng.randf_range(-0.08, 0.08)))
+			put.call("shield_boss", "RuinRound", at + Vector3(0.0, 0.04, 0.0), Vector3(0.18, 0.06, 0.18), Palette.IRON_RUST)
+		elif roll < 0.9:
+			# Split down the boards: two halves apart.
+			for k in 2:
+				var a := rng.randf() * TAU
+				put.call("shield_half", "RuinWood", Vector3(x + cos(a) * 0.3, 0.03, -0.8 + sin(a) * 0.3), Vector3(0.38, 0.04, 0.78), paint.darkened(0.1), Basis(Vector3.UP, a))
+		# A spear or a pike stuck in the ground, leaning, by most of them.
+		if rng.randf() < 0.7:
+			var long := rng.randf() < 0.35
+			var length := rng.randf_range(3.6, 4.4) if long else rng.randf_range(2.0, 2.5)
+			var d := Vector3(rng.randf_range(-0.35, 0.35), 1.0, rng.randf_range(0.15, 0.6)).normalized()
+			var foot := Vector3(x + rng.randf_range(-0.5, 0.5), 0.0, rng.randf_range(-0.5, 0.4))
+			put.call("pike" if long else "spear", "RuinWood", foot + d * length * 0.5, Vector3(0.05, length, 0.05), OLD_TIMBER.lightened(0.04), _along(d), long)
+			put.call("spear_tip", "RuinWood", foot + d * (length + 0.14), Vector3(0.07, 0.3, 0.03), Palette.IRON, _along(d))
+	# Arrows: in the turf in front of the line, flights up.
+	for i in int(w * 0.9):
+		var d := Vector3(rng.randf_range(-0.3, 0.3), 1.0, rng.randf_range(-0.7, -0.3)).normalized() # they came down from +z
+		var foot := Vector3(rng.randf_range(-w * 0.5, w * 0.5), 0.0, rng.randf_range(1.6, 5.0))
+		put.call("arrow", "RuinWood", foot + d * 0.3, Vector3(0.02, 0.6, 0.02), OLD_PLANK, _along(d))
+		put.call("arrow_flight", "RuinThatch", foot + d * 0.56, Vector3(0.05, 0.12, 0.01), Palette.WOOL.lightened(0.1), _along(d))
+	put.call("helm", "RuinRound", Vector3(rng.randf_range(-w * 0.4, w * 0.4), 0.12, rng.randf_range(-1.8, -0.8)), Vector3(0.3, 0.22, 0.3), Palette.IRON.darkened(0.1),
+		Basis(Vector3.BACK, rng.randf_range(0.3, 1.2)))
+
+
+## The army's trebuchet, broken where it stood: two A-frames of heavy timber on their sill beams
+## (along z), braced across, the axle at their peaks and the long throwing arm canted with its
+## end and sling on the ground behind (-z); the counterweight box has torn loose and lies split
+## beside the frame, its stones spilled. One leg is snapped. The frame and arm are seen far off.
+static func _trebuchet(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var beam := func(n: String, a: Vector3, b: Vector3, thick: float, c: Color, far := false) -> void:
+		_put(out, r, o, rot, n, "RuinWood", (a + b) * 0.5, Vector3(thick, a.distance_to(b), thick), c, _along(b - a), far)
+	var wood := OLD_TIMBER.darkened(0.08)
+	var apex_y := 5.4
+	var half_x := 1.1
+	var sill := 2.8
+	var broke := -1.0 if rng.randf() < 0.5 else 1.0 # which side's front leg snapped
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * half_x
+		beam.call("treb_sill", Vector3(x, 0.15, -sill), Vector3(x, 0.15, sill), 0.32, wood, true)
+		var apex := Vector3(x, apex_y, 0.0)
+		beam.call("treb_leg", Vector3(x, 0.2, -sill + 0.3), apex, 0.28, wood, true)
+		if sx == broke:
+			# The front leg snapped a third of the way up; the top half hangs from the apex.
+			var foot := Vector3(x, 0.2, sill - 0.3)
+			var snap := foot.lerp(apex, 0.33)
+			beam.call("treb_leg", foot, snap, 0.28, wood.darkened(0.05), true)
+			beam.call("treb_leg_broken", apex, Vector3(x + sx * 0.4, 1.0, sill * 0.55), 0.26, wood.darkened(0.05), true)
+		else:
+			beam.call("treb_leg", Vector3(x, 0.2, sill - 0.3), apex, 0.28, wood, true)
+		beam.call("treb_brace", Vector3(x, 1.6, -sill * 0.62), Vector3(x, 1.6, sill * 0.62), 0.18, wood.lightened(0.03))
+	for z in [-sill + 0.2, sill - 0.2]:
+		beam.call("treb_cross", Vector3(-half_x - 0.2, 0.2, z), Vector3(half_x + 0.2, 0.2, z), 0.26, wood, true)
+	var axle := Vector3(0.0, apex_y - 0.1, 0.0)
+	beam.call("treb_axle", Vector3(-half_x - 0.3, axle.y, 0.0), Vector3(half_x + 0.3, axle.y, 0.0), 0.24, Palette.IRON_RUST.lerp(wood, 0.5))
+	# The arm: its long end down on the ground behind, the short end up in the air in front.
+	var tip := Vector3(rng.randf_range(-0.4, 0.4), 0.3, -rng.randf_range(6.2, 7.0))
+	var d := (tip - axle).normalized()
+	var short_end := axle - d * 2.4
+	beam.call("treb_arm", short_end, tip, 0.34, wood.lightened(0.05), true)
+	# The sling: a rope off the tip, its pouch in the grass.
+	var pouch := tip + Vector3(rng.randf_range(-0.6, 0.6), -0.25, -rng.randf_range(1.6, 2.2))
+	beam.call("treb_sling", tip, pouch + Vector3(0.0, 0.06, 0.0), 0.04, Palette.ROPE)
+	put.call("treb_pouch", "RuinThatch", pouch + Vector3(0.0, 0.08, 0.0), Vector3(0.5, 0.16, 0.4), Palette.HIDE_FUR.lerp(OLD_PLANK, 0.5).darkened(0.15))
+	# The counterweight box, torn off and split on the ground in front, stones spilled.
+	var box := Vector3(rng.randf_range(-0.8, 0.8), 0.6, sill + 1.2)
+	var box_tilt := Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis(Vector3.BACK, rng.randf_range(0.15, 0.3))
+	put.call("treb_weight", "RuinWood", box, Vector3(1.7, 1.2, 1.4), OLD_PLANK.darkened(0.12), box_tilt, true)
+	for y in [-0.35, 0.35]:
+		put.call("treb_band", "RuinWood", box + box_tilt * Vector3(0.0, y, 0.0), Vector3(1.74, 0.08, 1.44), Palette.IRON_RUST, box_tilt)
+	for i in rng.randi_range(5, 8):
+		var a := rng.randf_range(-1.2, 1.2) + PI * 0.5
+		var rr := rng.randf_range(1.0, 2.0)
+		var sz := rng.randf_range(0.3, 0.5)
+		put.call("treb_stone", "RuinStone", box + Vector3(cos(a) * rr, -0.6 + sz * 0.35, sin(a) * rr), Vector3(sz, sz * 0.7, sz * 0.9), STONE.darkened(rng.randf_range(0.0, 0.12)),
+			Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A war banner on a long pole driven in at a lean, a crossbar at the top and the cloth hanging
+## from it in faded dye, torn into ragged tails at the bottom. Seen from far off.
+static func _war_banner(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var lean := Basis(Vector3.BACK, rng.randf_range(0.12, 0.22))
+	var length := rng.randf_range(5.2, 6.0)
+	put.call("banner_pole", "RuinWood", lean * Vector3(0.0, length * 0.5, 0.0), Vector3(0.08, length, 0.08), OLD_TIMBER, lean, true)
+	var top := lean * Vector3(0.0, length - 0.2, 0.0)
+	put.call("banner_bar", "RuinWood", top, Vector3(1.3, 0.06, 0.06), OLD_TIMBER, lean, true)
+	var cloth: Color = Palette.CLOTH[int(piece.get("cloth", 1)) % Palette.CLOTH.size()].lerp(Palette.SAILCLOTH, 0.3).darkened(0.08)
+	var drop := 1.3
+	put.call("banner_cloth", "RuinThatch", top + lean * Vector3(0.0, -drop * 0.5 - 0.05, 0.0), Vector3(1.2, drop, 0.03), cloth, lean * Basis(Vector3.UP, rng.randf_range(-0.15, 0.15)), true)
+	# Ragged tails, different lengths.
+	for k in 3:
+		var x := (float(k) - 1.0) * 0.4
+		var tail := rng.randf_range(0.2, 0.7)
+		put.call("banner_tail", "RuinThatch", top + lean * Vector3(x, -drop - 0.05 - tail * 0.5, 0.0), Vector3(0.32, tail, 0.03), cloth.darkened(0.06), lean * Basis(Vector3.FORWARD, rng.randf_range(-0.12, 0.12)))
+
+
+## A row of `count` hasty graves for the fallen, dug side by side along x: long low barrows of
+## turned earth, each marked at its head (-z) with a spear driven in or two planks lashed into a
+## cross. One is open from below: a dark hole and the earth heaped up beside it.
+static func _war_graves(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var earth := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.2)
+	var count := int(piece.get("count", 6))
+	var opened := rng.randi() % count
+	for i in count:
+		var x := (float(i) - float(count - 1) * 0.5) * 1.6 + rng.randf_range(-0.12, 0.12)
+		var z := rng.randf_range(-0.2, 0.2)
+		if i == opened:
+			put.call("grave_hole", "RuinStone", Vector3(x, 0.02, z), Vector3(0.75, 0.06, 1.7), earth.darkened(0.45))
+			put.call("grave_earth", "RuinThatch", Vector3(x + 0.7, 0.15, z + 0.2), Vector3(0.55, 0.4, 1.5), earth, Basis(Vector3.BACK, 0.25))
+		else:
+			put.call("barrow", "RuinThatch", Vector3(x, 0.08, z), Vector3(0.85, 0.3, 1.9), earth.darkened(rng.randf_range(0.0, 0.1)))
+		if rng.randf() < 0.5:
+			var d := Vector3(rng.randf_range(-0.15, 0.15), 1.0, rng.randf_range(-0.1, 0.1)).normalized()
+			var foot := Vector3(x, 0.0, z - 1.15)
+			put.call("grave_spear", "RuinWood", foot + d * 0.9, Vector3(0.05, 1.8, 0.05), OLD_TIMBER, _along(d))
+			put.call("spear_tip", "RuinWood", foot + d * 1.9, Vector3(0.07, 0.26, 0.03), Palette.IRON, _along(d))
+		else:
+			var tilt := Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2))
+			put.call("grave_cross", "RuinWood", Vector3(x, 0.5, z - 1.15), Vector3(0.08, 1.0, 0.05), OLD_PLANK, tilt)
+			put.call("grave_cross", "RuinWood", Vector3(x, 0.0, z - 1.15) + tilt * Vector3(0.0, 0.72, 0.0), Vector3(0.5, 0.07, 0.05), OLD_PLANK, tilt)
 
 
 ## A manor's dovecote: a round tower of field stone with a dressed string course, rows of dark

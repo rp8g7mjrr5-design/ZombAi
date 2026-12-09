@@ -1,0 +1,2 @@
+- [x] The old battlefield (v4, grade 2): the last army's broken line, its trebuchet, camp and graves.
+- [ ] Follow-up: dead lying among the shields who rise as you cross the line.

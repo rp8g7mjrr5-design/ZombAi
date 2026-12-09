@@ -1,0 +1,2 @@
+- [x] Loot by place: each ruin kind adds what fits it to its grade's loot table.
+- [ ] Follow-up: PLACES lines for old_orchard (apples), manor_house and old_battlefield once those land.

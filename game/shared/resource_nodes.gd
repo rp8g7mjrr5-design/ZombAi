@@ -41,6 +41,15 @@ const BEACH_KINDS := {
 }
 const BEACH_ORDER := ["driftwood", "beach_stones", "kelp", "wreck_crate"]
 
+## The old orchards' windfalls (generator v4): apples lying in the grass under a few of the
+## live trees, picked up by hand in a moment. Food you find rather than kill or cook, so a
+## grade-1 orchard pays the walk even when its crate is empty. Appended after the quarry seams.
+const ORCHARD_KINDS := {
+	"windfall": {"label": "Windfall apples", "item": "apples", "amount": 2, "respawn": 300.0, "night_only": false},
+}
+const WINDFALLS_PER_ORCHARD := 4 ## at most; every other live tree, from the first
+const WINDFALL_OFFSET := 1.3 ## metres from the trunk, out under the crown
+
 ## Stone needs a pickaxe (`needs_tool`, owner direction 2026-11-26: "wooden pick and axe
 ## first, then stone"): bare hands can't break rock, so your first craft is a wooden pickaxe.
 ##
@@ -125,7 +134,7 @@ static func get_by_id(id: int) -> Dictionary:
 
 ## The kind's own values. For one node, use info(): a tier-2 node has its own.
 static func kind_info(kind: String) -> Dictionary:
-	return KINDS.get(kind, BEACH_KINDS.get(kind, {}))
+	return KINDS.get(kind, BEACH_KINDS.get(kind, ORCHARD_KINDS.get(kind, {})))
 
 
 ## Everything about gathering one node: KINDS[kind], with TIER2[kind] over it for a tier-2
@@ -311,13 +320,17 @@ static func _generate_kingdom() -> Array:
 	# stone pickaxe.
 	for spot in quarry_seam_spots():
 		_append(out, grid, "stone", spot.pos, float(spot.rot), 1.0, 2)
+	# Generator v4's orchard windfalls (appended 2026-12-09, after the quarry seams).
+	for spot in windfall_spots():
+		_append(out, grid, "windfall", spot.pos, float(spot.rot), float(spot.scale), 1)
 	return out
 
 
 ## The ids of the starting beaches' pickings: [first, end) in all(). They were the last pass
-## until the quarry seams (v4) were appended after them, so read them from here, not off the end.
+## until the quarry seams and windfalls (v4) were appended after them, so read them from here,
+## not off the end.
 static func beach_range() -> Vector2i:
-	var end := all().size() - quarry_seam_spots().size()
+	var end := all().size() - quarry_seam_spots().size() - windfall_spots().size()
 	return Vector2i(end - BeachGen.nodes().size(), end)
 
 
@@ -471,3 +484,30 @@ static func describe() -> String:
 		if by_kind.has(k):
 			bits.append("%s %d" % [k, by_kind[k]])
 	return "%d nodes (%s, %d tier 2)" % [count(), ", ".join(bits), tier2().size()]
+
+
+## Where generator v4's orchard windfalls lie: [{pos, rot, scale}], orchard by orchard. Every
+## other live fruit tree in plan order, up to WINDFALLS_PER_ORCHARD, each a step out from its
+## trunk on the side its own seed picks. Empty before v4.
+static func windfall_spots() -> Array:
+	var out: Array = []
+	if not WorldGen.is_island() or WorldGen.gen_version() < WorldGen.ISLAND_FINDS:
+		return out
+	for s in WorldGen.ruin_sites():
+		if str(s.kind) != "old_orchard":
+			continue
+		var live := 0
+		var placed := 0
+		for piece in RuinLayout.plan(s).pieces:
+			if str(piece.piece) != "fruit_tree" or str(piece.get("state", "")) != "live":
+				continue
+			live += 1
+			if live % 2 == 0 or placed >= WINDFALLS_PER_ORCHARD:
+				continue
+			var seed_v := int(piece.get("seed", 0))
+			var a := float(posmod(seed_v, 6283)) * 0.001
+			var local: Vector2 = piece.pos + Vector2.from_angle(a) * WINDFALL_OFFSET * float(piece.get("size", 1.0))
+			out.append({"pos": RuinLayout.to_world(s, local), "rot": a + float(s.get("rot", 0.0)),
+				"scale": 0.9 + float(posmod(seed_v >> 8, 200)) * 0.001})
+			placed += 1
+	return out

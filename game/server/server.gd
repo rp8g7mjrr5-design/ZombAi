@@ -392,10 +392,13 @@ func _tick() -> void:
 	_tick_swings(now_seconds())
 	_tick_wildlife(now_seconds())
 	_tick_campfires(now_seconds())
-	_tick_gloam(now_seconds())
+	# One clock reading for the walkers' step and their send: read twice, a trip or stumble
+	# that ends between the two readings went out as "trip" with 0 s left.
+	var gloam_now := now_seconds()
+	_tick_gloam(gloam_now)
 	if tick % WILDLIFE_SEND_TICKS == 0:
 		_send_wildlife()
-		_send_gloam()
+		_send_gloam(gloam_now)
 	_flush_inventories()
 	_flush_roster()
 	if entries.is_empty():
@@ -726,8 +729,9 @@ func _say_round(rounds: Dictionary) -> void:
 ## s2c_gloam to every logged-in player (protocol v10): the walkers within GameConfig.VIEW_RANGE
 ## of them, with the grab's windup, on the same 5 Hz beat and goodbye rule as s2c_wildlife.
 ## Nothing goes out while nobody has a walker in view.
-func _send_gloam() -> void:
-	var now := now_seconds()
+func _send_gloam(now: float = -1.0) -> void:
+	if now < 0.0:
+		now = now_seconds() # tests send without a tick
 	for id in sessions:
 		var s: Dictionary = sessions[id]
 		if not s.logged_in:
@@ -1874,7 +1878,7 @@ func _finish_search(id: int, now: float) -> void:
 	if k == Sacks.SPOT_KEY:
 		found = _empty_sack_into_pack(id)
 	elif not Loot.is_empty(loot, k, now):
-		var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng)
+		var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng, Loot.place_of(spot, loot_ruins))
 		for item in rolled:
 			var added := give_item(id, str(item), int(rolled[item]))
 			if added > 0:
@@ -1904,7 +1908,7 @@ func loot_command(id: int, arg: String) -> String:
 	var k := Loot.key(spot) if int(spot.ruin_id) >= 0 else "test:0"
 	if Loot.is_empty(loot, k, now):
 		return Loot.text("empty", str(spot.kind))
-	var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng)
+	var rolled := Loot.roll(Loot.grade_of(spot, loot_ruins), str(spot.kind), loot_rng, Loot.place_of(spot, loot_ruins))
 	var found := {}
 	for item in rolled:
 		var added := give_item(id, str(item), int(rolled[item]))

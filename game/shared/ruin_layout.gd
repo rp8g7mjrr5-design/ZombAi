@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "manor_house"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -103,6 +103,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return quarry(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"manor_house":
 			return manor(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"old_battlefield":
+			return battlefield(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_orchard":
 			return orchard(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"beacon_tower":
@@ -1360,64 +1362,49 @@ static func quarry(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictio
 	return {"pieces": pieces, "loot": loot}
 
 
-## A manor house (grade 3, v4): the seat of one of the old kingdom's lords. A low dressed-stone
-## wall round a yard, the gate in the front (+z) and one stretch fallen. The house across the
-## back, two storeys of stone and timber; the kitchen wing on one side, the stable along the
-## other wall, the round stone dovecote in a front corner, the well in the yard and a cart left
-## by the gate. Loot: the lord's chest and a second chest in the house, a crate in the kitchen,
-## a crate and a sack at the stable, a sack by the cart, the steward at the house door and a
-## guard outside the gate.
-static func manor(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+## The old battlefield (grade 2, v4): where the kingdom's last field army stood and broke. Its
+## line ran across the pad (local x), facing the way the dead came (+z): a low bank of turned
+## earth in three runs with gaps where it gave, shields lying and leaning along it, spears and
+## pikes still stuck in the ground. Behind it (-z): a tattered banner on a leaning pole, the
+## army's trebuchet with its counterweight fallen off, the camp's tents (one down), the supply
+## wagon, and a row of hasty graves, one of them open from below. Loot: a chest in the
+## captain's tent, a crate at the wagon, and two of the fallen on the line.
+static func battlefield(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
 	var rng := _seeded(layout_seed, site_pos)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
 	var pieces: Array = []
-	var loot: Array = []
-	var rot := rng.randf() * TAU
-	var half := Vector2(rng.randf_range(17.0, 18.5), rng.randf_range(14.0, 15.5))
-	var at := func(f: Vector2) -> Vector2: return _house_side(f, rot)
-	var corners: Array = []
-	for f in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(half.x, half.y), Vector2(-half.x, half.y)]:
-		corners.append(at.call(f))
-	var side := -1.0 if rng.randf() < 0.5 else 1.0 # the kitchen's side; the stable takes the other
-	var breach_edge: int = 1 if side > 0.0 else 3 # the wall behind the kitchen came down
-	pieces.append({"piece": "curtain", "pos": Vector2.ZERO, "rot": 0.0, "points": corners, "height": rng.randf_range(1.8, 2.1),
-		"wall": 0.7, "merlons": false, "dressed": true, "gate": 2, "gate_w": 3.2,
-		"breaches": [{"edge": breach_edge, "at": rng.randf_range(0.55, 0.8), "width": rng.randf_range(3.5, 5.0)}], "seed": rng.randi()})
-	# The house across the back, its door to the yard.
-	var hsize := Vector2(rng.randf_range(13.0, 14.5), rng.randf_range(7.0, 7.8))
-	var house := Vector2(rng.randf_range(-1.0, 1.0), -half.y + 1.8 + hsize.y * 0.5)
-	var hx := hsize.x * 0.5
-	var hz := hsize.y * 0.5
-	var door_x := rng.randf_range(-0.2, 0.2) * hx
-	var ts := -side
-	pieces.append({"piece": "townhouse", "pos": at.call(house), "rot": rot, "size": hsize, "roof": "whole" if rng.randf() < 0.6 else "half",
-		"door_x": door_x, "table_side": ts, "chimney_end": side, "seed": rng.randi()})
-	loot.append({"kind": "chest", "pos": at.call(house + Vector2(ts * rng.randf_range(1.5, hx - 1.4), -hz + 1.05)), "rot": rot + rng.randf_range(-0.15, 0.15)})
-	loot.append({"kind": "chest", "pos": at.call(house + Vector2(-ts * rng.randf_range(2.0, hx - 1.4), -hz + 1.05)), "rot": rot + rng.randf_range(-0.15, 0.15)})
-	loot.append({"kind": "body", "pos": at.call(house + Vector2(door_x + rng.randf_range(-0.5, 0.5), hz + rng.randf_range(1.3, 1.8))), "rot": rng.randf() * TAU})
-	# The kitchen wing along one side wall, in front of the house, door to the yard.
-	var ksize := Vector2(rng.randf_range(7.5, 8.5), rng.randf_range(5.0, 5.6))
-	var kitchen := Vector2(side * (half.x - 1.4 - ksize.y * 0.5), -half.y + 1.8 + hsize.y + 1.2 + ksize.x * 0.5)
-	var krot := rot - side * PI * 0.5 # its front (+z) toward the yard's middle
-	pieces.append({"piece": "cottage", "pos": at.call(kitchen), "rot": krot, "size": ksize, "roof": "half" if rng.randf() < 0.6 else "gone",
-		"door_x": rng.randf_range(-1.0, 1.0), "table_side": 1.0, "seed": rng.randi()})
-	loot.append({"kind": "crate", "pos": at.call(kitchen) + _house_side(Vector2(rng.randf_range(-2.0, 2.0), -ksize.y * 0.5 + 1.05), krot), "rot": krot + rng.randf_range(-0.3, 0.3)})
-	# The stable along the other wall.
-	var ssize := Vector2(rng.randf_range(9.0, 10.5), rng.randf_range(4.6, 5.2))
-	var stable := Vector2(-side * (half.x - 1.4 - ssize.y * 0.5), rng.randf_range(0.0, 2.0))
-	var srot := rot + side * PI * 0.5
-	pieces.append({"piece": "barn", "pos": at.call(stable), "rot": srot, "size": ssize, "standing": rng.randi_range(1, 2), "seed": rng.randi()})
-	loot.append({"kind": "crate", "pos": at.call(stable) + _house_side(Vector2(rng.randf_range(-2.5, 2.5), ssize.y * 0.5 + 1.0), srot), "rot": srot + rng.randf_range(-0.4, 0.4)})
-	loot.append({"kind": "sack", "pos": at.call(stable) + _house_side(Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-0.8, 0.8)), srot), "rot": rng.randf() * TAU})
-	# The dovecote in the front corner on the kitchen's side, the well in the yard.
-	var dove := Vector2(side * (half.x - 3.2), half.y - 3.2)
-	pieces.append({"piece": "dovecote", "pos": at.call(dove), "rot": rot + PI * 0.25 * side, "seed": rng.randi()})
-	var well := Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(2.0, 4.5))
-	pieces.append({"piece": "well", "pos": at.call(well), "rot": rng.randf() * TAU, "seed": rng.randi()})
-	var cart := Vector2(-side * rng.randf_range(3.5, 6.0), half.y - rng.randf_range(4.0, 5.0))
-	var cart_rot := rng.randf() * TAU
-	pieces.append({"piece": "cart", "pos": at.call(cart), "rot": cart_rot, "seed": rng.randi()})
-	loot.append({"kind": "sack", "pos": at.call(cart) + Vector2(0.0, -2.2).rotated(-cart_rot), "rot": rng.randf() * TAU})
-	loot.append({"kind": "body", "pos": at.call(Vector2(rng.randf_range(-1.0, 1.0), half.y + rng.randf_range(1.5, 2.5))), "rot": rng.randf() * TAU})
+	var line_z := rng.randf_range(5.5, 7.5)
+	var runs := [Vector2(-15.0, -6.5), Vector2(-4.0, 4.0), Vector2(6.5, 15.0)]
+	var line_at: Array = []
+	for run in runs:
+		var x0: float = run.x + rng.randf_range(-0.8, 0.8)
+		var x1: float = run.y + rng.randf_range(-0.8, 0.8)
+		var c := Vector2((x0 + x1) * 0.5, line_z + rng.randf_range(-1.0, 1.0))
+		line_at.append(c)
+		pieces.append({"piece": "shield_line", "pos": c, "rot": rng.randf_range(-0.12, 0.12), "width": x1 - x0, "seed": rng.randi()})
+	var engine := Vector2(-side * rng.randf_range(4.0, 7.0), -rng.randf_range(7.5, 10.0))
+	pieces.append({"piece": "trebuchet", "pos": engine, "rot": rng.randf_range(-0.3, 0.3), "seed": rng.randi()})
+	var banner := Vector2(side * rng.randf_range(1.0, 3.5), line_z - rng.randf_range(2.5, 3.5))
+	pieces.append({"piece": "war_banner", "pos": banner, "rot": rng.randf() * TAU, "cloth": rng.randi() % 8, "seed": rng.randi()})
+	var tent := Vector2(side * rng.randf_range(9.0, 12.0), -rng.randf_range(8.0, 11.0))
+	var tent_rot := rng.randf_range(-0.3, 0.3)
+	var cloth := rng.randi() % 8
+	pieces.append({"piece": "tent", "pos": tent, "rot": tent_rot, "cloth": cloth, "fallen": false, "seed": rng.randi()})
+	pieces.append({"piece": "tent", "pos": tent + Vector2(-side * 3.8, rng.randf_range(-1.0, 1.0)), "rot": tent_rot + rng.randf_range(-0.3, 0.3),
+		"cloth": cloth, "fallen": true, "seed": rng.randi()})
+	var wagon := Vector2(side * rng.randf_range(2.0, 5.0), -rng.randf_range(14.0, 16.5))
+	var wagon_rot := PI * 0.5 + rng.randf_range(-0.4, 0.4)
+	pieces.append({"piece": "cart", "pos": wagon, "rot": wagon_rot, "seed": rng.randi()})
+	var graves := Vector2(-side * rng.randf_range(9.0, 12.0), -rng.randf_range(15.0, 17.5))
+	pieces.append({"piece": "war_graves", "pos": graves, "rot": rng.randf_range(-0.2, 0.2), "count": rng.randi_range(5, 7), "seed": rng.randi()})
+	var loot: Array = [
+		{"kind": "chest", "pos": _hut_at(tent, tent_rot, Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.4, 0.2))), "rot": tent_rot + PI * 0.5},
+		{"kind": "crate", "pos": wagon + _house_side(Vector2(rng.randf_range(-0.4, 0.4), 2.0), wagon_rot), "rot": wagon_rot + rng.randf_range(-0.3, 0.3)},
+	]
+	var first := rng.randi() % line_at.size()
+	for k in 2:
+		var c: Vector2 = line_at[(first + k) % line_at.size()]
+		loot.append({"kind": "body", "pos": c + Vector2(rng.randf_range(-2.0, 2.0), -rng.randf_range(1.4, 2.2)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
 
 
@@ -1569,3 +1556,64 @@ static func _hut_at(hut_pos: Vector2, hut_rot: float, local: Vector2) -> Vector2
 ## A point in a piece's own frame (x along its length, z out of its front) moved to the pad.
 static func _house_side(local: Vector2, piece_rot: float) -> Vector2:
 	return local.rotated(-piece_rot)
+
+
+## A manor house (grade 3, v4): the seat of one of the old kingdom's lords. A low dressed-stone
+## wall round a yard, the gate in the front (+z) and one stretch fallen. The house across the
+## back, two storeys of stone and timber; the kitchen wing on one side, the stable along the
+## other wall, the round stone dovecote in a front corner, the well in the yard and a cart left
+## by the gate. Loot: the lord's chest and a second chest in the house, a crate in the kitchen,
+## a crate and a sack at the stable, a sack by the cart, the steward at the house door and a
+## guard outside the gate.
+static func manor(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var rot := rng.randf() * TAU
+	var half := Vector2(rng.randf_range(17.0, 18.5), rng.randf_range(14.0, 15.5))
+	var at := func(f: Vector2) -> Vector2: return _house_side(f, rot)
+	var corners: Array = []
+	for f in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(half.x, half.y), Vector2(-half.x, half.y)]:
+		corners.append(at.call(f))
+	var side := -1.0 if rng.randf() < 0.5 else 1.0 # the kitchen's side; the stable takes the other
+	var breach_edge: int = 1 if side > 0.0 else 3 # the wall behind the kitchen came down
+	pieces.append({"piece": "curtain", "pos": Vector2.ZERO, "rot": 0.0, "points": corners, "height": rng.randf_range(1.8, 2.1),
+		"wall": 0.7, "merlons": false, "dressed": true, "gate": 2, "gate_w": 3.2,
+		"breaches": [{"edge": breach_edge, "at": rng.randf_range(0.55, 0.8), "width": rng.randf_range(3.5, 5.0)}], "seed": rng.randi()})
+	# The house across the back, its door to the yard.
+	var hsize := Vector2(rng.randf_range(13.0, 14.5), rng.randf_range(7.0, 7.8))
+	var house := Vector2(rng.randf_range(-1.0, 1.0), -half.y + 1.8 + hsize.y * 0.5)
+	var hx := hsize.x * 0.5
+	var hz := hsize.y * 0.5
+	var door_x := rng.randf_range(-0.2, 0.2) * hx
+	var ts := -side
+	pieces.append({"piece": "townhouse", "pos": at.call(house), "rot": rot, "size": hsize, "roof": "whole" if rng.randf() < 0.6 else "half",
+		"door_x": door_x, "table_side": ts, "chimney_end": side, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": at.call(house + Vector2(ts * rng.randf_range(1.5, hx - 1.4), -hz + 1.05)), "rot": rot + rng.randf_range(-0.15, 0.15)})
+	loot.append({"kind": "chest", "pos": at.call(house + Vector2(-ts * rng.randf_range(2.0, hx - 1.4), -hz + 1.05)), "rot": rot + rng.randf_range(-0.15, 0.15)})
+	loot.append({"kind": "body", "pos": at.call(house + Vector2(door_x + rng.randf_range(-0.5, 0.5), hz + rng.randf_range(1.3, 1.8))), "rot": rng.randf() * TAU})
+	# The kitchen wing along one side wall, in front of the house, door to the yard.
+	var ksize := Vector2(rng.randf_range(7.5, 8.5), rng.randf_range(5.0, 5.6))
+	var kitchen := Vector2(side * (half.x - 1.4 - ksize.y * 0.5), -half.y + 1.8 + hsize.y + 1.2 + ksize.x * 0.5)
+	var krot := rot - side * PI * 0.5 # its front (+z) toward the yard's middle
+	pieces.append({"piece": "cottage", "pos": at.call(kitchen), "rot": krot, "size": ksize, "roof": "half" if rng.randf() < 0.6 else "gone",
+		"door_x": rng.randf_range(-1.0, 1.0), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": at.call(kitchen) + _house_side(Vector2(rng.randf_range(-2.0, 2.0), -ksize.y * 0.5 + 1.05), krot), "rot": krot + rng.randf_range(-0.3, 0.3)})
+	# The stable along the other wall.
+	var ssize := Vector2(rng.randf_range(9.0, 10.5), rng.randf_range(4.6, 5.2))
+	var stable := Vector2(-side * (half.x - 1.4 - ssize.y * 0.5), rng.randf_range(0.0, 2.0))
+	var srot := rot + side * PI * 0.5
+	pieces.append({"piece": "barn", "pos": at.call(stable), "rot": srot, "size": ssize, "standing": rng.randi_range(1, 2), "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": at.call(stable) + _house_side(Vector2(rng.randf_range(-2.5, 2.5), ssize.y * 0.5 + 1.0), srot), "rot": srot + rng.randf_range(-0.4, 0.4)})
+	loot.append({"kind": "sack", "pos": at.call(stable) + _house_side(Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-0.8, 0.8)), srot), "rot": rng.randf() * TAU})
+	# The dovecote in the front corner on the kitchen's side, the well in the yard.
+	var dove := Vector2(side * (half.x - 3.2), half.y - 3.2)
+	pieces.append({"piece": "dovecote", "pos": at.call(dove), "rot": rot + PI * 0.25 * side, "seed": rng.randi()})
+	var well := Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(2.0, 4.5))
+	pieces.append({"piece": "well", "pos": at.call(well), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var cart := Vector2(-side * rng.randf_range(3.5, 6.0), half.y - rng.randf_range(4.0, 5.0))
+	var cart_rot := rng.randf() * TAU
+	pieces.append({"piece": "cart", "pos": at.call(cart), "rot": cart_rot, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": at.call(cart) + Vector2(0.0, -2.2).rotated(-cart_rot), "rot": rng.randf() * TAU})
+	loot.append({"kind": "body", "pos": at.call(Vector2(rng.randf_range(-1.0, 1.0), half.y + rng.randf_range(1.5, 2.5))), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
