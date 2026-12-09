@@ -843,6 +843,11 @@ func raise_command(id: int, word: String) -> String:
 			for item in BuildPieces.BRAZIER_FEED:
 				take_item(id, item, int(BuildPieces.BRAZIER_FEED[item]))
 		return str(fed.text)
+	if k == "tolling": # the bell tolls for your camp tonight (dev servers and the bot test)
+		return toll_for(id, false) # (the reply is the line)
+	if k == "threat": # how much your camp draws the dead, and how many more a wave sends
+		var score := BuildPieces.threat(pieces, str(s.character.name), lit_braziers())
+		return "Threat: %d (%d more a wave)" % [score, BuildPieces.threat_tier(score)]
 	if k == "ward": # whether a lit brazier wards where you stand (the bot checks it after feeding)
 		var me := CharacterData.position(s.character)
 		BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
@@ -982,6 +987,116 @@ func _wake_owners() -> void:
 
 
 ## The fire burning in brazier piece `pid`, or {}.
+## Night rounds at your walls (base threat): when a wave arrives, each camp whose owner is
+## online and at home (within THREAT_HOME of their boundary stone) draws BuildPieces.threat_tier
+## more Zombai. They rise at the claim's edge (outside its ward) and walk in at the stone, drawn,
+## and the owner hears it ("THREAT_TEXT"). Once a wave. Returns the risen ids.
+const THREAT_HOME := BuildPieces.CLAIM_RADIUS + 10.0
+const THREAT_RING := BuildPieces.CLAIM_RADIUS + 4.0
+const THREAT_TEXT := "Something on the wind: the dead are drawn to your camp."
+
+
+func _threat_rise(rounds: Dictionary, now: float, players: Array) -> Array:
+	var out: Array = []
+	var n := int(rounds.get("round", 0))
+	if n <= 0 or not bool(rounds.get("wave", false)) or n == _threat_round:
+		if not bool(rounds.get("wave", false)):
+			_threat_round = 0 if n <= 0 else _threat_round
+		return out
+	_threat_round = n
+	var lit := lit_braziers()
+	var sp := WorldGen.spawn_point()
+	for id in sessions:
+		var s: Dictionary = sessions[id]
+		if not s.logged_in:
+			continue
+		var name := str(s.character.name)
+		var c := BuildPieces.claim_of(pieces, name)
+		if c.is_empty():
+			continue
+		var stone: Vector2 = c.at
+		var me := CharacterData.position(s.character)
+		if Vector2(me.x, me.z).distance_to(stone) > THREAT_HOME:
+			continue
+		var want := BuildPieces.threat_tier(BuildPieces.threat(pieces, name, lit))
+		var toll: Dictionary = _tolling.get(name.to_lower(), {})
+		if not toll.is_empty():
+			want = BuildPieces.tolling_tier(want)
+		var came := 0
+		for attempt in want * 6:
+			if came >= want or Gloam.count(gloam) >= Gloam.MAX_WALKERS:
+				break
+			var a := loot_rng.randf() * TAU
+			if not toll.is_empty():
+				a = float(toll.angle) + loot_rng.randf_range(-TOLLING_SPREAD, TOLLING_SPREAD)
+			var x := stone.x + cos(a) * THREAT_RING
+			var z := stone.y + sin(a) * THREAT_RING
+			if not Gloam.may_rise_at(x, z, players, sp):
+				continue
+			var w := Gloam.rise(gloam, Vector3(x, 0.0, z), now)
+			w.state = "drawn"
+			w.target = Vector3(stone.x, Terrain.height(stone.x, stone.y), stone.y)
+			w.until = now
+			out.append(int(w.id))
+			came += 1
+		if came > 0:
+			_send(id, "s2c_system", [THREAT_TEXT if toll.is_empty() else TOLLING_COME_TEXT % str(toll.side)])
+			print("[gloam] %d Zombai drawn to %s's camp (threat %d)" % [came, name, BuildPieces.threat(pieces, name, lit)])
+	return out
+
+
+## The Tolling (BuildPieces.TOLLING_*): at dusk, once a day, each owner at home whose camp
+## scores enough may hear the far bell; that night's waves come at those walls doubled and
+## more, from the side it tolled from (TOLLING_SPREAD either way). Cleared at dawn.
+const TOLLING_SPREAD := 0.6
+const TOLLING_TEXT := "A far bell tolls from the %s. Tonight the dead come for your camp in strength."
+const TOLLING_COME_TEXT := "The Tolling: they come from the %s."
+
+
+func _tolling_check(ws: float) -> void:
+	var phase := WorldClock.phase(ws)
+	if phase == "dawn" or phase == "day":
+		_tolling.clear()
+		return
+	var day := WorldClock.day_number(ws)
+	if phase != "dusk" or day == _tolled_day:
+		return
+	_tolled_day = day
+	var lit := lit_braziers()
+	for id in sessions:
+		var s: Dictionary = sessions[id]
+		if not s.logged_in:
+			continue
+		var name := str(s.character.name)
+		if _at_home(id).is_empty():
+			continue
+		if BuildPieces.tolls(BuildPieces.threat(pieces, name, lit), loot_rng.randf()):
+			toll_for(id)
+
+
+## Player `id`'s boundary stone if they stand within THREAT_HOME of it, else {}.
+func _at_home(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	var c := BuildPieces.claim_of(pieces, str(s.character.name))
+	if c.is_empty():
+		return {}
+	var me := CharacterData.position(s.character)
+	return c if Vector2(me.x, me.z).distance_to(c.at as Vector2) <= THREAT_HOME else {}
+
+
+## The bell tolls for player `id`'s camp tonight, from a side picked at random. Returns the line.
+func toll_for(id: int, tell: bool = true) -> String:
+	var s: Dictionary = sessions[id]
+	var a := loot_rng.randf() * TAU
+	var side := Gathering.direction_name(Vector3(cos(a), 0.0, sin(a)) * 10.0)
+	_tolling[str(s.character.name).to_lower()] = {"angle": a, "side": side}
+	var line := TOLLING_TEXT % side
+	if tell:
+		_send(id, "s2c_system", [line])
+	print("[gloam] the bell tolls for %s's camp (from the %s)" % [s.character.name, side])
+	return line
+
+
 ## The ids of the braziers whose fire burns.
 func lit_braziers() -> Array:
 	var out: Array = []
@@ -1129,6 +1244,9 @@ const HP_SAVE_SECONDS := 5.0
 var _hp_dirty := {} ## piece id -> true: hit points not saved yet
 var _hp_saved_at := 0.0
 var _pit_busy := {} ## stake pit id -> when the walker lying in it is up again (BuildPieces.spring_pits)
+var _threat_round := 0 ## the night round whose wave last drew the dead to the camps (_threat_rise)
+var _tolling := {} ## owner (lower case) -> {angle, side}: tonight the bell tolled for their camp
+var _tolled_day := -1 ## the day whose dusk last rang the bells
 
 
 func _save_piece_hp() -> void:
@@ -1411,7 +1529,10 @@ func _tick_gloam(now: float) -> Dictionary:
 	if gloam_on:
 		_say_round(rounds)
 	BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
+	_tolling_check(world_seconds())
 	var risen: Array = Gloam.rise_near_players(gloam, players, now, night, rounds) if gloam_on else []
+	if gloam_on:
+		risen.append_array(_threat_rise(rounds, now, players))
 	for wid in risen:
 		if _walker_kind(int(wid)) == "sprinter":
 			print("[gloam] a sprinter rose (walker %d)" % int(wid))

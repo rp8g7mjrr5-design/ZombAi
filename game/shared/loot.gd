@@ -126,6 +126,7 @@ const PLACES := {
 	"mountain_refuge": [["cloth", 1, 3, 12], ["torch", 1, 2, 10], ["hide", 1, 2, 8], ["waterskin", 1, 1, 8], ["bandage", 1, 2, 6], ["stone_pickaxe", 1, 1, 4]],
 	"holy_well": [["waterskin", 1, 1, 14], ["bandage", 1, 2, 12], ["cloth", 1, 2, 10], ["cloth_bandage", 1, 1, 4], ["torch", 1, 1, 4]],
 	"roadblock": [["wooden_spear", 1, 1, 10], ["stone_spear", 1, 1, 6], ["arrow", 2, 5, 10], ["bandage", 1, 2, 8], ["torch", 1, 2, 8], ["cooked_meat", 1, 2, 6]],
+	"lake_landing": [["cooked_meat", 1, 3, 12], ["plant_fibre", 2, 4, 10], ["wooden_spear", 1, 1, 6], ["waterskin", 1, 1, 6], ["torch", 1, 1, 4]],
 	"old_battlefield": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 8], ["stone_maul", 1, 1, 5], ["bandage", 1, 2, 10], ["cloth_bandage", 1, 1, 5], ["arrow", 2, 4, 8]],
 }
 
