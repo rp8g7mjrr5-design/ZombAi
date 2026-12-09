@@ -1,0 +1,1 @@
+- [ ] Hermitage loot in `Loot.PLACES` (bandage, berries, cloth; follow-up from the hermitage PR).
