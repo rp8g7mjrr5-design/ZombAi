@@ -67,3 +67,54 @@ func test_a_wall_stops_the_shove() -> void:
 	Gloam.strike(g, int(w.id), 1, Vector3(me.x, 0, me.y), 0.0, 6.0, true)
 	_run(g, [{"id": 1, "pos": Vector3(me.x, Terrain.height(me.x, me.y), me.y)}], 0.0, Gloam.SHOVE_SECONDS + 0.1)
 	check(not MoveSolids.overlaps(bench, w.pos), "never shoved into the bench")
+
+
+func test_shoved_into_another_it_knocks_it_off_balance() -> void:
+	var g := Gloam.new_state()
+	var front := _hunting(g)
+	var back := Gloam.rise(g, _here() + Vector3(0, 0, Gloam.PAIR_GAP), 0.0, 1)
+	back.state = "hunt"
+	back.prey = 1
+	var me := _here() + Vector3(0, 0, -1.5)
+	Gloam.strike(g, int(front.id), 1, me, 0.0, 6.0, true)
+	_run(g, [{"id": 1, "pos": me}], 0.0, Gloam.SHOVE_SECONDS + 0.1)
+	check_eq(str(back.state), "stumble", "the one behind is knocked off balance")
+	check_eq(int(g.get("knocks", 0)), 1, "once")
+
+
+func test_a_light_blow_knocks_nobody() -> void:
+	var g := Gloam.new_state()
+	var front := _hunting(g)
+	var back := Gloam.rise(g, _here() + Vector3(0, 0, Gloam.PAIR_GAP), 0.0, 1)
+	back.state = "hunt"
+	var me := _here() + Vector3(0, 0, -1.5)
+	Gloam.strike(g, int(front.id), 1, me, 0.0, 4.0, false)
+	_run(g, [{"id": 1, "pos": me}], 0.0, 0.4)
+	check(str(back.state) != "stumble", "no shove, no knock (%s)" % back.state)
+
+
+const ServerScript := preload("res://server/server.gd")
+
+
+func test_gloam_pair_and_rest() -> void:
+	var here := _here()
+	var srv: Node = ServerScript.new()
+	srv.test_now = 100.0
+	srv.dev_commands = true
+	var ch := CharacterData.normalize({"name": "p1"})
+	ch.x = here.x
+	ch.y = here.y
+	ch.z = here.z
+	srv.sessions[1] = {"logged_in": true, "character": ch, "move": Vector2.ZERO, "yaw": 0.0, "seq": -1,
+		"last_chat": -1000.0, "last_command": -1000.0, "last_too_fast": -1000.0, "last_gather": -1000.0,
+		"channel": {}, "login_attempts": 0, "inv_dirty": false}
+	var reply: String = srv.gloam_command(1, "pair")
+	check(reply.contains("another just behind it"), reply)
+	var a := Gloam.get_by_id(srv.gloam, int(srv.sessions[1].gloam_summoned))
+	var b := Gloam.get_by_id(srv.gloam, int(srv.sessions[1].gloam_partner))
+	check(not a.is_empty() and not b.is_empty(), "two rose")
+	check_near(Vector2(b.pos.x - a.pos.x, b.pos.z - a.pos.z).length(), Gloam.PAIR_GAP, 0.05, "one straight behind the other")
+	srv.gloam.walkers.erase(a) # the first went down
+	srv.gloam_command(1, "rest")
+	check(Gloam.get_by_id(srv.gloam, int(b.id)).is_empty(), "rest takes the second too")
+	srv.free()

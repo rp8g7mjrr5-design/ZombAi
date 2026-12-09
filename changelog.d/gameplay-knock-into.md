@@ -1,0 +1,1 @@
+- **Bowling for Zombai.** Knock one back with a heavy blow into another of the dead, and that one stumbles too. Swing into the front of a pack and the ones behind it falter, buying you a breath.
