@@ -85,3 +85,22 @@ func test_dev_command_rigs_a_crawler_at_your_feet() -> void:
 	check(d - Gloam.radius("crawler") <= Weapons.reach(Weapons.FISTS, "light"), "in a jab's reach: %.2f m" % d)
 	check(d > Gloam.blow_start("crawler"), "not yet lunging")
 	srv.free()
+
+
+func _wire(id: int, kind: String, state: String) -> PackedFloat32Array:
+	return PackedFloat32Array([id, 0, 0, 0, Gloam.STATES.find(state), 0.0, Gloam.KIND_ORDER.find(kind)])
+
+
+func test_the_client_shows_the_kick_on_the_frame() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(3, "crawler", "hunt"), 1.0)
+	v.struck("light", [3], [], 1.05)
+	check_eq(v.state(3), "stagger", "it reels at once")
+	check(v.since_stagger(3, 1.1) < 0.2, "from the frame the jab landed")
+	check_eq(v.kicks, 1, "counted")
+	v.feed(_wire(4, "crawler", "grab"), 1.0)
+	v.struck("light", [4], [], 1.05)
+	check_eq(v.state(4), "grab", "a raised claw still comes")
+	v.feed(_wire(5, "walker", "hunt"), 1.0)
+	v.struck("light", [5], [], 1.05)
+	check_eq(v.state(5), "hunt", "a walker shrugs it off")
