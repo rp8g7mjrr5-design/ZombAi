@@ -38,6 +38,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   6b. after the breach, /raise brazier sets a brazier beside the stone and /raise feed feeds
 ##      it ("You feed the brazier"; its fire reaches everyone as a campfire). Last, because a
 ##      lit fire keeps walkers off (refused, say with no claim: counted);
+##   6c. /raise bedroll lays its bedroll outside the doorway, then /hurt 1000 knocks it down and
+##      it comes to on the bedroll ("You come to on your bedroll.", within BEDROLL_NEAR of it);
 ##   7. after its next reconnect, the login's s2c_pieces still holds what stands.
 ## A login too short to finish is counted, not failed.
 
@@ -51,12 +53,14 @@ const OUTSIDE := 1.0 ## metres in front of the door, outside, the walk goes to
 const ARRIVED := 0.45 ## metres from that spot that count as there
 const MAX_TRIES := 8
 const FACE_SECONDS := 0.4
+const BEDROLL_NEAR := 1.5 ## metres from its bedroll a knocked-down bot comes to
+const BEDROLL_LINE := "You come to on your bedroll."
 const SIEGE_LIMIT := 30.0 ## seconds the breach may take (three blows and a short walk: about 8)
 const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the server with the next inputs
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "shelter", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "siege", "breach", "brazier", "feed"]
+	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "siege", "breach", "brazier", "feed", "bedroll", "knockout"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -79,6 +83,8 @@ var _post_faced := "" ## the step it last turned to a doorway post for
 var _post_yaw := NAN ## the yaw that faces the door, then the doorway post: held through the takedown, the blow, the mend and the stone
 var _pieces_before := 0
 var _breach_until := 0.0
+var _check_bedroll_at := -1.0
+var _bedroll_pos := Vector3.INF
 var _door_was: Dictionary = {} ## the door taken down: where its doorway is
 var _await_relogin := false
 var _relogin_at := 0.0
@@ -103,6 +109,9 @@ var palisaded := 0
 var palisade_refused := 0
 var gated := 0
 var braziers := 0
+var bedrolls := 0
+var woke_on_bedroll := 0
+var bedroll_refused := 0
 var fed := 0
 var brazier_refused := 0
 var gate_refused := 0
@@ -221,6 +230,11 @@ func on_play(_delta: float) -> void:
 			_send({"batter": "/raise batter", "mend": "/place repair", "stone": "/raise stone"}[STEPS[_step]])
 		"breach":
 			_watch_breach()
+		"knockout":
+			if _check_bedroll_at < 0.0:
+				_send("/hurt 1000")
+			elif bot.elapsed >= _check_bedroll_at:
+				_check_bedroll()
 		"takedown":
 			_face_door()
 			if not _faced:
@@ -273,6 +287,17 @@ func _watch_breach() -> void:
 		siege_timeouts += 1
 		_built = _mine - 1 # it may yet fall before the relogin
 		_release(STEPS.size())
+
+
+## A second after it came to: it stands on (or right by) its bedroll.
+func _check_bedroll() -> void:
+	var d := Vector2(bot.my_pos.x - _bedroll_pos.x, bot.my_pos.z - _bedroll_pos.z).length()
+	if _bedroll_pos == Vector3.INF or d > BEDROLL_NEAR:
+		fail("knocked down, it came to %.1f m from its bedroll at %s (at %s)" % [d, _bedroll_pos, bot.my_pos])
+	else:
+		woke_on_bedroll += 1
+	_built = _mine
+	_release(STEPS.size())
 
 
 ## Keeps the bot facing its door (taking down aims the way you face).
@@ -428,7 +453,7 @@ func _on_system(text: String) -> void:
 		raised += 1
 		_sent_at = -1.0
 		_step += 1
-		if step in ["claim", "palisade", "gate", "brazier"]:
+		if step in ["claim", "palisade", "gate", "brazier", "bedroll"]:
 			if _list.any(func(p): return bool(p.mine) and str(p.kind) == step):
 				if step == "claim":
 					claimed += 1
@@ -436,6 +461,8 @@ func _on_system(text: String) -> void:
 					palisaded += 1
 				elif step == "brazier":
 					braziers += 1
+				elif step == "bedroll":
+					bedrolls += 1
 				else:
 					gated += 1
 				_built = _mine
@@ -463,10 +490,16 @@ func _on_system(text: String) -> void:
 			_release(STEPS.size())
 			return
 		_step += 1
-		_built = _mine
-		_release(STEPS.size())
 		return
-	if step in ["claim", "palisade", "gate", "brazier"] and BuildPieces.REFUSALS.values().has(text):
+	if step == "knockout":
+		if text != BEDROLL_LINE:
+			return # the knock-down line comes first
+		_sent_at = -1.0
+		var bed: Array = _list.filter(func(p): return bool(p.mine) and str(p.kind) == "bedroll")
+		_check_bedroll_at = bot.elapsed + 1.0 # the next snapshots carry where it came to
+		_bedroll_pos = (bed[0].pos as Vector3) if not bed.is_empty() else Vector3.INF
+		return
+	if step in ["claim", "palisade", "gate", "brazier", "bedroll"] and BuildPieces.REFUSALS.values().has(text):
 		# too near spawn, a road or another bot's camp (no claim, so no palisade); a palisade's
 		# ground too rough or wet: counted, and on to the siege
 		if step == "claim":
@@ -476,8 +509,11 @@ func _on_system(text: String) -> void:
 			_step += 1 # no run, no gate to hang in it
 		elif step == "brazier":
 			brazier_refused += 1
+			_step += 1 # nothing to feed
+		elif step == "bedroll":
+			bedroll_refused += 1
 			_built = _mine
-			_release(STEPS.size()) # nothing to feed, and the brazier is the last step
+			_release(STEPS.size()) # no bedroll to come to: the knock-down would prove nothing
 		else:
 			gate_refused += 1
 		print("[gameplay_build] %s refused: %s" % [step, text])
@@ -582,6 +618,9 @@ func on_finish() -> void:
 	stat("braziers", braziers)
 	stat("fed", fed)
 	stat("brazier_refused", brazier_refused)
+	stat("bedrolls", bedrolls)
+	stat("woke_on_bedroll", woke_on_bedroll)
+	stat("bedroll_refused", bedroll_refused)
 	stat("siege_timeouts", siege_timeouts)
 	stat("mended", mended)
 	stat("batter_missed", batter_missed)

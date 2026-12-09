@@ -113,6 +113,16 @@ static func parts(p: Dictionary) -> Array:
 				put.call(Vector3(x, t, 0), Vector3(0.18, 0.18, w - 0.07), BOARD, Basis(Vector3.BACK, PI * 0.25))
 			for y in [float(p.get("legs", 0.0)) + 0.5, top - 0.5]:
 				put.call(Vector3(0, y, 0.17), Vector3(BuildPieces.PALISADE_HALF.x * 2.0, 0.1, 0.08), BEAM.darkened(0.12))
+		"bedroll":
+			# A bedroll: a bed of pine boughs, a hide laid over it, its head end rolled, and two
+			# hide ties. Its length runs along local z.
+			var hx := BuildPieces.BEDROLL_HALF.x
+			var hz := BuildPieces.BEDROLL_HALF.y
+			put.call(Vector3(0, 0.04, 0), Vector3(hx * 2.1, 0.08, hz * 2.05), Palette.PINE.darkened(0.1))
+			put.call(Vector3(0, 0.11, 0.1), Vector3(hx * 1.8, 0.06, hz * 1.7), Palette.LEATHER)
+			put.call(Vector3(0, 0.15, -hz + 0.2), Vector3(hx * 1.85, 0.14, 0.32), Palette.LEATHER.darkened(0.1))
+			for z in [-hz + 0.12, -hz + 0.28]:
+				put.call(Vector3(0, 0.155, z), Vector3(hx * 1.9, 0.15, 0.04), Palette.LEATHER_DARK)
 		"brazier":
 			# A brazier (milestone 2): a squat plinth of dressed grey stone, two courses a
 			# shade apart, a slab cap with a lip, the fire basin on top (the fire itself is a
