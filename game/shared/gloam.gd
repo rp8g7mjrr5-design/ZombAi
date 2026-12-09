@@ -303,6 +303,10 @@ const HOUND_ORBIT_AHEAD := 0.6 ## rad ahead on the ring it runs for
 ## darting in springs back out to the ring, and none darts again for HOUND_COWED seconds. Drop
 ## one and you get a breath; the pack is worth focusing down one at a time.
 const HOUND_COWED := 3.0
+## Swatted (2026-12-09): a blow of any weight on a hound darting in or winding up its bite turns
+## it away, the bite off, for HOUND_SWAT before it heads back out to its ring. A light jab (0.12 s
+## to land) beats the bite's 0.4 s windup: the quick answer to the quick dead.
+const HOUND_SWAT := 0.5
 
 ## Finishing the fallen (see the header): a heavy blow on a walker that is down (is_down: face
 ## down after a trip, or a crawler) hits this many times as hard.
@@ -1189,7 +1193,7 @@ static func id_of_key(key: Variant) -> int:
 ## (`stagger`) staggers it; in a grab's windup only one of at least BREAK_POISE does, and
 ## breaks the grab (a weaker one leaves the grab coming). Any blow turns it on whoever
 ## struck it. A heavy blow on one that is down hits GROUND_HEAVY as hard. At 0 hp it is gone.
-## Returns {down: bool, broke_grab: bool, grounded: bool} or {} for an unknown id.
+## Returns {down: bool, broke_grab: bool, grounded: bool, swatted: bool, ...} or {} for an unknown id.
 static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool) -> Dictionary:
 	var w := get_by_id(state, id)
 	if w.is_empty():
@@ -1217,6 +1221,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 			_cow_pack(state, w, now)
 		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte}
 	var broke := false
+	var swat := false
 	var was_after := int(w.get("prey", -1))
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
@@ -1241,10 +1246,21 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
 		_shove(w, from, now, STAGGER_SHOVE)
+	elif str(w.kind) == "hound" and (winding or bool(w.get("darting", false))):
+		# Swatted (2026-12-09): any blow, a quick jab too, on a hound darting in or about to
+		# bite turns it away: the bite is off and it springs back out to its ring.
+		broke = winding
+		swat = true
+		w.state = "recover"
+		w.until = now + HOUND_SWAT
+		w.darting = false
+		w.ringed = false
+		w.dart_at = now + HOUND_SWAT + _dart_gap(w, now)
+		state.swats = int(state.get("swats", 0)) + 1
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for

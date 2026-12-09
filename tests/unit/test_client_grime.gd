@@ -58,3 +58,39 @@ func test_wear_shows_on_both_bodies_and_the_face_only_near() -> void:
 	expect_error("Parameter \"m\" is null") # freeing a skinned figure in the headless dummy renderer
 	sk.free()
 	RealBody.forget()
+
+
+func test_water_soaks_you_and_you_dry_from_the_top() -> void:
+	var w := Grime.new()
+	var p := Vector3(0, 0.0, 0)
+	w.step(3, p, 0.016, -10.0, false)
+	check(w.wet(3) == 0.0, "dry on dry land")
+	for i in 120: # two seconds standing in water 0.6 m deep
+		w.step(3, p, 1.0 / 60.0, 0.6, false)
+	check_near(w.wet(3), 0.6 / RealBody.WET_HEIGHT, 0.01, "soaked up to the water's depth")
+	for i in 120:
+		w.step(3, p, 1.0 / 60.0, 0.2, false)
+	check_near(w.wet(3), 0.6 / RealBody.WET_HEIGHT - 2.0 * Grime.DRY, 0.01, "shallower water doesn't un-soak you at once")
+	for i in 60 * 120:
+		w.step(3, p, 1.0 / 60.0, -10.0, false)
+	check(w.wet(3) == 0.0, "dry again a while out of it")
+	for i in 120:
+		w.step(3, p, 1.0 / 60.0, -10.0, true)
+	check_near(w.wet(3), Grime.WADE_WET, 0.01, "a marsh soaks you to the knees")
+
+
+func test_wet_shows_on_the_bodies() -> void:
+	RealBody.forget()
+	var look := {"body": 1, "headwear": 0}
+	var sk := Carved.skinned(8, look)
+	RealBody.dress(sk, Carved.style(look, 8), true)
+	var base := (sk.get_node("RealShadow") as MeshInstance3D).material_override
+	RealBody.set_wear(sk, 0.0, 0.0, 1.0)
+	var far := sk.get_node("Real1") as MeshInstance3D
+	check(far.material_override != base and float((far.material_override as ShaderMaterial).get_shader_parameter("wet")) == 1.0, "soaked, near and far")
+	RealBody.set_wear(sk, 0.0, 0.0, 0.0)
+	check(far.material_override == base, "dry: the look's own material")
+	check(RealBody.state_material(base, 0, 0, 0, 2) == RealBody.state_material(base, 0, 0, 0, 2), "one copy per state, shared")
+	expect_error("Parameter \"m\" is null")
+	sk.free()
+	RealBody.forget()

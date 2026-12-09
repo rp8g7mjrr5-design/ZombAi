@@ -1,0 +1,1 @@
+- **Wade in, come out soaked.** Walk into the sea or a marsh and your trousers, tunic and leathers go dark up to where the water reached, then dry from the top down over a minute or so. You can see who just came across the ford.
