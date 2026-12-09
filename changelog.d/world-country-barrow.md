@@ -1,0 +1,1 @@
+- **Sealed barrows (from the 7 January wipe).** The burial mounds out on the moor now hump up like real barrows instead of lying like logs, and their doorways are still sealed. Only the ones with a chest at the door have been broken into.
