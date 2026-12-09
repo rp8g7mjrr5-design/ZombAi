@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -97,6 +97,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return lone_grave(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"cairn_cache":
 			return cairn_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"quarry":
+			return quarry(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_orchard":
 			return orchard(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"beacon_tower":
@@ -1279,6 +1281,41 @@ static func orchard(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dicti
 	if under.distance_to(ladder_tree) < 3.0:
 		under = _house_side(Vector2(-gap * 1.5, gap * 0.5), rot)
 	loot.append({"kind": "sack", "pos": under + Vector2.from_angle(rng.randf() * TAU) * 1.4, "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## An old stone quarry (grade 2, v4), cut into a hillside: the worked face in pale stone steps
+## at the back (+z, into the hill: IslandGen turns the site so), the masons' treadwheel crane
+## over the floor with a block still hanging from its jib, cut blocks stacked by the way out
+## (-z), a sledge with a block on it, and the masons' lodge to one side. Loot: a crate of tools
+## in the lodge, a sack by the stacks, and a mason under the block that came off the face.
+static func quarry(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var pieces: Array = [{"piece": "quarry_face", "pos": Vector2(0.0, 7.0), "rot": 0.0, "tiers": 3, "seed": rng.randi()}]
+	var crane := Vector2(side * rng.randf_range(2.0, 3.5), rng.randf_range(-0.5, 1.0))
+	pieces.append({"piece": "treadwheel", "pos": crane, "rot": rng.randf_range(-0.35, 0.35), "seed": rng.randi()})
+	var stacks: Array = []
+	for k in 3:
+		var at := Vector2(-side * rng.randf_range(4.5, 8.5) + float(k) * side * 1.2, rng.randf_range(-11.0, -4.0) + float(k) * 3.4)
+		stacks.append(at)
+		pieces.append({"piece": "block_stack", "pos": at, "rot": rng.randf_range(-0.4, 0.4), "rows": rng.randi_range(1, 3), "seed": rng.randi()})
+	var sledge := Vector2(side * rng.randf_range(3.0, 6.0), rng.randf_range(-9.0, -6.5))
+	pieces.append({"piece": "stone_sledge", "pos": sledge, "rot": rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
+	# The block that came off the face, where it landed.
+	var fell := Vector2(-side * rng.randf_range(1.0, 3.0), rng.randf_range(3.2, 4.2))
+	pieces.append({"piece": "block_stack", "pos": fell, "rot": rng.randf() * TAU, "rows": 0, "seed": rng.randi()})
+	var lodge := Vector2(side * rng.randf_range(10.0, 11.5), rng.randf_range(-11.5, -9.0))
+	var lodge_rot := side * PI * 0.5 + rng.randf_range(-0.2, 0.2)
+	var size := Vector2(rng.randf_range(4.0, 4.6), rng.randf_range(3.0, 3.4))
+	pieces.append({"piece": "hut", "pos": lodge, "rot": lodge_rot, "size": size, "door_x": 0.0,
+		"chimney_end": -1.0 if rng.randf() < 0.5 else 1.0, "caved": rng.randf() < 0.6, "seed": rng.randi()})
+	var stack: Vector2 = stacks[rng.randi() % stacks.size()]
+	var loot: Array = [
+		{"kind": "crate", "pos": _hut_at(lodge, lodge_rot, Vector2(rng.randf_range(-0.8, 0.8), -size.y * 0.5 + 0.6)), "rot": lodge_rot + rng.randf_range(-0.25, 0.25)},
+		{"kind": "body", "pos": fell + Vector2(side * rng.randf_range(1.3, 1.7), rng.randf_range(-1.6, -1.0)), "rot": rng.randf() * TAU},
+		{"kind": "sack", "pos": stack + Vector2(side * 1.6, rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU},
+	]
 	return {"pieces": pieces, "loot": loot}
 
 
