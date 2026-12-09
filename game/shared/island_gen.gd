@@ -115,8 +115,11 @@ const WINDMILL_LOOK := 12 ## spots weighed for each windmill; the one standing h
 ## Version 4: a beacon tower on a cliff headland, the coast's landmark: a ruined round tower
 ## seen from the sea and from far along the shore. Grade 2, on the map. Placed after the
 ## windmills with its own rng; it takes the highest good spot over the cliffs.
-const BEACON := {"kind": "beacon_tower", "grade": 2, "radius": 12.0, "count": 1.0, "cliff": 0.55, "band": [0.86, 0.95]}
+const BEACON := {"kind": "beacon_tower", "grade": 2, "radius": 12.0, "count": 1.0, "cliff": 0.55, "band": [0.93, 0.975]}
 const BEACON_LOOK := 16 ## good spots weighed; the highest wins
+const BEACON_LIFT := 7.0 ## metres the knoll under the tower rises over the land around it
+const BEACON_BLEND := 26.0 ## metres over which the knoll falls back to the land
+const BEACON_SEA := 70.0 ## the sea must be within this of the knoll's foot, seaward
 ## Version 4: old orchards in the farmland, rows of gnarled fruit trees gone wild round a
 ## cider press, so the open fields have something to walk to and some shade. Grade 1, on the
 ## map. Placed after the beacon with their own rng.
@@ -951,7 +954,7 @@ static func _place_beacons(L: Dictionary, seed: int, size: float) -> void:
 			var s := shape(L, p.x, p.y)
 			if s < float(band[0]) or s > float(band[1]) or p.distance_to(L.spawn) < 150.0:
 				continue
-			if not _site_ok(L, p, r, 2, "", [], spacing):
+			if not _site_ok(L, p, r, 2, "", [], spacing) or not _knoll_ok(L, p, r):
 				continue
 			looked += 1
 			var h := land(L, p.x, p.y)
@@ -962,9 +965,28 @@ static func _place_beacons(L: Dictionary, seed: int, size: float) -> void:
 			continue
 		# The door faces inland, the beacon's back to the sea.
 		var inward := ((L.center as Vector2) - best).angle()
-		_add_site(L, {"id": id, "kind": BEACON.kind, "grade": int(BEACON.grade), "pos": best, "radius": r,
-			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - inward}) # the pad's +z inland
+		var site := {"id": id, "kind": BEACON.kind, "grade": int(BEACON.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - inward} # the pad's +z inland
+		_add_site(L, site)
+		# A knoll: the pad stands BEACON_LIFT over the land and falls back over BEACON_BLEND,
+		# short of any river or lake, so the tower reads as guarding the sea.
+		var pad: Dictionary = L.pads[L.pads.size() - 1]
+		pad.h = float(pad.h) + BEACON_LIFT
+		pad.blend = minf(BEACON_BLEND, maxf(float(pad.blend), WorldGen._water_gap(best) - r - 2.0))
+		site.pos = Vector3(best.x, float(pad.h), best.y)
 		id += 1
+
+
+## A beacon's knoll fits here: all round its foot is land, and the sea is close seaward.
+static func _knoll_ok(L: Dictionary, p: Vector2, r: float) -> bool:
+	var foot := r + BEACON_BLEND + 4.0
+	for k in 8:
+		var q := p + Vector2.from_angle(TAU * k / 8.0) * foot
+		if land(L, q.x, q.y) < 0.8:
+			return false
+	var out := (p - (L.center as Vector2)).normalized()
+	var q := p + out * (foot + BEACON_SEA)
+	return land(L, q.x, q.y) < WorldGen.KINGDOM_WATER
 
 
 static func _place_orchards(L: Dictionary, seed: int, size: float) -> void:
