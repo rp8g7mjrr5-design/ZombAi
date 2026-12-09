@@ -1,0 +1,2 @@
+- [x] Generator v4: deserters' camps hidden in the woods away from the roads (2026-12-09).
+- [ ] Follow-up (gameplay): risk graded by place, e.g. more walkers rising round the plunder at night.
