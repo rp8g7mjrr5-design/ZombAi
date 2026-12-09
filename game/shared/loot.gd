@@ -74,6 +74,36 @@ const TABLES := {
 		["stone_pickaxe", 1, 1, 8],
 	],
 }
+## What a place adds to its grade's table, by ruin kind (Ruins.LABELS), so the place tells you
+## what you'll find there: a hunter's blind has hides and a spear, the old mine stone and a
+## pickaxe, the abbey and the barber-surgeon's house bandages, the battlefield and the fort
+## weapons. Same [item, min, max, weight] entries, drawn from together with the grade's; a
+## place not listed keeps its grade's table alone.
+const PLACES := {
+	"burned_farmstead": [["cooked_meat", 1, 2, 8], ["plant_fibre", 2, 4, 8]],
+	"woodcutters_hut": [["ash_wood", 3, 6, 18], ["stone_axe", 1, 1, 6], ["wooden_club", 1, 1, 4]],
+	"abandoned_village": [["cloth", 1, 2, 8], ["cooked_meat", 1, 2, 6]],
+	"watchtower": [["torch", 1, 2, 10], ["wooden_spear", 1, 1, 6], ["stone_spear", 1, 1, 3]],
+	"old_mine": [["stone", 3, 6, 22], ["stone_pickaxe", 1, 1, 8], ["torch", 1, 2, 10]],
+	"walled_abbey": [["bandage", 1, 2, 14], ["cloth_bandage", 1, 1, 10], ["cloth", 1, 2, 8]],
+	"fallen_castle": [["stone_maul", 1, 1, 6], ["stone_spear", 1, 1, 6], ["cloth_bandage", 1, 1, 6]],
+	"toll_bridge": [["torch", 1, 1, 6], ["cloth", 1, 1, 6]],
+	"market_town": [["cloth", 1, 3, 12], ["waterskin", 1, 1, 6], ["cooked_meat", 1, 2, 8]],
+	"garrison_fort": [["stone_spear", 1, 1, 10], ["stone_maul", 1, 1, 8], ["bandage", 1, 2, 8]],
+	"barber_surgeon": [["bandage", 2, 3, 18], ["cloth_bandage", 1, 2, 12], ["cloth", 1, 2, 6]],
+	"watermill": [["plant_fibre", 3, 5, 10], ["pine_wood", 2, 4, 8]],
+	"shepherds_fold": [["hide", 1, 2, 12], ["cloth", 1, 1, 8], ["raw_meat", 1, 2, 6]],
+	"fishers_hut": [["plant_fibre", 2, 4, 10], ["cooked_meat", 1, 2, 8]],
+	"hunters_blind": [["hide", 1, 2, 16], ["raw_meat", 1, 2, 8], ["wooden_spear", 1, 1, 6]],
+	"charcoal_camp": [["torch", 1, 3, 16], ["ash_wood", 2, 4, 8]],
+	"windmill": [["plant_fibre", 3, 5, 12], ["cloth", 1, 1, 6]],
+	"beacon_tower": [["torch", 2, 3, 16], ["pine_wood", 2, 4, 8]],
+	"old_orchard": [["berries", 3, 5, 16]],
+	"quarry": [["stone", 4, 8, 22], ["stone_pickaxe", 1, 1, 8], ["stone_maul", 1, 1, 4]],
+	"deserters_camp": [["wooden_spear", 1, 1, 8], ["stone_spear", 1, 1, 6], ["cooked_meat", 1, 2, 8]],
+	"travellers_rest": [["cooked_meat", 1, 2, 8], ["waterskin", 1, 1, 6]],
+}
+
 ## A washed-up crate (ResourceNodes "wreck_crate") gives its pine wood and one draw from here.
 const BEACH_CRATE := [
 	["", 0, 0, 30],
@@ -116,8 +146,11 @@ static func kind_name(kind: String) -> String:
 
 
 ## The table for a ruin grade (clamped to 1..4).
-static func table_for(grade: int) -> Array:
-	return TABLES[clampi(grade, 1, 4)]
+static func table_for(grade: int, place: String = "") -> Array:
+	var base: Array = TABLES[clampi(grade, 1, 4)]
+	if not PLACES.has(place):
+		return base
+	return base + (PLACES[place] as Array)
 
 
 ## A spot's key in the searched-state Dictionary: "<ruin_id>:<index>".
@@ -144,13 +177,14 @@ static func draw(table: Array, rng: RandomNumberGenerator, bias: Dictionary = {}
 
 
 ## What one search of a `kind` spot in a grade-`grade` ruin finds: {item: qty}, merged.
-static func roll(grade: int, kind: String, rng: RandomNumberGenerator) -> Dictionary:
+## `place` is the ruin's kind (place_of), for what that place adds (PLACES).
+static func roll(grade: int, kind: String, rng: RandomNumberGenerator, place: String = "") -> Dictionary:
 	var out := {}
 	var d: Array = DRAWS.get(kind, [1, 1])
 	var n := rng.randi_range(int(d[0]), int(d[1]))
 	var bias: Dictionary = BIAS.get(kind, {})
 	for i in n:
-		var got := draw(table_for(grade), rng, bias)
+		var got := draw(table_for(grade, place), rng, bias)
 		if str(got[0]) != "":
 			out[got[0]] = int(out.get(got[0], 0)) + int(got[1])
 	return out
@@ -200,6 +234,14 @@ static func nearest(spots: Array, pos: Vector3, reach: float = REACH) -> Diction
 
 
 ## The grade of the ruin a spot belongs to (1 when the ruin is unknown).
+## The kind of ruin a spot is in ("old_mine"), or "" for one outside any ruin.
+static func place_of(spot: Dictionary, ruins: Array) -> String:
+	for r in ruins:
+		if int(r.id) == int(spot.get("ruin_id", -1)):
+			return str(r.get("kind", ""))
+	return ""
+
+
 static func grade_of(spot: Dictionary, ruins: Array) -> int:
 	for r in ruins:
 		if int(r.id) == int(spot.get("ruin_id", -1)):
