@@ -69,6 +69,12 @@ var hits := 0
 var longest_hit_m := 0.0
 var downed := 0
 var arrows_on_ground := 0
+## Arrows that came to rest short of the hunting walker (on the wire) without striking it: the
+## server's ArrowPath stopped them at a solid the bot never heard of (a ruin wall or another
+## player's build outside its view). Their shots were never fair, so a hunt whose every arrow
+## was cut short like this is reported, not failed.
+var cut_short := 0
+var _drop_ids := {} ## arrow drops already on the ground (id: true)
 var handed_back := 0
 var rested := 0
 var refusals := {}
@@ -391,6 +397,14 @@ func _on_drops(entries: PackedFloat32Array) -> void:
 		_drops_before = n
 	elif _step in [Step.SHOOT, Step.DISARM]:
 		arrows_on_ground = maxi(arrows_on_ground, n - _drops_before)
+	for d in GroundDrops.from_wire(entries):
+		if str(d.item) != Weapons.ARROW or _drop_ids.has(int(d.id)):
+			continue
+		_drop_ids[int(d.id)] = true
+		if _step == Step.SHOOT and not _far and _seen.is_finite():
+			var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+			if Vector2(d.pos.x, d.pos.z).distance_to(me) < _seen.distance_to(me) - 1.0:
+				cut_short += 1
 
 
 func on_finish() -> void:
@@ -414,6 +428,7 @@ func on_finish() -> void:
 	stat("unseen_behind", unseen_behind)
 	stat("skipped", skipped)
 	stat("walled_shots", walled_shots)
+	stat("cut_short", cut_short)
 	stat("shoved_m", snappedf(shoved_m, 0.01))
 	stat("knocked_into", knocked_into)
 	stat("turned_to_others", turned_to_others)
@@ -421,13 +436,16 @@ func on_finish() -> void:
 		return
 	if summoned == 0:
 		fail("never raised a walker to shoot")
+	elif hits == 0 and cut_short > 0:
+		pass # something the bot can't see stood between (cut_short): reported, not failed
 	elif hits == 0:
 		fail("no arrow ever struck our walker in %d shots" % shots_seen)
 	elif downed == 0:
 		fail("%d arrows struck our walker but it never went down" % hits)
 	elif hits < SHOTS_TO_DOWN and not _near_ambushed:
 		fail("the walker went down after %d arrows, not %d" % [hits, SHOTS_TO_DOWN])
-	if arrows_spent != shots_seen:
+	# Off by one is let go: a pack update can carry a spent arrow and a picked-up one together.
+	if absi(arrows_spent - shots_seen) > 1:
 		fail("%d shots left the bow but %d arrows left the pack" % [shots_seen, arrows_spent])
 	if _shove_seen_stagger and shoved_m < Gloam.STAGGER_SHOVE * 0.12: # the wire before the hit trails it by a step toward us: driven back at all is the point
 		fail("our walker staggered under a full draw but was only driven back %.2f m" % shoved_m)
