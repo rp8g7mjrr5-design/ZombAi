@@ -84,3 +84,18 @@ func test_the_quarry_has_rich_seams_at_the_foot_of_its_face() -> void:
 	check(ResourceNodes.quarry_seam_spots().is_empty(), "the live island has none")
 	WorldGen.reset()
 	ResourceNodes.reset()
+
+
+func test_the_beach_pickings_are_still_found_after_the_seams() -> void:
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
+	ResourceNodes.reset()
+	BeachGen.reset()
+	var beach := ResourceNodes.beach_range()
+	check_eq(beach.y - beach.x, BeachGen.nodes().size(), "every beach picking in the range")
+	var list := ResourceNodes.all()
+	for i in range(beach.x, beach.y):
+		check(ResourceNodes.BEACH_KINDS.has(list[i].kind), "node %d is a beach picking, not %s" % [i, list[i].kind])
+	check(beach.y < list.size(), "the seams come after them")
+	WorldGen.reset()
+	ResourceNodes.reset()
+	BeachGen.reset()

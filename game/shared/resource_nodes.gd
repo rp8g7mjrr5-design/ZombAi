@@ -314,6 +314,13 @@ static func _generate_kingdom() -> Array:
 	return out
 
 
+## The ids of the starting beaches' pickings: [first, end) in all(). They were the last pass
+## until the quarry seams (v4) were appended after them, so read them from here, not off the end.
+static func beach_range() -> Vector2i:
+	var end := all().size() - quarry_seam_spots().size()
+	return Vector2i(end - BeachGen.nodes().size(), end)
+
+
 ## The quarry's rich seams, in the site's own frame: along the foot of its face (+z).
 const QUARRY_SEAMS := [Vector2(-3.8, 7.4), Vector2(0.0, 8.9), Vector2(3.8, 7.4)]
 

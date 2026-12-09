@@ -139,8 +139,8 @@ func test_beach_nodes_sit_on_the_sand() -> void:
 				check(Vector2(n.pos.x, n.pos.z).distance_to(Vector2(s.pos.x, s.pos.z)) > float(s.radius), "seed %d: %s not inside a location" % [seed, n.kind])
 		# Never two nodes on top of each other.
 		var list := ResourceNodes.all()
-		var first := list.size() - BeachGen.nodes().size()
-		for i in range(first, list.size()):
+		var beach := ResourceNodes.beach_range()
+		for i in range(beach.x, beach.y):
 			for near in ResourceNodes.near(list[i].pos, 3.0):
 				if near.id != list[i].id:
 					check(false, "seed %d: node %d (%s) crowds node %d (%s)" % [seed, i, list[i].kind, near.id, near.kind])
@@ -156,7 +156,8 @@ func test_server_gathers_driftwood_and_a_crate_by_hand() -> void:
 	for kind in ["driftwood", "wreck_crate", "kelp", "beach_stones"]:
 		var node := {}
 		var list := ResourceNodes.all()
-		for i in range(list.size() - BeachGen.nodes().size(), list.size()):
+		var beach := ResourceNodes.beach_range()
+		for i in range(beach.x, beach.y):
 			if list[i].kind == kind:
 				node = list[i]
 				break
