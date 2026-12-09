@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -51,6 +51,7 @@ const PLAGUE_YARD := 24.0 ## metres: everything at a plague hamlet stands inside
 const PLAGUE_CORDON := 15.5 ## metres: the radius of the cordon of stakes round the hamlet
 const SMITHY_YARD := 11.5 ## metres: everything at a wayside smithy stands inside this radius (pad is 13)
 const BURNING_YARD := 16.0 ## metres: everything at a burning ground stands inside this radius (pad is 18)
+const CIRCLE_YARD := 11.5 ## metres: everything at a stone circle stands inside this radius (pad is 13)
 const DROWNED_YARD := 14.5 ## metres: everything at a drowned chapel stands inside this radius (pad is 16)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
@@ -124,6 +125,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return burning_ground(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"hermitage":
 			return hermitage(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"stone_circle":
+			return stone_circle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"drowned_chapel":
 			return drowned_chapel(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"coaching_inn":
@@ -1991,4 +1994,43 @@ static func hermitage(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 			var local := Vector2(rng.randf_range(-hx, hx), -(hz + rng.randf_range(0.4, 1.0)))
 			stones.append({"pos": _hut_at(cell, cell_rot, local), "size": rng.randf_range(0.3, 0.55), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "rubble", "pos": cell, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A stone circle (grade 1, v4): a ring of standing stones raised before the kingdom, on a rise.
+## Two tall portal stones mark the entrance on the +z side; the rest stand round, some leaning,
+## some fallen flat in the turf; a flat altar stone lies in the middle. Loot: one who came to
+## the altar and stayed, a crate hidden in the lee of a fallen stone, a sack by the entrance.
+static func stone_circle(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var ring := rng.randf_range(8.0, 9.2)
+	var n := rng.randi_range(11, 14)
+	var stones: Array = [] # [{pos, rot, h, w, d, lean, fallen, portal}]
+	var gate := PI * 0.5 # local +z, where the portal stones stand (Vector2.from_angle(PI/2) = +y = +z)
+	var fallen_at: Array = []
+	for i in n:
+		var a := gate + TAU * float(i) / float(n) + rng.randf_range(-0.06, 0.06)
+		var portal := i == 0 or i == n - 1
+		if portal:
+			a = gate + (0.22 if i == 0 else -0.22)
+		var at := Vector2.from_angle(a) * (ring + rng.randf_range(-0.3, 0.3))
+		var fallen := not portal and rng.randf() < 0.25
+		var st := {"pos": at, "rot": -a + PI * 0.5, "h": rng.randf_range(3.2, 3.6) if portal else rng.randf_range(1.8, 2.9),
+			"w": rng.randf_range(0.9, 1.3), "d": rng.randf_range(0.45, 0.7), "lean": rng.randf_range(-0.12, 0.12) if rng.randf() < 0.4 else 0.0,
+			"fallen": fallen, "portal": portal}
+		stones.append(st)
+		if fallen:
+			fallen_at.append(at)
+	pieces.append({"piece": "stone_ring", "pos": Vector2.ZERO, "rot": 0.0, "stones": stones, "seed": rng.randi()})
+	var altar_rot := rng.randf_range(-0.2, 0.2)
+	pieces.append({"piece": "altar_stone", "pos": Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5)), "rot": altar_rot, "seed": rng.randi()})
+	# The one who came to the altar, on the far side from the entrance.
+	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-0.8, 0.8), -rng.randf_range(2.0, 2.6)), "rot": rng.randf() * TAU})
+	# A crate in the lee of a fallen stone (outside the ring), or of the stone opposite the gate.
+	var lee: Vector2 = fallen_at[rng.randi() % fallen_at.size()] if not fallen_at.is_empty() else Vector2.from_angle(gate + PI) * ring
+	loot.append({"kind": "crate", "pos": lee + lee.normalized() * 1.4, "rot": rng.randf() * TAU})
+	# A sack dropped by the entrance.
+	loot.append({"kind": "sack", "pos": Vector2(rng.randf_range(-1.2, 1.2), ring - rng.randf_range(1.6, 2.4)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
