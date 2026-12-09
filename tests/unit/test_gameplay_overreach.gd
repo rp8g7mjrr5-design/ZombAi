@@ -1,7 +1,7 @@
 extends TestCase
 ## The overreach (Gloam.overreach): a grab dodged late (a close call) closes on air and the walker
 ## lurches off balance for as long as its recovery would have lasted, so a haymaker now knocks it
-## over. Brutes and hounds keep their feet; only a walker that just missed (recover) overreaches.
+## over. Brutes and hounds keep their feet (a brute is buried instead, test_gameplay_buried); only a walker that just missed (recover) overreaches.
 
 const DT := 0.05
 
@@ -50,8 +50,8 @@ func test_it_gets_back_to_the_hunt() -> void:
 func test_brutes_and_hounds_keep_their_feet() -> void:
 	var g := Gloam.new_state()
 	var b := _missed(g, "brute")
-	check(not Gloam.overreach(g, int(b.id), 1.0), "a brute doesn't overreach")
-	check_eq(str(b.state), "recover", "it just recovers")
+	Gloam.overreach(g, int(b.id), 1.0)
+	check_eq(str(b.state), "recover", "a brute keeps its feet (buried instead: test_gameplay_buried)")
 	var h := _missed(g, "hound")
 	check(not Gloam.overreach(g, int(h.id), 1.0), "a hound doesn't")
 

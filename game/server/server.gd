@@ -1317,7 +1317,7 @@ func _tick_gloam(now: float) -> Dictionary:
 		_hp_saved_at = now
 	for wid in r.missed:
 		if _close_call(int(wid), now) and Gloam.overreach(gloam, int(wid), now):
-			print("[gloam] walker %d overreached and stumbles" % int(wid))
+			print("[gloam] walker %d overreached and %s" % [int(wid), "buries its fists" if Gloam.steady(_walker_kind(int(wid))) else "stumbles"])
 	for g in r.grabs:
 		var pid := int(g.player)
 		if not sessions.has(pid) or not sessions[pid].logged_in:
