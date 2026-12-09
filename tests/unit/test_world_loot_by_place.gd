@@ -46,3 +46,21 @@ func test_place_of_finds_the_spots_ruin() -> void:
 	check_eq(Loot.place_of({"ruin_id": 7, "index": 0}, ruins), "walled_abbey", "the abbey's spot")
 	check_eq(Loot.place_of({"ruin_id": 3, "index": 2}, ruins), "old_mine", "the mine's spot")
 	check_eq(Loot.place_of({"ruin_id": 99, "index": 0}, ruins), "", "a spot outside any ruin")
+
+
+func test_the_orchard_keeps_apples_and_the_battlefield_arms() -> void:
+	var names := func(place: String) -> Array:
+		var out: Array = []
+		for e in Loot.PLACES.get(place, []):
+			out.append(str(e[0]))
+		return out
+	check("apples" in names.call("old_orchard"), "an orchard's sacks hold apples")
+	var field: Array = names.call("old_battlefield")
+	check("stone_spear" in field and "bandage" in field, "the battlefield's dead left their spears and dressings")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var got := {}
+	for i in 300:
+		for item in Loot.roll(2, "body", rng, "old_battlefield"):
+			got[str(item)] = true
+	check(got.has("stone_spear") or got.has("wooden_spear"), "and you find them there")
