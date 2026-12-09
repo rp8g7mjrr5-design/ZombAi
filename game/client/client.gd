@@ -122,6 +122,7 @@ var controls_overlay: ControlsOverlay
 var pack_window: PackWindow
 var pack_button: Button
 var players_panel: PlayersPanel
+var chest_window: ChestWindow ## your chest, open beside it (Building 4b, protocol v25)
 var map_window: MapWindow ## the world map (M)
 var players_button: Button
 var controls_button: Button
@@ -157,6 +158,7 @@ var _pieces: Array = [] ## the last s2c_pieces, from_wire form
 var _my_build := BuildPieces.new_state() ## your own pieces as a BuildPieces state, for the ghost's snap
 var _unbuild_sent := -10.0
 var _door_sent := -10.0
+var _chest_sent := -10.0
 var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
 
 
@@ -221,6 +223,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.campfires_changed.connect(_on_campfires)
 	net.benches_changed.connect(_on_benches)
 	net.pieces_changed.connect(_on_pieces)
+	net.chest_changed.connect(_on_chest)
 	net.sack_changed.connect(_on_sack)
 	net.drops_changed.connect(func(entries: PackedFloat32Array): ground_drops.sync(entries))
 	net.held_changed.connect(_on_held)
@@ -463,6 +466,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			pack_window.close()
 		elif players_panel.visible:
 			players_panel.close()
+		elif chest_window.visible:
+			chest_window.close()
 		elif map_window.visible:
 			map_window.close()
 		elif craft_window.visible:
@@ -514,7 +519,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_map()
 		get_viewport().set_input_as_handled()
 		return
-	if controls_overlay.visible or pack_window.visible or players_panel.visible or map_window.visible:
+	if controls_overlay.visible or pack_window.visible or players_panel.visible or map_window.visible or chest_window.visible:
 		return
 	if craft_window.visible:
 		if event is InputEventKey and event.pressed and not event.echo and event.is_action("interact"):
@@ -619,7 +624,7 @@ func _apply_settings(s: ClientSettings) -> void:
 
 ## True while a window that frees the cursor is open (Settings, the workbench, the F1 controls).
 func window_open() -> bool:
-	return settings_menu.visible or pause_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible
+	return settings_menu.visible or pause_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible or chest_window.visible
 
 
 ## I or the Pack button: open or shut the pack window (not over another window).
@@ -758,6 +763,7 @@ func _process(delta: float) -> void:
 		_update_drink(me.position)
 		_update_place(delta, me.position)
 		_update_door(me.position)
+		_update_chest(me.position)
 		_follow_fires(delta, me.position)
 		hud_label.text = hud_text(WorldGen.world_name(), avatars.size())
 		perf_overlay.where = "%.0f, %.0f" % [me.position.x, me.position.z]
@@ -823,7 +829,7 @@ func _update_bench(delta: float, my_pos: Vector3) -> void:
 	# A door of yours within reach takes E first (_update_door), and build mode keeps E for
 	# taking pieces down.
 	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty() and building == "" \
-		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty()
+		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty() and BuildPieces.chest_near(_my_build, "me", my_pos).is_empty()
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
@@ -1158,6 +1164,7 @@ func _on_server_disconnected() -> void:
 	pack_window.reset()
 	pack_button.visible = false
 	players_panel.reset()
+	chest_window.on_chest(-1, {})
 	map_window.reset()
 	settings_menu.set_in_game(false)
 	pause_menu.reset()
@@ -1751,7 +1758,7 @@ func _update_build(my_pos: Vector3) -> void:
 	built_pieces.show_ghost(shown, ok)
 	# E takes down the piece of yours you aim at (Building 4); the server finds it the same way.
 	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
-	var target := BuildPieces.target(_my_build, "me", BuildMode.aim(my_pos, yaw, "wall"), my_pos.y + BuildPieces.EYE)
+	var target := BuildPieces.target(_my_build, "me", my_pos, yaw)
 	var hint := BuildMode.hint_text(building, str(plan.reason) if not plan.ok else ("" if ok else "cost"))
 	var down := BuildMode.take_down_text(target, NeedsIcon.key_name("interact", "E"))
 	if down != "":
@@ -1760,6 +1767,40 @@ func _update_build(my_pos: Vector3) -> void:
 	if not target.is_empty() and Input.is_action_just_pressed("interact") and _now() - _unbuild_sent > 0.3:
 		_unbuild_sent = _now()
 		net.play.c2s_place.rpc_id(1, "unbuild")
+
+
+## s2c_chest: the chest you opened, and what it holds after each move (-1 when it shut).
+func _on_chest(id: int, items: Dictionary) -> void:
+	var was := chest_window.visible
+	chest_window.on_pack(_pack)
+	chest_window.on_chest(id, items)
+	if chest_window.visible and not was:
+		chest_edit_release()
+		sfx_open.play()
+
+
+func chest_edit_release() -> void:
+	chat_edit.release_focus()
+
+
+## Building 4b: by a chest of yours, "[E] Open your chest"; E sends c2s_chest("open") and the
+## window opening is the answer. With it open, E shuts it; walking off shuts it too.
+func _update_chest(my_pos: Vector3) -> void:
+	if chest_window.visible:
+		var mine := BuildPieces.chest_near(_my_build, "me", my_pos)
+		if mine.is_empty() or (Input.is_action_just_pressed("interact") and not chat_edit.has_focus()):
+			chest_window.close()
+		return
+	var free := not chat_edit.has_focus() and not window_open() and not placing
+	if not free or not gather_prompt.current_target().is_empty():
+		return
+	var c := BuildPieces.chest_near(_my_build, "me", my_pos)
+	if c.is_empty():
+		return
+	gather_prompt.show_hint(BuildMode.chest_text(c, NeedsIcon.key_name("interact", "E")))
+	if Input.is_action_just_pressed("interact") and _now() - _chest_sent > 0.3:
+		_chest_sent = _now()
+		net.play.c2s_chest.rpc_id(1, "open", "", 0)
 
 
 ## Building 4: by a door of yours, "[E] Open the door"; E sends c2s_place("door") and the
@@ -1836,6 +1877,7 @@ func _update_place(delta: float, my_pos: Vector3) -> void:
 
 func _on_inventory(items: Dictionary) -> void:
 	_pack = items
+	chest_window.on_pack(items)
 	gather_prompt.pack = items
 	craft_window.seed_pack(items)
 	pack_window.seed_pack(items)
@@ -2327,6 +2369,15 @@ func _build_ui() -> void:
 	players_panel.setup(theme)
 	players_panel.closed.connect(func(): sfx_close.play())
 	ui.add_child(players_panel)
+	chest_window = ChestWindow.new()
+	chest_window.setup(theme)
+	chest_window.closed.connect(func():
+		sfx_close.play()
+		if net != null and net.play != null and logged_in:
+			net.play.c2s_chest.rpc_id(1, "close", "", 0))
+	chest_window.move_requested.connect(func(op: String, item: String, n: int):
+		net.play.c2s_chest.rpc_id(1, op, item, n))
+	ui.add_child(chest_window)
 
 	# The M world map, over the whole screen (it dims the world behind its sheet).
 	map_window = MapWindow.new()

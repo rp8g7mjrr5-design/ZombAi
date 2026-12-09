@@ -429,3 +429,20 @@ func c2s_build(kind: String, x: float, z: float, yaw: float) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_pieces(entries: PackedFloat32Array) -> void:
 	_net().pieces_changed.emit(entries)
+
+
+# --- protocol v25: the chest (BuildPieces, Building 4b) ---
+
+## Your chest: `op` "open" (the one of yours nearest you, in reach), "put" or "take" (`n` of
+## `item` between your pack and the chest you have open) or "close". The server answers with
+## s2c_chest, or s2c_place_result("chest", false, ...) when it can't.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_chest(op: String, item: String, n: int) -> void:
+	_net().chest_requested.emit(_sender(), op, item, n)
+
+
+## What the chest you have open holds (item id -> count), after you opened it or moved
+## something; `chest_id` -1 when it is shut.
+@rpc("authority", "call_remote", "reliable")
+func s2c_chest(chest_id: int, items: Dictionary) -> void:
+	_net().chest_changed.emit(chest_id, items)

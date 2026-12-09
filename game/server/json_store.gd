@@ -123,7 +123,8 @@ func load_structures(world_id: int, world: String) -> Array:
 	for st in _data.structures:
 		if int(st.world_id) == world_id and str(st.world) == world and not bool(st.get("removed", false)):
 			out.append({"id": int(st.id), "owner": str(st.owner), "kind": str(st.kind), "tier": int(st.tier),
-				"pos": Vector3(float(st.x), float(st.y), float(st.z)), "turn": float(st.turn), "hp": int(st.hp)})
+				"pos": Vector3(float(st.x), float(st.y), float(st.z)), "turn": float(st.turn), "hp": int(st.hp),
+				"contents": str(st.get("contents", ""))})
 	return out
 
 
@@ -137,6 +138,14 @@ func add_structure(world_id: int, world: String, st: Dictionary) -> int:
 		_data.structures.pop_back()
 		return -1
 	return int(row.id)
+
+
+func set_structure_contents(id: int, contents: String) -> bool:
+	for st in _data.structures:
+		if int(st.id) == id:
+			st.contents = contents
+			return _flush()
+	return false
 
 
 func remove_structure(id: int) -> bool:
