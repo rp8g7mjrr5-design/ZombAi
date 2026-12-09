@@ -129,13 +129,14 @@ static func build(nodes: Array = []) -> Node3D:
 	var meshes := _meshes()
 	# Where each part lives: layer -> Array (by layout index) of [chunk, index in its MultiMesh].
 	var where := {}
+	var index := part_index(lay)
+	var hidden := {} # every node starts live: its depleted parts are written collapsed
 	for l in LAYERS:
 		where[l] = []
 		(where[l] as Array).resize((lay.layers[l] as Array).size())
-		root.add_child(_chunked(l, meshes[l], lay, where[l]))
+		root.add_child(_chunked(l, meshes[l], lay, where[l], index, hidden))
 	root.set_meta("where", where)
-	for id in lay.slots:
-		_show(root, lay.slots[id].depleted, false)
+	root.set_meta("hidden", hidden)
 	root.set_meta("depleted", {})
 	var fx := NodeFx.new()
 	root.add_child(fx)
@@ -202,15 +203,43 @@ static func cut_of(layer: String, scale: float = 1.0) -> float:
 
 ## Layer `l` as a Node3D of chunk MultiMeshes. Parts go in the chunk of their node's position,
 ## in layout order inside each chunk; `where` (one entry per layout index) is filled in.
-static func _chunked(l: String, mesh: Mesh, lay: Dictionary, where: Array) -> Node3D:
-	var node_at: Array = []
-	node_at.resize(where.size())
+## Each part's node position and whether it starts hidden (a depleted look, while every node
+## starts live), in one pass over the slots: {"pos": {layer: Array by layout index},
+## "hidden": {layer: PackedByteArray}}. (A pass per layer cost about 9 ms a layer on a
+## 1,000-node island.)
+static func part_index(lay: Dictionary) -> Dictionary:
+	var pos := {}
+	var hid := {}
+	for l in lay.layers:
+		var a: Array = []
+		a.resize((lay.layers[l] as Array).size())
+		pos[l] = a
+		var h := PackedByteArray()
+		h.resize(a.size())
+		hid[l] = h
 	for id in lay.slots:
 		var slot: Dictionary = lay.slots[id]
-		for look in ["live", "depleted"]:
-			for e in slot[look]:
-				if e[0] == l:
-					node_at[e[1]] = slot.pos
+		var at: Vector3 = slot.pos
+		for e in slot.live:
+			(pos[e[0]] as Array)[e[1]] = at
+		for e in slot.depleted:
+			(pos[e[0]] as Array)[e[1]] = at
+			var h: PackedByteArray = hid[e[0]]
+			h[e[1]] = 1
+			hid[e[0]] = h # PackedByteArray is a value: write it back
+	return {"pos": pos, "hidden": hid}
+
+
+## One layer as chunks: a MultiMeshInstance3D per chunk, every part written straight into its
+## buffer (parts in `hidden` written collapsed and recorded in `hidden_keys`, as `_show` would),
+## `where` filled with each part's [chunk, index]. `index` is part_index(lay); without it the
+## layer works it out alone.
+static func _chunked(l: String, mesh: Mesh, lay: Dictionary, where: Array, index: Dictionary = {},
+		hidden_keys: Dictionary = {}) -> Node3D:
+	if index.is_empty():
+		index = part_index(lay)
+	var node_at: Array = index.pos[l]
+	var hidden: PackedByteArray = index.hidden[l]
 	var by_chunk := {}
 	var all: Array = lay.layers[l]
 	for i in all.size():
@@ -227,14 +256,25 @@ static func _chunked(l: String, mesh: Mesh, lay: Dictionary, where: Array) -> No
 	for k in keys:
 		var at := chunk_centre(l, k)
 		var idx: Array = by_chunk[k]
-		var inst: Array = []
+		var buf := PackedFloat32Array()
+		buf.resize(idx.size() * 16)
+		var o := 0
+		var shown := 0
 		for i in idx:
 			var t: Transform3D = all[i][0]
-			inst.append([Transform3D(t.basis, t.origin - at), all[i][1]])
-		var mmi := _multimesh("c%d_%d" % [k.x, k.y], mesh, inst, l)
+			var b := t.basis
+			if hidden[i] != 0:
+				b = HIDDEN
+				hidden_keys[_part_key(l, i)] = true
+			else:
+				shown += 1
+			_put(buf, o, b, t.origin - at, all[i][1])
+			o += 16
+		var mmi := _multimesh_from("c%d_%d" % [k.x, k.y], mesh, idx.size(), buf, l)
 		mmi.position = at
 		Chunks.set_range(mmi, r, chunk_size(l), scale)
-		mmi.set_meta("shown", idx.size())
+		mmi.set_meta("shown", shown)
+		mmi.visible = shown > 0 # a chunk with nothing to show costs nothing
 		layer_node.add_child(mmi)
 		for j in idx.size():
 			where[idx[j]] = [mmi, j]
@@ -431,15 +471,37 @@ static func layer_material(layer: String) -> ShaderMaterial:
 			return Emberlight.material("solid")
 
 
-static func _multimesh(node_name: String, mesh: Mesh, instances: Array, layer: String) -> MultiMeshInstance3D:
+## A MultiMesh buffer (TRANSFORM_3D with colours: 12 floats of a 3x4 row-major transform,
+## then the linear colour) for [[Transform3D, Color], ...], written in one go: one
+## set_instance_* call a part was most of a big island's node build.
+static func instance_buffer(instances: Array) -> PackedFloat32Array:
+	var buf := PackedFloat32Array()
+	buf.resize(instances.size() * 16)
+	var o := 0
+	for e in instances:
+		var t: Transform3D = e[0]
+		_put(buf, o, t.basis, t.origin, e[1])
+		o += 16
+	return buf
+
+
+## One instance into `buf` at float `o`: basis `b` and origin `at` (3x4 row-major), then colour
+## `col` (sRGB, written linear).
+static func _put(buf: PackedFloat32Array, o: int, b: Basis, at: Vector3, col: Color) -> void:
+	var c := col.srgb_to_linear()
+	buf[o] = b.x.x; buf[o + 1] = b.y.x; buf[o + 2] = b.z.x; buf[o + 3] = at.x
+	buf[o + 4] = b.x.y; buf[o + 5] = b.y.y; buf[o + 6] = b.z.y; buf[o + 7] = at.y
+	buf[o + 8] = b.x.z; buf[o + 9] = b.y.z; buf[o + 10] = b.z.z; buf[o + 11] = at.z
+	buf[o + 12] = c.r; buf[o + 13] = c.g; buf[o + 14] = c.b; buf[o + 15] = c.a
+
+
+static func _multimesh_from(node_name: String, mesh: Mesh, count: int, buf: PackedFloat32Array, layer: String) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = mesh
-	mm.instance_count = instances.size()
-	for i in instances.size():
-		mm.set_instance_transform(i, instances[i][0])
-		mm.set_instance_color(i, (instances[i][1] as Color).srgb_to_linear())
+	mm.instance_count = count
+	mm.buffer = buf
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = node_name
 	mmi.multimesh = mm
