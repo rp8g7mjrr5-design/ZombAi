@@ -88,6 +88,8 @@ static func world_of(uv: Vector2) -> Vector2:
 static func marks() -> Array:
 	var out: Array = []
 	for r in Ruins.all():
+		if Ruins.is_find(str(r.kind)):
+			continue # small finds are for stumbling on
 		out.append({"kind": "ruin", "label": Ruins.title(r), "grade": int(r.grade), "uv": uv_of(r.pos)})
 	for l in BeachGen.landmarks():
 		out.append({"kind": "landmark", "label": BeachGen.label(str(l.kind)), "grade": 0, "uv": uv_of(l.pos)})

@@ -90,6 +90,14 @@ const LOCATIONS := {
 }
 ## Placed after the roads, on them.
 const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
+## Version 4: small finds in the open land between the places, so a walk across the island
+## turns something up (owner 2026-12-07: "I feel like im running around in a field of
+## nothing"). Grade 1, a few metres across, never on the map: you stumble on them. Placed last,
+## with their own rng, so every earlier site, pad and id is what version 3 makes.
+const FINDS := ["travellers_rest", "lone_grave", "cairn_cache"]
+const FIND_RADIUS := 5.0 ## metres: a find's pad
+const FIND_COUNT := 24.0 ## on a 3 km island, scaled by area
+const FIND_GAP := 70.0 ## metres between a find's pad and any other pad's edge
 
 
 # ---------------------------------------------------------------------------------------
@@ -126,6 +134,8 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 	_place_locations(L, rng, size)
 	_place_roads(L, rng, size)
 	_place_carts(L, rng, size)
+	if int(L.get("v", 2)) >= 4:
+		_place_finds(L, seed, size)
 	WorldGen._index_pads(L)
 
 
@@ -661,6 +671,30 @@ static func _place_roads(L: Dictionary, rng: RandomNumberGenerator, size: float)
 		var track: bool = grades[e[0]] == 1 or grades[e[1]] == 1
 		L.road_kinds.append("track" if track else "king")
 		WorldGen._stamp(L.road_d, line, WorldGen.ROAD_CAP)
+
+
+## Version 4's small finds (FINDS), spread over the land between the places: on firm ground,
+## off the water, away from spawn and FIND_GAP clear of every other pad. The kinds take turns,
+## so every island has some of each.
+static func _place_finds(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 4877 + 61
+	var want := maxi(3, int(round(FIND_COUNT * size * size / REF_AREA)))
+	var turn := rng.randi_range(0, FINDS.size() - 1)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 60:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		if p.distance_to(L.spawn) < 90.0:
+			continue
+		if not _site_ok(L, p, FIND_RADIUS, 1, "", [], FIND_GAP):
+			continue
+		_add_site(L, {"id": id, "kind": FINDS[(placed + turn) % FINDS.size()], "grade": 1, "pos": p, "radius": FIND_RADIUS,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+		placed += 1
 
 
 static func _place_carts(L: Dictionary, rng: RandomNumberGenerator, size: float) -> void:

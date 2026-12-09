@@ -30,7 +30,13 @@ const LABELS := {
 	"fishers_hut": "Fisher's Hut",
 	"old_meadow": "The Old Meadow",
 	"wrecked_cart": "Wrecked Cart",
+	"travellers_rest": "Traveller's Rest",
+	"lone_grave": "Lone Grave",
+	"cairn_cache": "Cairn",
 }
+## Small finds between the places (IslandGen.FINDS, generator v4): sites like any other, with
+## loot and a guard, but never marked on the map. You stumble on them.
+const FINDS := ["travellers_rest", "lone_grave", "cairn_cache"]
 
 
 ## Every ruin site: [{id, kind, grade, grade_name, label, pos: Vector3, radius, layout_seed,
@@ -50,6 +56,10 @@ static func all() -> Array:
 
 static func count() -> int:
 	return WorldGen.ruin_sites().size()
+
+
+static func is_find(kind: String) -> bool:
+	return kind in FINDS
 
 
 static func grade_name(grade: int) -> String:

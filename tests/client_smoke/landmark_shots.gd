@@ -4,7 +4,7 @@ extends SceneTree
 ## from just past its pad at eye height, and the watchtower from 120 m:
 ##
 ##   xvfb-run -a -s "-screen 0 1600x900x24" godot --path game \
-##     -s tests/client_smoke/landmark_shots.gd -- --out=/abs/dir [--seed=1126] [--tag=after] [--time=noon] [--view=watchtower]
+##     -s tests/client_smoke/landmark_shots.gd -- --out=/abs/dir [--seed=1126] [--gen=4] [--tag=after] [--time=noon] [--view=watchtower]
 
 const W := 1600
 const H := 900
@@ -12,6 +12,7 @@ const TIMES := {"noon": 0.5, "golden": 0.74, "night": 0.0}
 
 var out := ""
 var seed_v := 1126
+var gen_v := WorldGen.LATEST ## --gen=: the generator version (the small finds are v4 only)
 var tag := "shot"
 var only_time := ""
 var only_view := ""
@@ -23,6 +24,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.substr(6)
+		elif a.begins_with("--gen="):
+			gen_v = a.substr(6).to_int()
 		elif a.begins_with("--seed="):
 			seed_v = a.substr(7).to_int()
 		elif a.begins_with("--tag="):
@@ -48,7 +51,8 @@ func _at(r: Dictionary, local: Vector2, up: float) -> Vector3:
 
 
 const KINDS := ["wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
-	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle"]
+	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
+	"travellers_rest", "lone_grave", "cairn_cache"]
 const FAR := {"watchtower": [120.0, 6.0], "fallen_castle": [260.0, 10.0]} ## kind: [metres away, look-at height]
 
 
@@ -80,7 +84,7 @@ func _views(_r: Dictionary) -> Dictionary:
 
 
 func _run() -> void:
-	WorldGen.configure(seed_v, 3000.0, WorldGen.ISLAND_HILLS)
+	WorldGen.configure(seed_v, 3000.0, gen_v)
 	ResourceNodes.reset()
 	var r := {}
 	var views := {}

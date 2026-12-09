@@ -32,7 +32,7 @@ func test_version_two_islands_are_untouched() -> void:
 
 func test_version_three_parses_and_is_an_island() -> void:
 	check_eq(WorldGen.parse("1126:3:3000"), {"seed": 1126, "size_m": 3000.0, "gen_version": WorldGen.ISLAND_HILLS})
-	check_eq(WorldGen.LATEST, WorldGen.ISLAND_HILLS, "the newest generator")
+	check(WorldGen.LATEST >= WorldGen.ISLAND_HILLS, "version 3 or newer is the newest generator")
 	WorldGen.configure(5, 3000.0, WorldGen.ISLAND_HILLS)
 	check(WorldGen.is_island() and WorldGen.is_kingdom(), "version 3 is an island")
 	check_eq(WorldGen.rim(), "island")

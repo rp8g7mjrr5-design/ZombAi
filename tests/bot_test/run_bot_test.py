@@ -134,7 +134,10 @@ CAP_WAITER_PLAY = 30.0
 # a v3 one (new islands from the 3 December wipe), how many bots wash up on each, how long each
 # plays (two logins: wash up, a beach picking, wood, an axe in hand, back in with it), and the
 # longest a login may wait for its answer (the owner once saw 8 bots time out on an island).
+# A v4 one too (new islands from the 7 January wipe, with the small finds between places), in a
+# second wave after the first two, so the runner never carries three island servers at once.
 ISLANDS = [("1126:3:3000", 8), ("1126:2:3000", 4)]
+ISLAND_WAVES = [ISLANDS, [("1126:4:3000", 4)]]
 ISLAND_PLAY = 75.0
 ISLAND_LOGIN_MAX = 8.0
 # Night phase (basics 2): bots out past Spawn Meadow in the deep of the night on a server where
@@ -604,9 +607,17 @@ def island_bot_problems(name: str, r: dict) -> list:
 
 
 def run_island(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
-    """The island phase: one server per ISLANDS spec, side by side, bots washing up and making an axe."""
+    """The island phase: ISLAND_WAVES one after another, each wave's islands side by side."""
+    problems = []
+    for wave in ISLAND_WAVES:
+        problems += run_island_wave(wave, base_env, transport, work, run_tag)
+    return problems
+
+
+def run_island_wave(islands: list, base_env: dict, transport: str, work: Path, run_tag: str) -> list:
+    """One server per island spec, side by side, bots washing up and making an axe."""
     runs = []
-    for spec, count in ISLANDS:
+    for spec, count in islands:
         tag = "v" + spec.split(":")[1]
         d = work / f"island_{tag}"
         d.mkdir()
@@ -619,6 +630,15 @@ def run_island(base_env: dict, transport: str, work: Path, run_tag: str) -> list
         if server is None:
             return [f"island {spec}: server did not start"]
         print(f"[bot-test] island {spec}: server listening after {time.time() - t0:.1f}s")
+        runs.append((spec, count, tag, d, port, env, server, log))
+    # Bots only once every island server is up: a server still building its world starves the
+    # others' CPU and times out bots already playing on the first.
+    for spec, count, tag, d, port, env, server, log in runs:
+        deadline = time.time() + 60.0
+        while "resource nodes:" not in log.read_text(errors="replace") and time.time() < deadline:
+            time.sleep(0.5)
+    started = []
+    for spec, count, tag, d, port, env, server, log in runs:
         procs = []
         for i in range(count):
             name = f"bot{run_tag}_i{tag[1:]}n{i + 1}"  # at most 16 characters
@@ -627,9 +647,9 @@ def run_island(base_env: dict, transport: str, work: Path, run_tag: str) -> list
                           "--only-behaviour=gameplay_starting_beach,qa_island,world_market_town", "--island")
             procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
             time.sleep(0.3)
-        runs.append((spec, server, log, d / "stop", procs))
+        started.append((spec, server, log, d / "stop", procs))
     problems = []
-    for spec, server, log, stop_file, procs in runs:
+    for spec, server, log, stop_file, procs in started:
         found = []
         for name, p, _, _ in procs:
             try:
