@@ -197,6 +197,10 @@ const PARRY_STAGGER := 1.6
 ## grab starts (GRAB_START) it stays inside bare hands' reach, so the parry's free swing is still
 ## free (checked in test_gameplay_parry_shove.gd). A brute is never shoved.
 const PARRY_SHOVE := 0.35
+## The riposte (2026-12-09): the first blow on a walker reeling from a parry (while that
+## PARRY_STAGGER lasts) hits RIPOSTE times as hard. A parry and a bare-handed haymaker take a
+## walker from 30 to 16.5: the read pays in damage, not only in time.
+const RIPOSTE := 1.5
 ## A heavy blow must hit this hard to break a grab in its windup: every crafted weapon's heavy
 ## does (16 and up), bare hands' haymaker (9) doesn't (checked in test_gameplay_gloam.gd).
 ## Outside the windup any heavy blow still staggers. The client mirrors it (ZombaiView.struck).
@@ -1130,10 +1134,15 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	w.struck = int(w.struck) + 1
 	var grounded := is_down(w, now)
 	var ambush := unaware(w)
+	var riposte := now < float(w.get("riposte_until", -INF))
+	w.erase("riposte_until") # only the first blow
 	if grounded and stagger:
 		damage *= GROUND_HEAVY # a haymaker on one that's down: the finish
 	elif ambush:
 		damage *= AMBUSH # it never saw you coming
+	elif riposte:
+		damage *= RIPOSTE # it's reeling from your parry
+		state.ripostes = int(state.get("ripostes", 0)) + 1
 	w.hp = maxf(float(w.hp) - maxf(damage, 0.0), 0.0)
 	if float(w.hp) <= 0.0:
 		state.walkers.erase(w)
@@ -1141,7 +1150,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		if not state.has("bodies"):
 			state.bodies = []
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
-		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush}
+		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte}
 	var broke := false
 	var was_after := int(w.get("prey", -1))
 	if int(w.bound) < 0 or int(w.bound) == by:
@@ -1170,7 +1179,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "rescued": was_after if rescue and broke else -1}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
@@ -1183,6 +1192,7 @@ static func parried(state: Dictionary, id: int, now: float, from: Variant = null
 	w.state = "stagger"
 	w.until = now + PARRY_STAGGER
 	w.parried = int(w.get("parried", 0)) + 1
+	w.riposte_until = now + PARRY_STAGGER
 	if from is Vector3 and not steady(str(w.kind)):
 		_shove(w, from, now, PARRY_SHOVE)
 	return true
