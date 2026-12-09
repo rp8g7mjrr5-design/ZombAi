@@ -1,0 +1,2 @@
+- [x] Roadblocks across the roads (v4): barricade, carts, the guards' camp.
+- [ ] Road ruts read as pale planks up close at noon (#481): darker than the track, flatter.
