@@ -83,7 +83,7 @@ const PLACES := {
 	"burned_farmstead": [["cooked_meat", 1, 2, 8], ["plant_fibre", 2, 4, 8]],
 	"woodcutters_hut": [["ash_wood", 3, 6, 18], ["stone_axe", 1, 1, 6], ["wooden_club", 1, 1, 4]],
 	"abandoned_village": [["cloth", 1, 2, 8], ["cooked_meat", 1, 2, 6]],
-	"watchtower": [["torch", 1, 2, 10], ["wooden_spear", 1, 1, 6], ["stone_spear", 1, 1, 3]],
+	"watchtower": [["torch", 1, 2, 10], ["wooden_spear", 1, 1, 6], ["stone_spear", 1, 1, 3], ["arrow", 2, 5, 10]],
 	"old_mine": [["stone", 3, 6, 22], ["stone_pickaxe", 1, 1, 8], ["torch", 1, 2, 10]],
 	"walled_abbey": [["bandage", 1, 2, 14], ["cloth_bandage", 1, 1, 10], ["cloth", 1, 2, 8]],
 	"fallen_castle": [["stone_maul", 1, 1, 6], ["stone_spear", 1, 1, 6], ["cloth_bandage", 1, 1, 6]],
@@ -94,21 +94,22 @@ const PLACES := {
 	"watermill": [["plant_fibre", 3, 5, 10], ["pine_wood", 2, 4, 8]],
 	"shepherds_fold": [["hide", 1, 2, 12], ["cloth", 1, 1, 8], ["raw_meat", 1, 2, 6]],
 	"fishers_hut": [["plant_fibre", 2, 4, 10], ["cooked_meat", 1, 2, 8]],
-	"hunters_blind": [["hide", 1, 2, 16], ["raw_meat", 1, 2, 8], ["wooden_spear", 1, 1, 6]],
+	"hunters_blind": [["hide", 1, 2, 24], ["raw_meat", 1, 2, 8], ["wooden_spear", 1, 1, 6], ["arrow", 2, 5, 8]],
 	"charcoal_camp": [["torch", 1, 3, 16], ["ash_wood", 2, 4, 8]],
 	"windmill": [["plant_fibre", 3, 5, 12], ["cloth", 1, 1, 6]],
 	"beacon_tower": [["torch", 2, 3, 16], ["pine_wood", 2, 4, 8]],
 	"old_orchard": [["apples", 3, 6, 18], ["berries", 3, 5, 10]],
 	"quarry": [["stone", 4, 8, 22], ["stone_pickaxe", 1, 1, 8], ["stone_maul", 1, 1, 4]],
-	"deserters_camp": [["wooden_spear", 1, 1, 8], ["stone_spear", 1, 1, 6], ["cooked_meat", 1, 2, 8]],
+	"deserters_camp": [["wooden_spear", 1, 1, 8], ["stone_spear", 1, 1, 6], ["cooked_meat", 1, 2, 8], ["arrow", 2, 5, 10]],
 	"travellers_rest": [["cooked_meat", 1, 2, 8], ["waterskin", 1, 1, 6]],
 	"manor_house": [["cloth", 1, 3, 12], ["waterskin", 1, 1, 8], ["stone_maul", 1, 1, 6], ["cooked_meat", 1, 2, 8]],
 	"fishing_village": [["plant_fibre", 2, 4, 12], ["cooked_meat", 1, 3, 12], ["wooden_spear", 1, 1, 4]],
 	"barrow_tomb": [["stone_maul", 1, 1, 8], ["cloth", 1, 2, 10], ["torch", 1, 1, 8]],
 	"old_gallows": [["plant_fibre", 2, 3, 12], ["cloth", 1, 1, 8], ["wooden_club", 1, 1, 4]],
+	"plague_hamlet": [["bandage", 2, 3, 16], ["cloth_bandage", 1, 2, 12], ["cloth", 1, 3, 10], ["cooked_meat", 1, 2, 6]],
 	"drowned_chapel": [["bandage", 1, 2, 12], ["cloth", 1, 2, 10], ["torch", 1, 2, 10], ["waterskin", 1, 1, 4]],
 	"coaching_inn": [["cooked_meat", 1, 3, 12], ["waterskin", 1, 1, 8], ["torch", 1, 2, 8], ["stone_maul", 1, 1, 4]],
-	"old_battlefield": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 8], ["stone_maul", 1, 1, 5], ["bandage", 1, 2, 10], ["cloth_bandage", 1, 1, 5]],
+	"old_battlefield": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 8], ["stone_maul", 1, 1, 5], ["bandage", 1, 2, 10], ["cloth_bandage", 1, 1, 5], ["arrow", 2, 4, 8]],
 }
 
 ## A washed-up crate (ResourceNodes "wreck_crate") gives its pine wood and one draw from here.
@@ -132,6 +133,8 @@ const BIAS := {
 }
 ## What players read for each kind ("the chest").
 ## Items read as "some" when there is one ("some cooked meat", not "a cooked meat").
+## Items that take an "s" when more than one turns up ("4 arrows").
+const PLURAL := {"arrow": "arrows"}
 const MASS := ["plant_fibre", "berries", "cooked_meat", "raw_meat", "hide", "stone"]
 ## "dropped" is your own sack from a knock-down (Sacks.KIND): only you see it.
 const NAMES := {"crate": "crate", "chest": "chest", "sack": "sack", "body": "body", "dropped": "sack you dropped"}
@@ -265,7 +268,7 @@ static func list_text(found: Dictionary) -> String:
 		if int(found.get(item, 0)) > 0:
 			var n := int(found[item])
 			if n > 1:
-				bits.append("%d %s" % [n, Inventory.label(item)])
+				bits.append("%d %s" % [n, str(PLURAL.get(item, Inventory.label(item)))])
 			else:
 				bits.append(("some %s" if item in MASS else "a %s") % Inventory.label(item))
 	if bits.is_empty():

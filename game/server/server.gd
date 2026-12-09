@@ -2934,7 +2934,14 @@ func _tick_swings(now: float) -> void:
 func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var s: Dictionary = sessions[id]
 	var pos := CharacterData.position(s.character)
-	var all_hits := Weapons.targets_hit(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), Wildlife.targets(wildlife) + Gloam.targets(gloam))
+	var bow := Weapons.ranged(str(sw.weapon))
+	var targets: Array = Wildlife.targets(wildlife) + Gloam.targets(gloam)
+	var flight := Weapons.reach(str(sw.weapon), str(sw.kind))
+	if bow:
+		# Arrows stop at walls (ArrowPath): nothing behind the first solid in the way is struck.
+		flight = ArrowPath.stop(pos, float(sw.yaw), flight)
+		targets = targets.filter(func(t): return ArrowPath.reaches(pos, t.pos, flight))
+	var all_hits := Weapons.targets_hit(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), targets)
 	var damage := Weapons.damage(str(sw.weapon), str(sw.kind))
 	# Grazers keep their int ids (s2c_swing_hits names only them, as since v7); walkers are
 	# "w<id>" here and go out by their int id in s2c_gloam_hits (v10).
@@ -2972,9 +2979,8 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	# Striking a walker ends your safe first minute ashore: you picked the fight.
 	if not walkers.is_empty():
 		end_ashore_grace(id)
-	var bow := Weapons.ranged(str(sw.weapon))
 	if bow:
-		_loose_arrow(id, pos, float(sw.yaw), str(sw.kind), all_hits)
+		_loose_arrow(id, pos, float(sw.yaw), str(sw.kind), all_hits, flight)
 	# Fighting is loud: every swing draws the Gloam, hit or miss (not in your first minute ashore).
 	# A bow's twang is quieter than a blow: the one way to start a fight from far off.
 	if not in_ashore_grace(id, now):
@@ -2991,7 +2997,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 ## leaves the pack. It lies where it ended (in what it hit, or at the end of its flight on the
 ## ground) for anyone to pick up (GroundDrops, E), unless it splintered (Weapons.ARROW_KEPT_*).
 ## Returns the drop's id, or -1 when it broke.
-func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> int:
+func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight: float = INF) -> int:
 	if not take_item(id, Weapons.ARROW, 1):
 		return -1
 	var s: Dictionary = sessions[id]
@@ -2999,7 +3005,7 @@ func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Arr
 	var kept := Weapons.ARROW_KEPT_HIT if not hit_keys.is_empty() else Weapons.ARROW_KEPT_MISS
 	if loot_rng.randf() >= kept:
 		return -1
-	var at := arrow_rest(pos, yaw, kind, hit_keys)
+	var at := arrow_rest(pos, yaw, kind, hit_keys, flight)
 	var drop_id := GroundDrops.add(drops, Weapons.ARROW, 1, at, now_seconds())
 	if drop_id >= 0:
 		_drops_changed()
@@ -3007,8 +3013,9 @@ func _loose_arrow(id: int, pos: Vector3, yaw: float, kind: String, hit_keys: Arr
 
 
 ## Where a loosed arrow comes to rest: under the first thing it hit, else at the end of its
-## flight (Weapons.reach) on the ground, kept inside the world.
-func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> Vector3:
+## flight (Weapons.reach, or `flight` metres when a wall stopped it: ArrowPath) on the ground,
+## kept inside the world.
+func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight: float = INF) -> Vector3:
 	var at := Vector3.INF
 	if not hit_keys.is_empty():
 		var key = hit_keys[0]
@@ -3020,7 +3027,10 @@ func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array) -> Vect
 				at = c.pos
 	if not at.is_finite():
 		var far := Weapons.reach(Weapons.RANGED[0], kind)
-		at = Vector3(pos.x + sin(yaw) * far, 0.0, pos.z + cos(yaw) * far)
+		if flight < far:
+			at = ArrowPath.rest_point(pos, yaw, flight) # at the foot of the wall that stopped it
+		else:
+			at = Vector3(pos.x + sin(yaw) * far, 0.0, pos.z + cos(yaw) * far)
 	at = Terrain.clamp_to_world(at)
 	return Vector3(at.x, Terrain.height(at.x, at.z), at.z)
 
@@ -3147,15 +3157,24 @@ func gloam_command(id: int, arg: String) -> String:
 	var word := arg.strip_edges().to_lower()
 	var kind := word if word in ["sprinter", "brute", "hound"] else "walker"
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
-	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test.
-	var far := word == "far"
-	var w := Gloam.summon(gloam, id, pos, float(s.get("yaw", 0.0)), now_seconds(), kind,
-		Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if far:
+	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
+	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
+	# well within its sight but out of its view (Gloam.FRONT_HALF); by night, when the dead
+	# sense all round, it is "/gloam far".
+	var yaw := float(s.get("yaw", 0.0))
+	var back := word == "behind" and not WorldClock.is_night(world_seconds())
+	var far := word == "far" or (word == "behind" and not back)
+	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
+	var w := Gloam.summon(gloam, id, pos, yaw, now_seconds(), kind, dist)
+	if far or back:
 		w.bound = -1
+	if back:
+		w.yaw = yaw
+		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
+		w.until = now_seconds() + Gloam.BEHIND_LINGER
 	s.gloam_summoned = int(w.id)
-	return "A %s rises %d m in front of you (walker %d)." % [kind if kind != "walker" else "Zombai",
-		roundi(Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE), int(w.id)]
+	return "A %s rises %d m in front of you%s (walker %d)." % [kind if kind != "walker" else "Zombai",
+		roundi(dist), ", its back to you" if back else "", int(w.id)]
 
 
 ## The hidden dev commands /hurt N (1 to 1000 damage, default 10) and /vitals. Returns the

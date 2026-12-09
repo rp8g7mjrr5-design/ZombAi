@@ -3,10 +3,12 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## named *_2, in long runs only), once, after the reconnect, between two of gameplay_gather_v3's
 ## gathers, borrows itself (bot meta "wildlife_stalking"), stands still and:
 ##   1. "/archery": a bow in hand and Server.ARCHERY_ARROWS arrows ("A short bow in hand ...");
-##   2. the ambush (Gloam.AMBUSH): "/gloam far" raises an unbound walker Gloam.SUMMON_FAR off,
-##      past its sight, wandering unaware; we shoot it with full draws, and an arrow that
-##      strikes it while the wire still shows it unaware (Gloam.UNAWARE) puts it down alone
-##      (22 x 2 against 30); if it is still up after FAR_SHOTS, "/gloam rest";
+##   2. the ambush (Gloam.AMBUSH): "/gloam behind" raises an unbound walker that hasn't seen
+##      us: by day Gloam.SUMMON_BEHIND off with its back to us (the sneak, Gloam.FRONT_HALF:
+##      well within its sight, out of its view; it must still be unaware when the first arrow
+##      lands), by night Gloam.SUMMON_FAR off, past its sight. We shoot it with full draws, and
+##      an arrow that strikes it while the wire still shows it unaware (Gloam.UNAWARE) puts it
+##      down alone (22 x 2 against 30); if it is still up after FAR_SHOTS, "/gloam rest";
 ##   2b. "/gloam": a walker bound to us rises a few metres off ("A Zombai rises ..."), already
 ##      hunting us;
 ##   3. shoots it with full draws (heavy) aimed where the wire shows it, from where we stand:
@@ -16,6 +18,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   4. "/archery done" hands back the bow and what is left of the arrows ("You hand back the
 ##      bow ..."), and the bar goes back to what it was;
 ##   5. if the walker still stands, "/gloam rest".
+## Every arrow that strikes our walker must have flown no further than ArrowPath.stop allows
+## from where we stand (arrows stop at walls and built pieces): one through a wall fails.
 ## A login too short to finish is counted, not failed. Arrows that came to rest on the ground
 ## (s2c_drops) are counted too: whether one survives is a roll.
 
@@ -42,7 +46,8 @@ var _arrows := -1
 var _shooting := false
 var _shot_at := 0.0
 var _down := false
-var _far := false ## shooting the "/gloam far" walker (the ambush)
+var _far := false ## shooting the "/gloam behind" walker (the ambush)
+var _back := false ## ... risen with its back to us (by day)
 var _seen_state := ""
 var _round_hits := 0
 var _near_ambushed := false ## the bound walker's first arrow found it still unaware (rare)
@@ -62,8 +67,11 @@ var refusals := {}
 var far_summoned := 0
 var far_hits := 0
 var far_unaware_hits := 0
+var backs_turned := 0
+var unseen_behind := 0
 var ambush_downs := 0
 var skipped := 0
+var walled_shots := 0 ## shots whose flight a solid cut short (ArrowPath.stop under the bow's reach)
 
 
 func setup(net: Node) -> void:
@@ -153,11 +161,18 @@ func on_play(_delta: float) -> void:
 			_shooting = true
 			_shot_at = bot.elapsed
 			shots += 1
+			if _flight() < Weapons.reach(Weapons.RANGED[0], "heavy") - 0.01:
+				walled_shots += 1
 			bot.send_play("c2s_attack", ["heavy", _face])
 		Step.SUMMON, Step.REST_FAR, Step.DISARM, Step.REST:
 			if _timed_out():
 				fail("no answer in step %s" % Step.keys()[_step])
 				_release(Step.DONE)
+
+
+## How far a full draw from where we stand, the way we face, flies before a solid stops it.
+func _flight() -> float:
+	return ArrowPath.stop(bot.my_pos, _face, Weapons.reach(Weapons.RANGED[0], "heavy"))
 
 
 func _timed_out() -> bool:
@@ -197,8 +212,9 @@ func _summon() -> void:
 	_seen = Vector2.INF
 	_seen_state = ""
 	_round_hits = 0
+	_back = false
 	shots = 0
-	_send("/gloam far" if _far else "/gloam")
+	_send("/gloam behind" if _far else "/gloam")
 
 
 func _on_system(text: String) -> void:
@@ -219,6 +235,9 @@ func _on_system(text: String) -> void:
 				_walker = int(text.substr(at + 7).trim_suffix(")."))
 				if _far:
 					far_summoned += 1
+					_back = text.contains("its back to you")
+					if _back:
+						backs_turned += 1
 				else:
 					summoned += 1
 				_sent_at = -1.0
@@ -282,12 +301,20 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 		return
 	_round_hits += 1
 	if _seen.is_finite():
-		longest_hit_m = maxf(longest_hit_m, _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)))
+		var d := _seen.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z))
+		longest_hit_m = maxf(longest_hit_m, d)
+		if d > _flight() + 1.5: # the walker moves on between the wire and the blow
+			fail("an arrow struck walker %d %.1f m off, past the wall that stops it at %.1f m" % [_walker, d, _flight()])
 	if _far:
 		far_hits += 1
 		var unaware := _round_hits == 1 and _seen_state in Gloam.UNAWARE
 		if unaware:
 			far_unaware_hits += 1
+		if _back and _round_hits == 1:
+			if unaware:
+				unseen_behind += 1
+			elif _seen_state != "":
+				fail("walker %d rose with its back to us by day but saw us (%s) before the first arrow" % [_walker, _seen_state])
 		if downs.has(_walker):
 			_down = true
 			if _round_hits == 1:
@@ -340,7 +367,10 @@ func on_finish() -> void:
 	stat("far_hits", far_hits)
 	stat("far_unaware_hits", far_unaware_hits)
 	stat("ambush_downs", ambush_downs)
+	stat("backs_turned", backs_turned)
+	stat("unseen_behind", unseen_behind)
 	stat("skipped", skipped)
+	stat("walled_shots", walled_shots)
 	if armed == 0 or skipped > 0:
 		return
 	if summoned == 0:
