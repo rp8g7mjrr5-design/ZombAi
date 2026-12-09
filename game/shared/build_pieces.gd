@@ -376,7 +376,8 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 
 
 ## `owner`'s piece you look at standing at `from` facing `yaw`: the first one a line from
-## your eye straight ahead (or a little up, for a hut on higher ground) meets within TARGET_REACH (each of its solid boxes, a little
+## your eye straight ahead (or a little up), then looking further up (as high as a
+## foundation's legs lift a hut on a slope; never a foundation or a lid in these two passes) meets within TARGET_REACH (each of its solid boxes, a little
 ## wider; not a foundation, whose raised side on a slope stands in front of its own doorway),
 ## then the same at your knees (a chest, a foundation's edge), then over your head (a floor or
 ## roof above you). What E takes down in build mode. {} for none.
@@ -389,16 +390,16 @@ static func target(state: Dictionary, owner: String, from: Vector3, yaw: float) 
 	if mine.is_empty():
 		return {}
 	var dir := Vector2(sin(yaw), cos(yaw))
-	for pass_heights in [[EYE, EYE + 0.6, EYE + 1.2], [0.3], [WALL_H - 0.1]]:
-		var eye: bool = pass_heights.size() > 1
+	for pass_heights in [[EYE, EYE + 0.6, EYE + 1.2], [EYE + 1.8, EYE + 2.4], [0.3], [WALL_H - 0.1]]:
+		var eye: bool = float(pass_heights[0]) >= EYE
 		var d := 0.0
 		while d <= TARGET_REACH:
 			var at := Vector2(from.x, from.z) + dir * d
 			for h in pass_heights:
 				var y := from.y + float(h)
 				for p in mine:
-					if eye and str(p.kind) == "foundation":
-						continue # its raised side on a slope is not what you look at: knee height finds it
+					if eye and (str(p.kind) == "foundation" or is_lid(str(p.kind))):
+						continue # a foundation's raised side on a slope (the knee pass finds it), a lid overhead (the last pass)
 					for b in boxes(p):
 						if _inside(b, at, y, 0.12):
 							return state.pieces.get(int(p.id), {})

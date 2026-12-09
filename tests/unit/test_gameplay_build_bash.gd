@@ -223,3 +223,26 @@ func test_aiming_at_a_door_up_a_rise() -> void:
 	check(float(door.pos.y) - feet.y > 1.0, "the door stands well above your feet")
 	var tg := BuildPieces.target(st, "b", feet, atan2(door.pos.x - feet.x, door.pos.z - feet.z))
 	check_eq(str(tg.get("kind", "")), "door", "the door, not the foundation")
+
+
+## Found by CI: a door whose foot stands nearly a foundation's full legs (2.75 m) above you.
+## Looking up from the ground outside, E still finds the door; inside, a floor overhead is
+## never taken for the wall in front of you.
+func test_aiming_up_at_a_high_door_and_not_at_the_floor() -> void:
+	var st := BuildPieces.new_state()
+	var top := 10.0
+	BuildPieces.restore(st, "fern", "foundation", Vector3(0, top, 0), 0.0, 2.5)
+	var ax := BuildPieces.axes(0.0)
+	var edge: Vector2 = -(ax[1] as Vector2) * 1.5
+	BuildPieces.restore(st, "fern", "doorway", Vector3(edge.x, top, edge.y), 0.0)
+	var door := BuildPieces.restore(st, "fern", "door", Vector3(edge.x, top, edge.y), 0.0)
+	var far_wall: Vector2 = (ax[1] as Vector2) * 1.5
+	var wall := BuildPieces.restore(st, "fern", "wall", Vector3(far_wall.x, top, far_wall.y), 0.0)
+	BuildPieces.restore(st, "fern", "floor", Vector3(0, top + BuildPieces.WALL_H, 0), 0.0)
+	var out: Vector2 = edge - (ax[1] as Vector2) * 1.0
+	var feet := Vector3(out.x, top - 2.7, out.y)
+	var to_door := atan2(edge.x - out.x, edge.y - out.y)
+	check_eq(int(BuildPieces.target(st, "fern", feet, to_door).get("id", -1)), int(door.id), "the door from below")
+	var inside := Vector3(far_wall.x, top, far_wall.y) - Vector3((ax[1] as Vector2).x, 0, (ax[1] as Vector2).y) * 1.0
+	var to_wall := atan2(far_wall.x - inside.x, far_wall.y - inside.z)
+	check_eq(int(BuildPieces.target(st, "fern", inside, to_wall).get("id", -1)), int(wall.id), "the wall inside, not the floor")
