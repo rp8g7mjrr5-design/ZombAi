@@ -59,3 +59,34 @@ func test_figures_draw_the_swing() -> void:
 	check(out.has("Sheath") and not (f.pose as Dictionary).has("Sheath"), "the swing rides on a copy")
 	check(figs._with_gear(f, "down", Vector3.ZERO, 0.0, INF, 1.0 / 60.0) == f.pose, "a body that's down lies still")
 	figs.free()
+
+
+func test_walkers_stand_on_a_hillside() -> void:
+	# across a slope (ground rising to its left) one foot is lifted and the hips sink to the other
+	var figs := ZombaiFigures.new()
+	var hill := func(x: float, _z: float) -> float: return 0.35 * x
+	figs.ground = hill
+	var pose := ZombaiBody.shamble(0.0, 0.0, 0.0, 1.0)
+	var f := {"pose": pose, "kind": "walker", "plant": 1.0}
+	var out: Dictionary = figs._on_ground(f, pose, "walk", Vector3.ZERO, 0.0, 1.0, 1.0 / 60.0)
+	check(out != f.pose and not (f.pose as Dictionary).is_empty(), "the feet ride on a copy")
+	var lifted := (out.LeftUpperLeg as Vector3).x - (pose.get("LeftUpperLeg", Vector3.ZERO) as Vector3).x
+	check(absf(lifted) > 0.02, "the uphill leg bends to reach the hill (%.3f rad)" % lifted)
+	check((out.root_pos as Vector3).y < (pose.get("root_pos", Vector3.ZERO) as Vector3).y - 0.01, "the hips sink to the downhill foot")
+	var flat := func(_x: float, _z: float) -> float: return 0.0
+	figs.ground = flat
+	var same: Dictionary = figs._on_ground(f, pose, "walk", Vector3.ZERO, 0.0, 1.0, 1.0 / 60.0)
+	check((same.get("root_pos", Vector3.ZERO) as Vector3).is_equal_approx(pose.get("root_pos", Vector3.ZERO)), "on flat ground nothing changes")
+	figs.ground = hill
+	var g := {"pose": pose, "kind": "walker", "plant": 1.0}
+	for i in 30:
+		figs._on_ground(g, pose, "down", Vector3.ZERO, 0.0, 1.0, 1.0 / 60.0)
+	check(float(g.plant) == 0.0, "a body going down lets go of the ground, eased")
+	var lope := SprinterBody.lope(0.0, 0.0, 0.0, 1.0)
+	var sp := {"pose": lope, "kind": "sprinter", "plant": 1.0}
+	var sp_out: Dictionary = figs._on_ground(sp, lope, "walk", Vector3.ZERO, 0.0, 1.0, 1.0 / 60.0)
+	check((sp_out.root_pos as Vector3).y < (lope.get("root_pos", Vector3.ZERO) as Vector3).y - 0.01, "the sprinter stands on the hill too")
+	var walker_sink := (pose.get("root_pos", Vector3.ZERO) as Vector3).y - (out.root_pos as Vector3).y
+	var sprinter_sink := (lope.get("root_pos", Vector3.ZERO) as Vector3).y - (sp_out.root_pos as Vector3).y
+	check(sprinter_sink < walker_sink + 0.05, "its longer legs reach with less sink (%.3f against %.3f)" % [sprinter_sink, walker_sink])
+	figs.free()
