@@ -139,6 +139,11 @@ const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
 ## Placed after the battlefield with its own rng, on a shore with the sea in front of it.
 const FISHING_LOOK := 16 ## spots by the sea weighed; the one furthest back from the wet sand wins
 const FISHING_VILLAGE := {"kind": "fishing_village", "grade": 2, "radius": 24.0, "band": [0.0, 0.4], "count": 1.0}
+## Version 4: burning grounds, where the dead were burned and limed in the first days of the
+## Dimming, before anyone understood they would not stay down: a pyre, a lime pit, the death
+## cart and the cleansers' tent. Grade 2, on the map. Placed after the fishing village with its
+## own rng, on open ground away from the landing.
+const BURNING := {"kind": "burning_ground", "grade": 2, "radius": 18.0, "band": [0.2, 0.85], "ground": ["moor", "farmland", "forest"], "count": 1.0}
 ## Version 4: a manor house, the seat of a lord of the old kingdom: the house, its kitchen, stable
 ## and dovecote inside a low wall round a yard. Grade 3, on the map, the richest find outside the
 ## castle and the town. Placed after the quarries with its own rng, in the settled middle band.
@@ -204,6 +209,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_deserters(L, seed, size)
 		_place_battlefields(L, seed, size)
 		_place_fishing_villages(L, seed, size)
+		_place_burning_grounds(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1025,6 +1031,30 @@ static func _wet_sand_gap(L: Dictionary, p: Vector2, reach: float) -> float:
 				break
 			d += 2.0
 	return best
+
+
+static func _place_burning_grounds(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 4219 + 107
+	var want := maxi(1, int(round(float(BURNING.count) * size * size / REF_AREA)))
+	var r: float = BURNING.radius
+	var band: Array = BURNING.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for attempt in want * 800:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 220.0:
+			continue
+		if not _site_ok(L, p, r, 2, "", BURNING.ground, spacing):
+			continue
+		_add_site(L, {"id": id, "kind": BURNING.kind, "grade": int(BURNING.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
+		placed += 1
 
 
 static func _place_fishing_villages(L: Dictionary, seed: int, size: float) -> void:
