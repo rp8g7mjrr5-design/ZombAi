@@ -109,6 +109,8 @@ static func parts(r: Dictionary) -> Array:
 			"bedroll": _bedroll(out, r, piece)
 			"spade": _spade(out, r, piece)
 			"cairn": _cairn(out, r, piece)
+			"blind": _blind(out, r, piece)
+			"clamp": _clamp(out, r, piece)
 	for l in p.loot:
 		_loot(out, r, l)
 	return out
@@ -1642,6 +1644,77 @@ static func _cairn(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		y += sz * 0.6
 		radius *= 0.72
 	_put(out, r, o, rot, "cairn_top", "RuinStone", Vector3(0.0, y + 0.3, 0.0), Vector3(0.22, 0.6, 0.18), STONE.darkened(0.05), Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+
+
+## A hunter's blind: four poles, a plank floor at `height`, a low rail on three sides, a
+## ladder up the open side (+z), a few planks gone.
+static func _blind(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var h: float = piece.height
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt)
+	var half := 0.8
+	for sx in [-half, half]:
+		for sz in [-half, half]:
+			put.call("blind_pole", "RuinRound", Vector3(sx, (h + 1.0) * 0.5, sz), Vector3(0.14, h + 1.0, 0.14),
+				Palette.TRUNK.lerp(OLD_TIMBER, 0.5).darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.BACK, rng.randf_range(-0.04, 0.04)))
+	var plank := 0.27
+	var z := -half
+	while z < half - 0.05:
+		if rng.randf() > 0.15:
+			put.call("blind_floor", "RuinWood", Vector3(0.0, h, z + plank * 0.5), Vector3(half * 2.0 + 0.2, 0.06, plank - 0.03), OLD_TIMBER.darkened(rng.randf_range(0.0, 0.12)))
+		z += plank
+	for sx in [-half, half]:
+		put.call("blind_rail", "RuinWood", Vector3(sx, h + 0.7, 0.0), Vector3(0.07, 0.07, half * 2.0), OLD_TIMBER.darkened(0.08))
+	if rng.randf() > 0.3:
+		put.call("blind_rail", "RuinWood", Vector3(0.0, h + 0.7, -half), Vector3(half * 2.0, 0.07, 0.07), OLD_TIMBER.darkened(0.08))
+	# The ladder, leaning from the ground up to the open side.
+	var foot := 1.6
+	var lean := atan2(foot - half, h)
+	var length := sqrt(h * h + (foot - half) * (foot - half))
+	var tilt := Basis(Vector3.RIGHT, lean)
+	var mid := Vector3(0.0, h * 0.5, (foot + half) * 0.5)
+	for sx in [-0.25, 0.25]:
+		put.call("blind_ladder", "RuinWood", mid + Vector3(sx, 0.0, 0.0), Vector3(0.06, length, 0.06), OLD_TIMBER, tilt)
+	var steps := int(length / 0.4)
+	for i in range(1, steps):
+		var t := float(i) / float(steps) - 0.5
+		put.call("blind_rung", "RuinWood", mid + tilt * Vector3(0.0, t * length, 0.0), Vector3(0.5, 0.04, 0.05), OLD_TIMBER.darkened(0.05), tilt)
+
+
+## A charcoal burner's clamp: a low dome of earth and turf over stacked wood, black where it
+## has burned through, and a ring of sods round its foot.
+static func _clamp(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var radius: float = piece.radius
+	var earth := Palette.BARE_EARTH.darkened(0.15)
+	var char_black := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.5).darkened(0.55)
+	var y := 0.0
+	var rr := radius
+	for k in 7:
+		var hk := 0.2
+		_put(out, r, o, rot, "clamp_earth", "RuinRound", Vector3(0.0, y + hk * 0.5, 0.0), Vector3(rr * 2.0, hk, rr * 2.0),
+			earth.lerp(char_black, 0.07 * k).darkened(rng.randf_range(0.0, 0.04)))
+		y += hk * 0.8
+		rr *= 0.86 - 0.03 * k # a dome: steep sides, round top
+	# Burn-through patches where the earth has slipped: charcoal showing.
+	for i in rng.randi_range(2, 4):
+		var a := rng.randf() * TAU
+		var d := radius * rng.randf_range(0.45, 0.7)
+		_put(out, r, o, rot, "clamp_char", "RuinThatch", Vector3(cos(a) * d, 0.42, sin(a) * d), Vector3(0.55, 0.12, 0.45),
+			char_black.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.UP, a) * Basis(Vector3.FORWARD, 0.4))
+	# Sods stacked round the foot, a few gone.
+	var n := int(TAU * (radius + 0.3) / 0.6)
+	for i in n:
+		if rng.randf() < 0.2:
+			continue
+		var a := TAU * float(i) / float(n)
+		_put(out, r, o, rot, "clamp_sod", "RuinThatch", Vector3(cos(a) * (radius + 0.3), 0.1, sin(a) * (radius + 0.3)), Vector3(0.5, 0.2, 0.3),
+			earth.lerp(MOSS, rng.randf_range(0.3, 0.6)), Basis(Vector3.UP, -a + PI * 0.5))
 
 
 ## Rails out of the mine: two iron rails on sleepers, along z.

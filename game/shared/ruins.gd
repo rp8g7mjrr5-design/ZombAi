@@ -33,10 +33,12 @@ const LABELS := {
 	"travellers_rest": "Traveller's Rest",
 	"lone_grave": "Lone Grave",
 	"cairn_cache": "Cairn",
+	"hunters_blind": "Hunter's Blind",
+	"charcoal_camp": "Charcoal Burner's Camp",
 }
 ## Small finds between the places (IslandGen.FINDS, generator v4): sites like any other, with
 ## loot and a guard, but never marked on the map. You stumble on them.
-const FINDS := ["travellers_rest", "lone_grave", "cairn_cache"]
+const FINDS := ["travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp"]
 
 
 ## Every ruin site: [{id, kind, grade, grade_name, label, pos: Vector3, radius, layout_seed,
