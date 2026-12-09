@@ -36,6 +36,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      holds it as its own (refused, say on rough ground or a road: counted);
 ##   5f. /raise pit digs a stake pit beside it, and the list holds it as its own (refused,
 ##      say on ground that isn't level: counted);
+##   5g. /raise threat: the server's score of its camp's threat counts at least every piece of
+##      its own the list holds;
 ##   6. Building 6, a walker's breach: /raise siege batters its wall to three blows from
 ##      breaking and raises a walker bound to it just outside; the walker walks into the wall,
 ##      beats it down (s2c_pieces without the wall) and crumbles (a slow breach is counted);
@@ -66,7 +68,7 @@ const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the se
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "shelter", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "barricade", "pit", "siege", "breach", "brazier", "feed", "ward", "bedroll", "knockout"]
+	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "barricade", "pit", "threat", "siege", "breach", "brazier", "feed", "ward", "bedroll", "knockout"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -120,6 +122,7 @@ var warded := 0
 var _lit := false
 var barricades := 0
 var pits := 0
+var threat_checks := 0
 var pit_refused := 0
 var barricade_refused := 0
 var woke_on_bedroll := 0
@@ -510,6 +513,18 @@ func _on_system(text: String) -> void:
 			return
 		_step += 1
 		return
+	if step == "threat":
+		if not text.begins_with("Threat: "):
+			return
+		_sent_at = -1.0
+		var score := int(text.trim_prefix("Threat: ").get_slice(" ", 0))
+		if score < _mine:
+			fail("the server scores its camp's threat %d, but it has %d pieces standing" % [score, _mine])
+			_release(STEPS.size())
+			return
+		threat_checks += 1
+		_step += 1
+		return
 	if step == "ward":
 		if not text.begins_with("Warded here: "):
 			return
@@ -658,6 +673,7 @@ func on_finish() -> void:
 	stat("barricades", barricades)
 	stat("barricade_refused", barricade_refused)
 	stat("pits", pits)
+	stat("threat_checks", threat_checks)
 	stat("pit_refused", pit_refused)
 	stat("woke_on_bedroll", woke_on_bedroll)
 	stat("bedroll_refused", bedroll_refused)

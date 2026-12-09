@@ -710,6 +710,41 @@ static func spring_pits(state: Dictionary, gloam: Dictionary, now: float, busy: 
 	return out
 
 
+## Base threat (vision, "Base threat (size, noise, light, stored wealth)"; the plan's "threat and
+## night rounds at your walls"): how much `owner`'s camp draws the dead. A point a standing
+## piece, THREAT_LIGHT a lit brazier of theirs (`lit`: lit brazier ids), a point for every
+## THREAT_WEALTH items in their chests.
+const THREAT_LIGHT := 6
+const THREAT_WEALTH := 10
+## The scores at which a wave sends one, two, three more Zombai at your walls.
+const THREAT_STEPS := [12, 30, 60]
+
+
+static func threat(state: Dictionary, owner: String, lit: Array = []) -> int:
+	var who := owner.to_lower()
+	var score := 0
+	var stored := 0
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.owner) != who:
+			continue
+		score += 1
+		if str(p.kind) == "brazier" and lit.has(int(id)):
+			score += THREAT_LIGHT
+		for item in p.get("items", {}):
+			stored += int(p.items[item])
+	return score + stored / THREAT_WEALTH
+
+
+## How many more Zombai a wave sends at a camp scoring `score` (THREAT_STEPS).
+static func threat_tier(score: int) -> int:
+	var n := 0
+	for step in THREAT_STEPS:
+		if score >= int(step):
+			n += 1
+	return n
+
+
 ## The highest ground under a barricade's rail at `at` facing `rot`.
 static func barricade_top(at: Vector2, rot: float) -> float:
 	var ax := Vector2(cos(rot), -sin(rot))

@@ -843,6 +843,9 @@ func raise_command(id: int, word: String) -> String:
 			for item in BuildPieces.BRAZIER_FEED:
 				take_item(id, item, int(BuildPieces.BRAZIER_FEED[item]))
 		return str(fed.text)
+	if k == "threat": # how much your camp draws the dead, and how many more a wave sends
+		var score := BuildPieces.threat(pieces, str(s.character.name), lit_braziers())
+		return "Threat: %d (%d more a wave)" % [score, BuildPieces.threat_tier(score)]
 	if k == "ward": # whether a lit brazier wards where you stand (the bot checks it after feeding)
 		var me := CharacterData.position(s.character)
 		BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
@@ -982,6 +985,59 @@ func _wake_owners() -> void:
 
 
 ## The fire burning in brazier piece `pid`, or {}.
+## Night rounds at your walls (base threat): when a wave arrives, each camp whose owner is
+## online and at home (within THREAT_HOME of their boundary stone) draws BuildPieces.threat_tier
+## more Zombai. They rise at the claim's edge (outside its ward) and walk in at the stone, drawn,
+## and the owner hears it ("THREAT_TEXT"). Once a wave. Returns the risen ids.
+const THREAT_HOME := BuildPieces.CLAIM_RADIUS + 10.0
+const THREAT_RING := BuildPieces.CLAIM_RADIUS + 4.0
+const THREAT_TEXT := "Something on the wind: the dead are drawn to your camp."
+
+
+func _threat_rise(rounds: Dictionary, now: float, players: Array) -> Array:
+	var out: Array = []
+	var n := int(rounds.get("round", 0))
+	if n <= 0 or not bool(rounds.get("wave", false)) or n == _threat_round:
+		if not bool(rounds.get("wave", false)):
+			_threat_round = 0 if n <= 0 else _threat_round
+		return out
+	_threat_round = n
+	var lit := lit_braziers()
+	var sp := WorldGen.spawn_point()
+	for id in sessions:
+		var s: Dictionary = sessions[id]
+		if not s.logged_in:
+			continue
+		var name := str(s.character.name)
+		var c := BuildPieces.claim_of(pieces, name)
+		if c.is_empty():
+			continue
+		var stone: Vector2 = c.at
+		var me := CharacterData.position(s.character)
+		if Vector2(me.x, me.z).distance_to(stone) > THREAT_HOME:
+			continue
+		var want := BuildPieces.threat_tier(BuildPieces.threat(pieces, name, lit))
+		var came := 0
+		for attempt in want * 6:
+			if came >= want or Gloam.count(gloam) >= Gloam.MAX_WALKERS:
+				break
+			var a := loot_rng.randf() * TAU
+			var x := stone.x + cos(a) * THREAT_RING
+			var z := stone.y + sin(a) * THREAT_RING
+			if not Gloam.may_rise_at(x, z, players, sp):
+				continue
+			var w := Gloam.rise(gloam, Vector3(x, 0.0, z), now)
+			w.state = "drawn"
+			w.target = Vector3(stone.x, Terrain.height(stone.x, stone.y), stone.y)
+			w.until = now
+			out.append(int(w.id))
+			came += 1
+		if came > 0:
+			_send(id, "s2c_system", [THREAT_TEXT])
+			print("[gloam] %d Zombai drawn to %s's camp (threat %d)" % [came, name, BuildPieces.threat(pieces, name, lit)])
+	return out
+
+
 ## The ids of the braziers whose fire burns.
 func lit_braziers() -> Array:
 	var out: Array = []
@@ -1129,6 +1185,7 @@ const HP_SAVE_SECONDS := 5.0
 var _hp_dirty := {} ## piece id -> true: hit points not saved yet
 var _hp_saved_at := 0.0
 var _pit_busy := {} ## stake pit id -> when the walker lying in it is up again (BuildPieces.spring_pits)
+var _threat_round := 0 ## the night round whose wave last drew the dead to the camps (_threat_rise)
 
 
 func _save_piece_hp() -> void:
@@ -1412,6 +1469,8 @@ func _tick_gloam(now: float) -> Dictionary:
 		_say_round(rounds)
 	BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
 	var risen: Array = Gloam.rise_near_players(gloam, players, now, night, rounds) if gloam_on else []
+	if gloam_on:
+		risen.append_array(_threat_rise(rounds, now, players))
 	for wid in risen:
 		if _walker_kind(int(wid)) == "sprinter":
 			print("[gloam] a sprinter rose (walker %d)" % int(wid))
