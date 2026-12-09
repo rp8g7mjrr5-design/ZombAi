@@ -860,6 +860,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += -ax1 * 2.7 - BuildPieces.axes(float(base.turn))[0] * 1.4
 		elif k == "claim": # the boundary stone on the ground behind the hut
 			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
+		elif k == "palisade": # a run of stakes behind the boundary stone, along the hut's back
+			ahead += ax1 * 5.6 - BuildPieces.axes(float(base.turn))[0] * 1.0
 	var r := build_request(id, k, ahead.x, ahead.y, yaw)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
 	if int(lent[BuildPieces.HAMMER]) > 0:

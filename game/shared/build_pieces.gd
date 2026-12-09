@@ -77,7 +77,7 @@ const WIRE_STRIDE := 10 ## floats per piece in s2c_pieces (protocol v26: hp join
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -87,8 +87,9 @@ const COST := {
 	"door": {"ash_wood": 2, "plant_fibre": 2},
 	"chest": {"ash_wood": 4},
 	"claim": {"stone": 6, "pine_wood": 2, "plant_fibre": 2},
+	"palisade": {"pine_wood": 4, "plant_fibre": 1},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade"}
 ## Claimed land (milestone 2, "Stake your land"; vision "Claimed land"): a boundary stone you set
 ## down near your workbench claims the ground within CLAIM_RADIUS of it. You build anywhere on
 ## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
@@ -99,6 +100,15 @@ const CLAIM_GAP := 70.0 ## metres between two boundary stones: two claims and a 
 const CLAIM_SPAWN := 32.0 ## metres a boundary stone keeps from the spawn point: no claim covers it
 const CLAIM_HALF := Vector2(0.45, 0.25) ## the stone and its post, seen from above
 const CLAIM_H := 1.3 ## the stone's height (the post with its strip of cloth stands taller)
+## The palisade (milestone 2): a 3 m run of sharpened pine stakes driven into the ground on
+## your own claimed land, no foundation needed, so you can ring your land and make the walkers
+## beat their way in. It stands across where you look; aimed near the end of one of yours, the
+## next runs on from that end towards your aim, so a ring goes up a run at a time. Timber hit
+## points, bashed like a wall; not built up in stone.
+const PALISADE_HALF := Vector2(1.5, 0.16) ## a run, seen from above: half its length, half its depth
+const PALISADE_H := 2.4 ## the stakes' height above the highest ground under the run
+const PALISADE_SPREAD := 1.2 ## metres of ground rise along a run past which it's too steep
+const PALISADE_SNAP := 2.5 ## metres from the aim that the end of one of yours pulls the next run to
 const CHEST_HALF := Vector2(0.5, 0.32) ## a chest's footprint, half length and half depth
 const CHEST_H := 0.62
 const CHEST_SLOTS := 20 ## stacks (PackGrid.stack_size each) a chest holds
@@ -145,6 +155,7 @@ const REFUSALS := {
 	"stone_cost": "You don't have the stone.",
 	"claims": "You already have a claim: take its boundary stone down to move it.",
 	"claim_near": "Too close to someone else's land.",
+	"no_claim": "A palisade rings your own land: set your boundary stone down first.",
 	"road": "Not on the king's road.",
 	"spawn": "Too close to Spawn Meadow.",
 	"mend_cost": "You don't have the materials to mend it.",
@@ -173,9 +184,9 @@ static func is_lid(kind: String) -> bool:
 	return kind == "floor" or kind == "roof"
 
 
-## Set down freely, off the grid (a chest).
+## Set down freely, off the grid (a chest, a boundary stone, a palisade).
 static func is_free(kind: String) -> bool:
-	return kind == "chest" or kind == "claim"
+	return kind == "chest" or kind == "claim" or kind == "palisade"
 
 
 # ------------------------------------------------------------------ the grid
@@ -277,6 +288,8 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		return _no("claimed")
 	if kind == "claim":
 		return _plan_claim(state, who, aim, yaw, own_bench, benches)
+	if kind == "palisade":
+		return _plan_palisade(state, who, aim, yaw)
 	if is_free(kind):
 		return _plan_chest(state, who, aim, yaw, own_bench, feet_y)
 	var base := base_of(state, who)
@@ -437,6 +450,95 @@ static func _plan_claim(state: Dictionary, who: String, aim: Vector2, yaw: float
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
 
 
+## A palisade aimed at `aim` facing `yaw`: across your view, or on from the nearest free end of
+## one of yours within PALISADE_SNAP towards the aim. Only on your own claimed land.
+static func _plan_palisade(state: Dictionary, who: String, aim: Vector2, yaw: float) -> Dictionary:
+	var mine := claim_of(state, who)
+	if mine.is_empty():
+		return _no("no_claim")
+	var rot := wrapf(yaw, -PI, PI)
+	var at := aim
+	var end := palisade_end_near(state, who, aim)
+	if not is_nan(end.x):
+		var dir := aim - end
+		if dir.length() < 0.3:
+			dir = Vector2(cos(rot), -sin(rot))
+		dir = dir.normalized()
+		at = end + dir * PALISADE_HALF.x
+		rot = atan2(-dir.y, dir.x)
+	if at.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+		return _no("far")
+	if count_of(state, who) >= MAX_PIECES:
+		return _no("full")
+	var span := palisade_ground(at, rot)
+	if span.is_empty():
+		return _no("water")
+	if float(span[1]) - float(span[0]) > PALISADE_SPREAD:
+		return _no("steep")
+	if WorldGen.is_kingdom() and WorldGen.road_distance(at.x, at.y) < WorldGen.ROAD_HALF_WIDTH + PALISADE_HALF.x:
+		return _no("road")
+	for r in Ruins.all():
+		if at.distance_to(_flat(r.pos)) < float(r.radius) + PALISADE_HALF.x:
+			return _no("ruin")
+	if not ResourceNodes.near(Vector3(at.x, float(span[0]), at.y), PALISADE_HALF.x + 0.5).is_empty():
+		return _no("node")
+	var ax := Vector2(cos(rot), -sin(rot))
+	for s in [-1.1, -0.55, 0.0, 0.55, 1.1]: # short of the ends, where the next run meets this one
+		var q: Vector2 = at + ax * float(s)
+		var feet := Vector3(q.x, Terrain.height(q.x, q.y) + 0.3, q.y)
+		if MoveSolids.push_out(feet, PALISADE_HALF.y).distance_to(feet) > 0.01:
+			return _no("taken") # in a wall, a stone, a bench or another run
+	var piece := {"owner": who, "kind": "palisade", "cell": Vector2i.ZERO, "side": 0, "y": float(span[0]),
+		"legs": float(span[1]) - float(span[0]), "at": at, "rot": rot, "items": {}}
+	return {"ok": true, "reason": "", "piece": piece, "base": {}}
+
+
+## The lowest and highest ground along a palisade run centred at `at` turned `rot`: [lo, hi],
+## or [] when any of it is under water.
+static func palisade_ground(at: Vector2, rot: float) -> Array:
+	var ax := Vector2(cos(rot), -sin(rot))
+	var lo := INF
+	var hi := -INF
+	for s in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+		var q: Vector2 = at + ax * (float(s) * PALISADE_HALF.x)
+		var h := Terrain.height(q.x, q.y)
+		if h < Terrain.water_level() + DRY_ABOVE_WATER:
+			return []
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	return [lo, hi]
+
+
+## The two ends of palisade `p` (state form), on the flat.
+static func palisade_ends(p: Dictionary) -> Array:
+	var ax := Vector2(cos(float(p.rot)), -sin(float(p.rot))) * PALISADE_HALF.x
+	return [(p.at as Vector2) - ax, (p.at as Vector2) + ax]
+
+
+## The end of one of `who`'s palisades nearest `aim` within PALISADE_SNAP that no other run of
+## theirs already carries on from; Vector2(NAN, NAN) for none.
+static func palisade_end_near(state: Dictionary, who: String, aim: Vector2) -> Vector2:
+	var ends: Array = []
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.owner) == who and str(p.kind) == "palisade":
+			ends.append_array(palisade_ends(p))
+	var best := Vector2(NAN, NAN)
+	var best_d := PALISADE_SNAP
+	for e in ends:
+		var shared := 0
+		for o in ends:
+			if (o as Vector2).distance_to(e) < 0.05:
+				shared += 1
+		if shared > 1:
+			continue # two runs meet here already
+		var d := (e as Vector2).distance_to(aim)
+		if d <= best_d:
+			best_d = d
+			best = e
+	return best
+
+
 ## Sets down what `plan` said yes to. Returns the piece (with its id).
 static func add(state: Dictionary, planned: Dictionary) -> Dictionary:
 	var piece: Dictionary = planned.piece.duplicate()
@@ -457,7 +559,9 @@ static func restore(state: Dictionary, owner: String, kind: String, pos: Vector3
 	if not is_kind(kind):
 		return {}
 	if is_free(kind):
-		return add(state, {"piece": {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": pos.y, "legs": 0.0,
+		var span := palisade_ground(_flat(pos), turn) if kind == "palisade" else []
+		var rise := maxf(0.0, float(span[1]) - pos.y) if span.size() == 2 else 0.0
+		return add(state, {"piece": {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": pos.y, "legs": rise,
 			"at": _flat(pos), "rot": wrapf(turn, -PI, PI), "items": {}}, "base": {}})
 	var base := base_of(state, who)
 	if base.is_empty():
@@ -505,6 +609,8 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += CHEST_H * 0.5
 		"claim":
 			y += CLAIM_H * 0.5
+		"palisade":
+			y += (float(p.legs) + PALISADE_H) * 0.5
 	return Vector3(c.x, y, c.y)
 
 
@@ -653,9 +759,10 @@ static func placed_piece(id: int) -> Dictionary:
 	return {}
 
 
-## Whether a walker beats on a piece of `kind` in its way: the grid pieces; a chest it walks round.
+## Whether a walker beats on a piece of `kind` in its way: the grid pieces and a palisade; a
+## chest or a boundary stone it walks round.
 static func bashable(kind: String) -> bool:
-	return is_kind(kind) and not is_free(kind)
+	return is_kind(kind) and (not is_free(kind) or kind == "palisade")
 
 
 ## The piece in `placed` (list form) right in front of a body at `from` (feet) heading `dir`
@@ -984,6 +1091,8 @@ static func boxes(p: Dictionary) -> Array:
 			return [_box(c, ax, CHEST_HALF, y, y + CHEST_H, true)]
 		"claim":
 			return [_box(c, ax, CLAIM_HALF, y, y + CLAIM_H, false)]
+		"palisade":
+			return [_box(c, ax, PALISADE_HALF, y - 0.3, y + float(p.legs) + PALISADE_H, false)]
 		"door":
 			if not bool(p.get("open", false)):
 				return [_box(c, ax, Vector2(DOOR_W * 0.5, DOOR_T * 0.5), y, y + DOOR_H, false)]
