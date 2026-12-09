@@ -22,7 +22,7 @@ class_name WorldCache
 ## is missing, old, cut short or unreadable is ignored and the data is rolled as before.
 
 const DIR := "user://world_cache"
-const FORMAT := 2 ## bump when what goes in the file changes shape
+const FORMAT := 3 ## bump when what goes in the file changes shape
 const KEEP := 3 ## newest files kept; older worlds and builds are deleted
 const MIN_SIZE_M := 1000.0 ## only worlds this big are worth a file (Ashgrove builds in a blink)
 const ROLLS_FILE := "res://client/world_rolls_id.txt" ## baked by CI before export (`bake`)
@@ -180,6 +180,7 @@ static func roll() -> void:
 	Flora.spots()
 	CoastDress.parts()
 	NodeParts.world_layout()
+	Flora.world_ranked()
 
 
 ## The pieces as one Dictionary (what goes in the file).
@@ -193,6 +194,7 @@ static func snapshot() -> Dictionary:
 		"flora": Flora.spots(),
 		"coast": CoastDress.parts(),
 		"node_layout": NodeParts.world_layout(),
+		"flora_ranked": Flora.world_ranked(),
 	}
 
 
@@ -205,8 +207,9 @@ static func install(data: Variant) -> bool:
 	for k in ["node_spots", "beaches", "props", "flora", "coast"]:
 		if not d.get(k) is Array:
 			return false
-	if not d.get("node_layout") is Dictionary:
-		return false
+	for k in ["node_layout", "flora_ranked"]:
+		if not d.get(k) is Dictionary:
+			return false
 	if int(d.get("format", -1)) != FORMAT or d.get("config") != WorldGen.config():
 		return false
 	var cfg := WorldGen.config()
@@ -222,6 +225,7 @@ static func install(data: Variant) -> bool:
 	CoastDress._built_for = WorldGen.config()
 	ResourceNodes.reset() # rolled again from the beaches above (about 20 ms)
 	NodeParts.set_world_layout(d.node_layout) # the trees' and stones' parts (0.37 s on a big island)
+	Flora.set_world_ranked(d.flora_ranked) # every wildflower stood on its ground (0.25 s)
 	return true
 
 

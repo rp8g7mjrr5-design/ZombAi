@@ -19,6 +19,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      (Server.bash_piece), and the s2c_pieces before the answer shows it below whole; then
 ##      /place repair mends it ("You mend the ...") and the next list shows it whole (nothing
 ##      in its sights is counted, not failed);
+##   4c. /raise stone builds the same piece up in stone (lent the stone; milestone 2's stone
+##      tier), answered "... up in stone." and the list shows it at tier 1;
 ##   5. /raise chest sets a chest on the ground beside the doorway; the bot opens it
 ##      (c2s_chest "open"), puts the door's 2 ash wood in, takes them out and shuts it, each
 ##      answered by s2c_chest with what it holds (a chest out of reach is counted, not failed);
@@ -45,7 +47,7 @@ const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the se
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "siege", "breach"]
+	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "siege", "breach"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -64,7 +66,7 @@ var _built := 0
 var _walk_until := 0.0
 var _yaw := 0.0 ## held while building, so the bench, the hut and the bot stay where /raise put them
 var _faced := false ## turned to the door and waited, before taking it down
-var _post_faced := false ## turned to a doorway post, before the blow
+var _post_faced := "" ## the step it last turned to a doorway post for
 var _post_yaw := NAN ## the yaw that faces the door, then the doorway post: held through the takedown, the blow, the mend and the stone
 var _pieces_before := 0
 var _breach_until := 0.0
@@ -79,6 +81,9 @@ var chest_moves := 0
 var battered := 0
 var breached := 0
 var claimed := 0
+var stoned := 0
+var stone_missed := 0
+var _stone_tries := 0
 var claim_refused := 0
 var siege_timeouts := 0
 var mended := 0
@@ -153,7 +158,7 @@ func on_play(_delta: float) -> void:
 		return
 	if _holding and bot.elapsed >= _next_at:
 		bot.move = Vector2.ZERO
-	if _holding and STEPS[_step] not in ["walk", "open", "shut", "takedown", "batter", "mend"]:
+	if _holding and STEPS[_step] not in ["walk", "open", "shut", "takedown", "batter", "mend", "stone"]:
 		bot.yaw = _yaw
 	if _holding and not is_nan(_post_yaw) and STEPS[_step] in ["takedown", "batter", "mend", "stone"]:
 		bot.yaw = _post_yaw # the bot's own wander turns it every few seconds: hold the post in its sights
@@ -184,16 +189,15 @@ func on_play(_delta: float) -> void:
 			_walk()
 		"open", "shut":
 			_send("/place door")
-		"batter":
-			if not _post_faced:
-				# Turn to the doorway's post beside where the door hung (the gap has nothing to hit).
-				_post_faced = true
+		"batter", "mend", "stone":
+			if _post_faced != STEPS[_step]:
+				# Turn to the doorway's post beside where the door hung (the gap has nothing to
+				# hit), before each of the three: the server aims along the last input's yaw.
+				_post_faced = STEPS[_step]
 				_face_post()
 				_next_at = bot.elapsed + FACE_SECONDS
 				return
-			_send("/raise batter")
-		"mend":
-			_send("/place repair")
+			_send({"batter": "/raise batter", "mend": "/place repair", "stone": "/raise stone"}[STEPS[_step]])
 		"breach":
 			_watch_breach()
 		"takedown":
@@ -300,7 +304,7 @@ func _on_system(text: String) -> void:
 				_release(STEPS.size())
 		elif text == BuildPieces.refusal_text("nothing"):
 			batter_missed += 1
-			_step += 2
+			_step += 3 # (mend and stone need a piece in its sights too)
 		else:
 			fail("/raise batter: %s" % text)
 			_release(STEPS.size())
@@ -314,6 +318,29 @@ func _on_system(text: String) -> void:
 		_pieces_before = _mine
 		_breach_until = bot.elapsed + SIEGE_LIMIT
 		_step += 1
+		return
+	if step == "stone":
+		_sent_at = -1.0
+		if text == BuildPieces.refusal_text("nothing"):
+			# The mend just hit it, so the aim drifted a hair off the post: face it again and
+			# ask once more, then count the miss, as the batter does.
+			_stone_tries += 1
+			if _stone_tries < 2:
+				_post_faced = ""
+			else:
+				stone_missed += 1
+				_step += 1
+			return
+		if not text.ends_with("up in stone."):
+			fail("/raise stone: %s" % text)
+			_release(STEPS.size())
+			return
+		_step += 1
+		if _list.any(func(p): return bool(p.mine) and int(p.get("tier", 0)) == 1):
+			stoned += 1
+		else:
+			fail("built a piece up in stone but s2c_pieces shows none of its own in stone")
+			_release(STEPS.size())
 		return
 	if step == "mend":
 		_sent_at = -1.0
@@ -448,6 +475,8 @@ func on_finish() -> void:
 	stat("battered", battered)
 	stat("breached", breached)
 	stat("claimed", claimed)
+	stat("stoned", stoned)
+	stat("stone_missed", stone_missed)
 	stat("claim_refused", claim_refused)
 	stat("siege_timeouts", siege_timeouts)
 	stat("mended", mended)

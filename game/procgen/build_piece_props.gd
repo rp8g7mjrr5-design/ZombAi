@@ -107,7 +107,19 @@ static func parts(p: Dictionary) -> Array:
 				put.call(tilt * Vector3(0.02 * (i % 2), -0.06, z), Vector3(c + 0.2, 0.1, w - 0.02), shade, tilt)
 			for x in [-1.0, 1.0]: # a rafter under each end
 				put.call(tilt * Vector3(x * (c * 0.5 - 0.15), -0.18, 0), Vector3(0.16, 0.16, length), BEAM, tilt)
+	if int(p.get("tier", 0)) >= 1:
+		_in_stone(out)
 	return out
+
+
+## Built up in stone (milestone 2): every board becomes a course of dressed grey stone, a
+## shade apart from its neighbours so the courses read; the timber posts and beams stay.
+static func _in_stone(out: Array) -> void:
+	for i in out.size():
+		var c: Color = out[i].color
+		if c.is_equal_approx(BEAM) or c.is_equal_approx(Palette.LEATHER_DARK):
+			continue
+		out[i].color = Palette.ROCK.lightened(0.06).darkened(0.07 * ((i * 2) % 3))
 
 
 ## A deck of boards across the cell, its top at local y 0, `thick` thick.
