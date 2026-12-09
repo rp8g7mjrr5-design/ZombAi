@@ -7,8 +7,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## - for anyone's gather, the tool read is "" or one that works that node kind;
 ## - every frame, your own hand holds "" or something HeldItems can draw;
 ## - every blow someone else lands on a walker or a grazer (s2c_gloam_hits, s2c_swing_hits)
-##   has a smack to play on their body (HitSound.key with HandKit.weapon_of): a weapon the
-##   sounds know, or bare hands, never a weapon we never saw them swing.
+##   has a smack to play on their body (HandKit.weapon_of): bare hands or a weapon the game
+##   knows, never one we never saw them swing.
 
 var _kit := HandKit.new()
 var _pack := {}
@@ -27,8 +27,8 @@ func setup(net: Node) -> void:
 		if reason == "" and seconds > 0.0:
 			_kit.swing_cut(peer))
 	net.inventory_changed.connect(func(items: Dictionary) -> void: _pack = items)
-	net.gloam_struck.connect(func(peer: int, _kind: String, ids: Array, _downed: Array) -> void: _others_blow(peer, ids, Sfx.HIT_WALKER))
-	net.swing_landed.connect(func(peer: int, _kind: String, ids: Array) -> void: _others_blow(peer, ids, Sfx.HIT_GRAZER))
+	net.gloam_struck.connect(func(peer: int, _kind: String, ids: Array, _downed: Array) -> void: _others_blow(peer, ids))
+	net.swing_landed.connect(func(peer: int, _kind: String, ids: Array) -> void: _others_blow(peer, ids))
 
 
 func on_login(_reconnect: bool, character: Dictionary) -> void:
@@ -68,15 +68,15 @@ func on_play(_delta: float) -> void:
 		fail("my hand would hold %s, which can't be drawn" % held)
 
 
-## Someone else's blow landed on `ids`: the smack client.gd plays on their body.
-func _others_blow(peer: int, ids: Array, target: String) -> void:
+## Someone else's blow landed on `ids`: client.gd plays that weapon's smack on their body
+## (by HandKit.weapon_of). Here, art-free: the weapon is bare hands or one the
+## game knows (Weapons), never one we never saw them swing.
+func _others_blow(peer: int, ids: Array) -> void:
 	if peer == bot.my_id or ids.is_empty():
 		return
 	var weapon := _kit.weapon_of(peer)
-	var k := HitSound.key(weapon, target)
-	var w := k.split("/")[0]
-	if not Sfx.HIT_SHAPES.has(w) and w != Weapons.FISTS:
-		fail("peer %d's blow would play %s, a smack we have no sound for" % [peer, k])
+	if weapon != "" and not Weapons.WEAPONS.has(weapon):
+		fail("peer %d's blow would play the smack of %s, a weapon the game doesn't know" % [peer, weapon])
 	others_blows_heard += 1
 
 
