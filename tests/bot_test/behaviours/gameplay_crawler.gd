@@ -12,6 +12,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      haymakers aimed where the wire shows it hit twice as hard and FINISH_SWINGS of them
 ##      put it down ("/gloam status" answers "Your walker N is down."), where a walker on its
 ##      feet takes four;
+##      and each of those haymakers is drawn as the downward finishing chop (AvatarClips
+##      "finish", ZombaiView.grounded_in_swing on the same wire the client sees);
 ##   6. if anything went wrong, "/gloam rest" lays it to rest ("Crawler N crumbles.").
 ## A login too short to finish, or "can't go down now" (it was already reaching for us), is
 ## counted, not failed.
@@ -51,6 +53,8 @@ var _swinging := false
 var _swing_at := 0.0
 var rested := 0
 var skipped := 0
+var chops_drawn := 0
+var _view := ZombaiView.new()
 
 
 func setup(net: Node) -> void:
@@ -136,6 +140,8 @@ func on_play(_delta: float) -> void:
 				if d.length() > 0.3:
 					_face = atan2(d.x, d.y)
 			bot.yaw = _face
+			if _view.grounded_in_swing(bot.my_pos, _face, Weapons.FISTS, bot.elapsed):
+				chops_drawn += 1
 			bot.send_play("c2s_attack", ["heavy", _face])
 		Step.CRIPPLE, Step.STATUS, Step.REST:
 			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
@@ -208,6 +214,8 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 
 
 func _on_gloam(entries: PackedFloat32Array) -> void:
+	if _walker >= 0:
+		_view.feed(entries, bot.elapsed)
 	if _walker < 0 or not _step in [Step.CRAWL, Step.FINISH, Step.STATUS]:
 		return
 	for w in Gloam.from_wire(entries):
@@ -254,6 +262,7 @@ func on_finish() -> void:
 	stat("claws", claws)
 	stat("finish_swings", finish_swings)
 	stat("finished", finished)
+	stat("chops_drawn", chops_drawn)
 	stat("rested", rested)
 	stat("skipped", skipped)
 	if crippled == 0 or skipped > 0:
@@ -266,3 +275,5 @@ func on_finish() -> void:
 		fail("the crawler never clawed at us")
 	elif finished == 0:
 		fail("never finished the crawler on the ground")
+	elif chops_drawn == 0:
+		fail("no finishing haymaker was drawn as the downward chop")

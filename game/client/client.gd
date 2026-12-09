@@ -2574,7 +2574,7 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 		return
 	var total := float(a.windup) + float(a.active) + float(a.recovery)
 	var k := seconds / total if seconds > 0.0 and total > 0.0 else 1.0
-	(avatars[peer_id].anim as AvatarAnimator).swing(kind, float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
+	(avatars[peer_id].anim as AvatarAnimator).swing(swing_clip(kind, peer_id, weapon), float(a.windup) * k, float(a.active) * k, float(a.recovery) * k)
 	hand_kit.swung(peer_id, weapon, _now(), seconds if seconds > 0.0 else total)
 	if peer_id == my_id:
 		_swing_until = _now() + (seconds if seconds > 0.0 else total)
@@ -2582,6 +2582,18 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 	var token := int(avatars[peer_id].get("swing_token", 0)) + 1
 	avatars[peer_id].swing_token = token
 	get_tree().create_timer(AttackInput.blow_delay(weapon, kind, seconds)).timeout.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+
+
+## Which body clip a swing plays: a haymaker at a Zombai down on the ground in front of the
+## swinger is a downward finishing chop ("finish", AvatarClips.swing), so the killing blow on
+## a crawler or a tripped walker looks like one. Everything else plays as swung.
+func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
+	if kind != "heavy" or not avatars.has(peer_id):
+		return kind
+	var n: Node3D = avatars[peer_id].node
+	if zombai.grounded_in_swing(n.position, float(avatars[peer_id].yaw), weapon, _now()):
+		return "finish"
+	return kind
 
 
 ## The blow's whoosh, unless a dodge cut that swing short since (its token moved on).

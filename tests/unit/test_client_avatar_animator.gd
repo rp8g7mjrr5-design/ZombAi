@@ -74,7 +74,7 @@ func test_every_clip_is_finite() -> void:
 			AvatarClips.idle(t), AvatarClips.gait(t, 1.5), AvatarClips.gait(t, 6.0),
 			AvatarClips.gather("chop", fposmod(t, 1.0)), AvatarClips.gather("mine", fposmod(t, 1.0)),
 			AvatarClips.gather("collect", fposmod(t, 1.0)), AvatarClips.craft(t),
-			AvatarClips.swing("light", t * 0.4, 0.12, 0.10, 0.22), AvatarClips.swing("heavy", t * 0.6, 0.4, 0.12, 0.4),
+			AvatarClips.swing("light", t * 0.4, 0.12, 0.10, 0.22), AvatarClips.swing("heavy", t * 0.6, 0.4, 0.12, 0.4), AvatarClips.swing("finish", t * 0.6, 0.4, 0.12, 0.4),
 			AvatarClips.jump_takeoff(t * 0.1), AvatarClips.jump_air(t * 0.3, 4.0 - t * 5.0), AvatarClips.jump_land(t * 0.2),
 			AvatarClips.knockdown(t * 0.6), AvatarClips.lying(t), AvatarClips.getup(t),
 			AvatarClips.sit_down(t * 0.6), AvatarClips.sitting(t), AvatarClips.stand_up(t * 0.5),
