@@ -381,13 +381,13 @@ static func _ensure_cover() -> void:
 	if _cover_noise != null:
 		return
 	_cover_noise = FastNoiseLite.new()
-	_cover_noise.seed = GameConfig.WORLD_SEED + 7121
+	_cover_noise.seed = WorldDefaults.WORLD_SEED + 7121
 	_cover_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_cover_noise.frequency = 1.0 / COVER_SCALE
 	_cover_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_cover_noise.fractal_octaves = 2
 	_earth_noise = FastNoiseLite.new()
-	_earth_noise.seed = GameConfig.WORLD_SEED + 9343
+	_earth_noise.seed = WorldDefaults.WORLD_SEED + 9343
 	_earth_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_earth_noise.frequency = 1.0 / EARTH_SCALE
 	_earth_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
