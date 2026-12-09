@@ -102,6 +102,9 @@ const SWING_NOISE := Gloam.NOISE_RADIUS
 const RESCUE_RIG_DISTANCE := 1.3
 const RESCUE_RIG_WINDUP := 3.0
 const RESCUE_RIG_PREY := 0
+## "/gloam swat" (bots, dev servers): a hound rises this close with its bite already winding
+## up on you, slower than a real one so a bot's jab over the wire lands in time (Gloam.HOUND_SWAT).
+const SWAT_RIG_WINDUP := 1.5
 const BOW_NOISE_SHARE := 0.4 ## a bow shot draws the Gloam from this share of a blow's radius
 const GATHER_NOISE := Gloam.NOISE_RADIUS
 
@@ -875,6 +878,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
 		elif k == "palisade": # a run of stakes behind the boundary stone, along the hut's back
 			ahead += ax1 * 5.6 - BuildPieces.axes(float(base.turn))[0] * 1.0
+		elif k == "bedroll": # on the ground outside, the other side of the doorway from the chest
+			ahead += -ax1 * 2.7 + BuildPieces.axes(float(base.turn))[0] * 1.4
 		elif k == "brazier": # on the ground beside the boundary stone, towards you
 			ahead += ax1 * 3.4 - BuildPieces.axes(float(base.turn))[0] * 1.6
 	if k == "gate": # on from the end of your newest run nearer you, the way that run goes
@@ -1361,6 +1366,7 @@ func _tick_campfires(now: float) -> Array:
 
 const BURNED_DOWN_TEXT := "Your campfire has burned down to ash."
 const BRAZIER_OUT_TEXT := "Your brazier has burned out."
+const BEDROLL_TEXT := "You come to on your bedroll."
 
 
 ## s2c_campfires(entries) to every logged-in player: the whole list (Campfires.to_wire),
@@ -2746,6 +2752,8 @@ func knock_down(id: int) -> void:
 	came_ashore(id) # you come to somewhere quiet, not into the same walkers
 	_send_vitals_if_changed(id)
 	_send(id, "s2c_system", [Vitals.KNOCKED_DOWN_TEXT])
+	if spot == BuildPieces.bedroll_spot(pieces, str(s.character.name)):
+		_send(id, "s2c_system", [BEDROLL_TEXT])
 	_send_sack(id)
 	if needs_wire(s.character) != s.get("needs_shown", {}):
 		_send_needs(id) # the run went back to 0
@@ -2753,10 +2761,13 @@ func knock_down(id: int) -> void:
 		str(dropped), Sacks.total(sack_of(id)), spot])
 
 
-## Where player `id` comes to after falling at `fall`: on an island, Sacks.come_to_spot (a near
+## Where player `id` comes to after falling at `fall`: on their bedroll if they have one; on an island, Sacks.come_to_spot (a near
 ## beach landing, or dry ground outside any ruin a short walk off); on Ashgrove, or when nothing
 ## fits, the Spawn Meadow arc (unstuck_spot).
 func come_to_spot(id: int, fall: Vector3) -> Vector3:
+	var bed := BuildPieces.bedroll_spot(pieces, str(sessions[id].character.name)) if sessions.has(id) else Vector3.INF
+	if bed != Vector3.INF:
+		return bed # your own bedroll, wherever you fell
 	if WorldGen.is_kingdom():
 		var ok := func(p: Vector3) -> bool: return Gloam.good_ground(p.x, p.z) and Ruins.at(p).is_empty()
 		var at := Sacks.come_to_spot(fall, WorldGen.landings(), ok, func(x: float, z: float) -> float: return Terrain.height(x, z))
@@ -3144,6 +3155,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if bool(r.get("riposte", false)):
 			s.ripostes = int(s.get("ripostes", 0)) + 1
 			print("[gloam] %s's riposte struck walker %d (x%.1f)" % [s.character.name, int(wid), Gloam.RIPOSTE])
+		if bool(r.get("swatted", false)):
+			s.swats = int(s.get("swats", 0)) + 1
+			print("[gloam] %s swatted hound %d away" % [s.character.name, int(wid)])
 		if bool(r.get("ambush", false)):
 			s.ambushes = int(s.get("ambushes", 0)) + 1
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
@@ -3370,7 +3384,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute", "hound"] else "walker"
+	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else "walker")
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
 	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
 	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
@@ -3380,7 +3394,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word == "rescue":
+	if word == "rescue" or word == "swat":
 		dist = RESCUE_RIG_DISTANCE
 	if word == "pack":
 		# "/gloam pack" (bots, dev servers): a pack of Gloam.HOUND_PACK hounds bound to you rises
@@ -3407,6 +3421,13 @@ func gloam_command(id: int, arg: String) -> String:
 		w.prey = RESCUE_RIG_PREY
 		w.grab_at = now_seconds() + RESCUE_RIG_WINDUP
 		return "A Zombai rises %d m in front of you, reaching for someone else (walker %d)." % [roundi(dist), int(w.id)]
+	if word == "swat":
+		# "/gloam swat" (bots, dev servers): a hound rises in reach with its bite on you already
+		# winding up (SWAT_RIG_WINDUP), so a bot's light jab can turn it away (Gloam.strike's swat).
+		w.state = "grab"
+		w.prey = id
+		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
+		return "A hound rises %.1f m in front of you, its bite winding up (walker %d)." % [dist, int(w.id)]
 	if word == "pair":
 		# "/gloam pair" (bots, dev servers): a second walker bound to you rises Gloam.PAIR_GAP
 		# straight behind the first, so a heavy blow's shove drives the first into it (Gloam.KNOCK).

@@ -168,6 +168,9 @@ const CIRCLE_LOOK := 10 ## spots weighed; the highest wins
 ## mast snapped and lying beside it, cargo strewn up the beach. Grade 2, on the map, the
 ## coast's far landmark. Placed after the burning grounds with its own rng, on the sea's shore,
 ## its keel along the beach.
+const HOLY_WELL := {"kind": "holy_well", "grade": 1, "radius": 9.0, "band": [0.15, 0.75], "ground": ["farmland", "forest", "moor"], "count": 1.5}
+const HOLY_WELL_GAP := 70.0 ## metres to any other pad's edge: a wayside spring, closer than a location (SPACING)
+const HOLY_WELL_ROAD := 24.0 ## metres: pilgrims came off the road; the well's heart is within this of one (road_d caps at 40)
 const WRECK := {"kind": "shipwreck", "grade": 2, "radius": 16.0, "band": [0.0, 0.4], "count": 1.5}
 const WRECK_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand (past WRECK_WET) wins
 const WRECK_WET := 4.0 ## metres past the pad's edge the wet sand must stay, for the blend
@@ -264,6 +267,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_tithe_barns(L, seed, size)
 		_place_mottes(L, seed, size)
 		_place_refuges(L, seed, size)
+		_place_holy_wells(L, seed, size)
 		_place_roadblocks(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -1495,6 +1499,46 @@ static func _place_hermitages(L: Dictionary, seed: int, size: float) -> void:
 			id += 1
 			placed += 1
 
+
+## Holy wells: just off a road, so pilgrims could step aside to the spring, on low green ground;
+## where no road comes near enough, anywhere in the band.
+static func _place_holy_wells(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5381 + 163
+	var want := maxi(1, int(round(float(HOLY_WELL.count) * size * size / REF_AREA)))
+	var r: float = HOLY_WELL.radius
+	var band: Array = HOLY_WELL.band
+	var spacing := HOLY_WELL_GAP * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	var placed := 0
+	for pass_i in 2:
+		for attempt in want * 800:
+			if placed >= want:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			var road := WorldGen._sample(L.road_d, p.x, p.y)
+			if road < r + 3.0 or (pass_i == 0 and road > HOLY_WELL_ROAD):
+				continue
+			if not _site_ok(L, p, r, 1, "", HOLY_WELL.ground, spacing):
+				continue
+			# The roof's open side (+z) toward the road it served.
+			var toward := _downhill_to_road(L, p)
+			_add_site(L, {"id": id, "kind": HOLY_WELL.kind, "grade": int(HOLY_WELL.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - toward})
+			id += 1
+			placed += 1
+
+
+## The angle from p toward the nearest road, down road_d's slope (the raster's gradient).
+static func _downhill_to_road(L: Dictionary, p: Vector2) -> float:
+	var e := 2.0
+	var gx := WorldGen._sample(L.road_d, p.x + e, p.y) - WorldGen._sample(L.road_d, p.x - e, p.y)
+	var gz := WorldGen._sample(L.road_d, p.x, p.y + e) - WorldGen._sample(L.road_d, p.x, p.y - e)
+	var g := Vector2(-gx, -gz)
+	return g.angle() if g.length() > 0.001 else 0.0
 
 static func _place_stone_circles(L: Dictionary, seed: int, size: float) -> void:
 	var rng := RandomNumberGenerator.new()

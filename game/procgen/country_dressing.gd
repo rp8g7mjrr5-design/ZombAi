@@ -9,14 +9,14 @@ class_name CountryDressing
 ## Client only and pure (WorldGen alone): nothing to loot, nothing the server needs. Version 3
 ## and older have none.
 
-const CELL := 95.0 ## metres: the grid one candidate is drawn from per cell
+const CELL := 66.0 ## metres: the grid one candidate is drawn from per cell
 const KEEP := 0.6 ## share of cells that get one
 const SPAWN_CLEAR := 50.0
 const SITE_CLEAR := 8.0 ## metres past a site's pad
 const WALL_CLEAR := 4.0 ## metres from a field wall or hedge
 ## What stands where, with weights, by biome. A biome not listed gets nothing.
 const BY_BIOME := {
-	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.5], ["skeps", 1.0], ["broken_fence", 2.0], ["wayside_cross", 0.7], ["dead_tree", 0.6]],
+	"farmland": [["haycocks", 4.0], ["scarecrow", 2.0], ["plough", 1.0], ["skeps", 0.6], ["broken_fence", 1.5], ["wayside_cross", 1.2], ["dead_tree", 1.4]], # the tall ones read over the grass
 	"moor": [["standing_stone", 3.0], ["barrow", 2.0], ["stone_circle", 0.7], ["boulders", 1.5], ["wayside_cross", 0.5], ["dead_tree", 2.0], ["peat_cuttings", 1.0]],
 	"forest": [["fallen_log", 3.0], ["stumps", 2.0], ["dead_tree", 1.0], ["lean_to", 1.2], ["feeding_ground", 1.0]],
 	"pine_hills": [["fallen_log", 2.0], ["stumps", 1.5], ["boulders", 1.0], ["standing_stone", 1.0], ["dead_tree", 1.0], ["lean_to", 0.8], ["rock_shelter", 0.6]],
@@ -109,6 +109,13 @@ static func _pick(table: Array, roll: float) -> String:
 static func _ok(p: Vector2, reach: float, sites: Array, sp: Vector3, walls: Array) -> bool:
 	if Vector2(p.x - sp.x, p.y - sp.z).length() < SPAWN_CLEAR:
 		return false
+	# Cheapest first: the sites, then the walls, the roads and rivers, then the ground itself.
+	for s in sites:
+		if Vector2(p.x - s.pos.x, p.y - s.pos.z).length() < float(s.radius) + SITE_CLEAR + reach:
+			return false
+	for w in walls:
+		if _seg_dist(p, w.a, w.b) < WALL_CLEAR + reach:
+			return false
 	if WorldGen.road_distance(p.x, p.y) < WorldGen.ROAD_HALF_WIDTH + reach + 2.0:
 		return false
 	if WorldGen.river_distance(p.x, p.y) < WorldGen.RIVER_HALF_WIDTH + reach + 3.0:
@@ -116,12 +123,6 @@ static func _ok(p: Vector2, reach: float, sites: Array, sp: Vector3, walls: Arra
 	for k in 6: # the whole of it on dry land
 		var q := p + Vector2.from_angle(TAU * k / 6.0) * reach
 		if WorldGen.height(q.x, q.y) < WorldGen.water_level() + 0.6:
-			return false
-	for s in sites:
-		if Vector2(p.x - s.pos.x, p.y - s.pos.z).length() < float(s.radius) + SITE_CLEAR + reach:
-			return false
-	for w in walls:
-		if _seg_dist(p, w.a, w.b) < WALL_CLEAR + reach:
 			return false
 	var h := WorldGen.height(p.x, p.y)
 	if not ResourceNodes.near(Vector3(p.x, h, p.y), reach + 2.5).is_empty():

@@ -45,6 +45,7 @@ const BRUTE_PITCH := 0.72 ## its groans and rasp, lower
 const BRUTE_HEAR := 55.0
 ## The hound (Gloam's pack): its growl and snarl are the walker's voice pitched well up.
 const HOUND_PITCH := 1.7
+const HOUND_YELP_PITCH := 1.9 ## swatted off its bite: the sprinter's cry, short and high
 
 var _meshes: Array = [] ## ArrayMesh per ZombaiBody variant
 var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
@@ -242,6 +243,11 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 					_say(f, _rasp, BRUTE_PITCH * 0.9, 3.0)
 				else:
 					_say(f, _rasp, 1.0, 0.0)
+				n += 1
+			"swatted":
+				# A hound turned off its bite (Gloam.HOUND_SWAT): a short yelp, its cry pitched up.
+				_say(f, _keens[posmod(int(e.id), _keens.size())], HOUND_YELP_PITCH, -3.0)
+				f.groan_at = now + _next_groan(int(e.id), "recover", f.t, "sprinter")
 				n += 1
 			"stumble", "trip":
 				# A grunt as its feet go (a groan cut short, pitched up), on the next groan's clock.

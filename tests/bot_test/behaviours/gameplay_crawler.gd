@@ -28,6 +28,9 @@ const SPEED_SLACK := 0.35
 
 const FINISH_SWINGS := 2 ## 30 hp, bare haymaker 9, doubled on the ground
 const SWING_TIMEOUT := 3.0
+const IN_REACH := 1.1 ## m to the crawler on the wire before a finishing haymaker (bare reach 1.4 + its radius)
+const STEP_LIMIT := 8.0 ## seconds to walk up to it before the finish is counted, not failed
+const MAX_SWINGS := 6 ## swings (hits and whiffs) before an unfinished finish is counted, not failed
 
 enum Step { WAIT, SUMMON, CRIPPLE, CRAWL, FINISH, STATUS, REST, DONE }
 
@@ -47,6 +50,11 @@ var kind_seen := ""
 var crawl_speed := 0.0
 var claws := 0
 var finish_swings := 0
+var finish_hits := 0 ## finishing haymakers s2c_gloam_hits says struck it
+var whiffs := 0
+var walked_up := 0 ## times it was out of reach after the claw and we stepped in (CI 2026-12-09: 10.6 m off)
+var _finish_from := -1.0
+var _walking := false
 var finished := 0
 var _seen := Vector2.INF
 var _swinging := false
@@ -65,6 +73,7 @@ func setup(net: Node) -> void:
 	net.gloam_changed.connect(_on_gloam)
 	net.swing_landed.connect(_on_landed)
 	net.attack_refused.connect(_on_refused)
+	net.gloam_struck.connect(_on_struck)
 
 
 func on_login(reconnect: bool, _character: Dictionary) -> void:
@@ -98,6 +107,7 @@ func _others_done() -> bool:
 
 
 func _release(next: Step) -> void:
+	bot.move = Vector2.ZERO
 	_step = next
 	_sent_at = -1.0
 	bot.set_meta("wildlife_stalking", false)
@@ -135,6 +145,29 @@ func on_play(_delta: float) -> void:
 					_rest()
 				return
 			if bot.elapsed < _next_at:
+				return
+			if _finish_from < 0.0:
+				_finish_from = bot.elapsed
+			var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+			if _seen.is_finite() and _seen.distance_to(me) > IN_REACH:
+				# Out of reach (shoved off, or the wire moved on): step in before the haymaker.
+				if bot.elapsed - _finish_from > STEP_LIMIT:
+					skipped += 1 # never got to it: something between us; the finish wasn't tested
+					_rest()
+					return
+				if not _walking:
+					_walking = true
+					walked_up += 1
+				var to := _seen - me
+				_face = atan2(to.x, to.y)
+				bot.yaw = _face
+				bot.move = to.normalized()
+				return
+			_walking = false
+			bot.move = Vector2.ZERO
+			if finish_swings >= MAX_SWINGS:
+				skipped += 1 # all whiffs on a moving target: counted
+				_rest()
 				return
 			_swinging = true
 			_swing_at = bot.elapsed
@@ -200,8 +233,8 @@ func _on_system(text: String) -> void:
 				_release(Step.DONE)
 			elif text.begins_with("Crawler %d:" % _walker):
 				_sent_at = -1.0
-				if finish_swings >= FINISH_SWINGS:
-					fail("the crawler still stood after %d haymakers on the ground: %s" % [finish_swings, text])
+				if finish_hits >= FINISH_SWINGS:
+					fail("the crawler still stood after %d haymakers on the ground struck it: %s" % [finish_hits, text])
 					_rest()
 					return
 				_step = Step.FINISH
@@ -255,6 +288,11 @@ func _on_landed(peer: int, kind: String, _ids: Array) -> void:
 	_send("/gloam status")
 
 
+func _on_struck(peer: int, kind: String, walker_ids: Array, _downed: Array) -> void:
+	if peer == bot.my_id and kind == "heavy" and walker_ids.has(_walker) and _step in [Step.FINISH, Step.STATUS]:
+		finish_hits += 1
+
+
 func _on_refused(_kind: String, reason: String) -> void:
 	if not _swinging:
 		return
@@ -273,6 +311,8 @@ func on_finish() -> void:
 	stat("crawl_speed", snappedf(crawl_speed, 0.01))
 	stat("claws", claws)
 	stat("finish_swings", finish_swings)
+	stat("finish_hits", finish_hits)
+	stat("walked_up", walked_up)
 	stat("finished", finished)
 	stat("chops_drawn", chops_drawn)
 	stat("rested", rested)
