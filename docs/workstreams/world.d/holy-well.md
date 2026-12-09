@@ -1,0 +1,2 @@
+- [x] Holy wells just off the roads: a roofed spring, a rag tree, a shrine and a pilgrim (v4).
+- [ ] Bend the rag tree's twig tips outward (they stand straight up).
