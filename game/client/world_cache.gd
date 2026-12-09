@@ -22,13 +22,13 @@ class_name WorldCache
 ## is missing, old, cut short or unreadable is ignored and the data is rolled as before.
 
 const DIR := "user://world_cache"
-const FORMAT := 1 ## bump when what goes in the file changes shape
+const FORMAT := 2 ## bump when what goes in the file changes shape
 const KEEP := 3 ## newest files kept; older worlds and builds are deleted
 const MIN_SIZE_M := 1000.0 ## only worlds this big are worth a file (Ashgrove builds in a blink)
 const ROLLS_FILE := "res://client/world_rolls_id.txt" ## baked by CI before export (`bake`)
 ## Every class whose roll goes in the file (see `roll`). `sources` follows them to everything
 ## they use, so a new dependency is hashed without anyone remembering to list it.
-const ROOTS := ["WorldGen", "BeachGen", "ResourceNodes", "Props", "Flora", "CoastDress"]
+const ROOTS := ["WorldGen", "BeachGen", "ResourceNodes", "Props", "Flora", "CoastDress", "NodeParts"]
 
 static var force_enabled := false ## tests: use the cache in a build without a number
 static var dir := DIR ## tests point it at a scratch folder
@@ -179,6 +179,7 @@ static func roll() -> void:
 	Props.scatter()
 	Flora.spots()
 	CoastDress.parts()
+	NodeParts.world_layout()
 
 
 ## The pieces as one Dictionary (what goes in the file).
@@ -191,6 +192,7 @@ static func snapshot() -> Dictionary:
 		"props": Props.scatter(),
 		"flora": Flora.spots(),
 		"coast": CoastDress.parts(),
+		"node_layout": NodeParts.world_layout(),
 	}
 
 
@@ -203,6 +205,8 @@ static func install(data: Variant) -> bool:
 	for k in ["node_spots", "beaches", "props", "flora", "coast"]:
 		if not d.get(k) is Array:
 			return false
+	if not d.get("node_layout") is Dictionary:
+		return false
 	if int(d.get("format", -1)) != FORMAT or d.get("config") != WorldGen.config():
 		return false
 	var cfg := WorldGen.config()
@@ -217,6 +221,7 @@ static func install(data: Variant) -> bool:
 	CoastDress._parts = d.coast
 	CoastDress._built_for = WorldGen.config()
 	ResourceNodes.reset() # rolled again from the beaches above (about 20 ms)
+	NodeParts.set_world_layout(d.node_layout) # the trees' and stones' parts (0.37 s on a big island)
 	return true
 
 
