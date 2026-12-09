@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -93,6 +93,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return castle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"travellers_rest":
 			return travellers_rest(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"barrow_tomb":
+			return barrow_tomb(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"lone_grave":
 			return lone_grave(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"cairn_cache":
@@ -1215,6 +1217,24 @@ static func travellers_rest(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) 
 		{"kind": "sack", "pos": _hut_at(fire, rot, Vector2(-side * rng.randf_range(1.6, 2.0), rng.randf_range(0.6, 1.4))), "rot": rng.randf() * TAU},
 	]
 	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot)}
+
+
+## A barrow (a small find, v4): a long burial mound of the old kings' people, grassed over and
+## gone to heath, its stone doorway at one end, the blocking slab pulled down and lying in the
+## grass. Someone broke in. Loot: the grave goods' chest dragged out to the doorway, and the
+## robber who didn't get far, by the mound's side.
+static func barrow_tomb(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var rot := rng.randf() * TAU
+	var length := rng.randf_range(6.2, 7.0)
+	var pieces: Array = [{"piece": "barrow_mound", "pos": Vector2(-0.4, 0.0), "rot": rot, "length": length, "seed": rng.randi()}]
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var mouth := length * 0.5 - 0.4 + 0.5 # the doorway's face, from the pad's middle
+	var loot: Array = [
+		{"kind": "chest", "pos": _hut_at(Vector2.ZERO, rot, Vector2(minf(mouth + 0.6, 4.0), rng.randf_range(-0.3, 0.3))), "rot": rot + PI * 0.5 + rng.randf_range(-0.3, 0.3)},
+		{"kind": "body", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(0.0, 1.8), side * rng.randf_range(2.6, 3.0))), "rot": rng.randf() * TAU},
+	]
+	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot) + [{"pos": _hut_at(Vector2.ZERO, rot, Vector2(mouth + 0.8, 0.0)), "rot": rot, "half": Vector2(1.4, 1.6)}]}
 
 
 ## A lone grave (a small find, v4): one grave out on its own, dug open from below, the spade

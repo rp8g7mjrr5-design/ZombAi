@@ -110,6 +110,7 @@ static func parts(r: Dictionary) -> Array:
 			"bedroll": _bedroll(out, r, piece)
 			"spade": _spade(out, r, piece)
 			"cairn": _cairn(out, r, piece)
+			"barrow_mound": _barrow_mound(out, r, piece)
 			"blind": _blind(out, r, piece)
 			"quarry_face": _quarry_face(out, r, piece)
 			"palisade": _palisade(out, r, piece)
@@ -1698,6 +1699,33 @@ static func _cairn(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		y += sz * 0.6
 		radius *= 0.72
 	_put(out, r, o, rot, "cairn_top", "RuinStone", Vector3(0.0, y + 0.3, 0.0), Vector3(0.22, 0.6, 0.18), STONE.darkened(0.05), Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)))
+
+
+## A barrow's mound: a long low hump of turf gone to heath along the piece's x, its doorway
+## at the +x end: two stone jambs, a lintel and the dark passage behind, the blocking slab
+## pulled down and lying in front. The mound and doorway are seen from far off.
+static func _barrow_mound(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.length
+	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
+		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
+	var turf := Palette.DRY_GRASS.lerp(Palette.GRASS, 0.3).lerp(Palette.MAP_HEATH, rng.randf_range(0.2, 0.35)).darkened(rng.randf_range(0.04, 0.1))
+	var side := Basis(Vector3.BACK, PI * 0.5) # a cylinder laid along x
+	# Three laid cylinders, each shorter and higher, so it humps up from a wide low skirt.
+	put.call("barrow_mound", "RuinRound", Vector3(0.0, 0.0, 0.0), Vector3(1.6, length, 4.2), turf.darkened(0.04), side, true)
+	put.call("barrow_mound", "RuinRound", Vector3(-0.3, 0.0, 0.0), Vector3(2.6, length * 0.78, 3.2), turf, side, true)
+	put.call("barrow_mound", "RuinRound", Vector3(-0.6, 0.3, 0.0), Vector3(2.0, length * 0.48, 2.3), turf.lightened(0.03), side, true)
+	for k in 3: # heather clumps on its back
+		put.call("barrow_heath", "RuinRound", Vector3(rng.randf_range(-length * 0.25, length * 0.15), 1.3, rng.randf_range(-0.6, 0.6)), Vector3(0.6, 0.3, 0.6), Palette.MAP_HEATH.darkened(0.15))
+	var stone := STONE.lerp(MOSS, rng.randf_range(0.1, 0.3)).darkened(rng.randf_range(0.0, 0.08))
+	var x := length * 0.5 + 0.1
+	put.call("barrow_passage", "RuinStone", Vector3(x - 0.15, 0.5, 0.0), Vector3(0.1, 1.0, 0.8), STONE_SOOT.darkened(0.3))
+	for sz in [-1.0, 1.0]:
+		put.call("barrow_jamb", "RuinStone", Vector3(x, 0.6, sz * 0.6), Vector3(0.45, 1.3, 0.35), stone, Basis.IDENTITY, true)
+	put.call("barrow_lintel", "RuinStone", Vector3(x, 1.35, 0.0), Vector3(0.55, 0.3, 1.75), stone.darkened(0.06), Basis(Vector3.RIGHT, rng.randf_range(-0.06, 0.06)), true)
+	put.call("barrow_slab", "RuinStone", Vector3(x + 0.9, 0.1, rng.randf_range(0.8, 1.2) * (-1.0 if rng.randf() < 0.5 else 1.0)), Vector3(1.1, 0.2, 0.9), stone.darkened(0.04), Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)) * Basis(Vector3.BACK, 0.08))
 
 
 ## An old fruit tree: a short leaning trunk forking into three limbs under a low, wide crown of

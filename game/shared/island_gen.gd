@@ -146,9 +146,9 @@ const CART := {"kind": "wrecked_cart", "grade": 1, "radius": 6.0, "count": 4.0}
 ## turns something up (owner 2026-12-07: "I feel like im running around in a field of
 ## nothing"). Grade 1, a few metres across, never on the map: you stumble on them. Placed last,
 ## with their own rng, so every earlier site, pad and id is what version 3 makes.
-const FINDS := ["travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp"]
+const FINDS := ["travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb"]
 const FIND_RADIUS := 5.0 ## metres: a find's pad
-const FIND_COUNT := 30.0 ## on a 3 km island, scaled by area
+const FIND_COUNT := 34.0 ## on a 3 km island, scaled by area
 const FIND_GAP := 70.0 ## metres between a find's pad and any other pad's edge
 
 
