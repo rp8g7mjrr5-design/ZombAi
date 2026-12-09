@@ -1746,6 +1746,10 @@ func _build_plan(my_pos: Vector3) -> Dictionary:
 	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
 	var aim := BuildMode.aim(my_pos, yaw, building)
 	var plan := BuildPieces.plan(_my_build, "me", building, aim, yaw, _own_bench_for(aim), Benches.placed)
+	var theirs := BuildPieces.others_refusal(_pieces, building, aim) if bool(plan.ok) else ""
+	if theirs != "":
+		plan.ok = false
+		plan.reason = theirs
 	plan.aim = aim
 	plan.yaw = yaw
 	return plan

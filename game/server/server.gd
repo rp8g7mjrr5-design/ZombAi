@@ -599,6 +599,10 @@ func bench_request(id: int) -> Dictionary:
 		why = "no_item"
 	if why != "":
 		return {"ok": false, "reason": why, "text": Benches.refusal_text(why), "fire_id": -1}
+	var spot := Benches.spot_in_front(CharacterData.position(s.character), float(s.get("yaw", 0.0)))
+	var holder := BuildPieces.claim_owner_at(pieces, Vector2(spot.x, spot.z))
+	if holder != "" and holder != str(s.character.name).to_lower():
+		return {"ok": false, "reason": "claimed", "text": BuildPieces.refusal_text("claimed"), "fire_id": -1}
 	var old_sid := int(Benches.owned_by(benches, str(s.character.name)).get("sid", -1))
 	var r := Benches.place(benches, str(s.character.name), CharacterData.position(s.character), float(s.get("yaw", 0.0)),
 		Campfires.positions(campfires))
@@ -843,6 +847,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead -= ax1 * BuildPieces.CELL * 0.45
 		elif k == "chest": # on the ground outside, beside the doorway
 			ahead += -ax1 * 2.7 - BuildPieces.axes(float(base.turn))[0] * 1.4
+		elif k == "claim": # the boundary stone on the ground behind the hut
+			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
 	var r := build_request(id, k, ahead.x, ahead.y, yaw)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
 	if int(lent[BuildPieces.HAMMER]) > 0:
