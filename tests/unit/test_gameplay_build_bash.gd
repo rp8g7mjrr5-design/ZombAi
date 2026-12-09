@@ -246,3 +246,112 @@ func test_aiming_up_at_a_high_door_and_not_at_the_floor() -> void:
 	var inside := Vector3(far_wall.x, top, far_wall.y) - Vector3((ax[1] as Vector2).x, 0, (ax[1] as Vector2).y) * 1.0
 	var to_wall := atan2(far_wall.x - inside.x, far_wall.y - inside.z)
 	check_eq(int(BuildPieces.target(st, "fern", inside, to_wall).get("id", -1)), int(wall.id), "the wall inside, not the floor")
+
+
+## Building 6: /raise siege, the bot test's breach. A walker bound to you rises outside your
+## battered wall, walks into it on its way to you, beats it down and crumbles.
+func test_a_siege_walker_breaks_through() -> void:
+	WorldGen.reset()
+	var d := _doors()
+	var store := JsonStore.new()
+	store.path = "user://test_build_siege_%d/players.json" % Time.get_ticks_usec()
+	store.open()
+	var srv := _server(store)
+	var ch: Dictionary = d._login(srv, 1, "Fern")
+	var at: Vector2 = d._open()
+	ch.x = at.x - BuildPieces.CELL * 2.0
+	ch.z = at.y
+	ch.y = Terrain.height(ch.x, ch.z)
+	srv.sessions[1].yaw = 0.0
+	var b := Vector3(at.x + 6.0, 0.0, at.y)
+	b.y = Terrain.height(b.x, b.z)
+	Benches.restore_at(srv.benches, "Fern", b, 0.0)
+	check_eq(srv.siege_command(1), "No wall of yours to lay siege to.", "nothing to besiege yet")
+	for k in ["foundation", "wall", "doorway"]:
+		check(srv.raise_command(1, k).begins_with("You raise a %s" % k), "raised a %s" % k)
+	# Stand outside the doorway, the hut between you and the wall.
+	var doorway: Dictionary = srv.pieces.pieces.values().filter(func(p): return p.kind == "doorway")[0]
+	var m := BuildPieces.middle(srv.pieces, doorway)
+	var f: Dictionary = srv.pieces.pieces.values().filter(func(p): return p.kind == "foundation")[0]
+	var fc := BuildPieces.centre(BuildPieces.base_of(srv.pieces, "Fern"), f)
+	var away := (Vector2(m.x, m.z) - fc).normalized()
+	ch.x = m.x + away.x * 1.0
+	ch.z = m.z + away.y * 1.0
+	ch.y = Terrain.height(ch.x, ch.z)
+	var reply: String = srv.siege_command(1)
+	check(reply.begins_with("A Zombai rises outside your wall"), reply)
+	var wall: Dictionary = srv.pieces.pieces.values().filter(func(p): return p.kind == "wall")[0]
+	check_eq(BuildPieces.hp_of(wall), BuildPieces.BASH_DAMAGE * 3.0, "three blows from breaking")
+	var t := 100.0
+	while t < 125.0 and srv.pieces.pieces.has(int(wall.id)):
+		srv.test_now = t
+		srv._tick_gloam(t)
+		t += GameConfig.TICK_DT
+	check(not srv.pieces.pieces.has(int(wall.id)), "the wall is broken (after %.1f s)" % (t - 100.0))
+	check(t - 100.0 < 15.0, "in seconds")
+	check_eq(srv.gloam.walkers.size(), 0, "and the siege walker crumbled")
+	srv.free()
+	_clear()
+
+
+## Building 6's render budget: a camp at its cap (BuildPieces.MAX_PIECES, every piece a walled
+## one) is one MultiMesh (one draw call, plus its shadow) and stays well inside the art bible's
+## 600,000 triangles a frame (here: under a fifth of it, leaving the world the rest).
+func test_a_full_camp_fits_the_render_budget() -> void:
+	var pieces: Array = []
+	var kinds := ["foundation", "wall", "doorway", "floor", "roof", "door", "wall", "wall"]
+	for i in BuildPieces.MAX_PIECES:
+		var k: String = kinds[i % kinds.size()]
+		pieces.append({"id": i, "kind": k, "pos": Vector3(float(i % 20) * 3.0, 0.0, float(i / 20) * 3.0),
+			"turn": 0.0, "legs": 1.0 if k == "foundation" else 0.0, "mine": false, "open": false, "hp": 0.5})
+	var bp := BuiltPieces.new()
+	var parts := bp.sync(pieces)
+	var mesh := BuildPieceProps.mesh()
+	var arrays := mesh.surface_get_arrays(0)
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var tris := (idx.size() if idx.size() > 0 else (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+	var total := parts * tris
+	check(parts <= BuildPieces.MAX_PIECES * BuildPieceProps.MAX_PARTS, "parts within the cap (%d)" % parts)
+	check(total < 120000, "%d pieces draw %d triangles (budget a fifth of 600,000)" % [BuildPieces.MAX_PIECES, total])
+	var drawn := bp.get_children().filter(func(c): return c is MultiMeshInstance3D and c.visible)
+	check_eq(drawn.size(), 1, "one MultiMesh draws the whole camp")
+	bp.free()
+	BuildPieces.publish([])
+
+
+## Found by the bot test: a walker broke the foundation a player stood on, and that tick's
+## snapshot still showed them up on it while s2c_pieces had already taken it away. The tick a
+## piece goes, everyone standing is settled again before the snapshot.
+func test_the_snapshot_drops_you_when_your_floor_breaks() -> void:
+	WorldGen.reset()
+	var d := _doors()
+	var store := JsonStore.new()
+	store.path = "user://test_build_drop_%d/players.json" % Time.get_ticks_usec()
+	store.open()
+	var srv := _server(store)
+	var ch: Dictionary = d._login(srv, 1, "Fern")
+	var at: Vector2 = d._open()
+	ch.x = at.x - BuildPieces.CELL * 2.0
+	ch.z = at.y
+	ch.y = Terrain.height(ch.x, ch.z)
+	srv.sessions[1].yaw = 0.0
+	var b := Vector3(at.x + 6.0, 0.0, at.y)
+	b.y = Terrain.height(b.x, b.z)
+	Benches.restore_at(srv.benches, "Fern", b, 0.0)
+	check(srv.raise_command(1, "foundation").begins_with("You raise a foundation"), "a foundation")
+	var f: Dictionary = srv.pieces.pieces.values()[0]
+	var c := BuildPieces.centre(BuildPieces.base_of(srv.pieces, "Fern"), f)
+	ch.x = c.x
+	ch.z = c.y
+	ch.y = float(f.y)
+	srv._tick()
+	check(absf(float(ch.y) - float(f.y)) < 0.01, "standing on it")
+	# The tick's walkers break it after everyone has moved (a blow lands mid-tick).
+	srv.bash_piece(int(f.id), 10000.0, "walker")
+	check(not srv.pieces.pieces.has(int(f.id)), "broken")
+	var e: Array = srv.snapshot_entries()
+	check_eq(e.size(), 5, "one player in the snapshot")
+	if e.size() == 5:
+		check(absf(float(e[2]) - Terrain.height(float(e[1]), float(e[3]))) < 0.01, "on the ground in it (%.2f)" % float(e[2]))
+	srv.free()
+	_clear()
