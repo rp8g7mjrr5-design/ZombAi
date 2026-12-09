@@ -135,6 +135,9 @@ signal hands_changed(slots: PackedStringArray, held: int)
 # --- protocol v20, carried by Net/Play: wear and repair (Wear) ---
 ## How worn your tools and weapons are ({item: fraction left}) and the item that just broke ("").
 signal wear_changed(left: Dictionary, broke: String)
+# --- protocol v22, carried by Net/Play: dropping puts the stack on the ground ---
+## Every stack lying on the ground: [id, x, y, z, item index, count] per drop (GroundDrops.to_wire).
+signal drops_changed(entries: PackedFloat32Array)
 
 var last_ack_seq := -1
 var play: Node

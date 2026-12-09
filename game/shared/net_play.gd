@@ -388,3 +388,14 @@ func s2c_hands(slots: PackedStringArray, held: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_wear(left: Dictionary, broke: String) -> void:
 	_net().wear_changed.emit(left, broke)
+
+
+# --- protocol v22: dropping puts the stack on the ground (GroundDrops) ---
+
+## Every stack lying on the ground (GroundDrops.to_wire): [id, x, y, z, item index, count] per
+## drop, item index into Inventory.ITEM_ORDER. Sent at login when any lie out and to everyone
+## whenever one is dropped, picked up or runs out. A drop missing from the list is gone. Anyone
+## standing at one picks it up with c2s_place("pickup").
+@rpc("authority", "call_remote", "reliable")
+func s2c_drops(entries: PackedFloat32Array) -> void:
+	_net().drops_changed.emit(entries)
