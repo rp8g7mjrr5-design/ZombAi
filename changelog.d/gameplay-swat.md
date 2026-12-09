@@ -1,0 +1,1 @@
+- **Swat the hound.** A hound darting in or winding up its bite can be turned away with any blow, even a quick bare-handed jab. Land it first and the bite is off; the hound springs back out to its ring to try again.
