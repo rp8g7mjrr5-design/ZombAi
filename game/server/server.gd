@@ -860,6 +860,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += -ax1 * 2.7 - BuildPieces.axes(float(base.turn))[0] * 1.4
 		elif k == "claim": # the boundary stone on the ground behind the hut
 			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
+		elif k == "palisade": # a run of stakes behind the boundary stone, along the hut's back
+			ahead += ax1 * 5.6 - BuildPieces.axes(float(base.turn))[0] * 1.0
 	var r := build_request(id, k, ahead.x, ahead.y, yaw)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
 	if int(lent[BuildPieces.HAMMER]) > 0:
@@ -3219,12 +3221,37 @@ func gloam_command(id: int, arg: String) -> String:
 		if Gloam.cripple(gloam, int(mine.id), now_seconds()):
 			return "Zombai %d goes down and won't get up." % int(mine.id)
 		return "%s %d can't go down now (%s)." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id), str(mine.state)]
+	if arg.strip_edges().to_lower() == "fell":
+		# "/gloam fell" (bots, dev servers): the nearest standing hound of your "/gloam pack" goes
+		# down as if you struck it, and the rest of the pack is cowed (Gloam.HOUND_COWED).
+		var best := {}
+		for hid in s.get("gloam_pack", []):
+			var h := Gloam.get_by_id(gloam, int(hid))
+			if not h.is_empty() and (best.is_empty() or Vector2(h.pos.x - pos.x, h.pos.z - pos.z).length() < Vector2(best.pos.x - pos.x, best.pos.z - pos.z).length()):
+				best = h
+		if best.is_empty():
+			return "No hound of your pack is standing."
+		var fid := int(best.id)
+		var cowed_before := int(gloam.get("cowed", 0))
+		Gloam.strike(gloam, fid, id, pos, now_seconds(), Gloam.max_hp("hound") * 10.0, false)
+		return "Hound %d falls; %d of its pack back off." % [fid, int(gloam.get("cowed", 0)) - cowed_before]
 	if arg.strip_edges().to_lower() == "rest":
-		# "/gloam pair"'s second walker goes with "/gloam rest", whether or not the first still stands.
+		# "/gloam pair"'s second walker and "/gloam pack"'s hounds go with "/gloam rest", whether
+		# or not the first still stands.
 		var partner := Gloam.get_by_id(gloam, int(s.get("gloam_partner", -1)))
 		if not partner.is_empty():
 			gloam.walkers.erase(partner)
 		s.gloam_partner = -1
+		var gone := 0
+		for hid in s.get("gloam_pack", []):
+			var h := Gloam.get_by_id(gloam, int(hid))
+			if not h.is_empty():
+				gloam.walkers.erase(h)
+				gone += 1
+		var had_pack: bool = not (s.get("gloam_pack", []) as Array).is_empty()
+		s.gloam_pack = []
+		if had_pack and mine.is_empty():
+			return "The pack crumbles (%d)." % gone
 	if not mine.is_empty() and arg.strip_edges().to_lower() == "rest":
 		# "/gloam rest" (bots, dev servers): yours crumbles where it stands (a test that is done with it).
 		gloam.walkers.erase(mine)
@@ -3251,6 +3278,15 @@ func gloam_command(id: int, arg: String) -> String:
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
 	if word == "rescue":
 		dist = RESCUE_RIG_DISTANCE
+	if word == "pack":
+		# "/gloam pack" (bots, dev servers): a pack of Gloam.HOUND_PACK hounds bound to you rises
+		# SUMMON_DISTANCE in front, for "/gloam fell" (the cowed pack). They count as one
+		# summon: "/gloam rest" lays them all to rest.
+		var spot := Vector3(pos.x + sin(yaw) * dist, 0.0, pos.z + cos(yaw) * dist)
+		var ids := Gloam.rise_pack(gloam, spot, now_seconds(), [], id)
+		s.gloam_pack = ids
+		s.gloam_summoned = -1
+		return "A pack of %d hounds rises %d m in front of you (walkers %s)." % [ids.size(), roundi(dist), ", ".join(PackedStringArray(ids.map(func(i): return str(i))))]
 	var w := Gloam.summon(gloam, id, pos, yaw, now_seconds(), kind, dist)
 	if far or back:
 		w.bound = -1
