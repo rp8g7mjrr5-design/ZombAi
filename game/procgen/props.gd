@@ -24,9 +24,9 @@ static var _cache_key: Array = []
 
 static func _scatter_ashgrove(count: int) -> Array:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = GameConfig.WORLD_SEED + 7
+	rng.seed = WorldDefaults.WORLD_SEED + 7
 	var out: Array = []
-	var h := GameConfig.WORLD_HALF_SIZE - 4.0
+	var h := WorldDefaults.WORLD_HALF_SIZE - 4.0
 	var tries := 0
 	while out.size() < count and tries < count * 6:
 		tries += 1

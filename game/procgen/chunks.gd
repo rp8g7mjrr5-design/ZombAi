@@ -24,6 +24,8 @@ const RANGES := {
 	"ReedBlades": 160.0, "ReedHeads": 120.0, "LilyPads": 120.0, "LilyBlooms": 90.0,
 	# road dressing (v4): milestones, wayside crosses and what lies by the verge
 	"RoadStone": 200.0, "RoadWood": 160.0, "RoadRound": 160.0, "RoadThatch": 120.0,
+	# field walls and hedgerows (v4): low, so they go into the haze before the trees do
+	"FieldWalls": 220.0, "Hedges": 260.0,
 }
 
 ## Chunk side per layer when it differs from SIZE. Visibility range is measured to a chunk, not

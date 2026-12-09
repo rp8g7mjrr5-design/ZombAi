@@ -34,9 +34,10 @@ func test_second_visit_reads_the_same_world_back() -> void:
 	_forget()
 	check_eq(WorldCache.warm(), "file", "second visit reads the file")
 	var read := WorldCache.snapshot()
-	for k in ["node_spots", "beaches", "props", "flora", "coast"]:
+	for k in ["node_spots", "beaches", "props", "flora", "coast", "node_layout"]:
 		check(read[k] == rolled[k], "%s come back exactly as rolled" % k)
 	check(ResourceNodes.all() == nodes, "the resource nodes stand where they did")
+	check(NodeParts.world_layout() == NodeParts.layout(nodes), "the trees' and stones' parts are the ones these nodes lay out")
 	_end()
 
 
@@ -139,8 +140,11 @@ func test_every_script_the_rolls_reach_is_hashed() -> void:
 	for r in WorldCache.ROOTS:
 		check(src.has(named[r]), "%s rolls what goes in the file, so it is hashed" % r)
 	# What the roots lean on, by name or by preload, a few steps down.
-	for c in ["Terrain", "IslandGen", "Palette", "GameConfig"]:
+	for c in ["Terrain", "IslandGen", "Palette", "WorldDefaults", "NodeParts"]:
 		check(src.has(named[c]), "%s (reached from the roots) is hashed" % c)
+	# GameConfig (the protocol number, tick rate, ports) rolls nothing: a protocol day keeps
+	# everyone's island (client follow-up from #326; Ashgrove's numbers are in WorldDefaults).
+	check(not src.has(named["GameConfig"]), "GameConfig is not island-rolling code")
 	# And the closure is closed: every script any hashed one names or preloads is hashed too.
 	var loads := RegEx.create_from_string("load\\(\\s*\"(res://[^\"]+\\.gd)\"")
 	var words := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
@@ -201,6 +205,7 @@ func _forget() -> void:
 	Props._cache_key = []
 	Flora._built_for = {}
 	CoastDress._built_for = {}
+	NodeParts._world_for = {}
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 

@@ -1,0 +1,1 @@
+- **The farmland has its old walls back.** On fresh islands (from the 7 January wipe), the open fields are crossed by low dry-stone walls and dark hedgerows along the old field edges, with gates where the farmers went through and stones tumbled into the grass. The countryside looks like somewhere people once lived, and a wall line is something to follow.

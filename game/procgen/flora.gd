@@ -130,7 +130,7 @@ static func scale_for_world() -> float:
 	return minf(pow(WorldGen.size_m() / WorldGen.ASHGROVE_SIZE, 2.0), KINGDOM_MAX_SCALE)
 
 
-## The world's seed: GameConfig.WORLD_SEED on Ashgrove (so its flora is unchanged).
+## The world's seed: WorldDefaults.WORLD_SEED on Ashgrove (so its flora is unchanged).
 static func _world_seed() -> int:
 	return int(WorldGen.config().seed)
 
