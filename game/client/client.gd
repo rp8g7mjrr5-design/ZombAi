@@ -68,6 +68,7 @@ var sfx_drink: AudioStreamPlayer ## a drink from a lake, a river or a waterskin
 var sfx_eat: AudioStreamPlayer ## you ate something (F)
 var sfx_sizzle: AudioStreamPlayer ## meat went onto the fire (E at a lit campfire)
 var sfx_rummage: AudioStreamPlayer ## searching a ruin's crate, chest, sack or body (Loot)
+var sfx_lift: AudioStreamPlayer ## taking a dropped bundle up off the ground (Sfx.bundle(true))
 ## Ruin loot (Loot): the running search {key, kind, started} or {}, the spots searched this
 ## login {key: when (seconds)}, and the world's loot spots (RuinLayout), rebuilt when the
 ## world changes.
@@ -878,6 +879,17 @@ func _update_pickup(my_pos: Vector3) -> void:
 	if Input.is_action_just_pressed("interact") and _now() - _pickup_sent > 0.3:
 		_pickup_sent = _now()
 		net.play.c2s_place.rpc_id(1, "pickup")
+		_stoop_for() # at once, before the server answers: the hand goes down on the press
+
+
+## Taking a bundle up (dropping and taking in sound and motion): you stoop to it
+## (AvatarClips.stoop) and a light hessian rustle comes from it (Sfx.bundle(true)). If the pack
+## is full the server's "no room" note follows; the stoop still reads as having tried.
+func _stoop_for() -> void:
+	if avatars.has(my_id):
+		(avatars[my_id].anim as AvatarAnimator).stoop()
+	if sfx_lift != null:
+		sfx_lift.play()
 
 
 ## Whether a drop lies within reach of `pos`: its prompt has the E (_update_pickup).
@@ -1077,7 +1089,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	placed_benches.sync([]) # this server's benches follow as s2c_benches
 	_on_pieces(PackedFloat32Array()) # and what's built, as s2c_pieces
 	dropped_sack.sync(PackedFloat32Array()) # and your sack, if one lies out, as s2c_sack
-	ground_drops.sync(PackedFloat32Array()) # and anything lying on the ground, as s2c_drops
+	ground_drops.reset() # and anything lying on the ground, as s2c_drops (lands silently)
 	var saved := Benches.from_save(str(character.get("bench", "")))
 	my_bench = saved.pos if not saved.is_empty() else Vector3.INF
 	password_edit.text = ""
@@ -2557,6 +2569,10 @@ func _build_audio() -> void:
 	sfx_rummage.stream = Sfx.rummage()
 	sfx_rummage.volume_db = -4.0
 	add_child(sfx_rummage)
+	sfx_lift = AudioStreamPlayer.new()
+	sfx_lift.stream = Sfx.bundle(true)
+	sfx_lift.volume_db = -6.0
+	add_child(sfx_lift)
 	sfx_nope = AudioStreamPlayer.new()
 	sfx_nope.stream = Sfx.nope()
 	sfx_nope.volume_db = -9.0

@@ -1,0 +1,1 @@
+- [x] Stone circle loot in `Loot.PLACES`. Done by the circle-loot PR.

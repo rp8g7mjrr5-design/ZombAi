@@ -160,7 +160,14 @@ const HERMITAGE_ROAD := 30.0 ## metres: the nearest road is at least this far fr
 ## on the map, the moor's far landmark. Placed with its own rng on the highest of a few spots.
 const CIRCLE := {"kind": "stone_circle", "grade": 1, "radius": 13.0, "band": [0.3, 0.9], "ground": ["moor", "farmland", "pine_hills"], "count": 1.0}
 const CIRCLE_LOOK := 10 ## spots weighed; the highest wins
-const TITHE_BARN := {"kind": "tithe_barn", "grade": 2, "radius": 20.0, "band": [0.12, 0.85], "count": 1.5}
+## Version 4: a shipwreck, a merchantman that came ashore in a storm and was never got off:
+## its hull lying heeled over on the sand with half its planking gone so the ribs show, the
+## mast snapped and lying beside it, cargo strewn up the beach. Grade 2, on the map, the
+## coast's far landmark. Placed after the burning grounds with its own rng, on the sea's shore,
+## its keel along the beach.
+const WRECK := {"kind": "shipwreck", "grade": 2, "radius": 16.0, "band": [0.0, 0.4], "count": 1.5}
+const WRECK_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand (past WRECK_WET) wins
+const WRECK_WET := 4.0 ## metres past the pad's edge the wet sand must stay, for the blend
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -241,7 +248,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_burning_grounds(L, seed, size)
 		_place_hermitages(L, seed, size)
 		_place_stone_circles(L, seed, size)
-		_place_tithe_barns(L, seed, size)
+		_place_wrecks(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1372,34 +1379,66 @@ static func _place_stone_circles(L: Dictionary, seed: int, size: float) -> void:
 		id += 1
 
 
-static func _place_tithe_barns(L: Dictionary, seed: int, size: float) -> void:
+static func _place_wrecks(L: Dictionary, seed: int, size: float) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = seed * 5051 + 139
-	var want := maxi(1, int(round(float(TITHE_BARN.count) * size * size / REF_AREA)))
-	var r: float = TITHE_BARN.radius
-	var band: Array = TITHE_BARN.band
+	rng.seed = seed * 5227 + 151
+	var want := maxi(1, int(round(float(WRECK.count) * size * size / REF_AREA)))
+	var r: float = WRECK.radius
+	var band: Array = WRECK.band
 	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var reach := r + 60.0
 	var id: int = L.ruins.size()
-	# The abbey's great barn stood in its best fields: farmland first, then any open ground.
-	var placed := 0
-	for ground in [["farmland"], ["farmland", "moor", "forest"]]:
-		for attempt in want * 1200:
-			if placed >= want:
+	for n in want:
+		# Of WRECK_LOOK spots by the sea, the one nearest the wet sand that still leaves the pad
+		# room to blend out before it (WRECK_WET), so the hull lies on the beach and the waterline
+		# stays v3's.
+		var best := Vector2.INF
+		var best_wet := INF
+		for pass_i in 2:
+			# On the beach itself first; an island whose beaches are all too narrow takes the
+			# ground behind one.
+			var ground: Array = ["shore"] if pass_i == 0 else []
+			var looked := 0
+			for attempt in 2000:
+				if looked >= WRECK_LOOK:
+					break
+				var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+				var inl := inland(L, p.x, p.y)
+				if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+					continue
+				if not _site_ok(L, p, r, 2, "shore", ground, spacing):
+					continue
+				var wet := _wet_sand_gap(L, p, reach)
+				if wet >= reach:
+					continue # a lake's shore, not the sea's
+				if wet < r + WRECK_WET:
+					continue
+				looked += 1
+				if wet < best_wet:
+					best_wet = wet
+					best = p
+			if best != Vector2.INF:
 				break
-			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
-			var inl := inland(L, p.x, p.y)
-			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 160.0:
-				continue
-			if not _site_ok(L, p, r, int(TITHE_BARN.grade), "", ground, spacing):
-				continue
-			if WorldGen._sample(L.road_d, p.x, p.y) < r - 4.0:
-				continue
-			_add_site(L, {"id": id, "kind": TITHE_BARN.kind, "grade": int(TITHE_BARN.grade), "pos": p, "radius": r,
-				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
-			id += 1
-			placed += 1
-		if placed >= want:
-			return
+		if best == Vector2.INF:
+			continue
+		# Face the sea: local +z toward the nearest wet sand, so the keel (local x) runs along the beach.
+		var sea := Vector2.DOWN
+		var near := INF
+		for k in 16:
+			var u := Vector2.from_angle(TAU * k / 16.0)
+			var d := 0.0
+			while d < near:
+				var q := best + u * d
+				if shape(L, q.x, q.y) >= 0.975:
+					near = d
+					sea = u
+					break
+				d += 2.0
+		_add_site(L, {"id": id, "kind": WRECK.kind, "grade": int(WRECK.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - sea.angle()})
+		var pad: Dictionary = L.pads[L.pads.size() - 1]
+		pad.blend = clampf(best_wet - r - 1.0, 2.0, float(pad.blend))
+		id += 1
 
 
 static func _place_inns(L: Dictionary, seed: int, size: float) -> void:

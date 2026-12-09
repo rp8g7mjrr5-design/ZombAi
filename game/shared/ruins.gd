@@ -52,7 +52,7 @@ const LABELS := {
 	"burning_ground": "Burning Ground",
 	"hermitage": "Hermitage",
 	"stone_circle": "Stone Circle",
-	"tithe_barn": "Tithe Barn",
+	"shipwreck": "Shipwreck",
 }
 ## Small finds between the places (IslandGen.FINDS, generator v4): sites like any other, with
 ## loot and a guard, but never marked on the map. You stumble on them.

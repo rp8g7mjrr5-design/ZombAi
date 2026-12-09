@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -155,7 +155,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"cordon": _cordon(out, r, piece)
 			"warning_post": _warning_post(out, r, piece)
 			"door_boards": _door_boards(out, r, piece)
-			"great_barn": _great_barn(out, r, piece)
+			"wreck_hull": _wreck_hull(out, r, piece)
+			"wreck_mast": _wreck_mast(out, r, piece)
 			"stone_ring": _stone_ring(out, r, piece)
 			"altar_stone": _altar_stone(out, r, piece)
 			"pyre": _pyre(out, r, piece)
@@ -2011,80 +2012,104 @@ static func _altar_stone(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	_put(out, r, o, rot, "altar_slab", "RuinStone", Vector3(0.0, 0.6, 0.0), Vector3(2.3, 0.28, 1.2), c.lightened(0.04), Basis(Vector3.BACK, rng.randf_range(-0.04, 0.04)))
 
 
-## The tithe barn: long walls of dressed stone with stepped buttresses, a tall cart door in
-## the middle of each long side, both gable ends standing to their peak (the far landmark),
-## roof trusses across, the near part still thatched over its rafters and the rest fallen in
-## (`fallen` of the length), the threshing floor between the doors, rotting tithe heaped at
-## the ends and fallen rafters on the floor.
-static func _great_barn(out: Array, r: Dictionary, piece: Dictionary) -> void:
+## A wrecked ship's hull lying along the beach (local x), heeled `heel` toward the sea (+z):
+## a keel, stem and sternpost, ribs every metre and the strakes over them, most of the land
+## side's planking gone so the ribs stand bare against the sky, the sea side half buried. The
+## mast's stump at the step. Built in the hull's own frame, then rolled and sunk into the sand.
+static func _wreck_hull(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var rng := _rng(piece)
 	var o: Vector2 = piece.pos
 	var rot: float = piece.rot
-	var size: Vector2 = piece.size
-	var hx := size.x * 0.5
-	var hz := size.y * 0.5
-	var t := 0.8
-	var wall_h := 4.6
-	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
-		_put(out, r, o, rot, n, layer, local, sz, c, tilt, far)
-	var stone := func() -> Color:
-		return DRESSED.darkened(rng.randf_range(0.02, 0.12)).lerp(MOSS, rng.randf_range(0.0, 0.12))
-	# The long walls, in bays between buttresses, a cart door in the middle bay of each.
-	var bays := 5
-	var bay := size.x / float(bays)
-	for zs in [-1.0, 1.0]:
-		for b in bays:
-			var x0 := -hx + bay * float(b)
-			var cx := x0 + bay * 0.5
-			var h := wall_h - (rng.randf_range(0.0, 1.6) if rng.randf() < 0.35 else 0.0)
-			if b == 2: # the middle of five
-				# The cart door: tall jambs either side and the lintel over.
-				for jx in [-1.0, 1.0]:
-					put.call("barn_wall", "RuinStone", Vector3(cx + jx * (bay * 0.5 - 0.55), wall_h * 0.5, zs * (hz - t * 0.5)), Vector3(1.1, wall_h, t), stone.call(), Basis.IDENTITY, true)
-				put.call("barn_lintel", "RuinWood", Vector3(cx, wall_h - 0.3, zs * (hz - t * 0.5)), Vector3(bay - 1.8, 0.5, t + 0.1), OLD_TIMBER)
-				continue
-			put.call("barn_wall", "RuinStone", Vector3(cx, h * 0.5, zs * (hz - t * 0.5)), Vector3(bay + 0.02, h, t), stone.call(), Basis.IDENTITY, true)
-		for b in bays + 1: # stepped buttresses at every bay line
-			var x := -hx + bay * float(b)
-			put.call("buttress", "RuinStone", Vector3(x, 1.4, zs * (hz + 0.45)), Vector3(0.9, 2.8, 0.9), stone.call())
-			put.call("buttress", "RuinStone", Vector3(x, 3.1, zs * (hz + 0.2)), Vector3(0.75, 1.0, 0.5), stone.call())
-	# The gable ends to their peak in courses: the barn's far silhouette.
-	var peak := 4.2
-	for xs in [-1.0, 1.0]:
-		put.call("barn_wall", "RuinStone", Vector3(xs * (hx - t * 0.5), wall_h * 0.5, 0.0), Vector3(t, wall_h, size.y), stone.call(), Basis.IDENTITY, true)
-		var courses := 12 # fine steps, so the gable reads as a slope and not a stair
-		for c in courses:
-			var w := size.y * (1.0 - (float(c) + 0.5) / float(courses))
-			put.call("barn_gable", "RuinStone", Vector3(xs * (hx - t * 0.5), wall_h + peak * (float(c) + 0.5) / float(courses), 0.0),
-				Vector3(t, peak / float(courses) + 0.02, w), stone.call(), Basis.IDENTITY, true)
-	# Trusses across; the thatch over the standing part, the rest open to the sky.
-	var pitch := atan2(peak, hz)
-	var slope := Vector2(hz, peak).length()
-	var standing := size.x * (1.0 - float(piece.fallen))
-	var x_end := -hx + standing
-	var trusses := int(size.x / 2.4)
-	for k in trusses:
-		var x := -hx + 1.2 + float(k) * (size.x - 2.4) / float(trusses - 1)
-		if x > x_end and rng.randf() < 0.6:
-			continue # gone with the roof
-		put.call("barn_tie", "RuinWood", Vector3(x, wall_h + 0.1, 0.0), Vector3(0.28, 0.28, size.y - 0.6), OLD_TIMBER)
-		for zs in [-1.0, 1.0]:
-			put.call("barn_rafter", "RuinWood", Vector3(x, wall_h + peak * 0.5, zs * hz * 0.5), Vector3(0.22, 0.22, slope), OLD_TIMBER.darkened(0.05),
-				Basis(Vector3.RIGHT, zs * pitch))
-	for zs in [-1.0, 1.0]:
-		put.call("barn_thatch", "RuinThatch", Vector3((-hx + x_end) * 0.5, wall_h + peak * 0.5 + 0.2, zs * hz * 0.5), Vector3(standing, 0.35, slope + 0.6),
-			THATCH_ROT, Basis(Vector3.RIGHT, zs * pitch), true)
-	# The threshing floor between the doors, the tithe heaped rotting at both ends.
-	put.call("threshing_floor", "RuinStone", Vector3(0.0, 0.03, 0.0), Vector3(bay - 1.6, 0.06, size.y - 2.0), STREET_COBBLE)
-	for xs in [-1.0, 1.0]:
-		for k in 3:
-			put.call("tithe_heap", "RuinThatch", Vector3(xs * (hx - 2.5 - float(k) * 1.4), 0.4 - float(k) * 0.08, rng.randf_range(-2.0, 2.0)),
-				Vector3(rng.randf_range(2.0, 2.6), 0.8 - float(k) * 0.15, rng.randf_range(2.0, 3.0)), THATCH_ROT.darkened(rng.randf_range(0.05, 0.15)),
-				Basis(Vector3.UP, rng.randf() * TAU))
-	for k in 3: # rafters that came down with the roof
-		var x := rng.randf_range(x_end, hx - 1.5)
-		put.call("fallen_rafter", "RuinWood", Vector3(x, 0.5, rng.randf_range(-2.0, 2.0)), Vector3(0.22, 0.22, slope),
-			OLD_TIMBER.darkened(0.1), Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)) * Basis(Vector3.RIGHT, rng.randf_range(0.2, 0.5)))
+	var length: float = piece.length
+	var stern: float = piece.stern
+	var roll := Basis(Vector3.RIGHT, float(piece.heel))
+	var sink := Vector3(0.0, -0.35, 0.0)
+	var wood := Palette.HULL_WOOD.lerp(Palette.ROCK, 0.25)
+	var rib_c := Palette.HULL_WOOD.lerp(Palette.DRIFTWOOD, 0.3)
+	var half := length * 0.5
+	# A box from a to b (in the hull's frame), `w` across (x) and `t` thick.
+	var beam_box := func(n: String, a: Vector3, b: Vector3, w: float, t: float, c: Color, far: bool) -> void:
+		var d := b - a
+		var y := d.normalized()
+		var x := Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.BACK
+		var z := x.cross(y).normalized()
+		x = y.cross(z).normalized()
+		_put(out, r, o, rot, n, "RuinWood", roll * ((a + b) * 0.5) + sink, Vector3(w, d.length(), t), c, roll * Basis(x, y, z), far)
+	var beam_at := func(x: float) -> float:
+		return 2.5 * pow(maxf(0.0, 1.0 - pow(2.0 * x / length, 2.0)), 0.55)
+	var depth_at := func(x: float) -> float:
+		return 2.9 + 0.7 * pow(2.0 * x / length, 2.0)
+	# Keel, stem and sternpost.
+	beam_box.call("wreck_keel", Vector3(-half + 0.6, 0.25, 0.0), Vector3(half - 0.6, 0.25, 0.0), 0.4, 0.35, wood.darkened(0.1), true)
+	beam_box.call("wreck_stem", Vector3(-stern * (half - 0.8), 0.25, 0.0), Vector3(-stern * (half + 0.4), 3.9, 0.0), 0.3, 0.3, wood, true)
+	beam_box.call("wreck_sternpost", Vector3(stern * (half - 0.7), 0.25, 0.0), Vector3(stern * (half - 0.2), 3.7, 0.0), 0.32, 0.32, wood, true)
+	# Ribs: a floor from the keel to the bilge, a futtock up to the gunwale. Some broken short.
+	var xs: Array = []
+	var x0 := -half + 1.4
+	while x0 <= half - 1.4:
+		xs.append(x0)
+		x0 += 1.05
+	for x in xs:
+		var b: float = beam_at.call(x)
+		var top: float = depth_at.call(x)
+		for side in [-1.0, 1.0]:
+			var bilge := Vector3(x, 0.9, side * b * 0.95)
+			beam_box.call("wreck_rib", Vector3(x, 0.35, 0.0), bilge, 0.18, 0.2, rib_c, false)
+			var reach := 1.0 if rng.randf() < 0.7 else rng.randf_range(0.35, 0.7)
+			var gun := Vector3(x, top, side * b * 0.88)
+			beam_box.call("wreck_rib", bilge, bilge.lerp(gun, reach), 0.18, 0.2, rib_c, true)
+	# Strakes over the ribs, two ribs to a run: the sea side mostly whole, the land side holed.
+	for side in [-1.0, 1.0]:
+		for k in 6:
+			var f := (float(k) + 0.5) / 6.0
+			var keep := 0.85 if side > 0.0 else (0.75 if k < 2 else 0.35)
+			for i in range(0, xs.size() - 1, 2):
+				if rng.randf() > keep:
+					continue
+				var xa: float = xs[i]
+				var xb: float = xs[mini(i + 2, xs.size() - 1)]
+				var pa := _hull_point(xa, f, side, beam_at.call(xa), depth_at.call(xa))
+				var pb := _hull_point(xb, f, side, beam_at.call(xb), depth_at.call(xb))
+				var lift := Vector3(0.0, 0.0, side * 0.12)
+				beam_box.call("wreck_strake", pa + lift, pb + lift, 0.55, 0.08, wood.darkened(rng.randf_range(0.0, 0.08)), false)
+	# A few deck beams across, and the mast's stump at its step.
+	for x in xs:
+		if rng.randf() < 0.55:
+			continue
+		var b: float = beam_at.call(x)
+		var top: float = depth_at.call(x) - 0.3
+		beam_box.call("wreck_deck_beam", Vector3(x, top, -b * 0.85), Vector3(x, top, b * 0.85), 0.2, 0.2, wood.darkened(0.05), false)
+	beam_box.call("wreck_mast_stump", Vector3(0.0, 0.5, 0.0), Vector3(0.0, depth_at.call(0.0) + rng.randf_range(1.0, 1.8), 0.0), 0.42, 0.42, wood.darkened(0.12), true)
+
+
+## A point on the hull's skin at rib `x`: `f` 0 at the keel to 1 at the gunwale, through the bilge.
+static func _hull_point(x: float, f: float, side: float, b: float, top: float) -> Vector3:
+	var keel := Vector3(x, 0.35, 0.0)
+	var bilge := Vector3(x, 0.9, side * b * 0.95)
+	var gun := Vector3(x, top, side * b * 0.88)
+	if f < 0.35:
+		return keel.lerp(bilge, f / 0.35)
+	return bilge.lerp(gun, (f - 0.35) / 0.65)
+
+
+## The ship's mast, snapped off and lying on the sand along local x: the spar, its broken end
+## splintered, the yard still lashed across it, and a tangle of rigging.
+static func _wreck_mast(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.length
+	var wood := Palette.HULL_WOOD.lerp(Palette.DRIFTWOOD, 0.35)
+	_put(out, r, o, rot, "wreck_mast", "RuinWood", Vector3(0.0, 0.2, 0.0), Vector3(length, 0.38, 0.38), wood)
+	for k in 3:
+		_put(out, r, o, rot, "wreck_splinter", "RuinWood", Vector3(-length * 0.5 - 0.25, 0.22, (float(k) - 1.0) * 0.1),
+			Vector3(0.6 - 0.15 * float(k), 0.08, 0.08), wood.lightened(0.06), Basis(Vector3.UP, (float(k) - 1.0) * 0.3))
+	var yx := rng.randf_range(0.5, length * 0.35)
+	_put(out, r, o, rot, "wreck_yard", "RuinWood", Vector3(yx, 0.45, 0.0), Vector3(0.22, 0.22, rng.randf_range(5.5, 6.5)), wood.darkened(0.06),
+		Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+	for k in 3:
+		_put(out, r, o, rot, "wreck_rigging", "RuinWood", Vector3(rng.randf_range(-length * 0.3, length * 0.4), 0.06, rng.randf_range(-1.6, 1.6)),
+			Vector3(rng.randf_range(2.0, 3.5), 0.05, 0.05), ROPE.darkened(0.25), Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

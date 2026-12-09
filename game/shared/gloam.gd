@@ -201,6 +201,9 @@ const PARRY_SHOVE := 0.35
 ## does (16 and up), bare hands' haymaker (9) doesn't (checked in test_gameplay_gloam.gd).
 ## Outside the windup any heavy blow still staggers. The client mirrors it (ZombaiView.struck).
 const BREAK_POISE := 12.0
+## The rescue (2026-12-09): poise only guards a walker's grab on whoever is hitting it. Winding
+## up on someone else, any haymaker breaks it (bare hands too): run in and pull it off your
+## friend. It turns on you instead, so the two of you can take turns. A brute still shrugs.
 
 ## Fire, metres: a walker turns away from a lit fire this close.
 const FIRE_KEEPAWAY := 6.0
@@ -949,6 +952,23 @@ static func stumble(state: Dictionary, w: Dictionary, now: float, trip: bool) ->
 	return true
 
 
+## The overreach (2026-12-09): walker `id`'s grab just closed on air because its prey dodged it
+## late (a close call, Dodge.CLOSE_CALL): it lunges after nothing and lurches off balance, a
+## stumble as long as its recovery would have been (blow_recover), so a heavy blow now knocks it
+## over (strike). Not a brute (steady) or a hound (sure-footed). Returns whether it did.
+static func overreach(state: Dictionary, id: int, now: float) -> bool:
+	var w := get_by_id(state, id)
+	if w.is_empty() or str(w.state) != "recover" or steady(str(w.kind)) or str(w.kind) in ["crawler", "hound"]:
+		return false
+	w.was_drawn = false
+	w.state = "stumble"
+	w.tripped_at = now
+	w.until = now + blow_recover(str(w.kind))
+	w.overreached = int(w.get("overreached", 0)) + 1
+	state.overreaches = int(state.get("overreaches", 0)) + 1
+	return true
+
+
 ## The hidden "/gloam trip": walker `id` trips now if it is on its feet and walking. Returns
 ## whether it did.
 static func trip(state: Dictionary, id: int, now: float) -> bool:
@@ -1123,15 +1143,18 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
 		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush}
 	var broke := false
+	var was_after := int(w.get("prey", -1))
 	if int(w.bound) < 0 or int(w.bound) == by:
 		w.prey = by
 	var winding := str(w.state) == "grab" and now < float(w.grab_at)
+	# The rescue: winding up on someone else, any haymaker pulls it off them (not a brute).
+	var rescue := winding and stagger and was_after >= 0 and was_after != by and not steady(str(w.kind))
 	if str(w.state) == "trip":
 		pass # on the ground: it takes the blow where it lies and gets up in its own time
 	elif str(w.state) == "stumble" and stagger:
 		w.steady_until = -INF
 		stumble(state, w, now, true) # caught off balance: a heavy blow puts it over
-	elif stagger and winding and damage < poise(str(w.kind)):
+	elif stagger and winding and damage < poise(str(w.kind)) and not rescue:
 		pass # bare hands (or any blow on a brute): it shrugs the haymaker off and the blow still comes
 	elif stagger and steady(str(w.kind)):
 		if not str(w.state) in ["grab", "recover"]:
@@ -1139,13 +1162,15 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 			w.target = from
 	elif stagger:
 		broke = winding
+		if rescue:
+			state.rescues = int(state.get("rescues", 0)) + 1
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
 		_shove(w, from, now, STAGGER_SHOVE)
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "rescued": was_after if rescue and broke else -1}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for

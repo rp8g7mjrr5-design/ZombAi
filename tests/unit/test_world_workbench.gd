@@ -54,7 +54,7 @@ func test_bench_is_clear_of_everything() -> void:
 		check(Vector2(l.pos.x, l.pos.z).distance_to(flat) > Workbench.CLEARANCE, "no lantern at the bench")
 	for it in Props.scatter():
 		check(Vector2(it.pos.x, it.pos.z).distance_to(flat) > Workbench.CLEARANCE, "no decorative tree or rock at the bench")
-	for f in Flora.spots():
+	for f in FloraParts.spots():
 		check(Vector2(f.pos.x, f.pos.z).distance_to(flat) > Workbench.CLEARANCE, "no flora at the bench")
 	# Out of the way of arrivals: spawn itself is not inside the bench.
 	var sp := Vector2(GameConfig.SPAWN_POINT.x, GameConfig.SPAWN_POINT.z)

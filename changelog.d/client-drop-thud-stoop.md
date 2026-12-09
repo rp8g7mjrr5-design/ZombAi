@@ -1,0 +1,2 @@
+- Drop something from your pack and you'll hear it: the bundle falls the last step onto the ground with a soft cloth flump and settles.
+- Picking a bundle up is a real movement now: you stoop to it and take it with a quick rustle of hessian, the moment you press E.

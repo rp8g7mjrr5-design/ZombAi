@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "tithe_barn"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -52,7 +52,7 @@ const PLAGUE_CORDON := 15.5 ## metres: the radius of the cordon of stakes round 
 const SMITHY_YARD := 11.5 ## metres: everything at a wayside smithy stands inside this radius (pad is 13)
 const BURNING_YARD := 16.0 ## metres: everything at a burning ground stands inside this radius (pad is 18)
 const CIRCLE_YARD := 11.5 ## metres: everything at a stone circle stands inside this radius (pad is 13)
-const TITHE_YARD := 18.0 ## metres: everything at a tithe barn stands inside this radius (pad is 20)
+const WRECK_YARD := 14.0 ## metres: everything at a shipwreck stands inside this radius (pad is 16)
 const DROWNED_YARD := 14.5 ## metres: everything at a drowned chapel stands inside this radius (pad is 16)
 const FIND_YARD := 4.5 ## metres: a small find and its loot (pad is 5)
 const TOWER_SIZE := 4.6 ## metres: a watchtower's square footprint
@@ -128,8 +128,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return hermitage(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"stone_circle":
 			return stone_circle(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
-		"tithe_barn":
-			return tithe_barn(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"shipwreck":
+			return shipwreck(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"drowned_chapel":
 			return drowned_chapel(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"coaching_inn":
@@ -2059,28 +2059,40 @@ static func stone_circle(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> 
 	return {"pieces": pieces, "loot": loot}
 
 
-## A tithe barn (grade 2, v4): the abbey's great stone barn, where a tenth of every harvest
-## was carried. Long buttressed walls with a tall cart door in each side, the gables still
-## up, half the roof fallen in on its trusses. Inside, the threshing floor between the doors
-## and the last tithe heaped rotting at the ends. A wagon outside one door. Loot: sacks of
-## old grain, a crate, a chest in the steward's corner, a body by the wagon.
-static func tithe_barn(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+## A shipwreck (grade 2, v4): a merchantman driven ashore and left. The hull lies along the
+## beach (local x), heeled over toward the sea so the land side shows its bilge, its ribs
+## bare where the planking went; the mast snapped off and lies on the sand inland of it with its
+## sail; cargo strewn up the beach. Loot: the master's chest in the sand by the stern, two
+## crates washed up the beach, a sack under the sail, and one of the crew at the waterline.
+static func shipwreck(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
 	var rng := _seeded(layout_seed, site_pos)
 	var pieces: Array = []
 	var loot: Array = []
-	var rot := rng.randf() * TAU
-	var size := Vector2(rng.randf_range(20.0, 23.0), rng.randf_range(8.6, 9.4)) # x along the barn
-	var fallen := rng.randf_range(0.35, 0.6) # share of the roof down
-	pieces.append({"piece": "great_barn", "pos": Vector2.ZERO, "rot": rot, "size": size, "fallen": fallen, "seed": rng.randi()})
-	var hx := size.x * 0.5 - 1.6
-	var hz := size.y * 0.5 - 1.4
-	loot.append({"kind": "sack", "pos": _hut_at(Vector2.ZERO, rot, Vector2(-hx + rng.randf_range(0.0, 1.5), rng.randf_range(-hz, hz))), "rot": rng.randf() * TAU})
-	loot.append({"kind": "sack", "pos": _hut_at(Vector2.ZERO, rot, Vector2(hx - rng.randf_range(0.0, 1.5), rng.randf_range(-hz, hz))), "rot": rng.randf() * TAU})
-	loot.append({"kind": "crate", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(-2.0, 2.0), -hz + 0.4)), "rot": rot + rng.randf_range(-0.3, 0.3)})
-	var corner := 1.0 if rng.randf() < 0.5 else -1.0
-	loot.append({"kind": "chest", "pos": _hut_at(Vector2.ZERO, rot, Vector2(corner * (hx + 0.6), hz - 0.2)), "rot": rot + rng.randf_range(-0.2, 0.2)})
-	var side := 1.0 if rng.randf() < 0.5 else -1.0
-	var wagon := _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(-2.0, 2.0), side * (size.y * 0.5 + 4.0)))
-	pieces.append({"piece": "cart", "pos": wagon, "rot": rot + rng.randf_range(-0.4, 0.4), "seed": rng.randi()})
-	loot.append({"kind": "body", "pos": wagon + _house_side(Vector2(rng.randf_range(1.8, 2.6), side * 1.2), rot), "rot": rng.randf() * TAU})
-	return {"pieces": pieces, "loot": loot}
+	var length := rng.randf_range(14.0, 16.5)
+	var stern := -1.0 if rng.randf() < 0.5 else 1.0 # which end (local x) is the stern
+	var hull := Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(0.5, 1.5))
+	var hull_rot := rng.randf_range(-0.2, 0.2)
+	pieces.append({"piece": "wreck_hull", "pos": hull, "rot": hull_rot, "length": length, "stern": stern,
+		"heel": rng.randf_range(0.35, 0.55), "seed": rng.randi()})
+	# The mast, snapped, lying up the beach (-z) from the hull, and its sail.
+	var mast := _hut_at(hull, hull_rot, Vector2(rng.randf_range(-2.0, 2.0), -rng.randf_range(5.0, 6.0)))
+	var mast_rot := hull_rot + rng.randf_range(-0.35, 0.35)
+	pieces.append({"piece": "wreck_mast", "pos": mast, "rot": mast_rot, "length": rng.randf_range(8.0, 9.5), "seed": rng.randi()})
+	var sail := _hut_at(hull, hull_rot, Vector2(-stern * rng.randf_range(3.0, 4.5), -rng.randf_range(7.5, 9.0)))
+	pieces.append({"piece": "fallen_sail", "pos": sail, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": sail + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
+	# The master's chest half in the sand by the stern, on the land side.
+	loot.append({"kind": "chest", "pos": _hut_at(hull, hull_rot, Vector2(stern * (length * 0.5 - 1.5), -3.2)),
+		"rot": hull_rot + rng.randf_range(-0.6, 0.6)})
+	# Two crates washed up the beach.
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var at := _hut_at(hull, hull_rot, Vector2(side * rng.randf_range(2.0, 5.5), -rng.randf_range(9.5, 11.0)))
+		loot.append({"kind": "crate", "pos": at, "rot": rng.randf() * TAU})
+	# One of the crew, at the waterline seaward of the bow.
+	loot.append({"kind": "body", "pos": _hut_at(hull, hull_rot, Vector2(-stern * rng.randf_range(3.0, 5.0), rng.randf_range(4.0, 5.0))),
+		"rot": rng.randf() * TAU})
+	# The sand the hull scoured and the tide keeps bare: no marram under it or in its lee.
+	var bare: Array = [{"pos": hull, "rot": hull_rot, "half": Vector2(length * 0.5 + 1.5, 4.0)},
+		{"pos": _hut_at(hull, hull_rot, Vector2(0.0, -6.5)), "rot": hull_rot, "half": Vector2(length * 0.35, 3.0)}]
+	return {"pieces": pieces, "loot": loot, "bare": bare}

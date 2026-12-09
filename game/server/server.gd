@@ -97,6 +97,11 @@ var loot_ruins: Array = []
 var loot_rng := RandomNumberGenerator.new()
 ## A swing landing is a noise this loud (m), a finished gather this loud.
 const SWING_NOISE := Gloam.NOISE_RADIUS
+## "/gloam rescue" (bots, dev servers): the rig for Gloam.strike's rescue. It rises this close
+## (in reach of bare hands), its arms up this long for a prey id no player has (peer ids start at 1).
+const RESCUE_RIG_DISTANCE := 1.3
+const RESCUE_RIG_WINDUP := 3.0
+const RESCUE_RIG_PREY := 0
 const BOW_NOISE_SHARE := 0.4 ## a bow shot draws the Gloam from this share of a blow's radius
 const GATHER_NOISE := Gloam.NOISE_RADIUS
 
@@ -1294,7 +1299,8 @@ func _tick_gloam(now: float) -> Dictionary:
 		_save_piece_hp()
 		_hp_saved_at = now
 	for wid in r.missed:
-		_close_call(int(wid), now)
+		if _close_call(int(wid), now) and Gloam.overreach(gloam, int(wid), now):
+			print("[gloam] walker %d overreached and stumbles" % int(wid))
 	for g in r.grabs:
 		var pid := int(g.player)
 		if not sessions.has(pid) or not sessions[pid].logged_in:
@@ -3025,6 +3031,10 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var downed: Array = []
 	for wid in walkers:
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
+		if int(r.get("rescued", -1)) >= 0:
+			s.rescues = int(s.get("rescues", 0)) + 1
+			var friend: Dictionary = sessions.get(int(r.rescued), {})
+			print("[gloam] %s pulled walker %d off %s" % [s.character.name, int(wid), friend.character.name if friend.get("logged_in", false) else "someone"])
 		if bool(r.get("ambush", false)):
 			s.ambushes = int(s.get("ambushes", 0)) + 1
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
@@ -3236,6 +3246,8 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
+	if word == "rescue":
+		dist = RESCUE_RIG_DISTANCE
 	var w := Gloam.summon(gloam, id, pos, yaw, now_seconds(), kind, dist)
 	if far or back:
 		w.bound = -1
@@ -3244,6 +3256,14 @@ func gloam_command(id: int, arg: String) -> String:
 		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
 		w.until = now_seconds() + Gloam.BEHIND_LINGER
 	s.gloam_summoned = int(w.id)
+	if word == "rescue":
+		# "/gloam rescue" (bots, dev servers): one rises in reach with its arms already up for
+		# someone else (a prey id no player has, so the grab closes on nobody), a long windup
+		# so a bot's bare-handed haymaker can pull it off them (Gloam.strike's rescue).
+		w.state = "grab"
+		w.prey = RESCUE_RIG_PREY
+		w.grab_at = now_seconds() + RESCUE_RIG_WINDUP
+		return "A Zombai rises %d m in front of you, reaching for someone else (walker %d)." % [roundi(dist), int(w.id)]
 	if word == "pair":
 		# "/gloam pair" (bots, dev servers): a second walker bound to you rises Gloam.PAIR_GAP
 		# straight behind the first, so a heavy blow's shove drives the first into it (Gloam.KNOCK).
