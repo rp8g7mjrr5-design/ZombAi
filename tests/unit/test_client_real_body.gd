@@ -197,3 +197,17 @@ func test_hanging_gear_rides_its_own_bones() -> void:
 	var hood := RealBody.part_arrays("hood:0", 1)
 	var face: Array = share.call(hood, idx.Hood, func(v: Vector3) -> bool: return v.z > 0.04 and v.y > 1.55)
 	check_eq(face[0], 0, "the hood round the face stays on the head")
+
+
+func test_materials_catch_light_their_own_way() -> void:
+	# wool's nap lifts more than linen's at a turning edge, and the moonlit edge stays faint
+	# (art bible section 5: restrained, never a glow)
+	check(RealBody.SHEEN_WOOL > RealBody.SHEEN_LINEN and RealBody.SHEEN_LINEN > 0.0, "wool catches more sheen than linen")
+	check(RealBody.SHEEN_WOOL <= 0.6, "the sheen lifts an edge, never whitens it")
+	check(RealBody.NIGHT_RIM > 0.0 and RealBody.NIGHT_RIM <= 0.2, "the night edge is faint: %.2f" % RealBody.NIGHT_RIM)
+	RealBody.forget()
+	var code: String = (RealBody.material().shader as Shader).code
+	check(not code.contains("%"), "every number is filled into the shader")
+	check(code.contains("global uniform float ember_night"), "the night edge follows the world's night")
+	check(not code.contains("RIM_TINT"), "no engine rim: it lights the shadowed side and speckles on rough cloth")
+	RealBody.forget()
