@@ -121,3 +121,26 @@ func test_m_key_is_bound_and_listed() -> void:
 	check(InputMap.has_action("toggle_map"), "M is an action")
 	check_eq(ControlsOverlay.key_text("toggle_map"), "M")
 	check(ControlsOverlay.listed_actions().has("toggle_map"), "M is in the F1 list")
+
+
+func test_claimed_land_is_marked() -> void:
+	WorldGen.reset()
+	var pieces := [
+		{"kind": "wall", "pos": Vector3(0, 0, 0), "mine": true},
+		{"kind": "claim", "pos": Vector3(10, 0, -20), "mine": true},
+		{"kind": "claim", "pos": Vector3(-90, 0, 40), "mine": false},
+	]
+	var c := MapWindow.claims(pieces)
+	check_eq(c.size(), 2, "only the stones")
+	check(bool(c[0].mine) and not bool(c[1].mine), "yours and theirs")
+	check(c[0].uv.distance_to(MapWindow.uv_of(Vector3(10, 0, -20))) < 0.0001, "at the stone")
+	check(absf(float(c[0].r_uv) * WorldGen.size_m() - BuildPieces.CLAIM_RADIUS) < 0.001, "the claim's radius on the sheet")
+	check(MapWindow.claims([]).is_empty(), "none")
+	# Drawn without a fuss, open with claims standing.
+	BuildPieces.publish(pieces)
+	var w := MapWindow.new()
+	w.size = Vector2(900, 700)
+	w.queue_redraw()
+	check(w.claims(BuildPieces.placed).size() == 2, "read from what stands")
+	w.free()
+	BuildPieces.publish([])
