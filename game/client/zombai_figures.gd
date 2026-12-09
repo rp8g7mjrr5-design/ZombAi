@@ -13,7 +13,8 @@ extends Node3D
 ## rasp as its arms come up (the grab you can hear coming); a dull thud as a body hits the
 ## ground.
 ##
-## A brute (Gloam's heavy kind) is a walker's body built broad and tall (BRUTE_SCALE). Its blow
+## A brute (Gloam's heavy kind) is a walker's face on its own heavy build (Carved.brute_style),
+## scaled broad and tall (BRUTE_SCALE) with its head scaled back (BRUTE_HEAD). Its blow
 ## is the slam (`ZombaiBody.slam`: arms high overhead through its long windup, then driven into
 ## the ground), its voice is the walker's pitched low, and the slam lands with a heavy thump.
 ## A blow never rocks it back (ZombaiView.struck leaves it be).
@@ -41,13 +42,16 @@ const SPRINTER_RASP_PITCH := 1.35 ## its rasp, quicker and higher: over well ins
 ## The brute (Gloam.KINDS.brute): the walker's body built bigger and heavier, a deep voice, a
 ## slow rasp as its arms climb, and a heavy thump when the slam hits the ground.
 const BRUTE_SCALE := Vector3(1.3, 1.16, 1.3) ## broad and tall, a big man gone to rot, not a giant
+const BRUTE_HEAD := 0.87 ## the brute's head bone, scaled back: its head stays a big man's (about 1.13 a walker's) while the build and BRUTE_SCALE carry the bulk
 const BRUTE_PITCH := 0.72 ## its groans and rasp, lower
 const BRUTE_HEAR := 55.0
 ## The hound (Gloam's pack): its growl and snarl are the walker's voice pitched well up.
 const HOUND_PITCH := 1.7
-const HOUND_YELP_PITCH := 1.9 ## swatted off its bite: the sprinter's cry, short and high
+const HOUND_YELP_PITCH := 1.9
+const HOUND_WHINE_PITCH := 1.55 ## turning tail, the last of a broken pack ## swatted off its bite: the sprinter's cry, short and high
 
 var _meshes: Array = [] ## ArrayMesh per ZombaiBody variant
+var _brute_meshes := {} ## variant -> the brute's far ArrayMesh (Carved.brute_mesh), built when one first shows
 var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
 var _rasp: AudioStreamWAV
 var _keens: Array = [] ## AudioStreamWAV per Sfx keen variant (the sprinter's cry)
@@ -244,6 +248,11 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 				else:
 					_say(f, _rasp, 1.0, 0.0)
 				n += 1
+			"bolt":
+				# The last of a broken pack turns tail: a long whine, its cry pitched down a little.
+				_say(f, _keens[posmod(int(e.id) + 2, _keens.size())], HOUND_WHINE_PITCH, -5.0)
+				f.groan_at = now + 30.0 # nothing more from it on the way out
+				n += 1
 			"swatted":
 				# A hound turned off its bite (Gloam.HOUND_SWAT): a short yelp, its cry pitched up.
 				_say(f, _keens[posmod(int(e.id), _keens.size())], HOUND_YELP_PITCH, -3.0)
@@ -319,6 +328,14 @@ func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 			"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + 0.5 + fposmod(float(id) * 0.71, 1.0), "thudded": false, "kind": kind}
 	if kind == "sprinter":
 		sk = SprinterBody.rig(SprinterBody.variant_of(id))
+	elif kind == "brute":
+		var v := ZombaiBody.variant_of(id)
+		if not _brute_meshes.has(v):
+			_brute_meshes[v] = Carved.brute_mesh(v)
+		sk = Carved.rig(_brute_meshes[v])
+		RealBody.dress(sk, Carved.brute_style(v))
+		# The animator sets only bones' rotations and positions, so this scale holds.
+		sk.set_bone_pose_scale(sk.find_bone("Head"), Vector3.ONE * BRUTE_HEAD)
 	else:
 		sk = Carved.rig(_meshes[ZombaiBody.variant_of(id)])
 		RealBody.dress(sk, Carved.zombai_style(ZombaiBody.variant_of(id)))

@@ -1,0 +1,1 @@
+- **The brute looks the part.** The heavy Zombai now has a body of its own: a deep barrel of a chest and thick limbs under a big man's head, instead of a walker blown up whole with a head to match. You know it for a brute by its shape before it's close.

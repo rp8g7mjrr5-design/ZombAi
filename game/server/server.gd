@@ -840,6 +840,10 @@ func raise_command(id: int, word: String) -> String:
 			for item in BuildPieces.BRAZIER_FEED:
 				take_item(id, item, int(BuildPieces.BRAZIER_FEED[item]))
 		return str(fed.text)
+	if k == "ward": # whether a lit brazier wards where you stand (the bot checks it after feeding)
+		var me := CharacterData.position(s.character)
+		BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
+		return "Warded here: %s" % ("yes" if BuildPieces.warded(me.x, me.z) else "no")
 	if k == "shelter": # what shelter you stand in (the bot checks its own reading against it)
 		return "Shelter here: %d" % shelter_of(id)
 	if k == "batter":
@@ -882,6 +886,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += -ax1 * 2.7 + BuildPieces.axes(float(base.turn))[0] * 1.4
 		elif k == "barricade": # out in front of the doorway, across the way in
 			ahead -= ax1 * 5.4
+		elif k == "pit": # out in front, beside where the barricade goes
+			ahead += -ax1 * 5.4 + BuildPieces.axes(float(base.turn))[0] * 3.2
 		elif k == "brazier": # on the ground beside the boundary stone, towards you
 			ahead += ax1 * 3.4 - BuildPieces.axes(float(base.turn))[0] * 1.6
 	if k == "gate": # on from the end of your newest run nearer you, the way that run goes
@@ -973,6 +979,16 @@ func _wake_owners() -> void:
 
 
 ## The fire burning in brazier piece `pid`, or {}.
+## The ids of the braziers whose fire burns.
+func lit_braziers() -> Array:
+	var out: Array = []
+	for fid in campfires.fires:
+		var b := int(campfires.fires[fid].get("brazier", -1))
+		if b >= 0:
+			out.append(b)
+	return out
+
+
 func brazier_fire_of(pid: int) -> Dictionary:
 	for fid in campfires.fires:
 		if int(campfires.fires[fid].get("brazier", -1)) == pid:
@@ -1109,6 +1125,7 @@ func _siege_through(wid: int) -> void:
 const HP_SAVE_SECONDS := 5.0
 var _hp_dirty := {} ## piece id -> true: hit points not saved yet
 var _hp_saved_at := 0.0
+var _pit_busy := {} ## stake pit id -> when the walker lying in it is up again (BuildPieces.spring_pits)
 
 
 func _save_piece_hp() -> void:
@@ -1390,6 +1407,7 @@ func _tick_gloam(now: float) -> Dictionary:
 	var rounds := Gloam.night_round(world_seconds())
 	if gloam_on:
 		_say_round(rounds)
+	BuildPieces.wards = BuildPieces.ward_centres(pieces, lit_braziers())
 	var risen: Array = Gloam.rise_near_players(gloam, players, now, night, rounds) if gloam_on else []
 	for wid in risen:
 		if _walker_kind(int(wid)) == "sprinter":
@@ -1405,6 +1423,8 @@ func _tick_gloam(now: float) -> Dictionary:
 			continue
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
+	for sp in BuildPieces.spring_pits(pieces, gloam, now, _pit_busy):
+		print("[gloam] walker %d fell into a stake pit%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else ""])
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:
 		_save_piece_hp()
 		_hp_saved_at = now
@@ -3153,7 +3173,10 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var stagger := str(sw.kind) == "heavy"
 	var downed: Array = []
 	for wid in walkers:
+		var bolts_before := int(gloam.get("bolts", 0))
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
+		if int(gloam.get("bolts", 0)) > bolts_before:
+			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
 		if int(r.get("rescued", -1)) >= 0:
 			s.rescues = int(s.get("rescues", 0)) + 1
 			var friend: Dictionary = sessions.get(int(r.rescued), {})
@@ -3357,8 +3380,12 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No hound of your pack is standing."
 		var fid := int(best.id)
 		var cowed_before := int(gloam.get("cowed", 0))
+		var bolts_before := int(gloam.get("bolts", 0))
 		Gloam.strike(gloam, fid, id, pos, now_seconds(), Gloam.max_hp("hound") * 10.0, false)
-		return "Hound %d falls; %d of its pack back off." % [fid, int(gloam.get("cowed", 0)) - cowed_before]
+		var line := "Hound %d falls; %d of its pack back off." % [fid, int(gloam.get("cowed", 0)) - cowed_before]
+		if int(gloam.get("bolts", 0)) > bolts_before:
+			line += " The last one bolts."
+		return line
 	if arg.strip_edges().to_lower() == "rest":
 		# "/gloam pair"'s second walker and "/gloam pack"'s hounds go with "/gloam rest", whether
 		# or not the first still stands.

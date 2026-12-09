@@ -135,6 +135,22 @@ static func parts(p: Dictionary) -> Array:
 					var tilt := Basis(Vector3.RIGHT, a)
 					put.call(Vector3(x, mid, 0), Vector3(0.1, 1.4, 0.1), BEAM.darkened(0.05 if a > 0.0 else 0.0), tilt)
 					put.call(Vector3(x, mid, 0) + tilt * Vector3(0, 0.68, 0), Vector3(0.11, 0.14, 0.11), BOARD, tilt)
+		"pit":
+			# A stake pit: a square of dark dug earth, a low bank of spoil round it with a
+			# stone at each corner holding the edge, and five sharpened stakes standing up from
+			# its floor, leaning a little, their tips pale.
+			var hx := BuildPieces.PIT_HALF.x
+			put.call(Vector3(0, -0.02, 0), Vector3(hx * 2.0 - 0.2, 0.06, hx * 2.0 - 0.2), Palette.SOOT.lerp(Palette.PEAT, 0.5))
+			for side in [-1.0, 1.0]:
+				put.call(Vector3(0, 0.06, side * (hx - 0.05)), Vector3(hx * 2.0, 0.14, 0.16), Palette.BARE_EARTH)
+				put.call(Vector3(side * (hx - 0.05), 0.06, 0), Vector3(0.16, 0.14, hx * 2.0 - 0.3), Palette.BARE_EARTH.darkened(0.06))
+			for x in [-1.0, 1.0]:
+				for z in [-1.0, 1.0]:
+					put.call(Vector3(x * (hx - 0.05), 0.1, z * (hx - 0.05)), Vector3(0.24, 0.16, 0.22), Palette.ROCK.darkened(0.04 * (x + z + 2.0)))
+			for st in [Vector3(-0.35, 0.0, -0.3), Vector3(0.3, 0.0, -0.25), Vector3(0.0, 0.0, 0.1), Vector3(-0.3, 0.0, 0.35), Vector3(0.35, 0.0, 0.3)]:
+				var lean := Basis(Vector3.RIGHT, st.z * 0.5) * Basis(Vector3.BACK, -st.x * 0.5)
+				put.call(st + Vector3(0, 0.1, 0), Vector3(0.07, 0.42, 0.07), BEAM, lean)
+				put.call(st + lean * Vector3(0, 0.32, 0) + Vector3(0, 0.1, 0), Vector3(0.075, 0.1, 0.075), BOARD, lean)
 		"brazier":
 			# A brazier (milestone 2): a squat plinth of dressed grey stone, two courses a
 			# shade apart, a slab cap with a lip, the fire basin on top (the fire itself is a

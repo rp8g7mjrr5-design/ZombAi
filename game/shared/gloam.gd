@@ -307,6 +307,12 @@ const HOUND_COWED := 3.0
 ## it away, the bite off, for HOUND_SWAT before it heads back out to its ring. A light jab (0.12 s
 ## to land) beats the bite's 0.4 s windup: the quick answer to the quick dead.
 const HOUND_SWAT := 0.5
+## The broken pack (2026-12-09): drop two of a pack and the last one standing bolts: it runs
+## HOUND_BOLT_DIST straight away from where its packmate fell, noticing no one, and is gone into
+## the dark HOUND_BOLT_SECONDS later. Thin a pack and the fight is won.
+const HOUND_BOLT_DOWNS := 2
+const HOUND_BOLT_DIST := 30.0
+const HOUND_BOLT_SECONDS := 5.0
 
 ## Finishing the fallen (see the header): a heavy blow on a walker that is down (is_down: face
 ## down after a trip, or a crawler) hits this many times as hard.
@@ -610,7 +616,7 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 		if str(w.kind) == "hound" and (bool(w.get("darting", false)) or str(w.state) in ["grab", "recover"]):
 			packs_busy[int(w.get("pack", -1))] = true
 	for w in state.walkers:
-		if _crumbles(w, players, now) or (not night and of_the_night(w)):
+		if _crumbles(w, players, now) or (not night and of_the_night(w)) or now >= float(w.get("bolting_until", INF)):
 			out.crumbled.append(int(w.id)) # (a sprinter or a brute in the open is the night's: gone at dawn)
 			continue
 		keep.append(w)
@@ -728,6 +734,8 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				w.grab_at = now + windup_seconds(str(w.kind))
 				w.yaw = _yaw_to(w.pos, prey.pos)
 			return
+	if now < float(w.get("bolting_until", -INF)):
+		return # the last of a broken pack: running for it, it sees no one (HOUND_BOLT_DOWNS)
 	# Not hunting: anyone close enough to see? (Not someone in their first minute ashore,
 	# unless this is a bound test walker.)
 	var noticed := cands if int(w.bound) >= 0 else cands.filter(func(p): return not ashore(p))
@@ -795,7 +803,31 @@ static func _cow_pack(state: Dictionary, fallen: Dictionary, now: float) -> int:
 		o.cowed_until = now + HOUND_COWED
 		n += 1
 	state.cowed = int(state.get("cowed", 0)) + n
+	if not state.has("pack_downs"):
+		state.pack_downs = {}
+	state.pack_downs[pack] = int(state.pack_downs.get(pack, 0)) + 1
+	if n == 0 or (n == 1 and int(state.pack_downs[pack]) >= HOUND_BOLT_DOWNS):
+		state.pack_downs.erase(pack) # the pack is done with: gone, or its last one bolts
+	if n == 1 and not state.pack_downs.has(pack):
+		for o in state.walkers:
+			if str(o.kind) == "hound" and int(o.get("pack", -1)) == pack and o != fallen:
+				_bolt(state, o, fallen.pos, now)
 	return n
+
+
+## Hound `w`, the last of its pack, bolts from `from` (where its packmate fell): see HOUND_BOLT_DOWNS.
+static func _bolt(state: Dictionary, w: Dictionary, from: Vector3, now: float) -> void:
+	var away := _flat(w.pos) - _flat(from)
+	if away.length() < 0.01:
+		away = Vector2(sin(float(w.yaw)), cos(float(w.yaw)))
+	away = away.normalized() * HOUND_BOLT_DIST
+	w.state = "drawn"
+	w.prey = -1
+	w.darting = false
+	w.ringed = false
+	w.target = Vector3(w.pos.x + away.x, 0.0, w.pos.z + away.y)
+	w.bolting_until = now + HOUND_BOLT_SECONDS
+	state.bolts = int(state.get("bolts", 0)) + 1
 
 
 ## Seconds round the ring before hound `w`'s next dart (HOUND_DART, its own each time).
@@ -1257,7 +1289,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.ringed = false
 		w.dart_at = now + HOUND_SWAT + _dart_gap(w, now)
 		state.swats = int(state.get("swats", 0)) + 1
-	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"]:
+	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"] and now >= float(w.get("bolting_until", -INF)):
 		w.state = "hunt"
 		w.target = from
 	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat}
@@ -1527,8 +1559,8 @@ static func rise_spot(pos: Vector3, players: Array, rng: RandomNumberGenerator) 
 static func may_rise_at(x: float, z: float, players: Array, sp: Vector3) -> bool:
 	if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or near_landing(x, z, players):
 		return false
-	if not good_ground(x, z):
-		return false
+	if not good_ground(x, z) or BuildPieces.warded(x, z):
+		return false # (a lit brazier wards its claim: they walk in from outside)
 	for p in players:
 		if Vector2(x - p.pos.x, z - p.pos.z).length() < RISE_MIN:
 			return false
