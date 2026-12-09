@@ -1,2 +1,2 @@
 - [x] Generator v4: an old quarry cut into a hillside with a treadwheel crane (2026-12-09).
-- [ ] Follow-up: stone nodes on the quarry's spoil, so it is a place to go for stone.
+- [x] Three rich stone seams at the quarry face (tier 2, appended node ids).

@@ -63,3 +63,24 @@ func test_same_seed_same_quarry() -> void:
 	var b := RuinLayout.quarry(42, Vector3(10.0, 0.0, 20.0))
 	check_eq(str(a), str(b), "the same seed builds the same quarry")
 
+
+
+func test_the_quarry_has_rich_seams_at_the_foot_of_its_face() -> void:
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
+	ResourceNodes.reset()
+	var q: Dictionary = _quarries()[0]
+	var seams := ResourceNodes.all().filter(func(n): return Vector2(n.pos.x - q.pos.x, n.pos.z - q.pos.z).length() < float(q.radius))
+	check_eq(seams.size(), ResourceNodes.QUARRY_SEAMS.size(), "three seams in the quarry")
+	var older := ResourceNodes.all().size() - seams.size()
+	for n in seams:
+		check_eq(str(n.kind), "stone", "a seam is stone")
+		check(Gathering.needs_tool(n), "it needs a stone pickaxe, like the ring's rich seams")
+		check_eq(int(n.tier), 2, "tier 2")
+		check(int(n.id) >= older, "appended after every older node, so no id moves")
+		var local := Vector2(n.pos.x - q.pos.x, n.pos.z - q.pos.z).rotated(float(q.rot))
+		check(local.y > 5.0, "at the face end of the floor (%.1f)" % local.y)
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_HILLS)
+	ResourceNodes.reset()
+	check(ResourceNodes.quarry_seam_spots().is_empty(), "the live island has none")
+	WorldGen.reset()
+	ResourceNodes.reset()
