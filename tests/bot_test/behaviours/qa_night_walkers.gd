@@ -40,6 +40,15 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## answer must be a yes, and the s2c_wear that came with it must show the item whole again; a
 ## refusal for anything but the bench's reach fails. Knocked down first, the sack holds the
 ## spear and the parts, so it gives up (reported, not failed). Counted in the "repair" stat.
+## The walk back at night (basics 2, "the rest of armed nights"): every night bot keeps its own
+## sack (s2c_sack, Sacks). Knocked down with droppable things in the pack, it must hear its sack,
+## fight on through the wave, and once Gloam.night_round says the wave is over it walks to where
+## it fell (before the repair: the sack may hold the spare's wood), opens the sack with
+## c2s_place("search") like a ruin crate, must be answered "You take back ...", and its pack must
+## grow. The fallen bot (`--fall`, run_bot_test.py seeds its pack with wood and stone and gives
+## it one login) stands in a walker's reach without fighting back until it is knocked down once,
+## so a fall happens every night run; after that it fights like the rest. Counted in the "sack"
+## stat for run_bot_test.py's check.
 ## Holds its ground (Combat 6, the night skirmish): once the let-in grab is over, every
 ## SWINGS_PER_DEFENCE haymakers the bot holds its fist and waits (up to DEFEND_WAIT) for the
 ## walker in front to raise its arms, then meets the grab with the next defence in its own
@@ -76,6 +85,15 @@ const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_
 const DODGE_MIN_WINDUP := 0.12 ## too little windup left for a dodge to clear it: don't try
 const DEFENCE_SETTLE := 0.5 ## past the windup's end before a try with no answer is settled
 const LATE_ANSWER := 1.5 ## an answer this long after a raised try settled still belongs to it (a busy server or a stale windup)
+## The walk back: stop this close to the sack (Loot.REACH is 2.5), wait this long for the search's
+## answer (Loot.SEARCH_SECONDS is 1.8), and try this many times when nudged off it.
+const SACK_REACH := 1.4
+const SACK_ANSWER := 6.0
+const SACK_TRIES := 3
+const FALL_CALL_EVERY := 1.5 ## the fallen bot calls louder and more often, to be found before the wave ends
+const SACK_SETTLE := 2.0 ## after a fall, let the come-to's position reach us before walking back
+const SACK_RETRY := 1.5 ## between two asks: the server drops a second c2s_place sent too soon
+const SACK_GREW_AFTER := 0.5 ## the pack's update follows the search's answer at the end of the tick
 ## Repair in the lull: stop this close to the bench's centre (Crafting.BENCH_RANGE is 6) and ask.
 const REPAIR_REACH := 3.5
 const REPAIR_RETRY := 1.5 ## seconds before asking again after a refusal or no answer
@@ -132,6 +150,19 @@ var _clock_secs := NAN ## the last s2c_world_time
 var _clock_at := 0 ## and when it came (msec)
 var _repair_waiting := false
 var _repair_next := 0.0
+var fall := false ## --fall: take the grabs without fighting back until the first knock-down
+var sack := {"dropped": 0, "fell_at": -1.0, "lull_secs": 0.0, "set_off_at": -1.0, "walk_secs": -1.0,
+	"opened": 0, "refused": {}, "fetched": 0, "fetched_at": -1.0, "grew": 0, "gave_up": false} ## the walk back's story
+var _sack := {} ## Sacks.from_wire of our last s2c_sack: {pos, count}, {} for none
+var _pack := {}
+var _down_pending := false ## knocked down, s2c_sack not heard yet
+var _down_at := 0.0
+var _droppable_before := false
+var _sack_sent_at := -1.0 ## when we asked to open it; -1 = not waiting
+var _sack_next := 0.0 ## not before this (bot.elapsed): the settle after a fall, the gap between asks
+var _sack_pack_before := 0
+var _sack_grow_at := -1.0 ## when to check the pack grew after a take-back; -1 = nothing to check
+var _sack_fetched := false ## took back what fit since the last fall (anything left waits for a later trip)
 
 
 func setup(net: Node) -> void:
@@ -141,11 +172,15 @@ func setup(net: Node) -> void:
 	armed = str(bot.args.get("armed", ""))
 	worn = int(str(bot.args.get("worn", "0"))) if armed != "" else 0
 	repair_item = str(bot.args.get("repair", "")) if worn > 0 else ""
+	fall = bot.args.has("fall")
 	if worn > 0:
 		net.wear_changed.connect(_on_wear)
 	if repair_item != "":
-		net.world_time.connect(_on_world_time)
 		net.craft_result.connect(_on_craft_result)
+	net.world_time.connect(_on_world_time) # the lull: the repair and the walk back to the sack
+	net.sack_changed.connect(_on_sack)
+	net.place_result.connect(_on_place_result)
+	net.inventory_changed.connect(func(items: Dictionary): _pack = items)
 	net.swing_begun.connect(_on_swing)
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_struck)
@@ -242,10 +277,15 @@ static func repair_refusal_ok(reason: String) -> bool:
 	return reason == "bench"
 
 
-func on_login(_reconnect: bool, _character: Dictionary) -> void:
+func on_login(_reconnect: bool, character: Dictionary) -> void:
 	if not active:
 		return
 	_repair_waiting = false
+	_pack = character.get("inventory", {})
+	_sack = {} # a sack still out there comes again as s2c_sack right after the login
+	_sack_sent_at = -1.0
+	_sack_grow_at = -1.0
+	_down_pending = false
 	_post = post_for(str(bot.bot_name))
 	_walkers = []
 	_target = -1
@@ -265,6 +305,7 @@ func on_play(delta: float) -> void:
 		return
 	if repair_item != "" and not is_nan(_clock_secs) and in_lull(WorldClock.extrapolate(_clock_secs, _clock_at, Time.get_ticks_msec())):
 		repair.lull_secs = float(repair.lull_secs) + delta # seconds of lull spent playing
+	_check_sack(delta)
 	var me := Vector2(bot.my_pos.x, bot.my_pos.z)
 	if not _try.is_empty():
 		_play_defence()
@@ -274,6 +315,9 @@ func on_play(delta: float) -> void:
 		if bot.elapsed - _swing_sent_at > SWING_TIMEOUT:
 			fail("a %s swing never landed" % _swing_kind)
 			_swinging = false
+		return
+	if _sack_due():
+		_play_sack(me)
 		return
 	if _repair_due():
 		_play_repair(me)
@@ -302,6 +346,8 @@ func on_play(delta: float) -> void:
 		bot.move = (at - me).normalized()
 		return
 	bot.move = Vector2.ZERO
+	if fall and knockdowns == 0:
+		return # the fallen bot: stand in its reach and take the grabs, no swing, no guard
 	if _let_grab:
 		if _let_since < 0.0:
 			_let_since = bot.elapsed
@@ -360,6 +406,116 @@ func _play_repair(me: Vector2) -> void:
 		repair.asked = int(repair.asked) + 1
 		_repair_waiting = true
 	_repair_next = bot.elapsed + REPAIR_RETRY
+
+
+func _in_lull_now() -> bool:
+	return not is_nan(_clock_secs) and in_lull(WorldClock.extrapolate(_clock_secs, _clock_at, Time.get_ticks_msec()))
+
+
+## Whether it is time to walk back to our sack: one lies out there, the wave is over, and we
+## haven't given up on it.
+func _sack_due() -> bool:
+	if _sack.is_empty() or bool(sack.gave_up) or _sack_fetched or bot.elapsed < _sack_next and _sack_sent_at < 0.0:
+		return false
+	return _sack_sent_at >= 0.0 or _in_lull_now()
+
+
+## Per frame: a knock-down's s2c_sack that never came, lull time with a sack out, and the pack
+## growing after a take-back.
+func _check_sack(delta: float) -> void:
+	if _down_pending and bot.elapsed - _down_at > SACK_ANSWER:
+		_down_pending = false
+		if _droppable_before:
+			fail("no s2c_sack after a knock-down with droppable things in the pack")
+	if not _sack.is_empty() and not _sack_fetched and not bool(sack.gave_up) and _in_lull_now():
+		sack.lull_secs = float(sack.lull_secs) + delta # seconds of lull with our sack still out
+	if _sack_grow_at >= 0.0 and bot.elapsed >= _sack_grow_at:
+		_sack_grow_at = -1.0
+		if pack_total(_pack) <= _sack_pack_before:
+			fail("took back our things but the pack didn't grow (%d before, %d now)" % [_sack_pack_before, pack_total(_pack)])
+		else:
+			sack.grew = int(sack.grew) + 1
+
+
+static func pack_total(items: Dictionary) -> int:
+	var n := 0
+	for k in items:
+		n += int(items[k])
+	return n
+
+
+## The lull: walk to where we fell and open the sack, the way a player goes back for it.
+func _play_sack(me: Vector2) -> void:
+	if float(sack.set_off_at) < 0.0:
+		sack.set_off_at = bot.elapsed
+		_target = -1
+	var p: Vector3 = _sack.pos
+	var at := Vector2(p.x, p.z)
+	if _sack_sent_at >= 0.0:
+		bot.move = Vector2.ZERO
+		if bot.elapsed - _sack_sent_at > SACK_ANSWER:
+			fail("no answer to opening our sack")
+			_sack_sent_at = -1.0
+			sack.gave_up = true
+		return
+	if me.distance_to(at) > SACK_REACH:
+		bot.move = (at - me).normalized()
+		bot.yaw = yaw_to(me, at)
+		return
+	bot.move = Vector2.ZERO
+	if float(sack.walk_secs) < 0.0:
+		sack.walk_secs = snappedf(bot.elapsed - float(sack.set_off_at), 0.1)
+	if bot.elapsed < _sack_next:
+		return
+	if int(sack.opened) >= SACK_TRIES:
+		fail("couldn't open our sack in %d tries (%s)" % [SACK_TRIES, sack.refused])
+		sack.gave_up = true
+		return
+	if bot.send_play("c2s_place", ["search"]):
+		sack.opened = int(sack.opened) + 1
+		_sack_sent_at = bot.elapsed
+		_sack_next = bot.elapsed + SACK_RETRY
+		_sack_pack_before = pack_total(_pack)
+
+
+## s2c_sack: where our sack lies (and how much is in it), or empty once it is fetched.
+func _on_sack(entries: PackedFloat32Array) -> void:
+	_sack = Sacks.from_wire(entries)
+	if not _down_pending:
+		return
+	_down_pending = false
+	if _sack.is_empty():
+		if _droppable_before:
+			fail("knocked down with droppable things in the pack, but no sack")
+		return
+	sack.dropped = int(sack.dropped) + 1
+	_sack_fetched = false
+	sack.opened = 0
+	sack.lull_secs = 0.0 # lull counted since this fall
+	sack.fell_at = snappedf(bot.elapsed, 0.1)
+	sack.set_off_at = -1.0
+	sack.walk_secs = -1.0
+
+
+## The search's answer, when we asked to open our sack.
+func _on_place_result(item: String, ok: bool, reason: String, text: String) -> void:
+	if item != "search" or _sack_sent_at < 0.0:
+		return
+	_sack_sent_at = -1.0
+	if not ok:
+		sack.refused[reason] = int(sack.refused.get(reason, 0)) + 1
+		if reason != "moved" and reason != "none":
+			fail("opening our sack was refused: %s %s" % [reason, text])
+			sack.gave_up = true
+		return # nudged off it, or not quite there: walk up and try again (SACK_TRIES)
+	if not text.begins_with("You take back"):
+		fail("opening our sack said: %s" % text)
+		sack.gave_up = true
+		return
+	sack.fetched = int(sack.fetched) + 1
+	sack.fetched_at = snappedf(bot.elapsed, 0.1)
+	_sack_fetched = true
+	_sack_grow_at = bot.elapsed + SACK_GREW_AFTER
 
 
 func _on_world_time(world_seconds: float) -> void:
@@ -568,7 +724,7 @@ func _on_landed(peer: int, kind: String, _ids: Array) -> void:
 	# while it is still recovering (it would be refused "busy").
 	var secs := _swing_secs if _swing_secs > 0.0 else Weapons.swing_seconds(Weapons.FISTS, kind)
 	var recover := _swing_sent_at + secs + 0.1
-	_next_swing = recover if kind == "heavy" else bot.elapsed + CALL_EVERY
+	_next_swing = recover if kind == "heavy" else bot.elapsed + (FALL_CALL_EVERY if fall and knockdowns == 0 else CALL_EVERY)
 
 
 func _on_refused(kind: String, reason: String) -> void:
@@ -640,6 +796,11 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 func _on_system(text: String) -> void:
 	if text == Vitals.KNOCKED_DOWN_TEXT:
 		knockdowns += 1
+		_down_pending = true
+		_down_at = bot.elapsed
+		_droppable_before = not Sacks.pick(_pack).is_empty()
+		_sack_sent_at = -1.0 # a search in progress is cut off by the fall
+		_sack_next = bot.elapsed + SACK_SETTLE
 		if repair_item != "" and float(repair.repaired_at) < 0.0:
 			repair.lost = true # the sack holds the spare and its parts now
 			_repair_waiting = false
@@ -678,6 +839,9 @@ func on_finish() -> void:
 		if float(repair.repaired_at) >= 0.0 and float(repair.left_after) < 1.0:
 			fail("the bench said our %s was repaired, but its wear says %.3f left" % [repair_item, float(repair.left_after)])
 	stat("defence", defence)
+	if fall or int(sack.dropped) > 0:
+		sack.lull_secs = snappedf(float(sack.lull_secs), 0.1)
+		stat("sack", sack)
 	stat("vs_sprinter", vs_sprinter)
 	if late_parries > 0:
 		stat("late_parries", late_parries)
