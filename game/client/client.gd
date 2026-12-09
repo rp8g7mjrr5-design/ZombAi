@@ -82,6 +82,7 @@ var came_to_shade: ColorRect
 var hurt_edge: ColorRect ## HitFeel's red edge when a blow lands on you
 var _came_to_t := INF
 const LOOK_ZOMBAI_RANGE := 12.0 ## m: a traveller glances at a Zombai this close
+const LOOK_FRIEND_RANGE := 6.0 ## m: with no Zombai about, a traveller standing still looks at someone this close
 var _ground_fn := Callable(Terrain, "height") ## the turf under a foot (AvatarAnimator ctx.ground)
 const CAME_TO_DARK := 0.35
 const CAME_TO_FADE := 1.1
@@ -2000,7 +2001,9 @@ func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, ya
 
 
 ## Where avatar `id` looks (AvatarAnimator ctx.look, rad off its facing): you look where the
-## camera looks; anyone else glances at the nearest Zombai in front of them, or straight on.
+## camera looks; anyone else glances at the nearest Zombai in front of them; with none about,
+## one standing still looks at the nearest traveller near them (you too) now and then
+## (SocialLook), or straight on.
 func _look_for(id: int, n: Node3D, anim: AvatarAnimator, ctx: Dictionary) -> void:
 	var facing := n.rotation.y + anim.turn
 	if id == my_id:
@@ -2017,6 +2020,19 @@ func _look_for(id: int, n: Node3D, anim: AvatarAnimator, ctx: Dictionary) -> voi
 			if absf(rel) < AvatarAnimator.LOOK_BEHIND:
 				best = d2
 				ctx["look"] = rel
+	if ctx.has("look") or anim.speed > 0.5 or not SocialLook.looking(id, now):
+		return
+	var near := LOOK_FRIEND_RANGE * LOOK_FRIEND_RANGE
+	for oid in avatars:
+		if oid == id:
+			continue
+		var op: Vector3 = (avatars[oid].node as Node3D).position
+		var look := SocialLook.at(n.position, facing, op, AvatarAnimator.LOOK_BEHIND)
+		var d2 := Vector2(op.x - n.position.x, op.z - n.position.z).length_squared()
+		if not look.is_empty() and d2 < near:
+			near = d2
+			ctx["look"] = look.yaw
+			ctx["look_pitch"] = look.pitch
 
 
 ## Puts what avatar `id` holds now (HandKit) in its right hand. HeldItems.attach keeps the
