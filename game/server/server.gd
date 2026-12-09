@@ -78,6 +78,9 @@ var campfires := Campfires.new_state()
 ## on its owner's character (characters.bench, migration 0009) and comes back when they log
 ## in; Benches.placed mirrors this state so Crafting.near_bench counts every one.
 var benches := Benches.new_state()
+## Stacks dropped from packs, lying on the ground for anyone (GroundDrops; protocol v22's
+## s2c_drops). Not saved: a restart or a wipe clears them.
+var drops := GroundDrops.new_state()
 ## Ruin loot (Loot, step 2 of the survival plan): which loot spots were searched and when.
 ## `loot_spots` is RuinLayout.all_loot_spots() for the running world, `loot_ruins` Ruins.all().
 ## Not saved: a restart refills every spot.
@@ -167,6 +170,7 @@ func use_world(cfg: Dictionary) -> void:
 	campfires = Campfires.new_state()
 	benches = Benches.new_state()
 	Benches.publish([])
+	drops = GroundDrops.new_state()
 	loot = Loot.new_state()
 	loot_ruins = Ruins.all()
 	loot_spots = RuinLayout.all_loot_spots()
@@ -382,6 +386,8 @@ func _tick() -> void:
 		entries.append_array([id, p.x, p.y, p.z, s.yaw])
 	_tick_channels(now_seconds())
 	_tick_searches(now_seconds())
+	if tick % GameConfig.TICK_RATE == 0 and GroundDrops.expire(drops, now_seconds()):
+		_drops_changed() # once a second: drops whose time ran out are gone for everyone
 	_tick_vitals(now_seconds())
 	_tick_swings(now_seconds())
 	_tick_wildlife(now_seconds())
@@ -491,6 +497,8 @@ func place_request(id: int, item: String) -> Dictionary:
 		return cook_request(id)
 	if word == "search":
 		return search_start(id)
+	if word == "pickup":
+		return pickup_request(id)
 	if word == "drink" or Needs.is_drink(word):
 		return drink_request(id)
 	if word in [Benches.ITEM, "bench", "work_bench"]:
@@ -1089,6 +1097,9 @@ func _on_place(id: int, item: String) -> void:
 		if not r.ok:
 			_send(id, "s2c_place_result", ["search", false, str(r.reason), str(r.text)])
 		return # a search that started answers when it ends (_finish_search)
+	if word == "pickup":
+		_send(id, "s2c_place_result", ["pickup", r.ok, str(r.reason), str(r.text)])
+		return
 	if r.ok:
 		if word in [Vitals.BANDAGE_ITEM, "bandages"]:
 			word = Vitals.BANDAGE_ITEM
@@ -1421,6 +1432,8 @@ func _send_world_state(id: int) -> void:
 		_send(id, "s2c_benches", [Benches.to_wire(benches)])
 	if not sack_of(id).is_empty():
 		_send_sack(id) # v17: the sack you dropped and haven't fetched yet
+	if GroundDrops.count(drops) > 0:
+		_send(id, "s2c_drops", [GroundDrops.to_wire(drops)]) # v22: stacks lying on the ground
 	_send_hands(id) # v19: your hand bar
 	_send_wear(id) # v20: how worn your tools and weapons are
 	sessions[id].inv_dirty = false
@@ -2573,11 +2586,59 @@ func pack_drop(id: int, item: String, index: int) -> int:
 					places.append([p[0], int(p[1]) - 1, p[2], p[3], p[4]])
 			var was: Array = ch.pack
 			ch.pack = places
+			var used := Wear.used(wear_of(id), item) # a worn tool keeps its wear on the ground
 			if take_item(id, item, int(st.n)):
-				print("[pack] %s dropped %d %s" % [ch.name, int(st.n), item])
+				var at := GroundDrops.spot_ahead(CharacterData.position(ch), float(sessions[id].get("yaw", 0.0)),
+					func(x: float, z: float) -> float: return Terrain.height(x, z))
+				var drop_id := GroundDrops.add(drops, item, int(st.n), Terrain.clamp_to_world(at), now_seconds(), used)
+				print("[pack] %s dropped %d %s on the ground (drop %d, %d lying out)" % [ch.name, int(st.n), item,
+					drop_id, GroundDrops.count(drops)])
+				_drops_changed()
 				return int(st.n)
 			ch.pack = was
 	return 0
+
+
+## c2s_place("pickup") (v22): player `id` picks up the nearest stack lying within
+## GroundDrops.REACH. What their pack has room for comes in at once; the rest stays down.
+## Answered with s2c_place_result("pickup") and a haul toast (s2c_gather_result); everyone gets
+## s2c_drops. Refused ("none", "full", "have", "dead") it costs nothing.
+func pickup_request(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "dead", "text": GroundDrops.text("dead"), "fire_id": -1}
+	var d := GroundDrops.nearest(GroundDrops.list(drops), CharacterData.position(s.character))
+	if d.is_empty():
+		return {"ok": false, "reason": "none", "text": GroundDrops.text("none"), "fire_id": -1}
+	var item := str(d.item)
+	if item in Inventory.ONE_ONLY and Inventory.has(s.character.inventory, item):
+		return {"ok": false, "reason": "have", "text": GroundDrops.text("have"), "fire_id": -1}
+	var room := PackGrid.room_for(s.character.inventory, s.character.get("pack", []), item)
+	var used := int(d.get("used", 0))
+	var n := GroundDrops.take(drops, int(d.id), room)
+	if n <= 0:
+		return {"ok": false, "reason": "full", "text": GroundDrops.text("full"), "fire_id": -1}
+	var got := give_item(id, item, n)
+	if got < n: # the pack's count said yes but the stack cap said no: lay the rest back down
+		GroundDrops.add(drops, item, n - got, d.pos, now_seconds(), used)
+	if got > 0 and used > 0:
+		var w := wear_of(id)
+		w[item] = used
+		_set_wear(id, w)
+		_send_wear(id)
+	print("[pack] %s picked up %d %s (drop %d, %d lying out)" % [s.character.name, got, item, int(d.id), GroundDrops.count(drops)])
+	_drops_changed()
+	if got > 0:
+		_send(id, "s2c_gather_result", [item, got])
+	return {"ok": got > 0, "reason": "" if got > 0 else "full", "text": "" if got > 0 else GroundDrops.text("full"), "fire_id": -1}
+
+
+## Everyone online gets the whole list of drops (s2c_drops, v22).
+func _drops_changed() -> void:
+	var entries := GroundDrops.to_wire(drops)
+	for pid in sessions:
+		if sessions[pid].logged_in:
+			_send(pid, "s2c_drops", [entries])
 
 
 func _on_pack_move(id: int, item: String, index: int, x: int, y: int, turned: bool) -> void:

@@ -147,6 +147,8 @@ var _held_toasts: Array = [] ## [item, count] hauls that came in mid-fight, show
 var sfx_kindle: AudioStreamPlayer ## a campfire you set down catches
 var placed_benches: PlacedBenches ## the workbenches players set down (s2c_benches, protocol v15)
 var dropped_sack: DroppedSack ## the sack you dropped when knocked down (s2c_sack, protocol v17)
+var ground_drops: GroundDropsView ## stacks dropped from packs, for anyone to pick up (s2c_drops, protocol v22)
+var _pickup_sent := -1000.0 ## when E last asked to pick up a drop, so a held key sends one
 var place_kind := Campfires.ITEM ## what B is setting down: "campfire" or "workbench" (Benches.ITEM)
 var my_bench := Vector3.INF ## where your own workbench stands, if you set one down
 var _bench_sent_at := Vector3.INF ## the spot a c2s_place("workbench") that is out aimed at
@@ -180,6 +182,8 @@ func start(p_net: Node, args: Dictionary) -> void:
 	world.add_child(placed_benches)
 	dropped_sack = DroppedSack.new()
 	world.add_child(dropped_sack)
+	ground_drops = GroundDropsView.new()
+	world.add_child(ground_drops)
 	camera = Camera3D.new()
 	camera.far = 600.0
 	camera.fov = 65.0
@@ -208,6 +212,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.campfires_changed.connect(_on_campfires)
 	net.benches_changed.connect(_on_benches)
 	net.sack_changed.connect(_on_sack)
+	net.drops_changed.connect(func(entries: PackedFloat32Array): ground_drops.sync(entries))
 	net.hands_changed.connect(_on_hands)
 	net.wear_changed.connect(_on_wear)
 	net.roster_changed.connect(_on_roster)
@@ -726,6 +731,7 @@ func _process(delta: float) -> void:
 		_update_guard()
 		_update_bench(delta, me.position)
 		_update_cook(me.position)
+		_update_pickup(me.position)
 		_update_search(me.position)
 		_update_drink(me.position)
 		_update_place(delta, me.position)
@@ -820,6 +826,29 @@ func _update_cook(my_pos: Vector3) -> void:
 		net.play.c2s_place.rpc_id(1, "cook")
 
 
+## A stack lying on the ground (GroundDrops, protocol v22): standing at one shows
+## "[E] Pick up 12 Ash wood"; E sends c2s_place("pickup") and the haul toast is the answer.
+## It takes E before a ruin's crate or the water, because you stand at it on purpose.
+func _update_pickup(my_pos: Vector3) -> void:
+	var free := not chat_edit.has_focus() and not window_open() and not placing and _search.is_empty()
+	if not free or not gather_prompt.current_target().is_empty() or CraftWindow.near_bench(my_pos):
+		return
+	if int(gather_prompt.pack.get("raw_meat", 0)) > 0 and at_lit_fire(my_pos):
+		return # the cook prompt has this E
+	var d: Dictionary = ground_drops.nearest(my_pos)
+	if d.is_empty():
+		return
+	gather_prompt.show_hint(GroundDrops.prompt(str(d.item), int(d.n), NeedsIcon.key_name("interact", "E")))
+	if Input.is_action_just_pressed("interact") and _now() - _pickup_sent > 0.3:
+		_pickup_sent = _now()
+		net.play.c2s_place.rpc_id(1, "pickup")
+
+
+## Whether a drop lies within reach of `pos`: its prompt has the E (_update_pickup).
+func at_drop(pos: Vector3) -> bool:
+	return ground_drops != null and not ground_drops.nearest(pos).is_empty()
+
+
 ## Ruin loot (Loot): standing at a crate, chest, sack or body in a ruin shows
 ## "[E] Search the chest"; E sends c2s_place("search") and the bar fills for
 ## Loot.SEARCH_SECONDS while the server searches. Walking off stops it. What you find comes
@@ -837,6 +866,8 @@ func _update_search(my_pos: Vector3) -> void:
 		return
 	if int(gather_prompt.pack.get("raw_meat", 0)) > 0 and at_lit_fire(my_pos):
 		return # the cook prompt has this E
+	if at_drop(my_pos):
+		return # the pickup prompt has it
 	# Your own sack first, as the server does (search_start): it is what you walked back for.
 	var spot := Loot.nearest([own_sack_spot()], my_pos) if not own_sack_spot().is_empty() else {}
 	if spot.is_empty():
@@ -862,8 +893,8 @@ func _update_drink(my_pos: Vector3) -> void:
 		return
 	if int(gather_prompt.pack.get("raw_meat", 0)) > 0 and at_lit_fire(my_pos):
 		return # the cook prompt has this E
-	if not Loot.nearest(loot_spots(), my_pos).is_empty():
-		return # the search prompt has it
+	if not Loot.nearest(loot_spots(), my_pos).is_empty() or at_drop(my_pos):
+		return # the search or pickup prompt has it
 	var empties := int(gather_prompt.pack.get("waterskin", 0))
 	var thirsty := thirst_icon.hunger < roundi(Needs.FULL_AT)
 	if (not thirsty and empties <= 0) or not Needs.at_fresh_water(my_pos):
@@ -1000,6 +1031,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	night_rounds_cue.reset() # a login mid-wave plays nothing; the next wave does
 	placed_benches.sync([]) # this server's benches follow as s2c_benches
 	dropped_sack.sync(PackedFloat32Array()) # and your sack, if one lies out, as s2c_sack
+	ground_drops.sync(PackedFloat32Array()) # and anything lying on the ground, as s2c_drops
 	var saved := Benches.from_save(str(character.get("bench", "")))
 	my_bench = saved.pos if not saved.is_empty() else Vector3.INF
 	password_edit.text = ""
@@ -1268,7 +1300,7 @@ func _on_world_config(config: Dictionary) -> void:
 	world.set_meta("world_config", WorldGen.config())
 	if old != null:
 		for child in old.get_children():
-			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or child == dropped_sack or avatars.values().any(func(a): return a.node == child):
+			if child == grazers or child == zombai_figures or child == place_ghost or child == placed_benches or child == dropped_sack or child == ground_drops or avatars.values().any(func(a): return a.node == child):
 				child.reparent(world, false)
 		remove_child(old)
 		old.free() # now, not at the end of the frame: nothing outside it points into it any more
@@ -1417,6 +1449,8 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 			return # the haul toasts already said what you found
 		if text == "": # walked off or went down: the bar going away says it
 			return
+	if item == "pickup" and ok:
+		return # the haul toast (s2c_gather_result) already said what you picked up
 	if ok:
 		if item == Vitals.BANDAGE_ITEM:
 			sfx_craft.play()
