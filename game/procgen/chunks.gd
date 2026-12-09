@@ -26,6 +26,8 @@ const RANGES := {
 	"ReedBlades": 160.0, "ReedHeads": 120.0, "LilyPads": 120.0, "LilyBlooms": 90.0,
 	# road dressing (v4): milestones, wayside crosses and what lies by the verge
 	"RoadStone": 200.0, "RoadWood": 160.0, "RoadRound": 160.0, "RoadThatch": 120.0,
+	# the roads' cart ruts (RoadRuts): flat and thin, gone into the haze well before the road is
+	"RoadRuts": 140.0,
 	# field walls and hedgerows (v4): low, so they go into the haze before the trees do
 	"FieldWalls": 220.0, "Hedges": 260.0,
 }
@@ -40,12 +42,13 @@ const CHUNK_SIZES := {
 	"Rocks": 64.0, "BirchMarks": 64.0, "MossRocks": 64.0, "Moss": 64.0,
 	"FlowerStems": 32.0, "FlowerBlooms": 32.0,
 	"ReedBlades": 64.0, "ReedHeads": 64.0, "LilyPads": 64.0, "LilyBlooms": 32.0,
+	"RoadRuts": 64.0,
 }
 
 ## Small layers that don't cast shadows: their shadow is a few pixels nobody notices, and every
 ## shadow cascade would draw them again.
 const NO_SHADOW := ["FlowerStems", "FlowerBlooms", "BirchMarks", "Moss", "PalmRings", "PalmNuts",
-	"ReedHeads", "LilyPads", "LilyBlooms"]
+	"ReedHeads", "LilyPads", "LilyBlooms", "RoadRuts"]
 
 ## Draw distances on the Low Graphics preset, as a share of each layer's range (qa, 2026-11-23:
 ## Low thinned only the flowers, which are mostly past their 90 m cut anyway, so the frame drew

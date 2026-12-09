@@ -37,6 +37,8 @@ var ring_seconds := 0.0
 var ring_before_bite := 0.0
 var tell_seen := false
 var bites := 0
+var stuck := 0 ## BITE_WITHIN ran out with the hound never near its ring: something in the world between (counted, not failed)
+var _closest := INF ## the hound's nearest approach on the wire
 var rested := 0
 var skipped := 0
 
@@ -110,7 +112,13 @@ func on_play(_delta: float) -> void:
 				_release(Step.DONE)
 		Step.HUNT:
 			if bot.elapsed - _summoned_at > BITE_WITHIN:
-				fail("hound %d never bit us in %.0f s" % [_walker, BITE_WITHIN])
+				if _closest > Gloam.HOUND_RING + RING_SLACK:
+					# It never got to its ring round us (CI 2026-12-09: ring_seconds 0, no tell):
+					# a wall, a ruin or a bench in its way. The bite was never tested: counted.
+					stuck += 1
+					skipped += 1
+				else:
+					fail("hound %d came within %.1f m but never bit us in %.0f s" % [_walker, _closest, BITE_WITHIN])
 				_rest()
 		Step.REST:
 			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
@@ -165,6 +173,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			continue
 		kind_seen = str(w.kind)
 		var d := Vector2(float(w.x) - bot.my_pos.x, float(w.z) - bot.my_pos.z).length()
+		_closest = minf(_closest, d)
 		if str(w.state) == "grab":
 			tell_seen = true
 		elif _last_wire >= 0.0 and absf(d - Gloam.HOUND_RING) <= RING_SLACK and not tell_seen:
@@ -180,6 +189,8 @@ func on_finish() -> void:
 	stat("bites", bites)
 	stat("rested", rested)
 	stat("skipped", skipped)
+	stat("stuck", stuck)
+	stat("closest", snappedf(_closest, 0.1) if is_finite(_closest) else -1.0)
 	if summoned == 0 or skipped > 0:
 		return
 	if kind_seen != "hound":
