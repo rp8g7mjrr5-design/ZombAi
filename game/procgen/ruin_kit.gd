@@ -137,6 +137,8 @@ static func parts(r: Dictionary) -> Array:
 			"cordon": _cordon(out, r, piece)
 			"warning_post": _warning_post(out, r, piece)
 			"door_boards": _door_boards(out, r, piece)
+			"wreck_hull": _wreck_hull(out, r, piece)
+			"wreck_mast": _wreck_mast(out, r, piece)
 			"pyre": _pyre(out, r, piece)
 			"lime_pit": _lime_pit(out, r, piece)
 			"forge": _forge(out, r, piece)
@@ -1950,6 +1952,106 @@ static func _lime_pit(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	put.call("pit_plank", "RuinWood", Vector3(rng.randf_range(-1.0, 1.0), 0.14, 0.0), Vector3(0.34, 0.06, 3.2), OLD_PLANK, Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)))
 	for k in 2: # lime sacks slumped by the rim
 		put.call("pit_sack", "RuinRound", Vector3(2.7, 0.24, -0.6 + float(k) * 0.8), Vector3(0.6, 0.48, 0.5), lime.lerp(Palette.BEDROLL, 0.4), Basis(Vector3.BACK, rng.randf_range(-0.2, 0.2)))
+
+
+## A wrecked ship's hull lying along the beach (local x), heeled `heel` toward the sea (+z):
+## a keel, stem and sternpost, ribs every metre and the strakes over them, most of the land
+## side's planking gone so the ribs stand bare against the sky, the sea side half buried. The
+## mast's stump at the step. Built in the hull's own frame, then rolled and sunk into the sand.
+static func _wreck_hull(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.length
+	var stern: float = piece.stern
+	var roll := Basis(Vector3.RIGHT, float(piece.heel))
+	var sink := Vector3(0.0, -0.35, 0.0)
+	var wood := Palette.HULL_WOOD.lerp(Palette.ROCK, 0.25)
+	var rib_c := Palette.HULL_WOOD.lerp(Palette.DRIFTWOOD, 0.3)
+	var half := length * 0.5
+	# A box from a to b (in the hull's frame), `w` across (x) and `t` thick.
+	var beam_box := func(n: String, a: Vector3, b: Vector3, w: float, t: float, c: Color, far: bool) -> void:
+		var d := b - a
+		var y := d.normalized()
+		var x := Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.BACK
+		var z := x.cross(y).normalized()
+		x = y.cross(z).normalized()
+		_put(out, r, o, rot, n, "RuinWood", roll * ((a + b) * 0.5) + sink, Vector3(w, d.length(), t), c, roll * Basis(x, y, z), far)
+	var beam_at := func(x: float) -> float:
+		return 2.5 * pow(maxf(0.0, 1.0 - pow(2.0 * x / length, 2.0)), 0.55)
+	var depth_at := func(x: float) -> float:
+		return 2.9 + 0.7 * pow(2.0 * x / length, 2.0)
+	# Keel, stem and sternpost.
+	beam_box.call("wreck_keel", Vector3(-half + 0.6, 0.25, 0.0), Vector3(half - 0.6, 0.25, 0.0), 0.4, 0.35, wood.darkened(0.1), true)
+	beam_box.call("wreck_stem", Vector3(-stern * (half - 0.8), 0.25, 0.0), Vector3(-stern * (half + 0.4), 3.9, 0.0), 0.3, 0.3, wood, true)
+	beam_box.call("wreck_sternpost", Vector3(stern * (half - 0.7), 0.25, 0.0), Vector3(stern * (half - 0.2), 3.7, 0.0), 0.32, 0.32, wood, true)
+	# Ribs: a floor from the keel to the bilge, a futtock up to the gunwale. Some broken short.
+	var xs: Array = []
+	var x0 := -half + 1.4
+	while x0 <= half - 1.4:
+		xs.append(x0)
+		x0 += 1.05
+	for x in xs:
+		var b: float = beam_at.call(x)
+		var top: float = depth_at.call(x)
+		for side in [-1.0, 1.0]:
+			var bilge := Vector3(x, 0.9, side * b * 0.95)
+			beam_box.call("wreck_rib", Vector3(x, 0.35, 0.0), bilge, 0.18, 0.2, rib_c, false)
+			var reach := 1.0 if rng.randf() < 0.7 else rng.randf_range(0.35, 0.7)
+			var gun := Vector3(x, top, side * b * 0.88)
+			beam_box.call("wreck_rib", bilge, bilge.lerp(gun, reach), 0.18, 0.2, rib_c, true)
+	# Strakes over the ribs, two ribs to a run: the sea side mostly whole, the land side holed.
+	for side in [-1.0, 1.0]:
+		for k in 6:
+			var f := (float(k) + 0.5) / 6.0
+			var keep := 0.85 if side > 0.0 else (0.75 if k < 2 else 0.35)
+			for i in range(0, xs.size() - 1, 2):
+				if rng.randf() > keep:
+					continue
+				var xa: float = xs[i]
+				var xb: float = xs[mini(i + 2, xs.size() - 1)]
+				var pa := _hull_point(xa, f, side, beam_at.call(xa), depth_at.call(xa))
+				var pb := _hull_point(xb, f, side, beam_at.call(xb), depth_at.call(xb))
+				var lift := Vector3(0.0, 0.0, side * 0.12)
+				beam_box.call("wreck_strake", pa + lift, pb + lift, 0.55, 0.08, wood.darkened(rng.randf_range(0.0, 0.08)), false)
+	# A few deck beams across, and the mast's stump at its step.
+	for x in xs:
+		if rng.randf() < 0.55:
+			continue
+		var b: float = beam_at.call(x)
+		var top: float = depth_at.call(x) - 0.3
+		beam_box.call("wreck_deck_beam", Vector3(x, top, -b * 0.85), Vector3(x, top, b * 0.85), 0.2, 0.2, wood.darkened(0.05), false)
+	beam_box.call("wreck_mast_stump", Vector3(0.0, 0.5, 0.0), Vector3(0.0, depth_at.call(0.0) + rng.randf_range(1.0, 1.8), 0.0), 0.42, 0.42, wood.darkened(0.12), true)
+
+
+## A point on the hull's skin at rib `x`: `f` 0 at the keel to 1 at the gunwale, through the bilge.
+static func _hull_point(x: float, f: float, side: float, b: float, top: float) -> Vector3:
+	var keel := Vector3(x, 0.35, 0.0)
+	var bilge := Vector3(x, 0.9, side * b * 0.95)
+	var gun := Vector3(x, top, side * b * 0.88)
+	if f < 0.35:
+		return keel.lerp(bilge, f / 0.35)
+	return bilge.lerp(gun, (f - 0.35) / 0.65)
+
+
+## The ship's mast, snapped off and lying on the sand along local x: the spar, its broken end
+## splintered, the yard still lashed across it, and a tangle of rigging.
+static func _wreck_mast(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.length
+	var wood := Palette.HULL_WOOD.lerp(Palette.DRIFTWOOD, 0.35)
+	_put(out, r, o, rot, "wreck_mast", "RuinWood", Vector3(0.0, 0.2, 0.0), Vector3(length, 0.38, 0.38), wood)
+	for k in 3:
+		_put(out, r, o, rot, "wreck_splinter", "RuinWood", Vector3(-length * 0.5 - 0.25, 0.22, (float(k) - 1.0) * 0.1),
+			Vector3(0.6 - 0.15 * float(k), 0.08, 0.08), wood.lightened(0.06), Basis(Vector3.UP, (float(k) - 1.0) * 0.3))
+	var yx := rng.randf_range(0.5, length * 0.35)
+	_put(out, r, o, rot, "wreck_yard", "RuinWood", Vector3(yx, 0.45, 0.0), Vector3(0.22, 0.22, rng.randf_range(5.5, 6.5)), wood.darkened(0.06),
+		Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+	for k in 3:
+		_put(out, r, o, rot, "wreck_rigging", "RuinWood", Vector3(rng.randf_range(-length * 0.3, length * 0.4), 0.06, rng.randf_range(-1.6, 1.6)),
+			Vector3(rng.randf_range(2.0, 3.5), 0.05, 0.05), ROPE.darkened(0.25), Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
