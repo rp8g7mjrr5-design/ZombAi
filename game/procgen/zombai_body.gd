@@ -16,6 +16,8 @@ class_name ZombaiBody
 ##   or hit first, so it reads from behind the player's shoulder at 15 m.
 ## - slam(k): the brute's blow, `k` 0..1 through its long windup: both arms high overhead,
 ##   then driven down into the ground as it pitches forward.
+## - crawl(phase, speed, t) and ankle_grab(k): the crawler, a walker that lost its legs in a
+##   fall, hauling itself on arm over arm and lunging for your ankles.
 ## - stagger(t): a heavy blow rocks it back on its heels and it sags forward again.
 ## - stumble(t): its feet go from under it and it catches itself: a lurch forward, arms flung
 ##   out, a hop on the bad leg, and it shambles on (Gloam.STUMBLE_SECONDS).
@@ -178,6 +180,48 @@ static func slam(k: float, sd: float = 1.0) -> Dictionary:
 		"legLeft": {"x": -0.3 - 0.25 * down, "knee": 0.35 + 0.3 * down, "flat": true},
 		"legRight": {"x": 0.18 + 0.08 * down, "knee": 0.25 + 0.1 * down, "flat": true},
 	})
+
+
+## The crawler (Gloam's "crawler": a walker whose legs went in a bad fall) dragging itself on,
+## face down: arm over arm, each hand reaching out ahead and hauling the body after it, the
+## head up and turned to you, the dead legs trailing. `phase` 0..1 is one full haul of both
+## arms (CRAWL_PULLS_PER_METRE); `speed` m/s fades the haul to the prone claw at rest.
+const CRAWL_PULLS_PER_METRE := 0.9
+static func crawl(phase: float, speed: float, t: float, sd: float = 1.0) -> Dictionary:
+	var p := prone(t, sd)
+	var go := clampf(speed / 0.6, 0.0, 1.0)
+	if go <= 0.0:
+		return p
+	for i in 2:
+		var arm := "Left" if i == 0 else "Right"
+		var s := sin(TAU * (phase + 0.5 * float(i)))
+		var c := cos(TAU * (phase + 0.5 * float(i)))
+		var reach := Vector3(-2.65 + 0.55 * (1.0 - s) * 0.5, 0.0, AvatarClips.side(arm) * (0.45 + 0.2 * maxf(c, 0.0)))
+		var elbow := Vector3(-0.2 - 0.9 * (1.0 + s) * 0.25, 0.0, 0.0)
+		p[arm + "UpperArm"] = (p[arm + "UpperArm"] as Vector3).lerp(reach, go)
+		p[arm + "LowerArm"] = (p[arm + "LowerArm"] as Vector3).lerp(elbow, go)
+	var heave := sin(TAU * phase * 2.0)
+	p["Chest"] = (p["Chest"] as Vector3) + Vector3(0.0, 0.08 * heave * go, 0.05 * heave * go)
+	p.root_pos = (p.root_pos as Vector3) + Vector3(0.0, 0.03 * absf(heave) * go, 0.0)
+	return p
+
+
+## The crawler's lunge for your ankles, `k` 0..1 through its windup: it rears up on one
+## arm, the other drawn back, then throws itself forward and claws low at the very end.
+static func ankle_grab(k: float, sd: float = 1.0) -> Dictionary:
+	var p := prone(0.0, sd)
+	var rear := smoothstep(0.0, 0.6, k)
+	var lunge := smoothstep(0.8, 1.0, k)
+	var prop := "Right" if sd > 0.0 else "Left"
+	var claw := "Left" if sd > 0.0 else "Right"
+	p.root_pos = (p.root_pos as Vector3) + Vector3(0.0, 0.12 * rear * (1.0 - lunge), 0.25 * lunge)
+	p["Spine"] = (p["Spine"] as Vector3) + Vector3(-0.3 * rear * (1.0 - lunge), 0.0, 0.0)
+	p["Neck"] = (p["Neck"] as Vector3) + Vector3(-0.15 * rear, 0.0, 0.0)
+	p[prop + "UpperArm"] = Vector3(-1.4, 0.0, AvatarClips.side(prop) * 0.35)
+	p[prop + "LowerArm"] = Vector3(-0.6 * rear, 0.0, 0.0)
+	p[claw + "UpperArm"] = Vector3(lerpf(lerpf(-2.4, -1.6, rear), -2.9, lunge), 0.0, AvatarClips.side(claw) * 0.5)
+	p[claw + "LowerArm"] = Vector3(lerpf(-1.2 * rear, -0.1, lunge), 0.0, 0.0)
+	return p
 
 
 ## Rocked back by a heavy blow, `t` seconds in (STAGGER long), then sagging back into the hunch.
