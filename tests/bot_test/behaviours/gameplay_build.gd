@@ -20,7 +20,7 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   4b. still facing the doorway, /raise batter: the piece it looks at takes a walker's blow
 ##      (Server.bash_piece), and the s2c_pieces before the answer shows it below whole; then
 ##      /place repair mends it ("You mend the ...") and the next list shows it whole (nothing
-##      in its sights is counted, not failed);
+##      in its sights, or a different piece it can't mend, is counted, not failed);
 ##   4c. /raise stone builds the same piece up in stone (lent the stone; milestone 2's stone
 ##      tier), answered "... up in stone." and the list shows it at tier 1;
 ##   5. /raise chest sets a chest on the ground beside the doorway; the bot opens it
@@ -408,9 +408,11 @@ func _on_system(text: String) -> void:
 		return
 	if step == "mend":
 		_sent_at = -1.0
-		if text == BuildPieces.refusal_text("nothing"):
-			# The aim drifted a hair off the post after the blow: face it again and ask once
-			# more, then count the miss (and skip the stone, which needs it in its sights too).
+		if text in [BuildPieces.refusal_text("nothing"), BuildPieces.refusal_text("mend_cost"), BuildPieces.refusal_text("whole")]:
+			# The aim drifted a hair off the post after the blow: nothing in its sights, or a
+			# different piece of its own (one a walker hit, whose mend the batter didn't lend
+			# for, or one that is whole). Face it again and ask once more, then count the miss
+			# (and skip the stone, which needs it in its sights too).
 			_mend_tries += 1
 			if _mend_tries < 2:
 				_post_faced = ""
