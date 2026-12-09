@@ -18,6 +18,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   4. "/archery done" hands back the bow and what is left of the arrows ("You hand back the
 ##      bow ..."), and the bar goes back to what it was;
 ##   5. if the walker still stands, "/gloam rest".
+## Knocked into (Gloam._knock_into): the hunting walkers come as "/gloam pair", one just behind
+## the other; when the first full draw shoves the front one back while the second stands within
+## reach behind it, the wire must show the second stumble (knocked_into). "/gloam rest" after the
+## round lays the second to rest as well.
 ## The shove (Gloam.STAGGER_SHOVE): the first full draw that strikes our hunting walker without
 ## putting it down staggers it, and the wire must show it driven back from us (shoved_m).
 ## Every arrow that strikes our walker must have flown no further than ArrowPath.stop allows
@@ -51,6 +55,8 @@ var _down := false
 var _far := false ## shooting the "/gloam behind" walker (the ambush)
 var _back := false ## ... risen with its back to us (by day)
 var _seen_state := ""
+var _seen_yaw := 0.0
+var turned_to_others := 0 ## the "behind" walker turned on another traveller in front of it, not us
 var _round_hits := 0
 var _near_ambushed := false ## the bound walker's first arrow found it still unaware (rare)
 var _drops_before := -1
@@ -73,6 +79,10 @@ var backs_turned := 0
 var unseen_behind := 0
 var ambush_downs := 0
 var skipped := 0
+var _partner := -1 ## "/gloam pair"'s second walker
+var _partner_seen := Vector2.INF
+var _expect_knock := false ## the shove began with the second close enough behind to be hit
+var knocked_into := 0
 var shoved_m := 0.0 ## how far the wire showed our walker driven back by the first staggering arrow
 var _shove_from := Vector2.INF ## where it stood (on the wire) when that arrow struck
 var _shove_until := -1.0
@@ -176,6 +186,13 @@ func on_play(_delta: float) -> void:
 				_release(Step.DONE)
 
 
+## Whether our walker, as the wire last showed it, faces us (within 45 degrees): a hunting walker
+## faces its prey, so one that turned on us faces us.
+func _facing_us() -> bool:
+	var to_us := Vector2(bot.my_pos.x, bot.my_pos.z) - _seen
+	return to_us.length() < 0.01 or absf(angle_difference(_seen_yaw, atan2(to_us.x, to_us.y))) <= deg_to_rad(45.0)
+
+
 ## How far a full draw from where we stand, the way we face, flies before a solid stops it.
 func _flight() -> float:
 	return ArrowPath.stop(bot.my_pos, _face, Weapons.reach(Weapons.RANGED[0], "heavy"))
@@ -220,7 +237,9 @@ func _summon() -> void:
 	_round_hits = 0
 	_back = false
 	shots = 0
-	_send("/gloam behind" if _far else "/gloam")
+	_partner = -1
+	_partner_seen = Vector2.INF
+	_send("/gloam behind" if _far else "/gloam pair")
 
 
 func _on_system(text: String) -> void:
@@ -237,8 +256,10 @@ func _on_system(text: String) -> void:
 				_release(Step.DONE)
 		Step.SUMMON:
 			if text.begins_with("A Zombai rises"):
-				var at := text.rfind("walker ")
-				_walker = int(text.substr(at + 7).trim_suffix(")."))
+				var at := text.find("walker ")
+				_walker = int(text.substr(at + 7).get_slice(")", 0).get_slice(",", 0))
+				var last := text.rfind("walker ")
+				_partner = int(text.substr(last + 7).trim_suffix(").")) if last != at else -1
 				if _far:
 					far_summoned += 1
 					_back = text.contains("its back to you")
@@ -255,10 +276,10 @@ func _on_system(text: String) -> void:
 		Step.DISARM:
 			if text.begins_with("You hand back the bow"):
 				handed_back += 1
-				if _down:
+				if _down and _partner < 0:
 					_release(Step.DONE)
 				else:
-					_step = Step.REST
+					_step = Step.REST # (the pair's second walker too)
 					_send("/gloam rest")
 		Step.REST:
 			if text.contains("crumbles") or text.begins_with("Your walker"):
@@ -270,9 +291,14 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 	if _walker < 0 or _step != Step.SHOOT:
 		return
 	for w in Gloam.from_wire(entries):
+		if int(w.id) == _partner and _partner >= 0:
+			_partner_seen = Vector2(float(w.x), float(w.z))
+			if str(w.state) == "stumble" and _shove_from.is_finite() and bot.elapsed <= _shove_until + 0.5:
+				knocked_into = 1
 		if int(w.id) == _walker:
 			_seen = Vector2(float(w.x), float(w.z))
 			_seen_state = str(w.state)
+			_seen_yaw = float(w.yaw)
 			if _shove_from.is_finite() and bot.elapsed <= _shove_until and _seen_state == "stagger":
 				_shove_seen_stagger = true
 				var me := Vector2(bot.my_pos.x, bot.my_pos.z)
@@ -323,8 +349,10 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 		if _back and _round_hits == 1:
 			if unaware:
 				unseen_behind += 1
-			elif _seen_state != "":
+			elif _seen_state != "" and _facing_us():
 				fail("walker %d rose with its back to us by day but saw us (%s) before the first arrow" % [_walker, _seen_state])
+			elif _seen_state != "":
+				turned_to_others += 1 # someone else crossed in front of it: it hunts them, not us
 		if downs.has(_walker):
 			_down = true
 			if _round_hits == 1:
@@ -338,6 +366,8 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 	if _round_hits == 1 and not downs.has(_walker) and _seen.is_finite():
 		_shove_from = _seen
 		_shove_until = bot.elapsed + Gloam.STAGGER_SECONDS
+		# The second stands behind within the shove's reach: it should be knocked off balance.
+		_expect_knock = _partner_seen.is_finite() and _partner_seen.distance_to(_seen) <= Gloam.radius("walker") * 2.0 + Gloam.STAGGER_SHOVE * 0.6
 	if downs.has(_walker):
 		downed += 1
 		_down = true
@@ -385,6 +415,8 @@ func on_finish() -> void:
 	stat("skipped", skipped)
 	stat("walled_shots", walled_shots)
 	stat("shoved_m", snappedf(shoved_m, 0.01))
+	stat("knocked_into", knocked_into)
+	stat("turned_to_others", turned_to_others)
 	if armed == 0 or skipped > 0:
 		return
 	if summoned == 0:
@@ -399,5 +431,7 @@ func on_finish() -> void:
 		fail("%d shots left the bow but %d arrows left the pack" % [shots_seen, arrows_spent])
 	if _shove_seen_stagger and shoved_m < Gloam.STAGGER_SHOVE * 0.12: # the wire before the hit trails it by a step toward us: driven back at all is the point
 		fail("our walker staggered under a full draw but was only driven back %.2f m" % shoved_m)
+	if _expect_knock and knocked_into == 0:
+		fail("our first walker was shoved back into the second (walker %d) but it never stumbled" % _partner)
 	if handed_back == 0:
 		fail("never handed the bow back")

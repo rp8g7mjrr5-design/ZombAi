@@ -3147,6 +3147,12 @@ func gloam_command(id: int, arg: String) -> String:
 		if Gloam.cripple(gloam, int(mine.id), now_seconds()):
 			return "Zombai %d goes down and won't get up." % int(mine.id)
 		return "%s %d can't go down now (%s)." % [Gloam.KINDS.get(str(mine.kind), Gloam.KINDS.walker).label, int(mine.id), str(mine.state)]
+	if arg.strip_edges().to_lower() == "rest":
+		# "/gloam pair"'s second walker goes with "/gloam rest", whether or not the first still stands.
+		var partner := Gloam.get_by_id(gloam, int(s.get("gloam_partner", -1)))
+		if not partner.is_empty():
+			gloam.walkers.erase(partner)
+		s.gloam_partner = -1
 	if not mine.is_empty() and arg.strip_edges().to_lower() == "rest":
 		# "/gloam rest" (bots, dev servers): yours crumbles where it stands (a test that is done with it).
 		gloam.walkers.erase(mine)
@@ -3179,6 +3185,12 @@ func gloam_command(id: int, arg: String) -> String:
 		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
 		w.until = now_seconds() + Gloam.BEHIND_LINGER
 	s.gloam_summoned = int(w.id)
+	if word == "pair":
+		# "/gloam pair" (bots, dev servers): a second walker bound to you rises Gloam.PAIR_GAP
+		# straight behind the first, so a heavy blow's shove drives the first into it (Gloam.KNOCK).
+		var second := Gloam.summon(gloam, id, pos, yaw, now_seconds(), "walker", dist + Gloam.PAIR_GAP)
+		s.gloam_partner = int(second.id)
+		return "A Zombai rises %d m in front of you, another just behind it (walker %d, walker %d)." % [roundi(dist), int(w.id), int(second.id)]
 	return "A %s rises %d m in front of you%s (walker %d)." % [kind if kind != "walker" else "Zombai",
 		roundi(dist), ", its back to you" if back else "", int(w.id)]
 
