@@ -86,6 +86,11 @@ func set_structure_contents(_id: int, _contents: String) -> bool:
 	return false
 
 
+## Building 5: structure `id`'s hit points now (world_structures.hp). False on failure.
+func set_structure_hp(_id: int, _hp: int) -> bool:
+	return false
+
+
 ## Returns {} if not found. Used by tests to verify persistence.
 func find_character_by_name(_name: String) -> Dictionary:
 	return {}

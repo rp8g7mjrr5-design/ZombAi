@@ -99,6 +99,7 @@ var sfx_miss: AudioStreamPlayer ## a left-click that did nothing (GatherPrompt.c
 var sfx_close_call: AudioStreamPlayer ## a grab's hands slapping shut on air behind your dodge (Sfx.close_call)
 var _pack := {} ## your pack's counts (s2c_inventory): its weight picks your dodge (Burden)
 var sfx_hurt: AudioStreamPlayer ## you lost health (VitalsBar thump)
+var grime := Grime.new() ## mud and blood on every traveller in view (looks only)
 var footsteps: Footsteps ## turf steps in time with every avatar's walk cycle
 var reticle: Reticle
 ## Left-click gathering: a press the game itself took (cursor captured, no window or button
@@ -717,6 +718,8 @@ func _process(delta: float) -> void:
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
 		RealBody.set_wince(a.skel, anim.wince()) # straining, hurt: on the near face only
+		grime.step(id, n.position, delta)
+		RealBody.set_wear(a.skel, grime.mud(id), grime.blood(id)) # mud and blood, washed off in water
 		_update_hand(id, a)
 		footsteps.step(id, n, anim, my_id, ear)
 	if not logged_in:
@@ -1190,6 +1193,7 @@ func _on_player_left(id: int) -> void:
 	gather_watch.forget(id)
 	hand_kit.forget(id)
 	footsteps.forget(id)
+	grime.forget(id)
 	if avatars.has(id):
 		avatars[id].node.queue_free()
 		avatars.erase(id)
@@ -1250,8 +1254,11 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
-	if not walker_ids.is_empty() and Weapons.ranged(hand_kit.weapon_of(peer_id)):
+	var ranged := Weapons.ranged(hand_kit.weapon_of(peer_id))
+	if not walker_ids.is_empty() and ranged:
 		_cut_arrow(peer_id, zombai.position(int(walker_ids[0]), _now()))
+	if not events.is_empty() and not ranged:
+		grime.struck(peer_id) # a little of it on them (not from an arrow, at range)
 	if peer_id == my_id and not events.is_empty():
 		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 		_feel_blow(kind)
@@ -1496,6 +1503,9 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 			return
 	if item == "door" and ok:
 		sfx_craft.play() # the door swinging is the answer
+		return
+	if item == "repair" and ok:
+		sfx_craft.play() # the knocks of the hammer, and the piece whole again, are the answer
 		return
 	if item == "unbuild" and ok:
 		sfx_craft.play()
@@ -1768,10 +1778,17 @@ func _update_build(my_pos: Vector3) -> void:
 	var down := BuildMode.take_down_text(target, NeedsIcon.key_name("interact", "E"))
 	if down != "":
 		hint += "  ·  " + down
+	# R mends it when walkers have been at it (Building 5), for half its cost.
+	var mend := BuildMode.mend_text(target, NeedsIcon.key_name("repair", "R"))
+	if mend != "":
+		hint += "  ·  " + mend
 	gather_prompt.show_hint("" if in_fight() else hint, true)
 	if not target.is_empty() and Input.is_action_just_pressed("interact") and _now() - _unbuild_sent > 0.3:
 		_unbuild_sent = _now()
 		net.play.c2s_place.rpc_id(1, "unbuild")
+	if mend != "" and Input.is_action_just_pressed("repair") and _now() - _unbuild_sent > 0.3:
+		_unbuild_sent = _now()
+		net.play.c2s_place.rpc_id(1, "repair")
 
 
 ## s2c_chest: the chest you opened, and what it holds after each move (-1 when it shut).
@@ -2597,6 +2614,7 @@ func _on_vitals(hp: int, max_hp: int, stamina: int, max_stamina: int) -> void:
 		hit_feel.hurt(int(c.lost), _now()) # a grab, not hunger's slow wear: jolt and red edge
 		if avatars.has(my_id):
 			(avatars[my_id].anim as AvatarAnimator).hurt() # and your traveller's face screws up
+		grime.hurt(my_id)
 
 
 ## s2c_swing (v7): someone in view, maybe you, started a swing. Their body plays it: the

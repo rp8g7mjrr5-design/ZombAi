@@ -27,6 +27,7 @@ const DEFAULT_BINDS := {
 	"dodge": [KEY_SPACE],
 	"eat": [KEY_F],
 	"place": [KEY_B],
+	"repair": [KEY_R],
 	"free_look": [KEY_ALT],
 	"swap_shoulder": [KEY_V],
 	"toggle_controls": [KEY_F1],
@@ -68,6 +69,7 @@ const SECTIONS := [
 		["Hold up a campfire or workbench, or build with a hammer (wheel: next piece)", ["place"]],
 		["Set it down, put it away", ["click_use", "block"]],
 		["Open your door; in build mode, take a piece down", ["interact"]],
+		["In build mode, mend a battered piece", ["repair"]],
 	]],
 	["Talking and menus", [
 		["Chat", ["=Enter"]],

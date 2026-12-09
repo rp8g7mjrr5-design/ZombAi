@@ -8,9 +8,18 @@ extends Node3D
 ##
 ## The build ghost (`show_ghost`) lives here too: the piece you are about to build, see-through,
 ## pale when it fits and smoulder red when it doesn't, at exactly the spot the server will use.
+##
+## The breaking look (Building 5): a piece that has taken blows is drawn darker, the more the
+## nearer it is to giving (DAMAGE_DARKEN at its last hit point); each blow (its hp lower in a
+## new list) shakes its boards for SHAKE_SECONDS and booms there (Sfx.board_thud), and a piece
+## that breaks snaps (Sfx.snap) where it stood. No numbers, no bars.
 
 const NODE_NAME := "BuiltPieces"
 const GHOST_ALPHA := 0.5
+const DAMAGE_DARKEN := 0.45 ## how much darker a piece is drawn at its last hit point
+const SHAKE_SECONDS := 0.3
+const SHAKE_METRES := 0.05 ## the boards' jolt at the blow, dying away
+const SOUND_RANGE := 40.0 ## metres a blow or a break is heard to
 
 var _mmi: MultiMeshInstance3D
 var _ghost: MultiMeshInstance3D
@@ -18,6 +27,13 @@ var _good: StandardMaterial3D
 var _bad: StandardMaterial3D
 var _ghost_key := ""
 var _count := 0
+var _hp := {} ## piece id -> its hp share in the last list
+var _where := {} ## piece id -> its middle, for the sounds
+var _ranges := {} ## piece id -> [first part, count] in the MultiMesh
+var _xforms: Array = [] ## every part's resting transform
+var _shakes := {} ## piece id -> seconds of shaking left
+var _thud: AudioStream
+var _snap: AudioStream
 
 
 func _init() -> void:
@@ -58,15 +74,90 @@ func sync(pieces: Array) -> int:
 		setup()
 	BuildPieces.publish(pieces)
 	var xs: Array = []
+	var hp := {}
+	var where := {}
+	_ranges = {}
 	for p in pieces:
-		xs.append_array(BuildPieceProps.parts(p))
+		var id := int(p.get("id", -1))
+		var parts := BuildPieceProps.parts(p)
+		var share := clampf(float(p.get("hp", 1.0)), 0.0, 1.0)
+		_ranges[id] = [xs.size(), parts.size()]
+		for part in parts:
+			part.color = damaged_colour(part.color, share)
+		xs.append_array(parts)
+		hp[id] = share
+		where[id] = (p.pos as Vector3) + Vector3(0.0, 1.2, 0.0)
+		if _hp.has(id) and share < float(_hp[id]) - 0.0001:
+			_shakes[id] = SHAKE_SECONDS
+			_sound(_thud_stream(), where[id])
+	for id in _hp:
+		if not hp.has(id) and float(_hp[id]) < 0.999:
+			_sound(_snap_stream(), _where.get(id, Vector3.ZERO)) # it gave under the blows
+	_hp = hp
+	_where = where
 	var mm := _mmi.multimesh
 	mm.instance_count = xs.size()
+	_xforms = []
 	for i in xs.size():
 		mm.set_instance_transform(i, xs[i].xform)
 		mm.set_instance_color(i, (xs[i].color as Color).srgb_to_linear())
+		_xforms.append(xs[i].xform)
 	_count = pieces.size()
 	return xs.size()
+
+
+## A board's colour on a piece at `share` of its hit points: darker the nearer it is to giving.
+static func damaged_colour(c: Color, share: float) -> Color:
+	return c.darkened((1.0 - clampf(share, 0.0, 1.0)) * DAMAGE_DARKEN)
+
+
+## Pieces shaking from a blow (none most of the time: nothing is done then).
+func shaking() -> int:
+	return _shakes.size()
+
+
+func _process(delta: float) -> void:
+	if _shakes.is_empty() or _mmi == null:
+		return
+	var mm := _mmi.multimesh
+	for id in _shakes.keys():
+		var left := float(_shakes[id]) - delta
+		var r: Array = _ranges.get(id, [0, 0])
+		var amp := SHAKE_METRES * maxf(left, 0.0) / SHAKE_SECONDS
+		var jolt := Vector3(sin(left * 90.0), 0.0, cos(left * 70.0)) * amp
+		for i in range(int(r[0]), mini(int(r[0]) + int(r[1]), _xforms.size())):
+			var x: Transform3D = _xforms[i]
+			mm.set_instance_transform(i, Transform3D(x.basis, x.origin + jolt))
+		if left <= 0.0:
+			_shakes.erase(id)
+		else:
+			_shakes[id] = left
+
+
+func _thud_stream() -> AudioStream:
+	if _thud == null:
+		_thud = Sfx.board_thud()
+	return _thud
+
+
+func _snap_stream() -> AudioStream:
+	if _snap == null:
+		_snap = Sfx.snap()
+	return _snap
+
+
+## A one-shot 3D sound at `at` that frees itself.
+func _sound(stream: AudioStream, at: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var p := AudioStreamPlayer3D.new()
+	p.stream = stream
+	p.max_distance = SOUND_RANGE
+	p.unit_size = 6.0
+	add_child(p)
+	p.global_position = at
+	p.finished.connect(p.queue_free)
+	p.play()
 
 
 func count() -> int:

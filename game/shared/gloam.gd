@@ -155,6 +155,9 @@ const DAY_SPEED := 1.8
 const NIGHT_SPEED := 3.4
 const WANDER_SPEED := 0.8 ## idle shuffle around where it rose
 const WANDER_RADIUS := 8.0
+## Building 5: a walker heading on that gains less than this share of its stride is held up,
+## and beats on the built piece in front of it (BuildPieces.blocking).
+const BASH_STUCK := 0.4
 
 ## Senses, metres.
 const NOISE_RADIUS := 25.0
@@ -545,7 +548,7 @@ static func noise(state: Dictionary, pos: Vector3, now: float, radius: float = N
 ## (lit campfires and torches). Returns {grabs: [{walker, player, damage}], missed: [walker
 ## ids whose grab closed on air], crumbled: [ids]}.
 static func step(state: Dictionary, players: Array, fires: Array, now: float, dt: float, night: bool) -> Dictionary:
-	var out := {"grabs": [], "missed": [], "crumbled": []}
+	var out := {"grabs": [], "missed": [], "crumbled": [], "bashes": []}
 	var keep: Array = []
 	var packs_busy := {} # pack id -> a packmate is darting or biting: the rest keep circling
 	for w in state.walkers:
@@ -619,6 +622,15 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				w.erase("crawl")
 			w.state = "hunt" if int(w.prey) >= 0 else ("drawn" if bool(w.get("was_drawn", false)) else "wander")
 		"grab":
+			if int(w.get("bash", -1)) >= 0:
+				# Building 5: the blow lands on the piece in its way (the server takes the hit points).
+				if now < float(w.grab_at):
+					return
+				w.state = "recover"
+				w.until = now + blow_recover(str(w.kind))
+				out.bashes.append({"walker": int(w.id), "piece": int(w.bash)})
+				w.bash = -1
+				return
 			var prey := _player(cands, int(w.prey))
 			if now < float(w.grab_at):
 				if not prey.is_empty():
@@ -626,7 +638,8 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				return
 			w.state = "recover"
 			w.until = now + blow_recover(str(w.kind))
-			if not prey.is_empty() and _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_reach(str(w.kind)):
+			if not prey.is_empty() and _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_reach(str(w.kind)) \
+					and BuildPieces.between(w.pos, prey.pos) < 0:
 				w.grabs = int(w.grabs) + 1
 				out.grabs.append({"walker": int(w.id), "player": int(prey.id), "damage": grab_damage(str(w.kind))})
 			else:
@@ -649,6 +662,11 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 					return
 			if _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_start(str(w.kind)):
 				w.darting = false
+				var wall := BuildPieces.between(w.pos, prey.pos)
+				if wall >= 0:
+					_start_bash(w, wall, now) # you are behind a wall: it beats on that
+					return
+				w.bash = -1
 				w.state = "grab"
 				w.grab_at = now + windup_seconds(str(w.kind))
 				w.yaw = _yaw_to(w.pos, prey.pos)
@@ -761,13 +779,29 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 			w.yaw = atan2(dir.x, dir.y)
 		return
 	var stride := minf(v * dt, to.length()) if st != "wary" else v * dt
-	_place(w, _flat(w.pos) + dir * stride)
+	var was := _flat(w.pos)
+	_place(w, was + dir * stride)
 	w.yaw = atan2(dir.x, dir.y)
+	# Building 5: pushing at something built and getting nowhere, it beats on it (no pathfinding,
+	# the plan says): a glancing slide along a wall walks on.
+	if st in ["hunt", "drawn"] and stride > 0.005 and (_flat(w.pos) - was).dot(dir) < stride * BASH_STUCK:
+		var pid := BuildPieces.blocking(w.pos, dir, MoveSolids.WALKER_RADIUS)
+		if pid >= 0:
+			_start_bash(w, pid, now)
+
+
+## Walker `w` raises its arms at piece `pid` (BuildPieces), the grab's windup and state, so the
+## client draws the same telegraph; the blow lands in Gloam.step's "bashes".
+static func _start_bash(w: Dictionary, pid: int, now: float) -> void:
+	w.darting = false # (a hound's dart ends at the wall)
+	w.state = "grab"
+	w.bash = pid
+	w.grab_at = now + windup_seconds(str(w.kind))
 
 
 ## Moves walker `w` to the flat point `at`, inside the world, on the ground. It walks round a
-## workbench (or a wall) instead of through it, sliding along the side it meets (MoveSolids):
-## Building 5 is where they start beating on what is in the way.
+## workbench (or a wall) instead of through it, sliding along the side it meets (MoveSolids);
+## when that gets it nowhere it beats on the piece in the way (`_move`, Building 5).
 static func _place(w: Dictionary, at: Vector2) -> void:
 	var y: float = (w.pos as Vector3).y if w.has("pos") else Terrain.height(at.x, at.y)
 	var lim := WorldGen.half_size() - 1.0

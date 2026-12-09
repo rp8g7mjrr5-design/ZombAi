@@ -1,0 +1,1 @@
+- **A hood still reads as a hood across the clearing.** Far-off hooded travellers wear a fuller, looser hood with the face in its shadow, instead of something that looked like a cap.

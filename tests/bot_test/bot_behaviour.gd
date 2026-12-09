@@ -106,7 +106,15 @@ static func _extends(script: Script, base: Script) -> bool:
 ## on a bot already worn down by the sprinter knocked it home mid-test). Not while
 ## gameplay_vitals is still checking that health holds where /hurt left it.
 func heal_for_fight() -> void:
+	if not vitals_done():
+		return
+	bot.send_command("/vitals heal", func(): pass)
+
+
+## Whether gameplay_vitals is done with this bot (or isn't running). Until it is, its own
+## "/hurt 30" and "/hurt 1000" can land in the middle of a fight and read as a blow.
+func vitals_done() -> bool:
 	for b in bot.behaviours:
 		if b.name == "gameplay_vitals" and int(b._step) != int(b.Step.DONE):
-			return
-	bot.send_command("/vitals heal", func(): pass)
+			return false
+	return true
