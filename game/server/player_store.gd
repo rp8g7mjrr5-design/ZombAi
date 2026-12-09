@@ -60,6 +60,26 @@ func wipe_archive(_character_id: int) -> Array:
 	return []
 
 
+## Building 2 (migration 0014): what stands on the world, loaded at start whoever is online.
+## The standing structures of world `world_id` built on world spec `world`, oldest first:
+## [{id, owner, kind, tier, pos: Vector3, turn, hp}]. Empty if none (or the read failed:
+## last_error says).
+func load_structures(_world_id: int, _world: String) -> Array:
+	return []
+
+
+## Records a structure ({owner, kind, tier, pos, turn, hp}) on world `world_id`/`world`.
+## Returns its id, or -1 on failure.
+func add_structure(_world_id: int, _world: String, _s: Dictionary) -> int:
+	return -1
+
+
+## Takes structure `id` out of the world. Nothing is deleted: it is marked removed and stops
+## loading. False on failure.
+func remove_structure(_id: int) -> bool:
+	return false
+
+
 ## Returns {} if not found. Used by tests to verify persistence.
 func find_character_by_name(_name: String) -> Dictionary:
 	return {}

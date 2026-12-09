@@ -192,6 +192,31 @@ func wipe_archive(character_id: int) -> Array:
 	return out
 
 
+func load_structures(world_id: int, world: String) -> Array:
+	var rows: Variant = _q("SELECT id, owner, kind, tier, pos_x, pos_y, pos_z, turn, hp FROM world_structures WHERE world_id = $1 AND world = $2 AND removed_at IS NULL ORDER BY id",
+		[world_id, world])
+	if rows == null:
+		return []
+	var out: Array = []
+	for r in rows:
+		out.append({"id": int(r.id), "owner": str(r.owner), "kind": str(r.kind), "tier": int(r.tier),
+			"pos": Vector3(float(r.pos_x), float(r.pos_y), float(r.pos_z)), "turn": float(r.turn), "hp": int(r.hp)})
+	return out
+
+
+func add_structure(world_id: int, world: String, st: Dictionary) -> int:
+	var p: Vector3 = st.pos
+	var rows: Variant = _q("INSERT INTO world_structures (world_id, world, owner, kind, tier, pos_x, pos_y, pos_z, turn, hp) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+		[world_id, world, str(st.owner), str(st.kind), int(st.get("tier", 0)), p.x, p.y, p.z, float(st.get("turn", 0.0)), int(st.get("hp", 0))])
+	if rows == null or rows.is_empty():
+		return -1
+	return int(rows[0].id)
+
+
+func remove_structure(id: int) -> bool:
+	return _q("UPDATE world_structures SET removed_at = now() WHERE id = $1 AND removed_at IS NULL", [id]) != null
+
+
 func _world(row: Dictionary) -> Dictionary:
 	return {"id": int(row.id), "seed": int(row.seed), "gen_version": int(row.gen_version), "size_m": float(row.size_m), "wipes_at": int(row.wipes_at)}
 

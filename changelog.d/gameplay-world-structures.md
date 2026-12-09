@@ -1,0 +1,1 @@
+- **Your workbench stays put.** A workbench you set down now belongs to the island, not to you: it's there when the server restarts and when friends walk past while you're offline. Benches set down before this update move over the next time their owner logs in.
