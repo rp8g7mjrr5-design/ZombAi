@@ -77,7 +77,7 @@ const WIRE_STRIDE := 10 ## floats per piece in s2c_pieces (protocol v26: hp join
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier", "bedroll"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -90,8 +90,9 @@ const COST := {
 	"palisade": {"pine_wood": 4, "plant_fibre": 1},
 	"gate": {"pine_wood": 3, "ash_wood": 2, "plant_fibre": 2},
 	"brazier": {"stone": 6, "pine_wood": 1},
+	"bedroll": {"hide": 2, "plant_fibre": 3},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier", "bedroll": "bedroll"}
 ## Claimed land (milestone 2, "Stake your land"; vision "Claimed land"): a boundary stone you set
 ## down near your workbench claims the ground within CLAIM_RADIUS of it. You build anywhere on
 ## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
@@ -121,6 +122,10 @@ const GATE_OPEN := 100.0
 ## a fire basin on top. Feed it pine wood (E) and it burns as a campfire up there
 ## (Campfires; s2c_campfires draws it, the walkers keep Gloam.FIRE_KEEPAWAY from it, and it
 ## warms you), BRAZIER_BURN real seconds a feed, never more than BRAZIER_MAX ahead.
+## A bedroll (the roadmap's "bedroll respawn"): a hide roll laid on the ground or your floor
+## where you build. One each; knocked down, you come to on it instead of a walk from the coast.
+const BEDROLL_HALF := Vector2(0.4, 0.95)
+const BEDROLL_H := 0.2 ## a hide roll on a bed of pine boughs
 const BRAZIER_HALF := Vector2(0.8, 0.8)
 const BRAZIER_H := 1.0 ## the basin's top, where the fire sits
 const BRAZIER_FEED := {"pine_wood": 2}
@@ -175,6 +180,7 @@ const REFUSALS := {
 	"claim_near": "Too close to someone else's land.",
 	"no_claim": "That goes on your own land: set your boundary stone down first.",
 	"no_brazier": "No brazier of yours here.",
+	"bedrolls": "You have a bedroll already: take it down to move it.",
 	"feed_cost": "You need 2 pine wood to feed it.",
 	"burning": "It's stoked as high as it goes.",
 	"fires": "Too many fires are burning in the world.",
@@ -218,7 +224,7 @@ static func is_lid(kind: String) -> bool:
 
 ## Set down freely, off the grid (a chest, a boundary stone, a palisade).
 static func is_free(kind: String) -> bool:
-	return kind == "chest" or kind == "claim" or kind == "brazier" or is_run(kind)
+	return kind == "chest" or kind == "claim" or kind == "brazier" or kind == "bedroll" or is_run(kind)
 
 
 ## A palisade run or a gate: laid and joined end to end on your land.
@@ -329,6 +335,8 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		return _plan_palisade(state, who, aim, yaw, kind)
 	if kind == "brazier":
 		return _plan_brazier(state, who, aim, yaw)
+	if kind == "bedroll":
+		return _plan_bedroll(state, who, aim, yaw, own_bench, feet_y)
 	if is_free(kind):
 		return _plan_chest(state, who, aim, yaw, own_bench, feet_y)
 	var base := base_of(state, who)
@@ -572,6 +580,49 @@ static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: flo
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
 
 
+## A bedroll at `aim`, lying along where you face: on the highest of the ground and your floors
+## under it that feet at `feet_y` reach, where you may build. One each.
+static func _plan_bedroll(state: Dictionary, who: String, aim: Vector2, yaw: float, own_bench: Dictionary, feet_y: float) -> Dictionary:
+	if not in_reach(state, who, aim, own_bench):
+		return _no("far")
+	if not bedroll_of(state, who).is_empty():
+		return _no("bedrolls")
+	var ground := Terrain.height(aim.x, aim.y)
+	var y := ground
+	if not is_nan(feet_y):
+		y = maxf(ground, MoveSolids.floor_at(Vector3(aim.x, feet_y, aim.y), feet_y))
+	if y < Terrain.water_level() + DRY_ABOVE_WATER:
+		return _no("water")
+	var rot := wrapf(yaw + PI * 0.5, -PI, PI) # its length (local z) runs the way you face
+	var ax := Vector2(cos(rot), -sin(rot))
+	var along := Vector2(-ax.y, ax.x)
+	for q in [aim, aim + along * (BEDROLL_HALF.y - 0.2), aim - along * (BEDROLL_HALF.y - 0.2)]:
+		var feet := Vector3(q.x, y + 0.3, q.y)
+		if MoveSolids.push_out(feet, BEDROLL_HALF.x * 0.8).distance_to(feet) > 0.01:
+			return _no("taken")
+	var piece := {"owner": who, "kind": "bedroll", "cell": Vector2i.ZERO, "side": 0, "y": y, "legs": 0.0,
+		"at": aim, "rot": rot, "items": {}}
+	return {"ok": true, "reason": "", "piece": piece, "base": {}}
+
+
+## `owner`'s bedroll (state form), or {}.
+static func bedroll_of(state: Dictionary, owner: String) -> Dictionary:
+	var who := owner.to_lower()
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.kind) == "bedroll" and str(p.owner) == who:
+			return p
+	return {}
+
+
+## Where `owner` comes to when knocked down: on their bedroll (Vector3.INF for none).
+static func bedroll_spot(state: Dictionary, owner: String) -> Vector3:
+	var b := bedroll_of(state, owner)
+	if b.is_empty():
+		return Vector3.INF
+	return Vector3((b.at as Vector2).x, float(b.y) + BEDROLL_H, (b.at as Vector2).y)
+
+
 ## Where a brazier's fire burns: the top of its basin.
 static func brazier_fire(p: Dictionary) -> Vector3:
 	return Vector3((p.at as Vector2).x, float(p.y) + BRAZIER_H, (p.at as Vector2).y)
@@ -702,6 +753,8 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += (float(p.legs) + PALISADE_H) * 0.5
 		"brazier":
 			y += BRAZIER_H * 0.5
+		"bedroll":
+			y += BEDROLL_H * 0.5
 	return Vector3(c.x, y, c.y)
 
 
@@ -1199,6 +1252,8 @@ static func boxes(p: Dictionary) -> Array:
 			return [_box(c, ax, PALISADE_HALF, y - 0.3, y + float(p.legs) + PALISADE_H, false)]
 		"brazier":
 			return [_box(c, ax, BRAZIER_HALF, y - 0.2, y + BRAZIER_H, true)]
+		"bedroll":
+			return [_box(c, ax, BEDROLL_HALF, y, y + BEDROLL_H, true)]
 		"gate":
 			var top := y + float(p.legs) + PALISADE_H
 			var side := (PALISADE_HALF.x * 2.0 - GATE_W) * 0.5
