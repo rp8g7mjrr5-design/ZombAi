@@ -8,7 +8,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   server moved it further than HerdView.SNAP_DIST;
 ## - every grazer lands on the server's spot once the blend is over;
 ## - the client's bolt moments (snort and dust) are exactly the server's flips into "flee"
-##   for grazers we already had in view.
+##   for grazers we already had in view;
+## - the alert moments (a huff when within GrazerFigures.HUFF_RANGE of you) are exactly the
+##   server's flips into "alert", and those close enough to huff are counted.
 
 const HerdScript := preload("res://client/herd_view.gd")
 
@@ -16,6 +18,9 @@ var _herd = HerdScript.new()
 var _states := {} ## id -> last state index, our own record
 var _expected_bolts := 0
 var _bolts := 0
+var _expected_alerts := 0
+var _alerts := 0
+var _huffs := 0
 var _feeds := 0
 var _jumps := 0
 var _most := 0
@@ -49,6 +54,8 @@ func _on_wildlife(entries: PackedFloat32Array) -> void:
 		sent[id] = Vector3(entries[i + 1], 0.0, entries[i + 2])
 		if _states.has(id) and int(_states[id]) != si and si == Wildlife.STATES.find("flee"):
 			_expected_bolts += 1
+		if _states.has(id) and int(_states[id]) != si and si == Wildlife.STATES.find("alert"):
+			_expected_alerts += 1
 		_states[id] = si
 	for id in _states.keys():
 		if not sent.has(id):
@@ -56,9 +63,17 @@ func _on_wildlife(entries: PackedFloat32Array) -> void:
 	for e in _herd.feed(entries, now):
 		if str(e.event) == "bolt":
 			_bolts += 1
+		elif str(e.event) == "alert":
+			_alerts += 1
+			var at: Vector3 = _herd.position(int(e.id), now)
+			if Vector2(at.x - bot.my_pos.x, at.z - bot.my_pos.z).length() <= GrazerFigures.HUFF_RANGE:
+				_huffs += 1
 	if _bolts != _expected_bolts:
 		fail("client saw %d bolts, the server flipped %d grazers to flee" % [_bolts, _expected_bolts])
 		_bolts = _expected_bolts
+	if _alerts != _expected_alerts:
+		fail("client saw %d grazers look up, the server flipped %d to alert" % [_alerts, _expected_alerts])
+		_alerts = _expected_alerts
 	var drawn: Array = _herd.ids()
 	var want: Array = sent.keys()
 	want.sort()
@@ -81,5 +96,7 @@ func _on_wildlife(entries: PackedFloat32Array) -> void:
 func on_finish() -> void:
 	stat("updates", _feeds)
 	stat("bolts_seen", _bolts)
+	stat("alerts_seen", _alerts)
+	stat("huffs", _huffs)
 	stat("most_drawn", _most)
 	stat("jumps", _jumps)
