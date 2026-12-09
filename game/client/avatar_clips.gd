@@ -169,9 +169,9 @@ static func gait(phase: float, speed: float) -> Dictionary:
 ## Standing still, at ease: slow breathing, the weight on one leg with the hips and shoulders
 ## tilted against each other, soft elbows, the head turned a little, and every eight seconds or so
 ## the weight shifts to the other leg (`idle_weight`). Never a soldier at attention.
-static func idle(t: float) -> Dictionary:
+static func idle(t: float, winded := 0.0) -> Dictionary:
 	var p := rest()
-	var breath := sin(t * 1.9)
+	var breath := sin(t * 1.9) * (1.0 - 0.6 * winded)
 	var w := idle_weight(t) # +1: the weight on the right leg, -1: on the left
 	var roll := -IDLE_HIP_ROLL * w # the loaded hip rides up, the free one drops
 	p.root_pos = Vector3(-0.03 * w, 0.004 * breath - 0.01, 0.0)
@@ -186,7 +186,7 @@ static func idle(t: float) -> Dictionary:
 	for s in SIDES:
 		var sg := side(s)
 		var free := (1.0 + w * sg) * 0.5 # 1 on the unloaded side
-		p[s + "UpperArm"] = Vector3(-0.08 - 0.05 * free + 0.02 * breath, 0.0, sg * (0.05 + 0.015 * breath))
+		p[s + "UpperArm"] = Vector3(-0.08 - 0.05 * free + 0.02 * breath, 0.0, sg * (0.05 + 0.015 * breath + 0.05 * winded))
 		p[s + "LowerArm"] = Vector3(-(0.26 + 0.12 * free), 0.1 * sg, 0.0)
 		p[s + "Hand"] = Vector3(-0.18, -0.25 * sg, 0.1 * sg)
 		feet[s] = Vector2(-0.02 + 0.07 * free, ANKLE) # the free foot rests a little forward, knee soft
@@ -198,8 +198,28 @@ static func idle(t: float) -> Dictionary:
 		p[s + "UpperLeg"] = Vector3(ul.x, 0.05 * sg, sg * 0.05 - roll) # feet a little apart, legs plumb
 		var ft: Vector3 = p[s + "Foot"]
 		p[s + "Foot"] = Vector3(ft.x, 0.1 * sg, -sg * 0.05 + roll)
-	_fidget(p, t)
+	if winded > 0.0:
+		_winded(p, t, winded)
+	_fidget(p, t, 1.0 - smoothstep(0.0, 0.3, winded))
 	return p
+
+
+## Out of breath (0..1): after a long run or a fight a traveller stands hunched a little, arms
+## loose and away from the body, the chest heaving fast and the head bobbing with it, until it
+## eases off (AvatarAnimator.winded). A second, faster breath over the slow one, so the change
+## never jumps the pose. The fidgets fade out while winded.
+const WINDED_RATE := 4.8 ## rad/s: about 46 breaths a minute, hard
+static func _winded(p: Dictionary, t: float, w: float) -> void:
+	var hb := sin(t * WINDED_RATE)
+	var heave := maxf(hb, 0.0) # the gasp in is sharp, the breath out slower
+	_add(p, "Spine", Vector3(0.17 * w + 0.03 * heave * w, 0.0, 0.0))
+	_add(p, "Chest", Vector3(0.11 * w - 0.06 * heave * w, 0.0, 0.0))
+	_add(p, "Neck", Vector3(-0.12 * w + 0.04 * heave * w, 0.0, 0.0))
+	_add(p, "Head", Vector3(-0.02 * w - 0.05 * hb * w, 0.0, 0.0))
+	for s in SIDES:
+		var sg := side(s)
+		_add(p, s + "UpperArm", Vector3(-0.1 * w, 0.0, sg * (0.04 + 0.04 * heave) * w)) # the shoulders rise with each gasp
+		_add(p, s + "LowerArm", Vector3(0.1 * w, 0.0, 0.0)) # the arms hang loose
 
 
 ## Now and then a traveller standing about does something small with the upper body: glances
@@ -221,9 +241,9 @@ static func fidget_at(t: float) -> Array:
 	return [int(floorf(r * 97.0)) % FIDGETS, env, u]
 
 
-static func _fidget(p: Dictionary, t: float) -> void:
+static func _fidget(p: Dictionary, t: float, k := 1.0) -> void:
 	var f := fidget_at(t)
-	var e: float = f[1]
+	var e: float = f[1] * k
 	if int(f[0]) < 0 or e <= 0.0:
 		return
 	var u: float = f[2]
