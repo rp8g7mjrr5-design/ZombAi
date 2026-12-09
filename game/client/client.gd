@@ -1628,7 +1628,7 @@ func _on_held(peer_id: int, item: String, how: String) -> void:
 	if how == "broke":
 		_play_at(peer_id, "Snap", sfx_snap)
 	elif changed:
-		(avatars[peer_id].anim as AvatarAnimator).draw()
+		(avatars[peer_id].anim as AvatarAnimator).draw(HeldItems.drawn_from_back(item))
 
 
 ## Plays `own`'s sound from where traveller `peer_id` stands (a 3D player named `player_name` on
@@ -1662,7 +1662,7 @@ func _take_in_hand(slot: int) -> void:
 			sfx_draw.pitch_scale = HandBarView.draw_pitch(now != "")
 			sfx_draw.play()
 			if avatars.has(my_id): # the hand goes to the hip for it (AvatarClips.draw)
-				(avatars[my_id].anim as AvatarAnimator).draw()
+				(avatars[my_id].anim as AvatarAnimator).draw(HeldItems.drawn_from_back(now))
 	net.play.c2s_hand.rpc_id(1, slot)
 
 
