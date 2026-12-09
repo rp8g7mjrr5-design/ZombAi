@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -101,6 +101,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return deserters_camp(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"quarry":
 			return quarry(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"old_battlefield":
+			return battlefield(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"old_orchard":
 			return orchard(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"beacon_tower":
@@ -1355,6 +1357,52 @@ static func quarry(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictio
 		{"kind": "body", "pos": fell + Vector2(side * rng.randf_range(1.3, 1.7), rng.randf_range(-1.6, -1.0)), "rot": rng.randf() * TAU},
 		{"kind": "sack", "pos": stack + Vector2(side * 1.6, rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU},
 	]
+	return {"pieces": pieces, "loot": loot}
+
+
+## The old battlefield (grade 2, v4): where the kingdom's last field army stood and broke. Its
+## line ran across the pad (local x), facing the way the dead came (+z): a low bank of turned
+## earth in three runs with gaps where it gave, shields lying and leaning along it, spears and
+## pikes still stuck in the ground. Behind it (-z): a tattered banner on a leaning pole, the
+## army's trebuchet with its counterweight fallen off, the camp's tents (one down), the supply
+## wagon, and a row of hasty graves, one of them open from below. Loot: a chest in the
+## captain's tent, a crate at the wagon, and two of the fallen on the line.
+static func battlefield(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var pieces: Array = []
+	var line_z := rng.randf_range(5.5, 7.5)
+	var runs := [Vector2(-15.0, -6.5), Vector2(-4.0, 4.0), Vector2(6.5, 15.0)]
+	var line_at: Array = []
+	for run in runs:
+		var x0: float = run.x + rng.randf_range(-0.8, 0.8)
+		var x1: float = run.y + rng.randf_range(-0.8, 0.8)
+		var c := Vector2((x0 + x1) * 0.5, line_z + rng.randf_range(-1.0, 1.0))
+		line_at.append(c)
+		pieces.append({"piece": "shield_line", "pos": c, "rot": rng.randf_range(-0.12, 0.12), "width": x1 - x0, "seed": rng.randi()})
+	var engine := Vector2(-side * rng.randf_range(4.0, 7.0), -rng.randf_range(7.5, 10.0))
+	pieces.append({"piece": "trebuchet", "pos": engine, "rot": rng.randf_range(-0.3, 0.3), "seed": rng.randi()})
+	var banner := Vector2(side * rng.randf_range(1.0, 3.5), line_z - rng.randf_range(2.5, 3.5))
+	pieces.append({"piece": "war_banner", "pos": banner, "rot": rng.randf() * TAU, "cloth": rng.randi() % 8, "seed": rng.randi()})
+	var tent := Vector2(side * rng.randf_range(9.0, 12.0), -rng.randf_range(8.0, 11.0))
+	var tent_rot := rng.randf_range(-0.3, 0.3)
+	var cloth := rng.randi() % 8
+	pieces.append({"piece": "tent", "pos": tent, "rot": tent_rot, "cloth": cloth, "fallen": false, "seed": rng.randi()})
+	pieces.append({"piece": "tent", "pos": tent + Vector2(-side * 3.8, rng.randf_range(-1.0, 1.0)), "rot": tent_rot + rng.randf_range(-0.3, 0.3),
+		"cloth": cloth, "fallen": true, "seed": rng.randi()})
+	var wagon := Vector2(side * rng.randf_range(2.0, 5.0), -rng.randf_range(14.0, 16.5))
+	var wagon_rot := PI * 0.5 + rng.randf_range(-0.4, 0.4)
+	pieces.append({"piece": "cart", "pos": wagon, "rot": wagon_rot, "seed": rng.randi()})
+	var graves := Vector2(-side * rng.randf_range(9.0, 12.0), -rng.randf_range(15.0, 17.5))
+	pieces.append({"piece": "war_graves", "pos": graves, "rot": rng.randf_range(-0.2, 0.2), "count": rng.randi_range(5, 7), "seed": rng.randi()})
+	var loot: Array = [
+		{"kind": "chest", "pos": _hut_at(tent, tent_rot, Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.4, 0.2))), "rot": tent_rot + PI * 0.5},
+		{"kind": "crate", "pos": wagon + _house_side(Vector2(rng.randf_range(-0.4, 0.4), 2.0), wagon_rot), "rot": wagon_rot + rng.randf_range(-0.3, 0.3)},
+	]
+	var first := rng.randi() % line_at.size()
+	for k in 2:
+		var c: Vector2 = line_at[(first + k) % line_at.size()]
+		loot.append({"kind": "body", "pos": c + Vector2(rng.randf_range(-2.0, 2.0), -rng.randf_range(1.4, 2.2)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
 
 

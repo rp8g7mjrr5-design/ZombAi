@@ -128,6 +128,12 @@ const ORCHARD := {"kind": "old_orchard", "grade": 1, "radius": 24.0, "band": [0.
 ## and the face is turned into that hill.
 const QUARRY := {"kind": "quarry", "grade": 2, "radius": 20.0, "band": [0.35, 0.9], "ground": ["pine_hills", "moor", "stone_hills", "forest"], "count": 1.0}
 const QUARRY_LOOK := 14
+## Version 4: the old battlefield, where the kingdom's last field army stood and broke: a line
+## of shields and spears across open ground, the army's broken trebuchet behind it, its camp
+## and its graves. Grade 2, on the map. Placed after the quarries with its own rng, on the
+## flattest of a few open spots well away from the landing.
+const BATTLEFIELD := {"kind": "old_battlefield", "grade": 2, "radius": 26.0, "band": [0.2, 0.75], "ground": ["farmland", "moor"], "count": 1.0}
+const BATTLEFIELD_LOOK := 10 ## good spots weighed; the flattest wins
 const QUARRY_BACK := 42.0 ## metres out where the hill behind the face is measured
 ## Version 4: deserters' camps, where soldiers who threw down the king's colours when the
 ## kingdom fell dug in: a ring of sharpened stakes, a lookout, tents round a cold fire, and
@@ -186,6 +192,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_orchards(L, seed, size)
 		_place_quarries(L, seed, size)
 		_place_deserters(L, seed, size)
+		_place_battlefields(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -991,6 +998,44 @@ static func _place_deserters(L: Dictionary, seed: int, size: float) -> void:
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 		id += 1
 		placed += 1
+
+
+static func _place_battlefields(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 3329 + 83
+	var want := maxi(1, int(round(float(BATTLEFIELD.count) * size * size / REF_AREA)))
+	var r: float = BATTLEFIELD.radius
+	var band: Array = BATTLEFIELD.band
+	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var id: int = L.ruins.size()
+	for n in want:
+		var best := Vector2.INF
+		var best_rough := INF
+		var looked := 0
+		for attempt in 600:
+			if looked >= BATTLEFIELD_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 200.0:
+				continue
+			if not _site_ok(L, p, r, 2, "", BATTLEFIELD.ground, spacing):
+				continue
+			looked += 1
+			# The field they chose to stand on: the least rise and fall across it.
+			var h := land(L, p.x, p.y)
+			var rough := 0.0
+			for k in 8:
+				var q := p + Vector2.from_angle(TAU * k / 8.0) * r * 1.5
+				rough += absf(land(L, q.x, q.y) - h)
+			if rough < best_rough:
+				best_rough = rough
+				best = p
+		if best == Vector2.INF:
+			continue
+		_add_site(L, {"id": id, "kind": BATTLEFIELD.kind, "grade": int(BATTLEFIELD.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+		id += 1
 
 
 static func _place_finds(L: Dictionary, seed: int, size: float) -> void:
