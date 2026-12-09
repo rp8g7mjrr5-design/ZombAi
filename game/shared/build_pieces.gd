@@ -184,6 +184,16 @@ const REFUSALS := {
 }
 
 static var placed: Array = []
+## A base is only attacked while one of its owners is online (vision, "Surviving"): the server
+## turns this on and keeps `awake` (the online owners, lower case) up to date; off (tests, the
+## client) every piece takes its blows.
+static var guard_offline := false
+static var awake: Dictionary = {}
+
+
+## Whether `owner`'s pieces are out of the walkers' reach: they are offline and the rule is on.
+static func asleep(owner: String) -> bool:
+	return guard_offline and not awake.has(owner.to_lower())
 
 
 static func new_state() -> Dictionary:
@@ -824,8 +834,10 @@ static func can_upgrade(p: Dictionary) -> bool:
 
 
 ## What a blow from a walker of `walker_kind` (Gloam.KINDS) takes off piece `p` (list or state
-## form): timber gives to everything; stone only to a brute.
+## form): timber gives to everything; stone only to a brute; nothing while its owner is offline.
 static func bash_damage(walker_kind: String, p: Dictionary) -> float:
+	if p.is_empty() or asleep(str(p.get("owner", ""))):
+		return 0.0 # nobody home: the walkers leave it be
 	var brute := walker_kind == "brute"
 	if int(p.get("tier", 0)) >= 1 and not brute:
 		return 0.0
