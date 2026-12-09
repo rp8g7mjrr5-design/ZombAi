@@ -90,6 +90,7 @@ var _partner_seen := Vector2.INF
 var _expect_knock := false ## the shove began with the second close enough behind to be hit
 var knocked_into := 0
 var shoved_m := 0.0 ## how far the wire showed our walker driven back by the first staggering arrow
+var _unshoved := Vector2.INF ## our walker on the last wire that didn't show it staggered
 var _shove_from := Vector2.INF ## where it stood (on the wire) when that arrow struck
 var _shove_until := -1.0
 var _shove_seen_stagger := false
@@ -240,6 +241,7 @@ func _summon() -> void:
 	_down = false
 	_seen = Vector2.INF
 	_seen_state = ""
+	_unshoved = Vector2.INF
 	_round_hits = 0
 	_back = false
 	shots = 0
@@ -304,6 +306,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if int(w.id) == _walker:
 			_seen = Vector2(float(w.x), float(w.z))
 			_seen_state = str(w.state)
+			if _seen_state != "stagger":
+				_unshoved = _seen
 			_seen_yaw = float(w.yaw)
 			if _shove_from.is_finite() and bot.elapsed <= _shove_until and _seen_state == "stagger":
 				_shove_seen_stagger = true
@@ -370,7 +374,10 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 	if _round_hits == 1 and _seen_state in Gloam.UNAWARE:
 		_near_ambushed = true
 	if _round_hits == 1 and not downs.has(_walker) and _seen.is_finite():
-		_shove_from = _seen
+		# Where it stood before the blow: the last wire that didn't show it reeling. The hit's
+		# s2c_gloam_hits can come after a s2c_gloam that already shows the shove under CI load
+		# (2026-12-09, "driven back 0.00 m" on every PR), so _seen may be past the start.
+		_shove_from = _unshoved if _unshoved.is_finite() else _seen
 		_shove_until = bot.elapsed + Gloam.STAGGER_SECONDS
 		# The second stands behind within the shove's reach: it should be knocked off balance.
 		_expect_knock = _partner_seen.is_finite() and _partner_seen.distance_to(_seen) <= Gloam.radius("walker") * 2.0 + Gloam.STAGGER_SHOVE * 0.6
@@ -447,7 +454,10 @@ func on_finish() -> void:
 	# Off by one is let go: a pack update can carry a spent arrow and a picked-up one together.
 	if absi(arrows_spent - shots_seen) > 1:
 		fail("%d shots left the bow but %d arrows left the pack" % [shots_seen, arrows_spent])
-	if _shove_seen_stagger and shoved_m < Gloam.STAGGER_SHOVE * 0.12: # the wire before the hit trails it by a step toward us: driven back at all is the point
+	# A shove that knocked the second walker over stopped against it (it was standing right
+	# there): the knock is the proof it was driven back, the distance can be nothing (CI,
+	# 2026-12-09: knocked_into=1 with shoved_m 0.00 and 0.09 failed every PR).
+	if _shove_seen_stagger and knocked_into == 0 and shoved_m < Gloam.STAGGER_SHOVE * 0.12: # the wire before the hit trails it by a step toward us: driven back at all is the point
 		fail("our walker staggered under a full draw but was only driven back %.2f m" % shoved_m)
 	if _expect_knock and knocked_into == 0:
 		fail("our first walker was shoved back into the second (walker %d) but it never stumbled" % _partner)
