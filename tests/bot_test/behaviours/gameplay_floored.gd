@@ -6,7 +6,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   1. "/gloam buried": a brute rises in reach with its fists in the dirt (Server.BURIED_RIG_SECONDS,
 ##      as after a late dodge of its slam: Gloam.BRUTE_BURIED);
 ##   2. two bare-handed haymakers at it, the second sent once s2c_gloam_hits named the first;
-##   3. after the second, the wire must show it over ("trip"), down for the finish;
+##   3. after the second, the wire must show it over ("trip"), down for the finish, and the
+##      client's ZombaiView (fed the same wire and hits, told it was buried as the client is
+##      after a close call) must have floored it on the second blow's frame;
 ##   4. "/gloam rest".
 ## A refused swing, a whiff, or a login too short, is counted, not failed.
 
@@ -19,12 +21,15 @@ const WATCH := 1.2 ## seconds from the second blow for the wire to show it over
 enum Step { WAIT, SUMMON, SWING, WATCH, REST, DONE }
 
 var _me := false
+var _view := ZombaiView.new() ## the client's read of it
+var _shown := false
 var _step := Step.WAIT
 var _next_at := 0.0
 var _sent_at := -1.0
 var _walker := -1
 var _face := 0.0
 var _swing_at := -1.0
+var _mark := false ## mark it buried in the view once the view has it
 var _swing_due := 0.0 ## the second waits for the first swing to finish (the server says "busy" before)
 var _hits := 0 ## our haymakers on it so far
 var _struck_at := -1.0
@@ -34,6 +39,8 @@ var summoned := 0
 var swings := 0
 var struck := 0
 var floored := 0
+var shown := 0 ## the client view floored it on the frame too
+var unseen := 0 ## the view didn't have it yet at the first blow: counted
 var whiffs := 0
 var refused := 0
 var rested := 0
@@ -151,7 +158,9 @@ func _on_system(text: String) -> void:
 		_swing_at = -1.0
 		_swing_due = 0.0
 		_hits = 0
+		_shown = false
 		_step = Step.SWING
+		_mark = true # as the client does after a close call on its slam
 	elif _step == Step.REST:
 		if text.contains("%d crumbles" % _walker) or text.begins_with("Your walker") or text.begins_with("No walker"):
 			rested += 1
@@ -174,6 +183,11 @@ func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> vo
 		return
 	struck += 1
 	_hits += 1
+	if _mark:
+		unseen += 1 # no wire about it yet: the view can't know it was buried
+		_mark = false
+	_view.struck(kind, walker_ids, downed, bot.elapsed)
+	_shown = _view.state(_walker) == "trip"
 	if downed.has(_walker):
 		fail("bare haymakers put brute %d down outright" % _walker)
 		_rest()
@@ -195,11 +209,19 @@ func _on_refused(_kind: String, _reason: String) -> void:
 
 
 func _on_gloam(entries: PackedFloat32Array) -> void:
+	_view.feed(entries, bot.elapsed)
+	if _mark and _view.has(_walker):
+		_view.mark_buried(_walker, bot.elapsed)
+		_mark = false
 	if _walker < 0 or _step != Step.WATCH:
 		return
 	for w in Gloam.from_wire(entries):
 		if int(w.id) == _walker and str(w.state) == "trip":
 			floored += 1
+			if _shown:
+				shown += 1
+			elif unseen == 0:
+				fail("brute %d was floored but the client's view didn't show it on the blow" % _walker)
 			_rest()
 			return
 
@@ -209,6 +231,8 @@ func on_finish() -> void:
 	stat("swings", swings)
 	stat("struck", struck)
 	stat("floored", floored)
+	stat("shown", shown)
+	stat("unseen", unseen)
 	stat("whiffs", whiffs)
 	stat("refused", refused)
 	stat("rested", rested)
