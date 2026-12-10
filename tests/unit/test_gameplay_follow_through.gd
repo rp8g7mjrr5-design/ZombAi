@@ -142,3 +142,21 @@ func test_your_follow_through_catches_a_beat_longer() -> void:
 	check(HitFeel.stop_seconds("over") > HitFeel.stop_seconds("heavy"), "the hit-stop holds longer")
 	check(HitFeel.kick_amount("over") > HitFeel.kick_amount("heavy"), "the camera dips deeper")
 	check(HitFeel.stop_seconds("over") <= 0.1, "but still a catch, not a freeze")
+
+
+func test_every_weapon_can_follow_through_with_itself() -> void:
+	# Two heavies swung straight back to back land one whole swing apart: the window must hold
+	# the slowest, or the club and maul could never put one over.
+	for id in [Weapons.FISTS] + Weapons.ORDER + Weapons.TOOLS:
+		var gap := Weapons.swing_seconds(id, "heavy")
+		check(gap + 0.2 <= Gloam.FOLLOW_UP, "%s's haymakers land %.2f s apart" % [id, gap])
+
+
+func test_a_club_puts_one_over_in_two() -> void:
+	var g := Gloam.new_state()
+	var w := _walker(g)
+	w.hp = 200.0 # so the club doesn't put it down first
+	var club := Weapons.damage("wooden_club", "heavy")
+	Gloam.strike(g, int(w.id), 1, _here() + Vector3(0, 0, -1), 1.0, club, true)
+	var r := Gloam.strike(g, int(w.id), 1, _here() + Vector3(0, 0, -1), 1.0 + Weapons.swing_seconds("wooden_club", "heavy"), club, true)
+	check(bool(r.felled), "the club's second haymaker puts it over")

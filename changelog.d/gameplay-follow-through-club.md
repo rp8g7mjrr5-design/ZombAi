@@ -1,0 +1,1 @@
+- **Clubs and mauls follow through too.** Two haymakers in a row with a club or a stone maul now put a reeling Zombai over, just like bare hands and spears. Before, the heavier weapons swung too slowly to ever catch it.
