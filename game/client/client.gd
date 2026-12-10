@@ -728,6 +728,7 @@ func _process(delta: float) -> void:
 		var ctx := {"pos": n.position, "yaw": n.rotation.y, "gather": gathering, "ground": _ground_fn}
 		_look_for(id, n, anim, ctx)
 		anim.cold = cold_of(grime.wet(id), Lamps.night_glow(DayNight.now_fraction()))
+		anim.warm = warm_of(fires, n.position, n.rotation.y + anim.turn)
 		anim.wounded = wound_of(vitals_bar.hp, vitals_bar.max_hp) if id == my_id and vitals_bar.known else 0.0
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
@@ -2721,6 +2722,24 @@ static func wound_of(hp: int, max_hp: int) -> float:
 	if max_hp <= 0 or hp <= 0:
 		return 0.0
 	return 1.0 - smoothstep(WOUND_FULL, WOUND_FROM, float(hp) / float(max_hp))
+
+
+## How much a traveller at `pos` facing `yaw` is warming their hands (AvatarAnimator.warm,
+## 0..1): a lit fire within Campfires.WARM_RADIUS that they face (inside WARM_FACING), most of
+## it close in, fading towards the edge of the warmth.
+const WARM_FACING := 0.9 ## rad either side of straight ahead
+static func warm_of(fire_list: Array, pos: Vector3, yaw: float) -> float:
+	var best := 0.0
+	for f in fire_list:
+		var q: Vector3 = f.pos
+		var d := Vector2(q.x - pos.x, q.z - pos.z)
+		var dist := d.length()
+		if dist > Campfires.WARM_RADIUS or dist < 0.3:
+			continue
+		var rel := absf(wrapf(atan2(d.x, d.y) - yaw, -PI, PI))
+		var k := (1.0 - smoothstep(WARM_FACING * 0.6, WARM_FACING, rel)) * (1.0 - smoothstep(Campfires.WARM_RADIUS * 0.55, Campfires.WARM_RADIUS, dist))
+		best = maxf(best, k)
+	return best
 
 
 ## How chilled a traveller is (AvatarAnimator.cold, 0..1): soaked through and out after dark.
