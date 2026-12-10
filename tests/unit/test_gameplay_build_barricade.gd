@@ -63,3 +63,43 @@ func test_the_spikes_tear_a_walker() -> void:
 	check_eq(int(g.downs), 1, "counted as a down")
 	check(blows * BuildPieces.BASH_DAMAGE < BuildPieces.BARRICADE_HP, "a lone walker dies before the barricade breaks (%d blows)" % blows)
 	check(not BuildPieces.spike(g, 999, 1.0), "nobody there, nothing")
+
+
+## Aimed near the free end of one of yours, a barricade carries on from it, end to end, the
+## way you aim (as a palisade runs); an end two already share is taken.
+func test_barricades_run_end_to_end() -> void:
+	var pal: TestCase = Palisade.new()
+	var s: Array = pal._claimed()
+	var st: Dictionary = s[0]
+	var at: Vector2 = s[1]
+	var bench: Dictionary = s[2]
+	var b := {}
+	for i in 80:
+		var a := float(i) * 0.9
+		var r := BuildPieces.plan(st, "Fern", "barricade", at + Vector2(cos(a), sin(a)) * (5.0 + float(i % 8) * 2.0), 0.0, bench)
+		if not r.ok:
+			continue
+		var ends := BuildPieces.barricade_ends(r.piece)
+		var on := (ends[0] as Vector2) + ((ends[0] as Vector2) - (r.piece.at as Vector2)).normalized() * 0.9
+		BuildPieces.add(st, r)
+		BuildPieces.publish(BuildPieces.list(st))
+		var r2 := BuildPieces.plan(st, "Fern", "barricade", on, 2.0, bench)
+		if r2.ok:
+			b = {"first": r.piece, "second": r2, "end": ends[0], "free": ends[1]}
+			break
+		st.pieces.erase(int(r.piece.id))
+		BuildPieces.publish(BuildPieces.list(st))
+	check(not b.is_empty(), "found ground for two in a row")
+	if b.is_empty():
+		_clear()
+		return
+	var end: Vector2 = b.end
+	check(BuildPieces.barricade_end_near(st, "fern", end + Vector2(0.5, 0.3)) == end, "the end near the aim")
+	var second: Dictionary = b.second.piece
+	var meets := BuildPieces.barricade_ends(second).any(func(e): return (e as Vector2).distance_to(end) < 0.05)
+	check(meets, "the second starts where the first ends")
+	check(absf(wrapf(float(second.rot) - float(b.first.rot), -PI * 0.5, PI * 0.5)) < 0.01, "and carries on in line (aimed straight on)")
+	BuildPieces.add(st, b.second)
+	check(BuildPieces.barricade_end_near(st, "fern", end).distance_to(end) > 0.05 or is_nan(BuildPieces.barricade_end_near(st, "fern", end).x), "a shared end is taken")
+	check(not is_nan(BuildPieces.barricade_end_near(st, "fern", b.free).x), "the far end is still free")
+	_clear()
