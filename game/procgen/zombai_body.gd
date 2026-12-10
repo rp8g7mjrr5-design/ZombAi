@@ -33,6 +33,8 @@ const LOLL := 0.28 ## rad the head hangs to one side
 const LUMBER_SINK := 0.045 ## m the brute sinks onto each leg as its weight comes over it (lumber)
 const LUMBER_ROLL := 0.12 ## rad its shoulders roll against the stride
 const LUMBER_SWING := 0.3 ## rad its hanging arms swing with the step
+const HEAVE_RATE := 1.8 ## rad/s: a standing brute's deep breath, one every 3.5 s or so
+const HEAVE := 0.09 ## rad its chest swells and straightens on each, at most
 const STAGGER := 0.7 ## seconds a stagger plays (Gloam.STAGGER_SECONDS)
 const FALL := AvatarClips.KNOCKDOWN ## seconds to go over
 
@@ -157,7 +159,26 @@ static func lumber(phase: float, speed: float, t: float, sd: float = 1.0) -> Dic
 		p[arm + "UpperArm"] = Vector3(-0.28 + LUMBER_SWING * swing, 0.0, s * 0.26)
 		p[arm + "LowerArm"] = Vector3(-0.42 - 0.08 * maxf(swing, 0.0), 0.0, 0.0)
 		p[arm + "Hand"] = Vector3(-0.15, 0.0, 0.0)
+	_heave(p, t, 1.0 - go)
 	return p
+
+
+## A standing brute breathes like a bellows (`still` 0..1, how stopped it is): each deep breath
+## in straightens its back, swells the chest, spreads the shoulders and lifts the head; then it
+## all sags out slower than it came in.
+static func _heave(p: Dictionary, t: float, still: float) -> void:
+	if still <= 0.0:
+		return
+	var br := sin(t * HEAVE_RATE)
+	var inn := pow(maxf(br, 0.0), 0.7) * still # the gasp in is quick and full
+	var out := maxf(-br, 0.0) * still
+	p.root_pos = (p.root_pos as Vector3) + Vector3(0.0, 0.012 * inn, 0.0)
+	p["Spine"] = (p["Spine"] as Vector3) + Vector3(-HEAVE * 0.6 * inn + 0.03 * out, 0.0, 0.0)
+	p["Chest"] = (p["Chest"] as Vector3) + Vector3(-HEAVE * inn + 0.04 * out, 0.0, 0.0)
+	p["Head"] = (p["Head"] as Vector3) + Vector3(-0.12 * inn + 0.06 * out, 0.0, 0.0)
+	for arm in ["Left", "Right"]:
+		var s := AvatarClips.side(arm)
+		p[arm + "UpperArm"] = (p[arm + "UpperArm"] as Vector3) + Vector3(0.0, 0.0, s * 0.07 * inn)
 
 
 ## The grab's windup, `k` 0..1 (0: it just started, 1: the grab closes). Both arms rise to
