@@ -163,6 +163,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"rag_tree": _rag_tree(out, r, piece)
 			"salt_pan": _salt_pan(out, r, piece)
 			"salt_heap": _salt_heap(out, r, piece)
+			"peat_bank": _peat_bank(out, r, piece)
+			"turf_stack": _turf_stack(out, r, piece)
 			"tan_pit": _tan_pit(out, r, piece)
 			"hide_frame": _hide_frame(out, r, piece)
 			"skep_bench": _skep_bench(out, r, piece)
@@ -2404,6 +2406,46 @@ static func _skep_bench(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			_put(out, r, o, rot, "skep", "RuinRound", Vector3(x, y + h * 0.5, 0.0), Vector3(w, h, w), c.darkened(0.03 * k))
 			y += h
 		_put(out, r, o, rot, "skep_door", "RuinStone", Vector3(x, 0.56, 0.24), Vector3(0.12, 0.07, 0.04), Palette.SOOT.lerp(straw, 0.3))
+
+
+## A peat bank: the moor's edge where it was cut, in two-metre spits of uneven height; the dark
+## face of the cut toward +z, its top still heather, and the wet black floor in front with a few
+## turves left lying where they were thrown.
+static func _peat_bank(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.get("length", 12.0)
+	var turf := Palette.DRY_GRASS.lerp(Palette.PEAT, 0.35).darkened(0.08)
+	var face := Palette.PEAT.darkened(0.12)
+	var wet := Palette.PEAT.lerp(Palette.SOOT, 0.3)
+	var spits := int(round(length / 2.0))
+	for i in spits:
+		var x := -length * 0.5 + (float(i) + 0.5) * length / float(spits)
+		var h := rng.randf_range(0.5, 0.8)
+		_put(out, r, o, rot, "bank_turf", "RuinThatch", Vector3(x, h * 0.5, -0.8), Vector3(length / float(spits) + 0.04, h, 1.6), turf.darkened(rng.randf_range(0.0, 0.08)))
+		_put(out, r, o, rot, "bank_face", "RuinStone", Vector3(x, h * 0.5, 0.01), Vector3(length / float(spits) + 0.04, h, 0.04), face.darkened(rng.randf_range(0.0, 0.08)))
+	_put(out, r, o, rot, "bank_floor", "RuinStone", Vector3(0.0, 0.03, 0.95), Vector3(length, 0.05, 1.8), wet)
+	for k in rng.randi_range(3, 5):
+		_put(out, r, o, rot, "loose_turf", "RuinStone", Vector3(rng.randf_range(-length * 0.45, length * 0.45), 0.1, rng.randf_range(0.4, 1.6)),
+			Vector3(0.36, 0.14, 0.22), face.lightened(0.05), Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A rick of turves stacked to dry: courses of cut blocks, each course turned across the one
+## under it and a little smaller, the top ones dried paler.
+static func _turf_stack(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var layers: int = piece.get("layers", 3)
+	for k in layers:
+		var n: int = [3, 3, 2, 2, 1][mini(k, 4)]
+		var dry := Palette.PEAT.lerp(Palette.BARE_EARTH, 0.15 + 0.2 * float(k) / maxf(1.0, float(layers - 1)))
+		var turn := Basis(Vector3.UP, (PI * 0.5 if k % 2 == 1 else 0.0) + rng.randf_range(-0.08, 0.08))
+		for a in n:
+			for b in n:
+				var at := turn * Vector3((float(a) - float(n - 1) * 0.5) * 0.4, 0.08 + float(k) * 0.15, (float(b) - float(n - 1) * 0.5) * 0.26)
+				_put(out, r, o, rot, "turf", "RuinStone", at, Vector3(0.38, 0.14, 0.24), dry.darkened(rng.randf_range(0.0, 0.1)), turn)
 
 
 ## A salt pan: a low clay rim round a shallow floor, either still holding grey brine or dried

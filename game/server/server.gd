@@ -1158,12 +1158,23 @@ func unbuild_request(id: int) -> Dictionary:
 	return {"ok": true, "reason": "", "text": "You take down the %s%s." % [BuildPieces.LABELS.get(str(p.kind), str(p.kind)), got_text], "fire_id": -1}
 
 
+## Seconds between pieces lists sent for walkers' blows (bash_piece's `soon`).
+const PIECE_SEND_GAP := 0.25
+var _pieces_owed := false ## a walker's blow is not sent yet
+var _pieces_sent_at := -1000.0 ## when the last pieces list went out
+
+
 ## Building 5: `amount` hit points off piece `pid` (a walker's blow, BuildPieces.BASH_DAMAGE),
 ## from `by` (for the log). When it breaks it goes, with everything it held up, and their rows
 ## are marked removed; otherwise its hit points are saved within HP_SAVE_SECONDS. Everyone gets
 ## the list, so the blow shows (the breaking look, BuiltPieces). Returns BuildPieces.damage's
 ## answer.
-func bash_piece(pid: int, amount: float, by: String) -> Dictionary:
+##
+## `soon` (the walkers' blows): a blow that breaks nothing goes out at once only if no list went
+## out in the last PIECE_SEND_GAP seconds; otherwise it is owed, and _tick_gloam sends it when
+## the gap is up. A camp under twenty walkers resends its list a few times a second, not at every
+## blow, to every player (a big camp's list is many kilobytes).
+func bash_piece(pid: int, amount: float, by: String, soon: bool = false) -> Dictionary:
 	var r := BuildPieces.damage(pieces, pid, amount)
 	if r.is_empty():
 		return r
@@ -1177,8 +1188,17 @@ func bash_piece(pid: int, amount: float, by: String) -> Dictionary:
 			"" if r.gone.size() == 1 else " and %d more fell" % (r.gone.size() - 1), pieces.pieces.size()])
 	else:
 		_hp_dirty[pid] = true
+		if soon and now_seconds() - _pieces_sent_at < PIECE_SEND_GAP:
+			_pieces_owed = true
+			return r
 	_pieces_changed()
 	return r
+
+
+## Send the pieces list a walker's blow owed (bash_piece's `soon`) once PIECE_SEND_GAP is up.
+func _send_owed_pieces(now: float) -> void:
+	if _pieces_owed and now - _pieces_sent_at >= PIECE_SEND_GAP:
+		_pieces_changed()
 
 
 ## The hidden dev command "/raise siege" (bot test, dev servers only; Building 6): your newest
@@ -1452,6 +1472,8 @@ func _save_chest(c: Dictionary) -> void:
 func _pieces_changed() -> void:
 	BuildPieces.publish(BuildPieces.list(pieces))
 	_pieces_tick = tick
+	_pieces_owed = false
+	_pieces_sent_at = now_seconds()
 	var doused := false # a brazier taken down or broken takes its fire with it
 	for fid in campfires.fires.keys():
 		var bid := int(campfires.fires[fid].get("brazier", -1))
@@ -1547,12 +1569,13 @@ func _tick_gloam(now: float) -> Dictionary:
 	for b in r.bashes:
 		var struck: Dictionary = pieces.pieces.get(int(b.piece), {})
 		var dealt := BuildPieces.bash_damage(_walker_kind(int(b.walker)), struck)
-		var hit := bash_piece(int(b.piece), dealt, "walker %d" % int(b.walker))
+		var hit := bash_piece(int(b.piece), dealt, "walker %d" % int(b.walker), true)
 		if str(struck.get("kind", "")) == "barricade" and dealt > 0.0 and BuildPieces.spike(gloam, int(b.walker), now):
 			print("[gloam] walker %d died on a spiked barricade" % int(b.walker))
 			continue
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
+	_send_owed_pieces(now_seconds())
 	for sp in BuildPieces.spring_pits(pieces, gloam, now, _pit_busy):
 		print("[gloam] walker %d fell into a stake pit%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else ""])
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:

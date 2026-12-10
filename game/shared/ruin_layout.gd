@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "salt_pans"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -135,6 +135,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return tannery(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"apiary":
 			return apiary(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"peat_cutting":
+			return peat_cutting(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"salt_pans":
 			return salt_pans(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
@@ -711,6 +713,8 @@ const HOLY_WELL_APRON := 2.1 ## metres: half the flagged apron round the holy we
 const ROADBLOCK_ROAD := 3.5 ## metres: half the road through a roadblock (its local x axis); the camp keeps off it
 const TAN_PIT_GAP := 2.2 ## metres between the tannery's pits, centre to centre (each is 1.7 m across)
 const JETTY_LENGTH := 32.0 ## metres: the landing's jetty runs this far along +z from its foot on the shore
+const PEAT_BANK := 13.0 ## metres: the cut bank's length along x
+const PEAT_FLOOR := 1.8 ## metres: the wet floor in front of the bank, where the cutters stood
 const SALT_PAN := Vector2(2.6, 2.0) ## metres: one pan's outer size (x along the row, z toward the sea)
 const SALT_PAN_GAP := 0.5 ## metres of clay walk between two pans
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
@@ -2287,6 +2291,36 @@ static func apiary(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictio
 	loot.append({"kind": "body", "pos": Vector2(-side * 1.0 + rng.randf_range(-1.0, 1.0), rng.randf_range(2.8, 3.6)), "rot": rng.randf() * TAU})
 	loot.append({"kind": "sack", "pos": _hut_at(hut, hut_rot, Vector2(door_x + side * 1.2, hz + 0.7)), "rot": rng.randf() * TAU})
 	return {"pieces": pieces, "loot": loot}
+
+
+## A peat cutting (grade 1, v4): a long bank cut into the moor, its dark face toward +z and the
+## wet cut floor in front; the turves stacked in small ricks to dry beyond it, a spade left in
+## the bank, a cutter's tent off to one side. Loot: the cutter on the floor, a sack by the ricks,
+## a crate at the tent.
+static func peat_cutting(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var bank_z := -rng.randf_range(2.6, 3.4)
+	var bank_rot := rng.randf_range(-0.08, 0.08)
+	pieces.append({"piece": "peat_bank", "pos": Vector2(0.0, bank_z), "rot": bank_rot, "length": PEAT_BANK, "seed": rng.randi()})
+	pieces.append({"piece": "spade", "pos": Vector2(rng.randf_range(-4.0, 4.0), bank_z - 0.5).rotated(-bank_rot), "rot": bank_rot + rng.randf_range(-0.4, 0.4), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-4.5, 4.5), bank_z + PEAT_FLOOR * 0.5).rotated(-bank_rot), "rot": rng.randf() * TAU})
+	# The ricks: a row of small stacks on the dry ground beyond the floor.
+	var n := rng.randi_range(3, 4)
+	for i in n:
+		var x := (float(i) - float(n - 1) * 0.5) * rng.randf_range(2.4, 2.9)
+		pieces.append({"piece": "turf_stack", "pos": Vector2(x, rng.randf_range(1.2, 2.4)), "rot": rng.randf_range(-0.4, 0.4),
+			"layers": rng.randi_range(4, 5), "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": Vector2(side * rng.randf_range(5.6, 6.4), rng.randf_range(1.4, 2.4)), "rot": rng.randf() * TAU})
+	# The cutter's tent, off past the end of the ricks.
+	var tent := Vector2(-side * rng.randf_range(6.6, 7.4), rng.randf_range(4.0, 5.0))
+	pieces.append({"piece": "tent", "pos": tent, "rot": rng.randf_range(-0.4, 0.4), "fallen": rng.randf() < 0.35, "cloth": rng.randi() % 8, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": tent + Vector2(side * 1.6, rng.randf_range(-0.4, 0.4)), "rot": rng.randf() * TAU})
+	# The cut floor is bare, wet peat: no grass grows on it.
+	var floor_c := Vector2(0.0, bank_z + PEAT_FLOOR * 0.5).rotated(-bank_rot)
+	return {"pieces": pieces, "loot": loot, "bare": [{"pos": floor_c, "rot": bank_rot, "half": Vector2(PEAT_BANK * 0.5, PEAT_FLOOR * 0.5 + 0.2)}]}
 
 
 ## Salt pans (grade 1, v4): a grid of shallow clay pans toward the sea (+z), some still holding

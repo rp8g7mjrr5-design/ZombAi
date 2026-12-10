@@ -1,0 +1,1 @@
+- **Brutes have the arms for it.** A brute's arms and thighs are now thick and corded instead of a walker's wasted limbs on a big frame, up close and from across the clearing.

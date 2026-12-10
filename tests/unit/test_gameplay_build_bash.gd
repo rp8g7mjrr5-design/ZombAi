@@ -172,6 +172,51 @@ func test_the_server_breaks_mends_and_keeps_hit_points() -> void:
 	_clear()
 
 
+## Walkers' blows (bash_piece's `soon`) send the pieces list at most every PIECE_SEND_GAP: the
+## first blow at once, the next ones owed and sent when the gap is up, a break at once.
+func test_walker_blows_share_a_pieces_list() -> void:
+	WorldGen.reset()
+	var d := _doors()
+	var store := JsonStore.new()
+	store.path = "user://test_build_bash_gap_%d/players.json" % Time.get_ticks_usec()
+	store.open()
+	var srv := _server(store)
+	var ch: Dictionary = d._login(srv, 1, "Fern")
+	var at: Vector2 = d._open()
+	ch.x = at.x - BuildPieces.CELL * 2.0
+	ch.z = at.y
+	ch.y = Terrain.height(ch.x, ch.z)
+	srv.sessions[1].yaw = 0.0
+	var b := Vector3(at.x + 6.0, 0.0, at.y)
+	b.y = Terrain.height(b.x, b.z)
+	Benches.restore_at(srv.benches, "Fern", b, 0.0)
+	for k in ["foundation", "doorway"]:
+		check(srv.raise_command(1, k).begins_with("You raise a %s" % k), "raised a %s" % k)
+	var doorway: Dictionary = srv.pieces.pieces.values().filter(func(p): return p.kind == "doorway")[0]
+	var lists := func() -> int: return srv.test_outbox.filter(func(m): return m[0] == 1 and m[1] == "s2c_pieces").size()
+	srv.test_now = 1000.0
+	var before: int = lists.call()
+	srv.bash_piece(int(doorway.id), 10.0, "walker 1", true)
+	check_eq(lists.call(), before + 1, "the first blow goes out at once")
+	srv.test_now = 1000.1
+	srv.bash_piece(int(doorway.id), 10.0, "walker 2", true)
+	srv.bash_piece(int(doorway.id), 10.0, "walker 3", true)
+	check_eq(lists.call(), before + 1, "the next two are owed")
+	srv._send_owed_pieces(1000.2)
+	check_eq(lists.call(), before + 1, "not before the gap is up")
+	srv._send_owed_pieces(1000.0 + srv.PIECE_SEND_GAP)
+	check_eq(lists.call(), before + 2, "then one list carries both")
+	srv._send_owed_pieces(1001.0)
+	check_eq(lists.call(), before + 2, "and nothing more is owed")
+	check_eq(BuildPieces.hp_of(doorway), BuildPieces.full_hp(doorway) - 30.0, "every blow counted")
+	srv.test_now = 1000.0 + srv.PIECE_SEND_GAP + 0.05
+	var r: Dictionary = srv.bash_piece(int(doorway.id), 10000.0, "walker 4", true)
+	check(r.broken, "it breaks")
+	check_eq(lists.call(), before + 3, "a break goes out at once, whatever the gap")
+	srv.free()
+	_clear()
+
+
 func test_the_breaking_look_and_the_mend_prompt() -> void:
 	var c := Palette.BUILD_BOARD
 	check_eq(BuiltPieces.damaged_colour(c, 1.0), c, "whole: as built")
