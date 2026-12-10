@@ -139,3 +139,16 @@ func test_the_client_waits_without_a_close_call() -> void:
 	late.struck("heavy", [8], [], free_at - 0.3)
 	late.struck("heavy", [8], [], free_at + 0.2)
 	check(late.state(8) != "trip", "not once its fists are free")
+
+
+func test_the_finish_on_a_floored_brute_lands_heavy_too() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(9, "brute", "recover"), 1.0)
+	v.mark_buried(9, 1.0)
+	v.struck("heavy", [9], [], 1.3)
+	v.struck("heavy", [9], [], 2.3)
+	var t := 2.3 + Gloam.TRIP_FALL
+	check(v.grounded(9, t), "on the ground for the finish")
+	check_eq(HitFeel.feel_for("heavy", v.grounded(9, t)), "over", "the finish catches like the follow-through")
+	check_eq(HitFeel.feel_for("light", true), "light", "a jab never does")
+	check_eq(HitFeel.feel_for("heavy", false), "heavy", "a plain haymaker is a plain haymaker")

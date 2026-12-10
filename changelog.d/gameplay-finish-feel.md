@@ -1,0 +1,1 @@
+- **The finish lands heavy.** The blow that finishes a Zombai lying on the ground now catches with the same heavier hit as the follow-through that put it there. Haymaker, haymaker, over, and the finish lands like it means it.

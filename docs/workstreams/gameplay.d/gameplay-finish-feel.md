@@ -1,0 +1,1 @@
+- [x] The finish lands heavy: the "over" hit-stop for a haymaker on one lying down (follow-up from the follow-through feel).
