@@ -41,7 +41,7 @@ func test_a_shed_four_pits_and_the_frames() -> void:
 	for p in plan.pieces:
 		count[p.piece] = count.get(p.piece, 0) + 1
 		check((p.pos as Vector2).length() < float(t.radius), "%s stands on the pad" % p.piece)
-	check_eq(count, {"hut": 1, "tan_pit": 4, "hide_frame": 2}, "its pieces")
+	check_eq(count, {"hut": 1, "tan_pit": 4, "hide_frame": 2, "trodden_earth": 1}, "its pieces")
 	var kinds := {}
 	for l in RuinLayout.loot_spots(t):
 		kinds[l.kind] = kinds.get(l.kind, 0) + 1
@@ -86,4 +86,18 @@ func test_no_grass_grows_in_the_pits() -> void:
 		if p.piece == "tan_pit":
 			var w := RuinLayout.to_world(t, p.pos)
 			check(RuinLayout.is_bare(w.x, w.z), "a pit's ground is bare")
+	WorldGen.reset()
+
+
+func test_the_pit_yard_is_trodden_earth_and_flat() -> void:
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
+	var t: Dictionary = _tanneries()[0]
+	var earth := 0
+	for p in RuinKit.parts(t):
+		if p.name == "trodden_earth":
+			earth += 1
+			check((p.xform as Transform3D).basis.get_scale().y < 0.05, "it lies flat")
+	check(earth >= 3, "a worn patch with stains (%d)" % earth)
+	for n in ["trodden_earth", "pit_liquor", "bank_floor", "pan_floor"]:
+		check(RuinKit.FLAT_PARTS.has(n), "%s is no camera solid" % n)
 	WorldGen.reset()
