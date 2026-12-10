@@ -34,6 +34,11 @@ const SNIFF_BOUT := 7.0 ## seconds: a standing hound's nose-down cast about, the
 const SNIFF_PITCH := 1.05 ## rad the head drops to work the ground
 const SNIFF_SWEEP := 0.45 ## rad the nose casts left and right
 const LISTEN_PITCH := -0.15 ## rad: the head snapped up, listening
+const PRICK_RANGE := 18.0 ## m: a traveller running nearer than this, an unaware hound hears
+const PRICK_SPEED := 3.2 ## m/s on the feet that is loud enough (a run, not a walk)
+const PRICK_IN := 6.0 ## 1/s: the head comes up fast
+const PRICK_HOLD := 2.5 ## seconds it keeps listening after the noise stops
+const PRICK_TURN := 0.9 ## rad its head turns towards the noise, at most
 const COAT := Palette.HOUND_COAT
 const DARK := Palette.HOUND_DARK
 const BONE := Palette.HOUND_BONE
@@ -185,6 +190,19 @@ static func pose(st: String, phase: float, speed: float, t: float, k: float = 0.
 		p.roll = 0.5 * j
 		p.pitch -= 0.15 * j
 	return p
+
+
+## Lays a hound's listen on `p` (`k` 0..1 how much, `rel` the noise's bearing off its facing):
+## the head comes up and turns towards it, the chest lifts, and the legs stand still.
+static func prick(p: Dictionary, k: float, rel: float) -> void:
+	if k <= 0.0:
+		return
+	p.head_pitch = lerpf(float(p.head_pitch), LISTEN_PITCH - 0.1, k)
+	p.head_yaw = lerpf(float(p.get("head_yaw", 0.0)), clampf(rel, -PRICK_TURN, PRICK_TURN), k)
+	p.pitch = lerpf(float(p.pitch), -0.05, k)
+	var legs: Array = p.legs
+	for i in legs.size():
+		legs[i] = lerpf(float(legs[i]), 0.0, k)
 
 
 ## A standing hound working the ground, at `t` seconds alive: for most of each SNIFF_BOUT the
