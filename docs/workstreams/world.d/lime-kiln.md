@@ -1,0 +1,1 @@
+- [x] Lime kiln: a dry-stone kiln with its pit, stacks, fuel and sledge in the hills (generator v4).

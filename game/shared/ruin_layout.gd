@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "ford", "sawpit", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "ford", "sawpit", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -143,6 +143,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return sawpit(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"ford":
 			return ford(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"lime_kiln":
+			return lime_kiln(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
 			return refuge(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"holy_well":
@@ -2421,6 +2423,30 @@ static func ford(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 	loot.append({"kind": "crate", "pos": cart + Vector2(0.0, 0.2), "rot": cart_rot})
 	loot.append({"kind": "sack", "pos": cart + Vector2(side * 1.6, rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
 	loot.append({"kind": "body", "pos": Vector2(side * rng.randf_range(2.6, 3.4), rng.randf_range(6.4, 7.4)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
+
+
+## A lime kiln (grade 1, v4): a squat round kiln of dry stone, its draw arch toward +z, the
+## burned lime raked out into a pit in front; limestone blocks stacked to one side, a woodpile of
+## fuel to the other, a sledge for hauling. Loot: the burner by the arch, a sack by the stacks,
+## a crate by the woodpile.
+static func lime_kiln(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var kiln := Vector2(rng.randf_range(-0.6, 0.6), -rng.randf_range(2.2, 2.8))
+	pieces.append({"piece": "lime_kiln", "pos": kiln, "rot": rng.randf_range(-0.12, 0.12), "courses": rng.randi_range(4, 6), "seed": rng.randi()})
+	pieces.append({"piece": "lime_pit", "pos": kiln + Vector2(rng.randf_range(-0.4, 0.4), 4.4), "rot": rng.randf_range(-0.1, 0.1), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": kiln + Vector2(side * 1.8, 2.4), "rot": rng.randf() * TAU})
+	for k in 2:
+		var at := Vector2(side * rng.randf_range(4.8, 5.6), -1.6 + float(k) * 2.4)
+		pieces.append({"piece": "block_stack", "pos": at, "rot": rng.randf_range(-0.4, 0.4), "rows": rng.randi_range(1, 3), "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": Vector2(side * rng.randf_range(3.6, 4.2), rng.randf_range(2.2, 3.0)), "rot": rng.randf() * TAU})
+	var pile := Vector2(-side * rng.randf_range(4.6, 5.4), rng.randf_range(-1.6, -0.6))
+	pieces.append({"piece": "logpile", "pos": pile, "rot": PI * 0.5 + rng.randf_range(-0.2, 0.2), "length": rng.randf_range(2.2, 2.8), "rows": rng.randi_range(3, 4), "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": pile + Vector2(0.0, 1.8), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "stone_sledge", "pos": Vector2(side * rng.randf_range(2.6, 3.4), rng.randf_range(4.2, 5.2)), "rot": rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
 
 
