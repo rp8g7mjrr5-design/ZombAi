@@ -180,6 +180,9 @@ const TANNERY_RIVER := 48.0 ## metres: at most this far from the river's middle 
 const TANNERY_SPACING := 0.6 ## of SPACING: a tannery is small, and the riverbanks are where everyone built
 const APIARY := {"kind": "apiary", "grade": 1, "radius": 9.0, "band": [0.08, 0.7], "count": 1.5}
 const APIARY_SPACING := 0.6 ## of SPACING: a few hives and a hut, small enough to sit near a neighbour
+const SALT_PANS := {"kind": "salt_pans", "grade": 1, "radius": 12.0, "band": [0.0, 0.4], "count": 1.0}
+const SALT_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand (but past the pad's blend) wins
+const SALT_SPACING := 0.6 ## of SPACING: pans and a boiling hut, small beside a fishing village
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -281,6 +284,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_tanneries(L, seed, size)
 		_place_landings_v4(L, seed, size)
 		_place_apiaries(L, seed, size)
+		_place_salt_pans(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1752,6 +1756,57 @@ static func _place_apiaries(L: Dictionary, seed: int, size: float) -> void:
 			_add_site(L, {"id": L.ruins.size(), "kind": APIARY.kind, "grade": int(APIARY.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			placed += 1
+
+
+## Salt pans: shallow clay pans on the flat ground just behind a beach, where the sea was let in
+## and left to dry, and the hut where the brine was boiled. Of SALT_LOOK spots by the sea, the
+## one nearest the wet sand that still leaves room for the pad's blend; the pans face the sea.
+static func _place_salt_pans(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5903 + 199
+	var want := maxi(1, int(round(float(SALT_PANS.count) * size * size / REF_AREA)))
+	var r: float = SALT_PANS.radius
+	var band: Array = SALT_PANS.band
+	var spacing := SALT_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var reach := r + 60.0
+	for n in want:
+		var best := Vector2.INF
+		var best_wet := INF
+		var looked := 0
+		for attempt in 3000:
+			if looked >= SALT_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(SALT_PANS.grade), "shore", [], spacing):
+				continue
+			var wet := _wet_sand_gap(L, p, reach)
+			if wet >= reach or wet < r + 8.0:
+				continue # a lake's shore, or so near the sand the blend would reach it
+			looked += 1
+			if wet < best_wet:
+				best_wet = wet
+				best = p
+		if best == Vector2.INF:
+			continue
+		var sea := Vector2.DOWN
+		var near := INF
+		for k in 16:
+			var u := Vector2.from_angle(TAU * k / 16.0)
+			var d := 0.0
+			while d < near:
+				var q := best + u * d
+				if shape(L, q.x, q.y) >= 0.975:
+					near = d
+					sea = u
+					break
+				d += 2.0
+		_add_site(L, {"id": L.ruins.size(), "kind": SALT_PANS.kind, "grade": int(SALT_PANS.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - sea.angle()})
 
 
 static func _place_tithe_barns(L: Dictionary, seed: int, size: float) -> void:
