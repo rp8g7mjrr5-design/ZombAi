@@ -173,6 +173,8 @@ const PANT_FROM := 0.15 ## how winded before the mouth starts to open (pant)
 var winded := 0.0 ## 0..1: how out of breath (WIND_UP)
 var cold := 0.0
 var wade := 0.0 ## m of water over the ground under the feet (AvatarClips.wade), set by the client
+var shake_t := INF ## seconds since the body came up out of deep water (AvatarClips.shake_off)
+var _soaked := false ## waded in deep enough to shake off on the way out
 var warm := 0.0 ## 0..1: standing at a fire, facing it (AvatarClips._warm), set by the client
 var wounded := 0.0 ## 0..1: how badly hurt this body is (AvatarClips.wounded), set by the client ## 0..1: how chilled (soaked at night: client.gd sets it); standing, they hug themselves (AvatarClips.idle)
 var momentum := Vector2.ZERO ## the momentum lean: x pitch (+ forward), y bank (+ to the left), rad
@@ -548,6 +550,12 @@ func _actions(delta: float, ctx: Dictionary) -> void:
 	jolt = maxf(jolt - delta * JOLT_EASE, 0.0)
 	shove_t += delta
 	hurt_t += delta
+	shake_t += delta
+	if wade >= AvatarClips.WADE_FULL:
+		_soaked = true
+	elif wade < AvatarClips.WADE_FROM and _soaked:
+		_soaked = false
+		shake_t = 0.0 # out of the water: shake it off the hands
 	if not node.is_empty() and action in ["", "gather", "draw"] and body == "move":
 		var st := GatherSwing.style_for(str(node.get("kind", "")))
 		if action == "" or st != gather_style:
@@ -634,6 +642,7 @@ func body_pose() -> Dictionary:
 		g = AvatarClips.blend(g, AvatarClips.idle(clock, winded, cold * (1.0 - warm), warm), still)
 	AvatarClips.wounded(g, phase, speed / leg_scale, wounded)
 	AvatarClips.wade(g, speed / leg_scale, wade)
+	AvatarClips.shake_off(g, shake_t)
 	return g
 
 
