@@ -108,6 +108,7 @@ const SWAT_RIG_WINDUP := 1.5
 ## "/gloam kick" (bots, dev servers): a crawler rises this close, in bare hands' reach (1.4 m
 ## plus its 0.45 m) and 0.4 s of crawling short of starting its lunge (1.3 m).
 const KICK_RIG_DISTANCE := 1.7
+const LEGS_RIG_DISTANCE := 15.0 ## "/gloam legs": far enough off for a bot to see it come and loose a snap shot
 const CROSSED_RIG_WINDUP := 2.0 ## "/gloam crossed": the grab's windup, slow enough for a bot's late dodge over the wire
 const CROSSED_RIG_BEHIND := 0.9 ## ... and the second stands this far behind you
 const FALTER_RIG_GAP := 2.2 ## "/gloam falter": the second rises this far behind the first, hunting you
@@ -3475,6 +3476,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if bool(r.get("ambush", false)):
 			s.ambushes = int(s.get("ambushes", 0)) + 1
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
+		if bow and str(sw.kind) == "light" and not bool(r.get("down", false)) and Gloam.legged(gloam, int(wid), now):
+			s.legged = int(s.get("legged", 0)) + 1
+			print("[gloam] %s's snap shot took sprinter %d's legs" % [s.character.name, int(wid)])
 		if bool(r.get("down", false)):
 			downed.append(int(wid))
 			var spoils := _walker_spoils(id, pos, fell_at, INF if bow else CLOTH_FALL)
@@ -3741,7 +3745,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word in ["buried", "quake"] else ("sprinter" if word == "check" else "walker")))
+	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word in ["buried", "quake"] else ("sprinter" if word in ["check", "legs"] else "walker")))
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
 	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
 	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
@@ -3755,6 +3759,8 @@ func gloam_command(id: int, arg: String) -> String:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
+	if word == "legs":
+		dist = LEGS_RIG_DISTANCE
 	if word == "pack":
 		# "/gloam pack" (bots, dev servers): a pack of Gloam.HOUND_PACK hounds bound to you rises
 		# SUMMON_DISTANCE in front, for "/gloam fell" (the cowed pack). They count as one
@@ -3817,6 +3823,12 @@ func gloam_command(id: int, arg: String) -> String:
 		w.prey = id
 		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
 		return "A hound rises %.1f m in front of you, its bite winding up (walker %d)." % [dist, int(w.id)]
+	if word == "legs":
+		# "/gloam legs" (bots, dev servers): a sprinter rises LEGS_RIG_DISTANCE in front and comes
+		# for you on the run: a snap shot (a light draw) takes its legs (Gloam.legged).
+		w.state = "hunt"
+		w.prey = id
+		return "A sprinter rises %d m in front of you, running at you (walker %d)." % [roundi(dist), int(w.id)]
 	if word == "quake":
 		# "/gloam quake" (bots, dev servers): a brute rises in reach with its slam on you winding up
 		# (CROSSED_RIG_WINDUP), and a walker stands reeling CROSSED_RIG_BEHIND behind you, where
