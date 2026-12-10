@@ -176,6 +176,9 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			events.append({"id": id, "event": "struck"})
 			events.append({"id": id, "event": "trip"})
 			continue
+		# A haymaker on a buried brute: it doesn't rock back, but the next in rhythm floors it.
+		if kind == "heavy" and _buried(c, after):
+			c.shaken_at = after
 		# (A brute never rocks back: Gloam.steady.)
 		if kind == "heavy" and (bite or not str(c.state) in ["grab", "stumble", "trip"]) and not Gloam.steady(str(c.get("kind", "walker"))):
 			c.state = "stagger"
@@ -184,12 +187,28 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 	return events
 
 
+## Whether brute `c` still has its fists in the dirt at `at` (mark_buried, still recovering).
+static func _buried(c: Dictionary, at: float) -> bool:
+	return str(c.state) == "recover" and at < float(c.get("buried_until", -INF))
+
+
+## Your dodge made brute `id`'s slam close on air at `now` (a close call): the server buries its
+## fists (Gloam.overreach, BRUTE_BURIED), so two haymakers now floor it. Only a brute.
+func mark_buried(id: int, now: float) -> void:
+	if walkers.has(id) and Gloam.steady(kind(id)):
+		walkers[id].buried_until = now + float(Gloam.KINDS.brute.recover) + Gloam.BRUTE_BURIED
+
+
 ## Whether a haymaker at `at` on walker `c` is a follow-through, as Gloam.strike has it: not a
 ## crawler, hound or brute, not already down, its arms not up (there bare hands may only be
 ## shrugged off, so the next wire decides), and staggered within Gloam.FOLLOW_UP.
 static func _follows_through(c: Dictionary, at: float) -> bool:
 	var k := str(c.get("kind", "walker"))
-	if k in ["crawler", "hound"] or Gloam.steady(k):
+	if Gloam.steady(k):
+		# Floored (Gloam.BRUTE_BURIED): a brute whose slam you dodged late (buried) and that
+		# took a haymaker inside FOLLOW_UP since.
+		return _buried(c, at) and at - float(c.get("shaken_at", -INF)) <= Gloam.FOLLOW_UP
+	if k in ["crawler", "hound"]:
 		return false
 	if str(c.state) in ["grab", "stumble", "trip"]:
 		return false

@@ -1,0 +1,1 @@
+Done: below about a third of health, your own traveller hunches, holds their side and favours a leg (claude/project-thread-hu76gr). Follow-up: other players' wounds would need their health band in the protocol.

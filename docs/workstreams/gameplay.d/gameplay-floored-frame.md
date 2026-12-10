@@ -1,0 +1,1 @@
+- [x] A floored brute shows on the frame with the "over" hit-stop (client marks it buried after your close call; no protocol change). A brute buried by someone else's dodge still waits on the wire.

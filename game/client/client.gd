@@ -721,6 +721,7 @@ func _process(delta: float) -> void:
 		var ctx := {"pos": n.position, "yaw": n.rotation.y, "gather": gathering, "ground": _ground_fn}
 		_look_for(id, n, anim, ctx)
 		anim.cold = cold_of(grime.wet(id), Lamps.night_glow(DayNight.now_fraction()))
+		anim.wounded = wound_of(vitals_bar.hp, vitals_bar.max_hp) if id == my_id and vitals_bar.known else 0.0
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
 		RealBody.set_wince(a.skel, anim.wince()) # straining, hurt: on the near face only
@@ -2697,6 +2698,17 @@ func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
 	_show_swing(peer_id, weapon, kind, seconds)
 
 
+## How badly hurt you are, 0..1, for your own traveller's wounded stance (AvatarClips.wounded):
+## nothing above WOUND_FROM of your health, all of it by WOUND_FULL. Only your own health
+## reaches the client, so only you carry your wounds.
+const WOUND_FROM := 0.45
+const WOUND_FULL := 0.15
+static func wound_of(hp: int, max_hp: int) -> float:
+	if max_hp <= 0 or hp <= 0:
+		return 0.0
+	return 1.0 - smoothstep(WOUND_FULL, WOUND_FROM, float(hp) / float(max_hp))
+
+
 ## How chilled a traveller is (AvatarAnimator.cold, 0..1): soaked through and out after dark.
 ## Wet by day, the sun keeps you warm; dry at night, your clothes do.
 static func cold_of(wet: float, night: float) -> float:
@@ -2925,6 +2937,7 @@ func _close_call_check(wid: int) -> void:
 	if _flat_dist(prediction.position, zombai.position(wid, now)) <= Gloam.blow_reach(zombai.kind(wid)):
 		return
 	hit_feel.close_call(now)
+	zombai.mark_buried(wid, now) # a brute's fists go in the dirt: two haymakers floor it
 	if sfx_close_call != null:
 		sfx_close_call.play()
 
