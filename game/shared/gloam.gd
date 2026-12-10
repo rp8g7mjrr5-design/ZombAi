@@ -166,6 +166,9 @@ const DETOUR_TURN := PI * 0.5
 ## A brute's slam dodged late (a close call, overreach) buries its fists: its recovery runs this
 ## much longer than KINDS.brute.recover.
 const BRUTE_BURIED := 1.2
+## Floored (2026-12-10): two haymakers within FOLLOW_UP on a brute with its fists still buried
+## (BRUTE_BURIED, after a late dodge) take its legs: it goes over like any walker (a trip), down
+## for the finish (GROUND_HEAVY). Read the tell, dodge late, two haymakers, finish it.
 const DETOUR_SECONDS := 1.4
 
 ## Senses, metres.
@@ -1071,6 +1074,7 @@ static func overreach(state: Dictionary, id: int, now: float) -> bool:
 		# Buried (2026-12-09): a brute doesn't lose its feet, but a slam that met only earth
 		# leaves its fists in the ground BRUTE_BURIED longer: the window to punish it.
 		w.until = float(w.until) + BRUTE_BURIED
+		w.buried_until = float(w.until) # Floored: two haymakers before it pulls free put it over
 		w.buried = int(w.get("buried", 0)) + 1
 		state.buried = int(state.get("buried", 0)) + 1
 		return true
@@ -1266,6 +1270,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	var broke := false
 	var swat := false
 	var felled := false
+	var floored := false
 	var kick := false
 	var was_after := int(w.get("prey", -1))
 	if int(w.bound) < 0 or int(w.bound) == by:
@@ -1280,6 +1285,21 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		stumble(state, w, now, true) # caught off balance: a heavy blow puts it over
 	elif stagger and winding and damage < poise(str(w.kind)) and not rescue:
 		pass # bare hands (or any blow on a brute): it shrugs the haymaker off and the blow still comes
+	elif stagger and steady(str(w.kind)) and str(w.state) == "recover" and now < float(w.get("buried_until", -INF)):
+		if now - float(w.get("staggered_at", -INF)) <= FOLLOW_UP:
+			# Floored (2026-12-10): the second haymaker while its fists are still in the dirt.
+			felled = true
+			floored = true
+			w.erase("staggered_at")
+			w.erase("buried_until")
+			w.was_drawn = false
+			w.state = "trip"
+			w.tripped_at = now
+			w.until = now + TRIP_SECONDS
+			state.trips = int(state.get("trips", 0)) + 1
+			state.floored = int(state.get("floored", 0)) + 1
+		else:
+			w.staggered_at = now # it doesn't rock back, but the next one in rhythm floors it
 	elif stagger and steady(str(w.kind)):
 		if not str(w.state) in ["grab", "recover"]:
 			w.state = "hunt" # a brute doesn't rock back: it only turns on you
@@ -1327,7 +1347,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"] and now >= float(w.get("bolting_until", -INF)):
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled, "floored": floored}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
