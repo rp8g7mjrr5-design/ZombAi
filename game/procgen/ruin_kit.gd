@@ -166,6 +166,10 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"haystack": _haystack(out, r, piece)
+			"stook_row": _stook_row(out, r, piece)
+			"hay_load": _hay_load(out, r, piece)
+			"scythe": _scythe(out, r, piece)
 			"clay_pit": _clay_pit(out, r, piece)
 			"pottery_kiln": _pottery_kiln(out, r, piece)
 			"ware_board": _ware_board(out, r, piece)
@@ -2748,6 +2752,66 @@ static func _waster_heap(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		_put(out, r, o, rot, "waster_shard", "RuinStone", Vector3(cos(a) * d, maxf(0.04, up), sin(a) * d * 0.85),
 			Vector3(rng.randf_range(0.14, 0.26), 0.04, rng.randf_range(0.1, 0.18)), CLAY.darkened(rng.randf_range(0.0, 0.2)),
 			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.5, 0.5)))
+
+
+## A haystack: a round stack of hay built up on a base of brushwood, bellied out then drawn in
+## to a rounded top, the upper courses greyed by the weather. Seen far off.
+static func _haystack(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var hay := Palette.SCRUB_DRY.lerp(Palette.ROCK, 0.15)
+	var tall: float = piece.get("height", 2.8)
+	var widths := [2.2, 2.5, 2.4, 2.0, 1.4, 0.7]
+	var dh := tall / float(widths.size())
+	for k in widths.size():
+		var w: float = float(widths[k]) * rng.randf_range(0.95, 1.05)
+		_put(out, r, o, rot, "haystack", "RuinRound", Vector3(rng.randf_range(-0.04, 0.04), dh * (float(k) + 0.5), rng.randf_range(-0.04, 0.04)), Vector3(w, dh + 0.04, w),
+			hay.darkened(0.04 * float(k) + rng.randf_range(0.0, 0.05)), Basis.IDENTITY, true)
+
+
+## A row of stooks: sheaves stood up in pairs leaning together to dry, a little ragged, one or two
+## knocked over in the stubble.
+static func _stook_row(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var straw := Palette.SCRUB_DRY.lerp(Palette.BONE, 0.15).darkened(0.05)
+	var n: int = piece.get("stooks", 6)
+	for k in n:
+		var x := -5.0 + 10.0 * (float(k) + 0.5) / float(n) + rng.randf_range(-0.3, 0.3)
+		var z := rng.randf_range(-0.25, 0.25)
+		if rng.randf() < 0.15:
+			_put(out, r, o, rot, "sheaf", "RuinRound", Vector3(x, 0.16, z), Vector3(0.3, 0.95, 0.3), straw.darkened(0.1),
+				Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5))
+			continue
+		var turn := rng.randf() * PI
+		for s in [-1.0, 1.0]:
+			var lean := Basis(Vector3.UP, turn) * Basis(Vector3.FORWARD, s * 0.28)
+			_put(out, r, o, rot, "sheaf", "RuinRound", Vector3(x, 0.45, z) + Basis(Vector3.UP, turn) * Vector3(s * 0.14, 0.0, 0.0), Vector3(0.3, 0.95, 0.3),
+				straw.darkened(rng.randf_range(0.0, 0.08)), lean)
+
+
+## The hay on the wain: a loose heaped load over the cart's bed, higher in the middle.
+static func _hay_load(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var hay := Palette.SCRUB_DRY.lerp(Palette.ROCK, 0.15)
+	var roll := Basis(Vector3.BACK, 0.22) # the wain lists the way _cart leaves it
+	_put(out, r, o, rot, "hay_load", "RuinThatch", Vector3(0.0, 0.85, 0.0), Vector3(1.3, 0.5, 2.1), hay.darkened(rng.randf_range(0.0, 0.06)), roll)
+	_put(out, r, o, rot, "hay_load", "RuinThatch", Vector3(rng.randf_range(-0.1, 0.1), 1.18, rng.randf_range(-0.3, 0.3)), Vector3(0.9, 0.3, 1.3), hay.darkened(0.04), roll)
+
+
+## A scythe dropped in the stubble: the long curved snath lying flat, its two hand grips sticking
+## up, the blade across the end.
+static func _scythe(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	_put(out, r, o, rot, "scythe_snath", "RuinWood", Vector3(0.0, 0.05, 0.0), Vector3(0.06, 0.06, 1.6), OLD_TIMBER, Basis(Vector3.UP, 0.08))
+	for z in [-0.1, 0.35]:
+		_put(out, r, o, rot, "scythe_grip", "RuinWood", Vector3(0.0, 0.14, z), Vector3(0.04, 0.2, 0.04), OLD_TIMBER)
+	_put(out, r, o, rot, "scythe_blade", "RuinWood", Vector3(0.32, 0.03, -0.78), Vector3(0.7, 0.02, 0.08), IRON, Basis(Vector3.UP, 0.25))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

@@ -194,6 +194,8 @@ const LIME_KILN := {"kind": "lime_kiln", "grade": 1, "radius": 11.0, "band": [0.
 const LIME_KILN_SPACING := 0.6 ## of SPACING: a kiln and its stacks, small beside a quarry
 const POTTERY := {"kind": "potters_yard", "grade": 1, "radius": 11.0, "band": [0.1, 0.8], "count": 1.5}
 const POTTERY_SPACING := 0.6 ## of SPACING: a potter's yard is a workplace, not a settlement
+const HAY_MEADOW := {"kind": "hay_meadow", "grade": 1, "radius": 12.0, "band": [0.12, 0.8], "count": 1.5}
+const HAY_SPACING := 0.6 ## of SPACING: a field at haymaking, not a settlement
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -300,6 +302,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_sawpits(L, seed, size)
 		_place_fords(L, seed, size)
 		_place_lime_kilns(L, seed, size)
+		_place_hay_meadows(L, seed, size)
 		_place_potteries(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -1998,6 +2001,32 @@ static func _place_potteries(L: Dictionary, seed: int, size: float) -> void:
 			var to_water := -off.normalized()
 			_add_site(L, {"id": L.ruins.size(), "kind": POTTERY.kind, "grade": int(POTTERY.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - to_water.angle()})
+			placed += 1
+
+
+## Hay meadows: a field caught at haymaking, out in the farmland first, then the moor's edge.
+static func _place_hay_meadows(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6197 + 241
+	var want := maxi(1, int(round(float(HAY_MEADOW.count) * size * size / REF_AREA)))
+	var r: float = HAY_MEADOW.radius
+	var band: Array = HAY_MEADOW.band
+	var spacing := HAY_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for ground in [["farmland"], ["farmland", "moor"]]:
+		for attempt in want * 1500:
+			if placed >= want:
+				return
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(HAY_MEADOW.grade), "", ground, spacing):
+				continue
+			_add_site(L, {"id": L.ruins.size(), "kind": HAY_MEADOW.kind, "grade": int(HAY_MEADOW.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			placed += 1
 
 
