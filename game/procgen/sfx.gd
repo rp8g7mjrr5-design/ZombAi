@@ -1309,17 +1309,19 @@ static func board_thud() -> AudioStreamWAV:
 
 ## A door or gate swinging (BuiltPieces, when one opens or shuts in a new list): a short dry
 ## creak of the hinge, stick-slip catches ringing a small wooden body (like mill_creak, higher
-## and quicker), and on `opening` false the latch's clack as it lands home. About 0.4 s, quiet
+## and quicker), and on `opening` false the latch's clack as it lands home. `heavy` (a palisade
+## gate's long boards on a bigger hinge) creaks lower. About 0.4 s, quiet
 ## (peak about 0.3 full scale), faded at both ends so nothing clicks.
 const DOOR_LENGTH := 0.42
 const DOOR_LATCH_AT := 0.3 ## when the shut door's latch clacks home
+const DOOR_HEAVY_PITCH := 0.62 ## `heavy` (a palisade gate): the bigger hinge creaks lower
 
 
-static func door_swing(opening: bool) -> AudioStreamWAV:
+static func door_swing(opening: bool, heavy: bool = false) -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7410 if opening else 7420
+	rng.seed = (7410 if opening else 7420) + (5 if heavy else 0)
 	var length := DOOR_LENGTH if not opening else DOOR_LATCH_AT + 0.05
-	var w := TAU * (560.0 if opening else 500.0) / RATE
+	var w := TAU * (560.0 if opening else 500.0) * (DOOR_HEAVY_PITCH if heavy else 1.0) / RATE
 	var rr := 0.99
 	var c1 := 2.0 * rr * cos(w)
 	var c2 := -rr * rr
