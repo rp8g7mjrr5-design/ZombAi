@@ -310,6 +310,12 @@ const HOUND_COWED := 3.0
 ## it away, the bite off, for HOUND_SWAT before it heads back out to its ring. A light jab (0.12 s
 ## to land) beats the bite's 0.4 s windup: the quick answer to the quick dead.
 const HOUND_SWAT := 0.5
+## Checked (2026-12-10): a blow of any weight, a quick jab too, on a sprinter winding up its
+## swipe knocks it off its line: the swipe is off and it reels back SPRINTER_CHECK_SHOVE, staggered
+## for SPRINTER_CHECK seconds. Its whole body is in the swipe (no poise), so the quick dead are
+## answered quickly, as with the swatted hound; a heavy still staggers it as before.
+const SPRINTER_CHECK := 0.5
+const SPRINTER_CHECK_SHOVE := 0.5
 ## Followed through (2026-12-10): a second heavy blow on a walker or sprinter within FOLLOW_UP
 ## seconds of the heavy that staggered it puts it over (a trip: down for the finish, GROUND_HEAVY).
 ## Two haymakers in rhythm and the third lands on the ground. Not a brute (steady), a crawler
@@ -1271,6 +1277,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	var swat := false
 	var felled := false
 	var floored := false
+	var check := false
 	var kick := false
 	var was_after := int(w.get("prey", -1))
 	if int(w.bound) < 0 or int(w.bound) == by:
@@ -1335,6 +1342,15 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.ringed = false
 		w.dart_at = now + HOUND_SWAT + _dart_gap(w, now)
 		state.swats = int(state.get("swats", 0)) + 1
+	elif str(w.kind) == "sprinter" and winding and not stagger:
+		# Checked (2026-12-10): a jab as it winds up its swipe knocks it off its line.
+		broke = true
+		check = true
+		w.state = "stagger" # reels back (_shove moves only a staggered one)
+		w.until = now + SPRINTER_CHECK
+		w.target = from
+		_shove(w, from, now, SPRINTER_CHECK_SHOVE)
+		state.checks = int(state.get("checks", 0)) + 1
 	elif str(w.kind) == "crawler" and not str(w.state) in ["grab", "recover", "stagger"]:
 		# Kicked (2026-12-09): a jab knocks a crawler back off your ankles (its claw, once
 		# raised, still comes: kick it before that).
@@ -1347,7 +1363,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"] and now >= float(w.get("bolting_until", -INF)):
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled, "floored": floored}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled, "floored": floored, "checked": check}
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
