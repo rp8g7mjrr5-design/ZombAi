@@ -142,3 +142,34 @@ func test_nothing_rises_inside_a_ward() -> void:
 	BuildPieces.wards = []
 	check(Gloam.may_rise_at(spot.x, spot.y, [], sp), "the fire out, they rise again")
 	_clear()
+
+
+## A brazier stands on a foundation your feet are on (a fire on the deck by your door), all of
+## its plinth on the boards; half off the edge, it doesn't.
+func test_a_brazier_on_your_foundation() -> void:
+	WorldGen.reset()
+	var c: TestCase = Claim.new()
+	var d: TestCase = Doors.new()
+	var at: Vector2 = c._open()
+	var bench: Dictionary = d._bench(at)
+	var st := BuildPieces.new_state()
+	BuildPieces.add(st, BuildPieces.plan(st, "Fern", "claim", at + Vector2(2.0, 0.0), 0.0, bench))
+	var f := BuildPieces.plan(st, "Fern", "foundation", at + Vector2(-6.0, 0.0), 0.0, bench)
+	check(f.ok, "a foundation: %s" % f.reason)
+	if not f.ok:
+		_clear()
+		return
+	var found := BuildPieces.add(st, f)
+	BuildPieces.publish(BuildPieces.list(st))
+	var mid := BuildPieces.middle(st, found)
+	var top := MoveSolids.floor_at(Vector3(mid.x, mid.y + 2.0, mid.z), mid.y + 2.0)
+	var aim := Vector2(mid.x, mid.z)
+	check(top > Terrain.height(aim.x, aim.y) + BuildPieces.BRAZIER_DECK_ABOVE, "the deck stands over the ground (%.2f)" % top)
+	var r := BuildPieces.plan(st, "Fern", "brazier", aim, 0.0, bench, [], top)
+	check(r.ok, "on the deck: %s" % r.get("reason", ""))
+	if r.ok:
+		check(absf(float(r.piece.y) - top) < 0.01, "standing on the boards (%.2f at %.2f)" % [float(r.piece.y), top])
+	var edge := aim + Vector2(BuildPieces.CELL * 0.5 - 0.3, 0.0)
+	check_eq(BuildPieces.plan(st, "Fern", "brazier", edge, 0.0, bench, [], top).reason, "steep", "not half off the edge")
+	_clear()
+
