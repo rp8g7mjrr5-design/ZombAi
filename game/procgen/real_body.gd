@@ -123,12 +123,15 @@ static func shape_of(st: Dictionary) -> Dictionary:
 		"beard": int(st.get("beard", 0)), "headwear": hw, "zombai": z,
 		"brute": bool(st.get("brute", false)) and z, # Carved.brute_style: limbs packed with muscle, not wasted
 		"mantle": bool(st.get("mantle", false)) and hw != 1 and not z, # a hood has its own cowl
-		"satchel": bool(st.get("satchel", false)) and not z}
+		"satchel": bool(st.get("satchel", false)) and not z,
+		# a hood's cowl or a mantle's collar covers the throat
+		"scarf": int(st.get("scarf", -1)) if hw != 1 and not bool(st.get("mantle", false)) and not z else -1}
 
 
 static func key_of(shape: Dictionary) -> String:
 	return "%d.%d.%d.%d.%d.%d%s" % [shape.build, shape.face, shape.hair, shape.beard, shape.headwear, 1 if shape.zombai else 0,
-		(".m" if shape.get("mantle", false) else "") + (".s" if shape.get("satchel", false) else "") + (".b" if shape.get("brute", false) else "")]
+		(".m" if shape.get("mantle", false) else "") + (".s" if shape.get("satchel", false) else "") + (".b" if shape.get("brute", false) else "")
+		+ (".k%d" % int(shape.scarf) if int(shape.get("scarf", -1)) >= 0 else "")]
 
 
 const BRUTE_LIMB := 1.06 ## a brute's limb girth against a living traveller's 1.0 and a walker's wasted 0.86: corded arms and thighs, never puffed (more and the arms swell into the chest)
@@ -160,6 +163,8 @@ static func parts_of(shape: Dictionary) -> Array:
 		out.append("beard:%d:%d" % [shape.beard, face])
 	if shape.get("mantle", false):
 		out.append("mantle:%d" % shape.build)
+	if int(shape.get("scarf", -1)) >= 0:
+		out.append("scarf:%d" % int(shape.scarf))
 	if shape.headwear == 1:
 		out.append("hood:%d" % face)
 	elif shape.headwear == 2:
@@ -369,6 +374,8 @@ static func part(key: String) -> Dictionary:
 			return _hood(int(a[1]))
 		"mantle":
 			return _mantle(b)
+		"scarf":
+			return _scarf(int(a[1]))
 		"cap":
 			return _cap(int(a[1]))
 	return {}
@@ -863,6 +870,31 @@ static func _mantle(b: float) -> Dictionary:
 			return MANTLE_WOOL.darkened(0.06 * _n(p, 20.0, 75.0))}
 
 
+## A neckerchief (a gear set: Carved.scarf_of): a cloth wound round the base of the neck over
+## the shirt's collar, high at the nape and dropping into the shirt's opening, knotted at the throat.
+const SCARF_DROP := 0.33 ## rad the band tips forward: high at the nape, low at the throat
+static func _scarf(dye: int) -> Dictionary:
+	# the band rides on the collar at the back and drops into the shirt's opening at the front
+	var tilt := Vector3(0.0, cos(SCARF_DROP), sin(SCARF_DROP))
+	var back := -0.07
+	var ops := [S.rc(Vector3(0, 1.4, -0.006), Vector3(0, 1.57, -0.01), 0.098, 0.066),
+		S.plane(tilt, tilt.y * 1.525 + tilt.z * back, S.CLIP, 0.01),
+		S.plane(-tilt, -(tilt.y * 1.475 + tilt.z * back), S.CLIP, 0.01),
+		S.ell(Vector3(0.008, 1.44, 0.092), Vector3(0.017, 0.016, 0.013), S.UNION, 0.008)] # the knot
+	var fn := func(p: Vector3) -> float:
+		var d := S.eval(ops, p)
+		if d > 0.03:
+			return d
+		var w := _fbm(p, 22.0, 2, 81.0)
+		var ang := atan2(p.x, p.z)
+		d -= 0.0016 * w + 0.0022 * sin(ang * 5.0 + p.y * 120.0 + 2.5 * w) # wound, twisted folds
+		return d
+	var col: Color = Palette.SCARF_DYES[posmod(dye, Palette.SCARF_DYES.size())]
+	return {"fn": fn, "lo": Vector3(-0.1, 1.39, -0.11), "hi": Vector3(0.1, 1.55, 0.11), "cell": 0.011,
+		"kind": CLOTH, "region": R_NONE,
+		"paint": func(p: Vector3) -> Color: return col.darkened(0.08 * _n(p, 24.0, 83.0))}
+
+
 ## A felt cap on the crown with a rolled brim.
 static func _cap(face: int) -> Dictionary:
 	var ops := [S.ell(Vector3(0, 1.74, -0.014), Vector3(0.083, 0.06, 0.104)),
@@ -1100,7 +1132,7 @@ static func _hang(name: String, p: Vector3, b: float) -> Array:
 static func _limb_of(name: String, p: Vector3, lo: Dictionary) -> String:
 	if name in ["head", "hair", "beard", "hood", "cap", "eyes"]:
 		return "head" if p.y > 1.5 or name in ["head", "eyes", "beard", "cap"] else "torso"
-	if name in ["pack", "mantle", "satchel"]:
+	if name in ["pack", "mantle", "satchel", "scarf"]:
 		return "torso"
 	if name in ["hands", "sleeves", "bracers"]:
 		return "Left" if p.x > 0.0 else "Right"

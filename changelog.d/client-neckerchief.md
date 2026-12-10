@@ -1,0 +1,1 @@
+- **Neckerchiefs.** One traveller in four now wears a cloth knotted round the neck, in faded madder, woad or weld, so a crowd round the fire has a few more faces you can tell apart. Hoods and mantles cover it.

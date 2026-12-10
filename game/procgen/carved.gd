@@ -53,6 +53,7 @@ static func style(look: Dictionary, appearance_seed: int) -> Dictionary:
 		"leather_tint": leather_tint(appearance_seed),
 		"mantle": wears_mantle(appearance_seed),
 		"satchel": carries_satchel(appearance_seed),
+		"scarf": scarf_of(appearance_seed),
 		"zombai": false,
 	}
 
@@ -68,6 +69,14 @@ static func leather_tint(appearance_seed: int) -> Color:
 const MANTLE_ONE_IN := 3
 static func wears_mantle(appearance_seed: int) -> bool:
 	return posmod(hash(appearance_seed * 104729 + 17), MANTLE_ONE_IN) == 0
+
+
+## The neckerchief a traveller wears, an index into Palette.SCARF_DYES, or -1 for none (one in
+## SCARF_ONE_IN). A hood or a mantle covers the throat, so RealBody.shape_of drops it under one.
+const SCARF_ONE_IN := 4
+static func scarf_of(appearance_seed: int) -> int:
+	var h := posmod(hash(appearance_seed * 15485863 + 29), SCARF_ONE_IN * Palette.SCARF_DYES.size())
+	return h / SCARF_ONE_IN if h % SCARF_ONE_IN == 0 else -1
 
 
 ## Whether a traveller carries a satchel at the hip instead of a pack (one in SATCHEL_ONE_IN),
@@ -189,6 +198,8 @@ static func parts(st: Dictionary) -> Array:
 	if not hood and not z:
 		_cyl(out, "Chest", W.Chest + Vector3(0, 0.02, 0.004), 0.19 * B, 0.175 * B, 0.3, leather.darkened(0.05), 7, Vector3.ZERO, 0.72) # jerkin
 		_box(out, "Chest", W.Chest + Vector3(0, 0.03, 0.128 * B), Vector3(0.028, 0.26, 0.01), tunic) # its lacing gap
+	if int(st.get("scarf", -1)) >= 0 and not bool(st.get("mantle", false)) and not hood and not z:
+		_cyl(out, "Chest", W.Neck + Vector3(0, -0.03, 0.0), 0.075, 0.085, 0.06, Palette.SCARF_DYES[int(st.scarf)], 7, Vector3.ZERO, 0.7) # neckerchief
 	if bool(st.get("mantle", false)) and not hood and not z:
 		_cyl(out, "Chest", W.Neck + Vector3(0, -0.08, -0.008), 0.09, 0.215 * B, 0.13, RealBody.MANTLE_WOOL, 7, Vector3.ZERO, 0.78) # mantle
 	_cyl(out, "Hips", hip + Vector3(0, 0.03, 0), 0.162 * B, 0.162 * B, 0.045, dark.darkened(0.1), 7, Vector3.ZERO, 0.74) # belt
