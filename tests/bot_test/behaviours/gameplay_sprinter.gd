@@ -116,7 +116,7 @@ func on_play(_delta: float) -> void:
 					skipped += 1
 					_release(Step.DONE)
 					return
-				if bot.get_meta("wildlife_stalking", false) or not _others_done() or _hp < 0:
+				if bot.get_meta("wildlife_stalking", false) or not _others_done() or _hp < 0 or not clear_of_fires():
 					_next_at = bot.elapsed + 0.5
 					return
 				bot.set_meta("wildlife_stalking", true)
@@ -129,14 +129,14 @@ func on_play(_delta: float) -> void:
 				_release(Step.DONE)
 		Step.SWIPE:
 			if bot.elapsed - _summoned_at > SWIPE_WITHIN:
-				fail("sprinter %d never swiped us in %.0f s" % [_walker, SWIPE_WITHIN])
+				fail("sprinter %d never swiped us in %.0f s (nearest lit fire %.1f m)" % [_walker, SWIPE_WITHIN, bot.nearest_fire_m()])
 				_step = Step.FIGHT
 				_next_at = bot.elapsed
 		Step.FIGHT:
 			if _swinging:
 				if bot.elapsed - _swing_sent_at > SWING_TIMEOUT:
 					fail("a haymaker at sprinter %d never landed" % _walker)
-					_release(Step.DONE)
+					_lay_to_rest()
 				return
 			if bot.elapsed < _next_at:
 				return
@@ -150,7 +150,15 @@ func on_play(_delta: float) -> void:
 		Step.STATUS:
 			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
 				fail("no answer to /gloam status")
-				_release(Step.DONE)
+				_lay_to_rest()
+
+
+## A fight that failed with our sprinter still up: "/gloam rest" lays it down, so it doesn't
+## hunt us for the rest of the run (a knock-down that reads as a teleport) or answer every
+## later "/gloam ..." on this bot with its status (five "no answer" failures in CI, 2026-12-10).
+func _lay_to_rest() -> void:
+	_release(Step.DONE)
+	bot.send_command("/gloam rest")
 
 
 func _send(line: String) -> void:
@@ -177,8 +185,8 @@ func _on_system(text: String) -> void:
 		elif text.begins_with("Sprinter %d:" % _walker):
 			_sent_at = -1.0
 			if swings >= MAX_SWINGS:
-				fail("sprinter %d still standing after %d haymakers: %s" % [_walker, swings, text])
-				_release(Step.DONE)
+				fail("sprinter %d still standing after %d haymakers: %s (nearest lit fire %.1f m)" % [_walker, swings, text, bot.nearest_fire_m()])
+				_lay_to_rest()
 				return
 			_step = Step.FIGHT
 			_next_at = maxf(_next_at, bot.elapsed + 0.1)
@@ -219,7 +227,7 @@ func _on_refused(kind: String, reason: String) -> void:
 		_next_at = bot.elapsed + 0.5
 	else:
 		fail("%s swing at sprinter %d refused %s" % [kind, _walker, reason])
-		_release(Step.DONE)
+		_lay_to_rest()
 
 
 func _on_gloam(entries: PackedFloat32Array) -> void:

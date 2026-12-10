@@ -65,6 +65,10 @@ var next_turn := 0.0
 var disconnect_at := 0.0
 var reconnect_at := 0.0
 var last_snapshot_tick := -1
+## Lit campfires (x, y, z) from the last s2c_campfires: a walker never comes within
+## Gloam.FIRE_KEEPAWAY of one, so the scripted fights wait until we stand clear of them
+## (BotBehaviour.clear_of_fires).
+var lit_fires: Array = []
 
 var failures: PackedStringArray = []
 var stats := {
@@ -112,6 +116,10 @@ func start(p_net: Node, p_args: Dictionary) -> void:
 	# not only those running gameplay_build.
 	net.pieces_changed.connect(func(entries): BuildPieces.publish(BuildPieces.from_wire(entries)))
 	net.chat_message.connect(_on_chat)
+	net.campfires_changed.connect(func(entries): lit_fires = lit_fires_from_wire(entries))
+	# Every knock-down sends us home, whatever caused it (gameplay_vitals' /hurt, or a walker
+	# that got to us): checks that judge distances from our position give it TELEPORT_GRACE.
+	net.system_message.connect(_on_system)
 	net.player_joined.connect(func(id, _n, _s): _others[id] = true)
 	net.player_left.connect(func(id): _others.erase(id))
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -213,6 +221,28 @@ func _on_snapshot(t: int, entries: Array) -> void:
 	stats.max_peers_seen = maxi(stats.max_peers_seen, peers)
 	for b in behaviours:
 		b.on_snapshot(t, entries)
+
+
+func _on_system(text: String) -> void:
+	if text == Vitals.KNOCKED_DOWN_TEXT:
+		set_meta("knocked_down_at", elapsed)
+
+
+## The lit fires in an s2c_campfires payload ([id, x, y, z, seconds_left] each).
+static func lit_fires_from_wire(entries: PackedFloat32Array) -> Array:
+	var out: Array = []
+	for i in range(0, entries.size() - 4, 5):
+		if entries[i + 4] > 0.0:
+			out.append(Vector3(entries[i + 1], entries[i + 2], entries[i + 3]))
+	return out
+
+
+## Metres (flat) from us to the nearest lit fire, INF with none.
+func nearest_fire_m() -> float:
+	var best := INF
+	for f in lit_fires:
+		best = minf(best, Vector2(f.x - my_pos.x, f.z - my_pos.z).length())
+	return best
 
 
 func _on_chat(from_name: String, text: String) -> void:

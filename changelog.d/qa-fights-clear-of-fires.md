@@ -1,0 +1,1 @@
+- **Updates land the first time.** Our automated test players now step away from a lit campfire before picking a fight with the Zombai. The dead won't come near a fire (that's working as intended: stand by your fire and they hang back), so a test fight next to one used to fail for no real reason and hold up the next update.

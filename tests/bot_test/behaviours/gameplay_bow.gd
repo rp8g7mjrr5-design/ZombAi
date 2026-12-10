@@ -158,7 +158,7 @@ func on_play(_delta: float) -> void:
 					skipped += 1
 					_release(Step.DONE)
 					return
-				if bot.get_meta("wildlife_stalking", false) or not _lendable():
+				if bot.get_meta("wildlife_stalking", false) or not _lendable() or not clear_of_fires(Gloam.SUMMON_FAR):
 					_next_at = bot.elapsed + 0.5
 					return
 				bot.set_meta("wildlife_stalking", true)

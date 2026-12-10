@@ -81,7 +81,7 @@ func _ready_to_go() -> bool:
 			return false
 		if b.name == "gameplay_gather_v3" and not b.ready_to_lend():
 			return false
-	return not bot.get_meta("wildlife_stalking", false) and vitals_done() and _hp >= 0
+	return not bot.get_meta("wildlife_stalking", false) and vitals_done() and _hp >= 0 and clear_of_fires()
 
 
 func _release(next: Step) -> void:
