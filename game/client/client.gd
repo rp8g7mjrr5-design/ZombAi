@@ -2937,6 +2937,7 @@ func _close_call_check(wid: int) -> void:
 	if _flat_dist(prediction.position, zombai.position(wid, now)) <= Gloam.blow_reach(zombai.kind(wid)):
 		return
 	hit_feel.close_call(now)
+	zombai.mark_buried(wid, now) # a brute's fists go in the dirt: two haymakers floor it
 	if sfx_close_call != null:
 		sfx_close_call.play()
 

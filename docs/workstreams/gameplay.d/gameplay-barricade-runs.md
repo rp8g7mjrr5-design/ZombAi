@@ -1,0 +1,1 @@
+- [x] Barricades join end to end like palisade runs (follow-up from the barricade): within BARRICADE_SNAP (1.6 m) of the free end of one of yours, `_plan_barricade` carries on from that end towards the aim (`barricade_end_near`, `barricade_ends`); an end two barricades share is taken. Pits don't snap. Follow-ups: a corner post where two meet at an angle.

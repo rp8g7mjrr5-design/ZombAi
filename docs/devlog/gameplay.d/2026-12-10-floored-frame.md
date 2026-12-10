@@ -1,0 +1,4 @@
+## Floored brute shows on the frame (2026-12-10)
+- **What:** no wire change was needed. `Client._close_call_check` (your dodge made a slam close on air) now calls `ZombaiView.mark_buried(id, now)`, which on a brute sets `buried_until` (its recovery plus `Gloam.BRUTE_BURIED`), as the server's `Gloam.overreach` does. In `ZombaiView.struck`, a heavy on a buried brute records `shaken_at`; `_follows_through` on a brute is "buried and shaken within FOLLOW_UP", so the second heavy puts it in "trip" on the frame and `follows_through` gives the "over" hit-stop, dip and smack (#536).
+- **Limit:** only your own close call marks it. A brute buried by a friend's dodge still shows its fall on the next update.
+- **Tests:** two client tests in `test_gameplay_floored.gd`; the `gameplay_floored` bot feeds a `ZombaiView`, marks it buried as the client does, and fails if the server floors the brute but the view didn't on the blow (`shown`, `unseen` counted). Local bot test: shown=1.

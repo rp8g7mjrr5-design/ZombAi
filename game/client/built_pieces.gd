@@ -36,7 +36,9 @@ var _shakes := {} ## piece id -> seconds of shaking left
 var _thud: AudioStream
 var _snap: AudioStream
 var _open := {} ## door or gate id -> whether it stood open in the last list
-var _creaks := [] ## [opening, shutting] Sfx.door_swing, made on first use
+var _creaks := [] ## Sfx.door_swing: [door opening, shutting, gate opening, shutting], made on first use
+var _rest := {} ## a chest, bedroll or brazier id -> the height it stood at in the last list
+const LAND_DROP := 0.3 ## a loose piece this much lower in a new list fell (its floor went): a thud
 var _rings: Array = [] ## [yours, others'] MultiMeshInstance3D: claimed land's edge in build mode
 var _rings_key := ""
 
@@ -82,6 +84,8 @@ func sync(pieces: Array) -> int:
 	var hp := {}
 	var where := {}
 	var opens := {}
+	var rests := {}
+	landed = 0
 	_ranges = {}
 	for p in pieces:
 		var id := int(p.get("id", -1))
@@ -96,10 +100,16 @@ func sync(pieces: Array) -> int:
 		if _hp.has(id) and share < float(_hp[id]) - 0.0001:
 			_shakes[id] = SHAKE_SECONDS
 			_sound(_thud_stream(), where[id])
+		if str(p.get("kind", "")) in BuildPieces.LOOSE:
+			var y := (p.pos as Vector3).y
+			if _rest.has(id) and y < float(_rest[id]) - LAND_DROP:
+				_sound(_thud_stream(), p.pos as Vector3) # it came down with its floor
+				landed += 1
+			rests[id] = y
 		if str(p.get("kind", "")) in ["door", "gate"]:
 			var now_open := bool(p.get("open", false))
 			if _open.has(id) and bool(_open[id]) != now_open:
-				_sound(_creak_stream(now_open), where[id])
+				_sound(_creak_stream(now_open, str(p.kind) == "gate"), where[id])
 			opens[id] = now_open
 	for id in _hp:
 		if not hp.has(id) and float(_hp[id]) < 0.999:
@@ -107,6 +117,7 @@ func sync(pieces: Array) -> int:
 	_hp = hp
 	_where = where
 	_open = opens
+	_rest = rests
 	var mm := _mmi.multimesh
 	mm.instance_count = xs.size()
 	_xforms = []
@@ -152,10 +163,14 @@ func _thud_stream() -> AudioStream:
 	return _thud
 
 
-func _creak_stream(opening: bool) -> AudioStream:
+func _creak_stream(opening: bool, heavy: bool) -> AudioStream:
 	if _creaks.is_empty():
-		_creaks = [Sfx.door_swing(true), Sfx.door_swing(false)]
-	return _creaks[0 if opening else 1]
+		_creaks = [Sfx.door_swing(true), Sfx.door_swing(false), Sfx.door_swing(true, true), Sfx.door_swing(false, true)]
+	return _creaks[(0 if opening else 1) + (2 if heavy else 0)]
+
+
+## How many loose pieces came down with their floor in the last list (tests).
+var landed := 0
 
 
 ## How many doors and gates the last list held, open or shut (tests).

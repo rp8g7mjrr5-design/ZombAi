@@ -29,6 +29,8 @@ const HUT_LOG := 0.26 ## metres: the hut's wall logs (diameter); a course is a l
 const RAG_TWIG_UP := Vector2(0.35, 0.6) ## how much a rag tree's twigs climb as they reach out (0 flat, 1 straight up)
 const JETTY_LIFT := 0.35 ## metres: the jetty's deck over the ground where it starts on the shore
 const JETTY_FREEBOARD := 0.5 ## metres: its deck over the water past the shore
+const FORD_STEP := 0.85 ## metres between a ford's stepping stones, a comfortable stride
+const FORD_FREEBOARD := 0.22 ## metres a stepping stone's top stands over the water
 const KILN_RADIUS := 1.9 ## metres: the lime kiln's outer radius at its foot; each course steps in a little
 const KILN_COURSE := 0.55 ## metres: one course of the kiln's dry stone
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
@@ -164,6 +166,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
 			"lime_kiln": _lime_kiln(out, r, piece)
+			"ford_stones": _ford_stones(out, r, piece)
 			"saw_pit": _saw_pit(out, r, piece)
 			"plank_stack": _plank_stack(out, r, piece)
 			"salt_pan": _salt_pan(out, r, piece)
@@ -2561,6 +2564,43 @@ static func _plank_stack(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			_put(out, r, o, rot, "stack_board", "RuinWood", Vector3(rng.randf_range(-0.05, 0.05), y + 0.025, -0.45 + float(b) * 0.3),
 				Vector3(3.0, 0.05, 0.26), board.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.UP, skew))
 		y += 0.05
+
+
+## Stepping stones: big flat-topped stones every FORD_STEP along +z across the river, each
+## standing from the river bed to just over the water (or just over the bank where the ground is
+## dry), a little off the line and turned as they were rolled in; the wet ones darker.
+static func _ford_stones(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var water := WorldGen.water_level()
+	# Walk out along +z to where the ground drops under the water and comes up the far side.
+	var z_in := -1.0
+	var z_out := -1.0
+	var w := 0.0
+	while w < IslandGen.FORD_SPAN:
+		var h := RuinLayout.to_world(r, o + Vector2(0.0, w).rotated(-rot)).y
+		if z_in < 0.0 and h < water:
+			z_in = w
+		elif z_in >= 0.0 and h > water + 0.2:
+			z_out = w
+			break
+		w += 0.5
+	if z_in < 0.0 or z_out < 0.0:
+		return
+	var z := z_in - 1.5
+	var to := z_out + 1.5
+	while z <= to:
+		var local := Vector2(rng.randf_range(-0.18, 0.18), z)
+		var g := RuinLayout.to_world(r, o + local.rotated(-rot)).y
+		var top := maxf(g + 0.18, water + FORD_FREEBOARD) - g # above the ground under it
+		var h := top + 0.5 # down into the bed
+		var sw := rng.randf_range(0.6, 0.8)
+		var wet := g < water
+		var c := (STONE_DARK if wet else STONE).darkened(rng.randf_range(0.0, 0.1))
+		_put(out, r, o, rot, "ford_stone", "RuinStone", Vector3(local.x, top - h * 0.5, local.y), Vector3(sw, h, sw * rng.randf_range(0.75, 0.95)), c,
+			Basis(Vector3.UP, rng.randf() * TAU))
+		z += FORD_STEP
 
 
 ## A lime kiln: courses of dry stone in a ring, each stepped in a little, a draw arch through

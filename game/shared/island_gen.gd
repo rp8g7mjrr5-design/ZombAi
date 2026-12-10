@@ -187,6 +187,9 @@ const SALT_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand 
 const SALT_SPACING := 0.6 ## of SPACING: pans and a boiling hut, small beside a fishing village
 const SAWPIT := {"kind": "sawpit", "grade": 1, "radius": 11.0, "band": [0.15, 0.85], "count": 1.5}
 const SAWPIT_SPACING := 0.6 ## of SPACING: a sawpit is a clearing, not a settlement
+const FORD := {"kind": "ford", "grade": 1, "radius": 10.0, "band": [0.12, 0.8], "count": 1.0}
+const FORD_SPAN := 60.0 ## metres: the most a ford's stones may run from the site to the far bank
+const FORD_BRIDGE := 90.0 ## metres: no ford this near a bridge (who would wade?)
 const LIME_KILN := {"kind": "lime_kiln", "grade": 1, "radius": 11.0, "band": [0.25, 0.9], "count": 1.5}
 const LIME_KILN_SPACING := 0.6 ## of SPACING: a kiln and its stacks, small beside a quarry
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
@@ -293,6 +296,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_peat_cuttings(L, seed, size)
 		_place_salt_pans(L, seed, size)
 		_place_sawpits(L, seed, size)
+		_place_fords(L, seed, size)
 		_place_lime_kilns(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -1870,6 +1874,65 @@ static func _place_sawpits(L: Dictionary, seed: int, size: float) -> void:
 			_add_site(L, {"id": L.ruins.size(), "kind": SAWPIT.kind, "grade": int(SAWPIT.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			placed += 1
+
+
+## Fords: stepping stones across a river where no bridge was built, from a bank site facing
+## the water (+z). Walking out along +z from the site the land must drop into the river and rise
+## out the other side within FORD_SPAN; RuinKit._ford_stones walks the same line to lay them.
+static func _place_fords(L: Dictionary, seed: int, size: float) -> void:
+	if L.rivers.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6067 + 227
+	var want := maxi(1, int(round(float(FORD.count) * size * size / REF_AREA)))
+	var r: float = FORD.radius
+	var band: Array = FORD.band
+	var spacing := 0.6 * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var water := WorldGen.water_level()
+	var placed := 0
+	for attempt in want * 40000:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		var rd := WorldGen._sample(L.river_d, p.x, p.y)
+		if rd > 40.0:
+			continue
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+			continue
+		if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+			continue
+		var near_bridge := false
+		for b in (L.get("bridges", []) as Array):
+			if p.distance_to(((b.a as Vector2) + (b.b as Vector2)) * 0.5) < FORD_BRIDGE:
+				near_bridge = true
+		if near_bridge:
+			continue
+		if not _site_ok(L, p, r, int(FORD.grade), "river", [], spacing):
+			continue
+		var e := 2.0
+		var g := Vector2(WorldGen._sample(L.river_d, p.x + e, p.y) - WorldGen._sample(L.river_d, p.x - e, p.y),
+			WorldGen._sample(L.river_d, p.x, p.y + e) - WorldGen._sample(L.river_d, p.x, p.y - e))
+		if g.length() < 0.001:
+			continue
+		var dir := -g.normalized()
+		var z_in := -1.0
+		var z_out := -1.0
+		var z := 0.0
+		while z < FORD_SPAN:
+			var q := p + dir * z
+			var h := land(L, q.x, q.y)
+			if z_in < 0.0 and h < water:
+				z_in = z
+			elif z_in >= 0.0 and h > water + 0.2:
+				z_out = z
+				break
+			z += 0.5
+		if z_in < 0.0 or z_out < 0.0 or z_out - z_in > 30.0:
+			continue
+		_add_site(L, {"id": L.ruins.size(), "kind": FORD.kind, "grade": int(FORD.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - dir.angle()})
+		placed += 1
 
 
 ## Lime kilns: a squat stone kiln where the limestone was burned for mortar, out in the stone
