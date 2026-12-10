@@ -1,5 +1,5 @@
 extends TestCase
-## Client item icons: the shelf draws every icon the client shows ahead of time (on a thread),
+## Client item icons: the shelf draws every icon the client shows ahead of time (a slice a frame),
 ## never hands back null, and the gather/craft toasts and the workbench window put the right
 ## item's icon next to the right words.
 
@@ -35,33 +35,69 @@ func test_draw_all_now_fills_the_shelf() -> void:
 	check_eq(got.get_data(), want.get_data(), "same pixels as ItemIcons.image")
 
 
-func test_shelf_draws_on_a_thread() -> void:
+func test_shelf_draws_ahead_a_slice_a_frame() -> void:
+	# No background thread any more: one went quiet for 30 s and then crashed the test process
+	# with signal 11 (main, three times on 2026-12-10). The shelf draws on the main thread, a
+	# pixel row at a time, inside the slice of the frame `pump()` is given.
 	var shelf := IconShelf.new()
+	check_eq(shelf.pump(), 0, "nothing drawn before start()")
+	check_eq(shelf.ready_count(), 0)
 	shelf.start()
 	shelf.start() # twice is harmless
-	# Wait while the thread keeps drawing: fail only if it stalls (no new icon for STALL_MS)
-	# or runs past CAP_MS. A flat 20 s budget went red on a busy CI runner at 83 of 84 icons
-	# (main at 3363b63): the thread runs at low priority and the list grows with every item.
-	# Timed by the wall clock, not by counting sleeps (a sleep on a loaded runner can run long).
-	# Main at 03:01 UTC on 2026-12-10 went red here with 77 of 84 and no new icon for 10 s, but
-	# the thread was not stuck: finish() joined it and the next tests ran. A 30 s stall window
-	# still catches a thread that has really stopped.
-	const STALL_MS := 30000
-	const CAP_MS := 180000
+	check(shelf.drawing(), "drawing ahead")
 	var want := IconShelf.wanted().size()
-	var began := Time.get_ticks_msec()
-	var moved := began
-	var last := shelf.ready_count()
-	while last < want and Time.get_ticks_msec() - moved < STALL_MS and Time.get_ticks_msec() - began < CAP_MS:
-		OS.delay_msec(20)
-		var now := shelf.ready_count()
-		if now > last:
-			moved = Time.get_ticks_msec()
-		last = now
-	check_eq(shelf.ready_count(), want, "thread drew them all in %d ms (no new icon for %d ms)" % [Time.get_ticks_msec() - began, Time.get_ticks_msec() - moved])
+	# With no time to spare, a pump draws one pixel row and stops: the smallest step, so a
+	# frame never waits on a whole icon. (Counted in rows, not timed: a timed check would
+	# flake on a busy runner.)
+	var frames := 0
+	var finished := 0
+	while shelf.drawing() and frames < 100000:
+		finished += shelf.pump(0)
+		frames += 1
+	var rows := 0
+	for pair in IconShelf.wanted():
+		rows += int(pair[1])
+	check_eq(frames, rows, "one row a pump with no time to spare")
+	check_eq(shelf.ready_count(), want, "every wanted icon drawn ahead")
+	check_eq(finished, want, "pump() counts what it finished")
+	# With time to spare, a pump keeps going: everything in a few big slices.
+	var quick := IconShelf.new()
+	quick.start()
+	var slices := 0
+	while quick.drawing() and slices < 1000:
+		quick.pump(100000)
+		slices += 1
+	check(slices < 200, "a 100 ms slice draws many rows (%d slices)" % slices)
+	check_eq(quick.ready_count(), want)
+	check(not shelf.drawing(), "done")
+	check_eq(shelf.pump(), 0, "nothing left to draw")
+	# The band-by-band drawing is the very picture world draws in one go.
+	for pair in [["stone", IconShelf.PART_SIZE], ["pine_wood", IconShelf.SLOT_SIZE], ["torch", IconShelf.TOAST_SIZE]]:
+		var got := shelf.texture(pair[0], pair[1]).get_image()
+		check_eq(got.get_data(), ItemIcons.image(pair[0], pair[1]).get_data(), "%s@%d same pixels as ItemIcons.image" % pair)
 	shelf.finish()
 	shelf.finish() # twice is harmless
 	check_eq(shelf.texture("torch", IconShelf.TOAST_SIZE).get_width(), IconShelf.TOAST_SIZE)
+
+
+func test_a_stopped_shelf_stops_drawing() -> void:
+	var shelf := IconShelf.new()
+	shelf.start()
+	shelf.pump(2000)
+	var part := shelf.ready_count()
+	shelf.finish()
+	check(not shelf.drawing(), "finish() stops drawing ahead")
+	check_eq(shelf.pump(), 0)
+	check_eq(shelf.ready_count(), part, "what was drawn stays")
+	# draw_all_now after a partial start fills the rest, and pump skips what it already has.
+	var s2 := IconShelf.new()
+	s2.start()
+	s2.pump(1000)
+	s2.draw_all_now()
+	check_eq(s2.ready_count(), IconShelf.wanted().size())
+	s2.pump(100000)
+	check(not s2.drawing(), "nothing left once everything is drawn")
+	check_eq(s2.ready_count(), IconShelf.wanted().size(), "no icon drawn twice")
 
 
 func test_shelf_never_returns_null() -> void:
@@ -70,7 +106,7 @@ func test_shelf_never_returns_null() -> void:
 	check(t != null and t.get_width() == IconShelf.TOAST_SIZE, "falls back to drawing now")
 	var odd := shelf.texture("retired_item", IconShelf.PART_SIZE)
 	check(odd != null and odd.get_width() == IconShelf.PART_SIZE, "unknown items get the bundle")
-	# Stopping before the thread finishes leaves the shelf usable.
+	# Stopping before the shelf finishes leaves it usable.
 	var s2 := IconShelf.new()
 	s2.start()
 	s2.finish()

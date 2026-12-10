@@ -1,0 +1,1 @@
+- **Steadier start.** Item icons are now drawn a few rows at a time each frame instead of on a background thread that, now and then, froze and crashed our test runs. Your first "+2 Ash wood" still shows its icon right away.

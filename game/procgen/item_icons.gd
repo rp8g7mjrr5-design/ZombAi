@@ -107,12 +107,25 @@ static func rasterise(raw: Array, size: int = DEFAULT_SIZE) -> Image:
 	size = clampi(size, 8, 512)
 	var ss := _prepare(raw)
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	rasterise_rows(ss, img, 0, size)
+	return img
+
+
+## `item`'s shapes made ready for `rasterise_rows` (what `image` draws).
+static func prepared(item: String) -> Array:
+	return _prepare(shapes(item))
+
+
+## Draws rows `y0` to `y1 - 1` of a picture into `img` (square, from `Image.create`), from
+## shapes made ready by `prepared`. The same pixels `image` draws, a band at a time, so a
+## caller can spread one icon over several frames (the client's IconShelf does).
+static func rasterise_rows(ss: Array, img: Image, y0: int, y1: int) -> void:
+	var size := img.get_width()
 	var px := 1.0 / size
-	for y in size:
+	for y in range(maxi(y0, 0), mini(y1, size)):
 		for x in size:
 			var p := Vector2((x + 0.5) * px, (y + 0.5) * px)
 			img.set_pixel(x, y, _shade_pixel(p, px, ss))
-	return img
 
 
 ## Cached ImageTexture of the icon. Safe to call every frame.

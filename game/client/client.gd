@@ -674,6 +674,7 @@ func _move_vector() -> Vector2:
 
 
 func _process(delta: float) -> void:
+	icon_shelf.pump() # draws the item icons ahead, 3 ms a frame, until they are all done
 	perf_overlay.step(delta)
 	if avatars.has(my_id): # a roof and a fire mend you (Shelter): the health bar glows warm
 		var me_at: Vector3 = avatars[my_id].node.position
@@ -2691,7 +2692,7 @@ func _build_audio() -> void:
 
 
 func _exit_tree() -> void:
-	icon_shelf.finish() # join the icon thread so quitting never leaves it running
+	icon_shelf.finish() # stop drawing icons ahead
 	RealBody.finish() # and the realistic-body builder
 
 

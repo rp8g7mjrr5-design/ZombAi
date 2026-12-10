@@ -1,6 +1,6 @@
 extends "res://tests/bot_test/bot_behaviour.gd"
-## Client: item icons on a real server. Each bot starts the client's IconShelf thread at
-## launch, exactly as the client does, and keeps a GatherPrompt fed with s2c_inventory and
+## Client: item icons on a real server. Each bot starts the client's IconShelf at launch and
+## pumps it every frame (3 ms of drawing ahead, on the main thread), exactly as the client does, and keeps a GatherPrompt fed with s2c_inventory and
 ## s2c_gather_result, as the client does.
 ## Checks, without sending anything of its own:
 ## - the shelf finishes drawing every icon while the bot is still logging in or playing (and
@@ -30,6 +30,7 @@ func setup(net: Node) -> void:
 
 
 func on_play(_delta: float) -> void:
+	_shelf.pump()
 	if _ready_ms < 0 and _shelf.ready_count() >= ShelfScript.wanted().size():
 		_ready_ms = Time.get_ticks_msec() - _started_ms
 
