@@ -1,0 +1,1 @@
+- **Shake it off.** Climb out of deep water and your traveller lifts their hands and flicks the water off them, a few quick shakes of the wrists, before getting on with it. Just splashing along the edge doesn't count.

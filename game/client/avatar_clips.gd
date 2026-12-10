@@ -320,6 +320,26 @@ static func wade(p: Dictionary, speed: float, depth: float) -> void:
 		p[s + "Hand"] = hd.lerp(Vector3(-0.15, 0.0, 0.0), k) # palms down, skimming
 
 
+## Out of the water (`s` seconds since the body came up out of a deep wade): the arms come
+## up a little and the forearms flick the water off the hands, the wrists snapping, three or
+## four quick shakes over SHAKE, the head down to look at them. Laid over the move pose, so a
+## swing or a block still takes the arms.
+const SHAKE := 0.9
+const SHAKE_RATE := 24.0 ## rad/s: about four flicks a second
+static func shake_off(p: Dictionary, s: float) -> void:
+	if s < 0.0 or s >= SHAKE:
+		return
+	var k := smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(0.6, SHAKE, s))
+	var f := sin(s * SHAKE_RATE)
+	for sd in SIDES:
+		var sg := side(sd)
+		_add(p, sd + "UpperArm", Vector3(-0.3 * k, 0.0, sg * 0.22 * k))
+		_add(p, sd + "LowerArm", Vector3((-0.55 - 0.3 * f) * k, 0.0, 0.0))
+		_add(p, sd + "Hand", Vector3(0.6 * f * k, 0.0, 0.0)) # the wrists snap the water off
+	_add(p, "Chest", Vector3(0.05 * k, 0.0, 0.0))
+	_add(p, "Head", Vector3(0.18 * k, 0.0, 0.0)) # looking down at them
+
+
 ## Out of breath (0..1): after a long run or a fight a traveller stands hunched a little, arms
 ## loose and away from the body, the chest heaving fast and the head bobbing with it, until it
 ## eases off (AvatarAnimator.winded). A second, faster breath over the slow one, so the change

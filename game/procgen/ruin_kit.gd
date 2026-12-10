@@ -170,6 +170,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
 			"bell_pit": _bell_pit(out, r, piece)
+			"lookout_tree": _lookout_tree(out, r, piece)
 			"tar_pit": _tar_pit(out, r, piece)
 			"tar_barrels": _tar_barrels(out, r, piece)
 			"weir": _weir(out, r, piece)
@@ -2983,6 +2984,47 @@ static func _tar_barrels(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		_put(out, r, o, rot, "tar_barrel_top", "RuinRound", at + Vector3(0.0, 0.81, 0.0), Vector3(0.54, 0.02, 0.54), tar)
 		for y in [0.15, 0.65]:
 			_put(out, r, o, rot, "barrel_hoop", "RuinRound", at + Vector3(0.0, y, 0.0), Vector3(0.63, 0.04, 0.63), IRON)
+
+
+## A lookout tree: a tall dead trunk, its crown lopped, a few broken stubs of branch; a square
+## platform of planks round it at `height` on four braces, a rail along two sides, rungs nailed
+## up the trunk's +z side to a gap in the boards, and a rope hanging from the platform's edge.
+## Trunk and platform are seen from far off.
+static func _lookout_tree(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var h: float = piece.get("height", 4.6)
+	var bark := Palette.OLD_ASH_BARK.lerp(Palette.ROCK, 0.3).darkened(0.1)
+	var top := h + rng.randf_range(2.2, 3.0)
+	_put(out, r, o, rot, "lookout_trunk", "RuinRound", Vector3(0.0, top * 0.5, 0.0), Vector3(0.7, top, 0.7), bark, Basis.IDENTITY, true)
+	_put(out, r, o, rot, "lookout_root", "RuinRound", Vector3(0.0, 0.2, 0.0), Vector3(1.2, 0.4, 1.2), bark.darkened(0.06))
+	for k in rng.randi_range(2, 3):
+		var a := rng.randf() * TAU
+		var y := h + rng.randf_range(0.8, top - h - 0.3)
+		var tilt := Basis(Vector3.UP, a) * Basis(Vector3.FORWARD, -0.9)
+		_put(out, r, o, rot, "lookout_stub", "RuinRound", Vector3(cos(a) * 0.45, y, -sin(a) * 0.45), Vector3(0.16, 0.9, 0.16), bark.darkened(0.04), tilt)
+	var deck := OLD_PLANK.darkened(0.05)
+	for k in 5:
+		var z := -1.1 + 0.55 * float(k)
+		if k == 4:
+			# the hatch: the boards stop short on the ladder side
+			_put(out, r, o, rot, "lookout_deck", "RuinWood", Vector3(-0.75, h, z), Vector3(1.0, 0.07, 0.5), deck.darkened(rng.randf_range(0.0, 0.08)), Basis.IDENTITY, true)
+			_put(out, r, o, rot, "lookout_deck", "RuinWood", Vector3(0.75, h, z), Vector3(1.0, 0.07, 0.5), deck.darkened(rng.randf_range(0.0, 0.08)), Basis.IDENTITY, true)
+			continue
+		_put(out, r, o, rot, "lookout_deck", "RuinWood", Vector3(0.0, h, z), Vector3(2.5, 0.07, 0.5), deck.darkened(rng.randf_range(0.0, 0.08)), Basis.IDENTITY, true)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var brace := Basis(Vector3.UP, atan2(sx, sz)) * Basis(Vector3.RIGHT, 0.7)
+			_put(out, r, o, rot, "lookout_brace", "RuinWood", Vector3(sx * 0.55, h - 0.75, sz * 0.55), Vector3(0.08, 1.6, 0.08), OLD_TIMBER, brace)
+	for sx in [-1.0, 1.0]:
+		_put(out, r, o, rot, "lookout_rail", "RuinWood", Vector3(sx * 1.2, h + 0.55, 0.0), Vector3(0.06, 0.06, 2.5), OLD_TIMBER)
+		for z in [-1.2, 0.0, 1.2]:
+			_put(out, r, o, rot, "lookout_post", "RuinWood", Vector3(sx * 1.2, h + 0.3, z), Vector3(0.07, 0.6, 0.07), OLD_TIMBER)
+	var rungs := int(floor((h - 0.55) / 0.4)) + 1 # the top rung just under the deck
+	for k in rungs:
+		_put(out, r, o, rot, "lookout_rung", "RuinWood", Vector3(0.0, 0.35 + 0.4 * float(k), 0.4), Vector3(0.5, 0.06, 0.06), OLD_TIMBER.darkened(rng.randf_range(0.0, 0.1)))
+	_put(out, r, o, rot, "lookout_rope", "RuinWood", Vector3(-1.15, h * 0.5, -1.1), Vector3(0.04, h - 0.4, 0.04), ROPE.darkened(0.1))
 
 
 ## A bell pit: a dark shaft in a ring of spoil heaped round it. A fresh one (age 0) has a raw
