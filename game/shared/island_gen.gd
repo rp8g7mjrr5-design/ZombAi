@@ -198,6 +198,8 @@ const SMUGGLERS := {"kind": "smugglers_cache", "grade": 2, "radius": 10.0, "band
 const SMUGGLERS_SPACING := 0.6 ## of SPACING: a hidden landing, small and out of the way
 const ICE_HOUSE := {"kind": "ice_house", "grade": 2, "radius": 10.0, "band": [0.15, 0.85], "count": 1.0}
 const ICE_SPACING := 0.6 ## of SPACING: one mound in the trees, not a settlement
+const TREE_LOOKOUT := {"kind": "tree_lookout", "grade": 1, "radius": 9.0, "band": [0.15, 0.85], "count": 1.5}
+const LOOKOUT_SPACING := 0.6 ## of SPACING: one tree and a cold camp, not a settlement
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -304,6 +306,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_sawpits(L, seed, size)
 		_place_fords(L, seed, size)
 		_place_lime_kilns(L, seed, size)
+		_place_tree_lookouts(L, seed, size)
 		_place_ice_houses(L, seed, size)
 		_place_smugglers(L, seed, size)
 		_place_potteries(L, seed, size)
@@ -2081,6 +2084,33 @@ static func _place_ice_houses(L: Dictionary, seed: int, size: float) -> void:
 			if not _site_ok(L, p, r, int(ICE_HOUSE.grade), "", ground, spacing):
 				continue
 			_add_site(L, {"id": L.ruins.size(), "kind": ICE_HOUSE.kind, "grade": int(ICE_HOUSE.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			placed += 1
+
+
+## Tree lookouts: a sentry's platform built up a dead tree, in the broadleaf woods first, then
+## the pine hills.
+static func _place_tree_lookouts(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6263 + 269
+	var want := maxi(1, int(round(float(TREE_LOOKOUT.count) * size * size / REF_AREA)))
+	var r: float = TREE_LOOKOUT.radius
+	var band: Array = TREE_LOOKOUT.band
+	var spacing := LOOKOUT_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for ground in [["forest"], ["forest", "pine_hills"]]:
+		for attempt in want * 1500:
+			if placed >= want:
+				return
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(TREE_LOOKOUT.grade), "", ground, spacing):
+				continue
+			_add_site(L, {"id": L.ruins.size(), "kind": TREE_LOOKOUT.kind, "grade": int(TREE_LOOKOUT.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			placed += 1
 
