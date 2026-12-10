@@ -17,6 +17,7 @@ extends RefCounted
 ## bot.move = Vector2.ZERO inside on_play.
 
 const DIR := "res://tests/bot_test/behaviours"
+const FIRE_MARGIN := 1.5 ## metres past a fire's ring and the walk in (clear_of_fires)
 
 var bot: Node
 var name := ""
@@ -109,6 +110,21 @@ func heal_for_fight() -> void:
 	if not vitals_done():
 		return
 	bot.send_command("/vitals heal", func(): pass)
+
+
+## Whether we stand clear of every lit campfire for a scripted fight with a walker raised
+## `summon_m` off: a walker never comes within Gloam.FIRE_KEEPAWAY of a lit fire, so one near
+## us holds it at the ring's edge, hunting and never reaching us (CI, 2026-12-10: bot *_8's
+## sprinter stood 8.4 m off for six haymakers, and every /gloam after it found it still up).
+## The fights wait for this like they wait for "wildlife_stalking"; the bot roams meanwhile.
+func clear_of_fires(summon_m: float = Gloam.SUMMON_DISTANCE) -> bool:
+	return fire_clear(bot.nearest_fire_m(), summon_m)
+
+
+## The rule behind clear_of_fires: the walker's whole walk in (at most `summon_m`) and our
+## own spot stay outside every fire's ring, with FIRE_MARGIN to spare.
+static func fire_clear(nearest_fire_m: float, summon_m: float = Gloam.SUMMON_DISTANCE) -> bool:
+	return nearest_fire_m > Gloam.FIRE_KEEPAWAY + summon_m + FIRE_MARGIN
 
 
 ## Whether gameplay_vitals is done with this bot (or isn't running). Until it is, its own
