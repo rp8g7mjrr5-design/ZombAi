@@ -723,6 +723,7 @@ func _process(delta: float) -> void:
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
 		RealBody.set_wince(a.skel, anim.wince()) # straining, hurt: on the near face only
+		RealBody.set_pant(a.skel, anim.pant()) # winded: gasping through an open mouth
 		grime.step(id, n.position, delta)
 		RealBody.set_wear(a.skel, grime.mud(id), grime.blood(id), grime.wet(id)) # mud, blood, wet
 		_update_hand(id, a)
