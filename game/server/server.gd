@@ -111,6 +111,9 @@ const KICK_RIG_DISTANCE := 1.7
 ## "/gloam reel" (bots, dev servers): how long the rigged walker reels, the bot's haymaker
 ## (0.4 s windup) plus the round trip inside it, and inside Gloam.FOLLOW_UP.
 const REEL_RIG_SECONDS := 1.0
+## "/gloam buried" (bots, dev servers): a brute rises in reach with its fists in the dirt this
+## long (a slam dodged late: Gloam.BRUTE_BURIED), for two haymakers to floor it.
+const BURIED_RIG_SECONDS := 3.0
 const BOW_NOISE_SHARE := 0.4 ## a bow shot draws the Gloam from this share of a blow's radius
 const GATHER_NOISE := Gloam.NOISE_RADIUS
 
@@ -3359,7 +3362,10 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if bool(r.get("riposte", false)):
 			s.ripostes = int(s.get("ripostes", 0)) + 1
 			print("[gloam] %s's riposte struck walker %d (x%.1f)" % [s.character.name, int(wid), Gloam.RIPOSTE])
-		if bool(r.get("felled", false)):
+		if bool(r.get("floored", false)):
+			s.floored = int(s.get("floored", 0)) + 1
+			print("[gloam] %s floored brute %d: its fists were still in the dirt" % [s.character.name, int(wid)])
+		elif bool(r.get("felled", false)):
 			s.follow_throughs = int(s.get("follow_throughs", 0)) + 1
 			print("[gloam] %s followed through: walker %d goes over" % [s.character.name, int(wid)])
 		if bool(r.get("kicked", false)):
@@ -3598,7 +3604,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else "walker")
+	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word == "buried" else "walker"))
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
 	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
 	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
@@ -3608,7 +3614,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word in ["rescue", "swat", "reel"]:
+	if word in ["rescue", "swat", "reel", "buried"]:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
@@ -3645,6 +3651,14 @@ func gloam_command(id: int, arg: String) -> String:
 		w.staggered_at = now_seconds()
 		w.prey = id
 		return "A Zombai rises %.1f m in front of you, reeling (walker %d)." % [dist, int(w.id)]
+	if word == "buried":
+		# "/gloam buried" (bots, dev servers): a brute rises in reach with its fists buried, as
+		# after a late dodge of its slam (Gloam.overreach), for two haymakers to floor it.
+		w.state = "recover"
+		w.until = now_seconds() + BURIED_RIG_SECONDS
+		w.buried_until = float(w.until)
+		w.prey = id
+		return "A brute rises %.1f m in front of you, its fists in the dirt (walker %d)." % [dist, int(w.id)]
 	if word == "kick":
 		# "/gloam kick" (bots, dev servers): a crawler rises at your feet and comes on, for a
 		# light jab to knock back (Gloam.strike's kick, CRAWLER_KICK).

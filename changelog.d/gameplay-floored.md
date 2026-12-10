@@ -1,0 +1,1 @@
+- **Floor a brute.** Dodge a brute's slam at the last moment and its fists stay buried in the dirt. Land two haymakers before it pulls them free and its legs go: it crashes over like any walker, and your next blow is the finish.
