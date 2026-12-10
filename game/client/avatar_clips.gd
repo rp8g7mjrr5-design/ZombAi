@@ -291,6 +291,35 @@ static func wounded(p: Dictionary, phase: float, speed: float, w: float) -> void
 	p.LeftUpperArm = Vector3(lu.x * (1.0 - 0.4 * w), lu.y, lu.z + 0.08 * w)
 
 
+## In water (`depth` m over the ground the feet are on, AvatarAnimator.wade): from the knees up
+## the arms lift out to the sides with the hands held up off the surface, and on the move the
+## body leans in and twists harder into each stride, shoving through it. Waist-deep the arms go
+## higher still. Laid over the move pose, so a swing or a block still takes the arms.
+const WADE_FROM := 0.25 ## m: ankle-deep is just wet feet
+const WADE_FULL := 0.7 ## m: thigh-deep, the full wade
+const WADE_DEEP := 1.05 ## m: waist-deep, arms up high
+static func wade(p: Dictionary, speed: float, depth: float) -> void:
+	var k := smoothstep(WADE_FROM, WADE_FULL, depth)
+	if k <= 0.0:
+		return
+	var deep := smoothstep(WADE_FULL, WADE_DEEP, depth)
+	var go := clampf(speed / 1.2, 0.0, 1.0)
+	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
+	p["Hips"] = Vector3(hips.x, hips.y * (1.0 + 0.8 * k), hips.z)
+	var chest: Vector3 = p.get("Chest", Vector3.ZERO)
+	p["Chest"] = Vector3(chest.x, chest.y - hips.y * 0.5 * k, chest.z)
+	_add(p, "Spine", Vector3(0.1 * k * go, 0.0, 0.0))
+	for s in SIDES:
+		var sg := side(s)
+		var ua: Vector3 = p[s + "UpperArm"]
+		# out to the side, swinging less: the water holds the arm back
+		p[s + "UpperArm"] = Vector3(ua.x * (1.0 - 0.6 * k), ua.y, ua.z + sg * (0.3 * k + 0.35 * deep))
+		var la: Vector3 = p[s + "LowerArm"]
+		p[s + "LowerArm"] = la.lerp(Vector3(-0.65 - 0.3 * deep, 0.0, 0.0), k)
+		var hd: Vector3 = p[s + "Hand"]
+		p[s + "Hand"] = hd.lerp(Vector3(-0.15, 0.0, 0.0), k) # palms down, skimming
+
+
 ## Out of breath (0..1): after a long run or a fight a traveller stands hunched a little, arms
 ## loose and away from the body, the chest heaving fast and the head bobbing with it, until it
 ## eases off (AvatarAnimator.winded). A second, faster breath over the slow one, so the change
