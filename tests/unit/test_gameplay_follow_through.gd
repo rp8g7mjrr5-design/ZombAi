@@ -129,3 +129,16 @@ func test_one_that_comes_into_view_reeling_can_be_put_over() -> void:
 	v.feed(_wire(7, "walker", "stagger"), 1.0)
 	v.struck("heavy", [7], [], 1.4)
 	check_eq(v.state(7), "trip", "the rig's walker, reeling as it rises")
+
+
+func test_your_follow_through_catches_a_beat_longer() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(8, "walker", "hunt"), 1.0)
+	check(not v.follows_through(8, 1.05), "the first haymaker is a plain one")
+	v.struck("heavy", [8], [], 1.05)
+	check(v.follows_through(8, 1.6), "the second, in rhythm, puts it over")
+	check(not v.follows_through(8, 1.05 + Gloam.FOLLOW_UP + 0.2), "not once the moment's gone")
+	check(not v.follows_through(99, 1.6), "not one we can't see")
+	check(HitFeel.stop_seconds("over") > HitFeel.stop_seconds("heavy"), "the hit-stop holds longer")
+	check(HitFeel.kick_amount("over") > HitFeel.kick_amount("heavy"), "the camera dips deeper")
+	check(HitFeel.stop_seconds("over") <= 0.1, "but still a catch, not a freeze")
