@@ -1,0 +1,1 @@
+- **Dead nerves.** A Zombai that hasn't noticed you yet doesn't stand quite still. Every few seconds its head jerks round or a shoulder hitches up, sharp and gone in a blink, and each one keeps its own time. Once it's hunting you, the twitching stops: all of it is on you.
