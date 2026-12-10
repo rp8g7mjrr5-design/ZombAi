@@ -1,0 +1,1 @@
+- **Fewer false alarms on updates.** Our test players check that a dodge ends where the server says it does. When the test server paused for a moment to save everyone, that check sometimes read a position from halfway through the dodge and failed for no real reason. It now waits for the server's word on where the dodge ended. Your dodge in game is unchanged.
