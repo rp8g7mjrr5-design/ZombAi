@@ -57,6 +57,17 @@ func test_a_bank_ricks_a_spade_and_a_tent() -> void:
 		if (p.name as String).begins_with("bank_"):
 			var o: Vector3 = (p.xform as Transform3D).origin
 			check(Vector2(o.x - c.pos.x, o.z - c.pos.z).length() < float(c.radius), "%s on the pad" % p.name)
+	# The bank's back slopes down to the moor: one tilted slab per spit, rising toward the face.
+	var backs := 0
+	var tops := 0
+	for p in RuinKit.parts(c):
+		if p.name == "bank_back":
+			backs += 1
+			var b: Basis = (p.xform as Transform3D).basis
+			check(absf(b.z.normalized().y) > 0.2, "the back is a slope, not flat")
+		elif p.name == "bank_turf":
+			tops += 1
+	check(backs > 0 and backs == tops, "every spit of the bank has a sloped back (%d of %d)" % [backs, tops])
 	# No grass on the cut floor.
 	for p in plan.pieces:
 		if p.piece == "peat_bank":
