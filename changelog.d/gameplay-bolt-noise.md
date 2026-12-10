@@ -1,0 +1,1 @@
+- **A bolting hound stays gone.** The last of a broken pack no longer turns back when someone swings or gathers nearby.

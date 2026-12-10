@@ -618,8 +618,8 @@ static func rise(state: Dictionary, pos: Vector3, now: float, bound: int = -1, k
 static func noise(state: Dictionary, pos: Vector3, now: float, radius: float = NOISE_RADIUS) -> Array:
 	var drawn: Array = []
 	for w in state.walkers:
-		if str(w.state) in BUSY:
-			continue
+		if str(w.state) in BUSY or now < float(w.get("bolting_until", -INF)):
+			continue # (the last of a broken pack, bolting, hears nothing: it would come back in)
 		if _flat(w.pos).distance_to(_flat(pos)) <= radius:
 			w.state = "drawn"
 			w.target = pos
