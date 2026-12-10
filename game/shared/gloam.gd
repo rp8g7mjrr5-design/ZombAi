@@ -200,6 +200,21 @@ const SHOVE_SECONDS := 0.25
 ## feet knocks it off balance: that one stumbles (stumble, as on a body underfoot). Swing into
 ## the front of a pack and the ones behind it falter. Each shove knocks each walker once.
 const PAIR_GAP := 1.1 ## "/gloam pair": the second rises this far straight behind the first
+## They falter (2026-12-10): put one down with a heavy blow and the others coming for you within
+## FALTER_RADIUS of it flinch, staggered FALTER_SECONDS: a kill buys you a breath to turn on the
+## next. Not a brute (steady) or a hound (its pack is cowed instead), nor one already mid-blow.
+const FALTER_RADIUS := 5.0
+const FALTER_SECONDS := 0.6
+## They come round you (2026-12-10): of the dead hunting one player, the nearest comes straight
+## on; each of the others heads for a point turned FLANK_ANGLE (more for the third on) off its
+## line round the prey, alternating sides, FLANK_SHRINK of the way in, so they spiral out to your
+## flanks instead of queueing in front. Inside FLANK_CLOSE past its blow's start it comes straight.
+## Not hounds (they ring), crawlers (too slow to go round) or a bound test walker (walks straight)
+## unless it is marked "flanks" (the "/gloam flank" rig).
+const FLANK_ANGLE := 1.1
+const FLANK_MAX := 2.4
+const FLANK_SHRINK := 0.75
+const FLANK_CLOSE := 1.0
 ## A grab parried (Guard.parries) staggers it this long: longer than a grab's own GRAB_RECOVER,
 ## so the parry buys you a free swing (a fist haymaker lands in about 0.6 s).
 const PARRY_STAGGER := 1.6
@@ -639,6 +654,9 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 	for w in state.walkers:
 		if str(w.kind) == "hound" and (bool(w.get("darting", false)) or str(w.state) in ["grab", "recover"]):
 			packs_busy[int(w.get("pack", -1))] = true
+	var flanks := _flanks(state, players)
+	for w in state.walkers:
+		w.flank = float(flanks.get(int(w.id), 0.0))
 	for w in state.walkers:
 		if _crumbles(w, players, now) or (not night and of_the_night(w)) or now >= float(w.get("bolting_until", INF)):
 			out.crumbled.append(int(w.id)) # (a sprinter or a brute in the open is the night's: gone at dawn)
@@ -653,6 +671,33 @@ static func step(state: Dictionary, players: Array, fires: Array, now: float, dt
 	state.walkers = keep
 	_knock_into(state, now)
 	_crowd(state, now, dt)
+	return out
+
+
+## They come round you: walker id -> the angle (rad, signed) each one hunting a player turns off
+## its line (FLANK_ANGLE), for all but the nearest to that player. Only the unbound walkers,
+## sprinters and brutes hunting someone in `players`.
+static func _flanks(state: Dictionary, players: Array) -> Dictionary:
+	var by_prey := {}
+	for w in state.walkers:
+		if not str(w.state) in ["hunt", "grab", "recover", "stagger"] or int(w.get("prey", -1)) < 0 \
+				or (int(w.bound) >= 0 and not bool(w.get("flanks", false))) or str(w.kind) in ["hound", "crawler"]:
+			continue # (one already on you holds its place in the ranking: the rest keep their sides)
+		var prey := _player(players, int(w.prey))
+		if prey.is_empty():
+			continue
+		if not by_prey.has(int(w.prey)):
+			by_prey[int(w.prey)] = []
+		by_prey[int(w.prey)].append([_flat(w.pos).distance_to(_flat(prey.pos)), int(w.id), str(w.state) == "hunt"])
+	var out := {}
+	for pid in by_prey:
+		var near: Array = by_prey[pid]
+		near.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		for r in range(1, near.size()):
+			if not bool(near[r][2]):
+				continue
+			var side := 1.0 if r % 2 == 1 else -1.0
+			out[int(near[r][1])] = side * minf(FLANK_ANGLE * (1.0 + float((r - 1) / 2)), FLANK_MAX)
 	return out
 
 
@@ -742,6 +787,12 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 			w.prey = -1
 		else:
 			w.target = prey.pos
+			var fl := float(w.get("flank", 0.0))
+			var off := _flat(w.pos) - _flat(prey.pos)
+			if fl != 0.0 and off.length() > blow_start(str(w.kind)) + FLANK_CLOSE:
+				# They come round you: aim for a point turned off its line round the prey.
+				var side := off.normalized().rotated(fl) * maxf(off.length() * FLANK_SHRINK, blow_start(str(w.kind)) + 0.5)
+				w.target = Vector3(prey.pos.x + side.x, prey.pos.y, prey.pos.z + side.y)
 			if str(w.kind) == "hound":
 				_hound_hunt(w, prey, now)
 				if not bool(w.get("darting", false)):
@@ -1276,7 +1327,8 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
 		if str(w.kind) == "hound":
 			_cow_pack(state, w, now)
-		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte}
+		var faltered: Array = _falter(state, w, by, now) if stagger and str(w.kind) != "hound" else []
+		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte, "faltered": faltered}
 	var broke := false
 	var swat := false
 	var felled := false
@@ -1369,6 +1421,22 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.state = "hunt"
 		w.target = from
 	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled, "floored": floored, "checked": check}
+
+
+## They falter: walker `fallen` was just put down by a heavy blow from player `by`; the others
+## hunting `by` within FALTER_RADIUS of it flinch (see FALTER_SECONDS). Returns their ids.
+static func _falter(state: Dictionary, fallen: Dictionary, by: int, now: float) -> Array:
+	var out: Array = []
+	for o in state.walkers:
+		if str(o.state) != "hunt" or int(o.get("prey", -1)) != by or steady(str(o.kind)) or str(o.kind) in ["hound", "crawler"]:
+			continue
+		if _flat(o.pos).distance_to(_flat(fallen.pos)) > FALTER_RADIUS:
+			continue
+		o.state = "stagger"
+		o.until = now + FALTER_SECONDS
+		out.append(int(o.id))
+	state.falters = int(state.get("falters", 0)) + out.size()
+	return out
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for

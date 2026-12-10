@@ -108,6 +108,8 @@ const SWAT_RIG_WINDUP := 1.5
 ## "/gloam kick" (bots, dev servers): a crawler rises this close, in bare hands' reach (1.4 m
 ## plus its 0.45 m) and 0.4 s of crawling short of starting its lunge (1.3 m).
 const KICK_RIG_DISTANCE := 1.7
+const FALTER_RIG_GAP := 2.2 ## "/gloam falter": the second rises this far behind the first, hunting you
+const FLANK_RIG_GAP := 2.5 ## "/gloam flank": the second walker rises this far behind the first
 ## "/gloam reel" (bots, dev servers): how long the rigged walker reels, the bot's haymaker
 ## (0.4 s windup) plus the round trip inside it, and inside Gloam.FOLLOW_UP.
 const REEL_RIG_SECONDS := 1.0
@@ -3453,6 +3455,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 			var spoils := _walker_spoils(id, pos, fell_at, INF if bow else CLOTH_FALL)
 			s.gloam_downs = int(s.get("gloam_downs", 0)) + 1
 			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), ", its cloth falls" if spoils > 0 else ""])
+			if not (r.get("faltered", []) as Array).is_empty():
+				s.falters = int(s.get("falters", 0)) + (r.faltered as Array).size()
+				print("[gloam] walker %s falter as walker %d falls" % [r.faltered, int(wid)])
 	if not all_hits.is_empty():
 		Vitals.dealt(vitals_of(id), now)
 		s.swing_hits = int(s.get("swing_hits", 0)) + all_hits.size()
@@ -3721,7 +3726,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word in ["rescue", "swat", "reel", "buried", "check"]:
+	if word in ["rescue", "swat", "reel", "buried", "check", "falter"]:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
@@ -3787,6 +3792,30 @@ func gloam_command(id: int, arg: String) -> String:
 		w.prey = id
 		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
 		return "A hound rises %.1f m in front of you, its bite winding up (walker %d)." % [dist, int(w.id)]
+	if word == "falter":
+		# "/gloam falter" (bots, dev servers): a walker rises in reach on its last legs (1 health),
+		# standing reeling (REEL_RIG_SECONDS), and a second, bound to you, comes on FALTER_RIG_GAP
+		# behind it: put the first down with a haymaker and the second flinches (Gloam.FALTER_SECONDS).
+		w.state = "stagger"
+		w.until = now_seconds() + REEL_RIG_SECONDS
+		w.hp = 1.0
+		w.prey = id
+		var behind := Gloam.summon(gloam, id, pos, yaw, now_seconds(), "walker", dist + FALTER_RIG_GAP)
+		behind.state = "hunt"
+		behind.prey = id
+		s.gloam_partner = int(behind.id)
+		return "A Zombai rises %.1f m in front of you on its last legs, another behind it (walker %d, walker %d)." % [dist, int(w.id), int(behind.id)]
+	if word == "flank":
+		# "/gloam flank" (bots, dev servers): two walkers bound to you rise in line in front,
+		# SUMMON_DISTANCE and FLANK_RIG_GAP further, and come for you as free ones do: the nearer
+		# straight on, the other round to your flank (Gloam.FLANK_ANGLE). "/gloam rest" takes both.
+		var behind := Gloam.summon(gloam, id, pos, yaw, now_seconds(), "walker", dist + FLANK_RIG_GAP)
+		s.gloam_partner = int(behind.id)
+		for one in [w, behind]:
+			one.flanks = true
+			one.state = "hunt"
+			one.prey = id
+		return "Two Zombai rise in front of you, one behind the other (walker %d, walker %d)." % [int(w.id), int(behind.id)]
 	if word == "pair":
 		# "/gloam pair" (bots, dev servers): a second walker bound to you rises Gloam.PAIR_GAP
 		# straight behind the first, so a heavy blow's shove drives the first into it (Gloam.KNOCK).
