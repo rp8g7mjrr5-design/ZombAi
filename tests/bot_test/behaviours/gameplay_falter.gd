@@ -1,6 +1,7 @@
 extends "res://tests/bot_test/bot_behaviour.gd"
 ## Bot behaviour (gameplay, they falter): one bot per run (the one named *_3, in long runs only),
-## once, after the reconnect, between two of gameplay_gather_v3's gathers and when nothing else
+## once, after the reconnect and after gameplay_gloam is done with it, between two of
+## gameplay_gather_v3's gathers and when nothing else
 ## has borrowed it (bot meta "wildlife_stalking"), puts any tool away, stands still and:
 ##   1. "/gloam falter": a walker rises in reach on its last legs, reeling, and a second comes
 ##      on behind it (Server.FALTER_RIG_GAP);
@@ -63,6 +64,10 @@ func on_login(reconnect: bool, _character: Dictionary) -> void:
 func _ready_to_go() -> bool:
 	for b in bot.behaviours:
 		if b.name == "gameplay_gather_v3" and not b.ready_to_lend():
+			return false
+		# gameplay_gloam (bot _3 too) needs the first walker down in a login to be its own: the
+		# first always leaves cloth, and it checks for it. Go once it is done.
+		if b.name == "gameplay_gloam" and int(b._step) != int(b.Step.DONE):
 			return false
 	return not bot.get_meta("wildlife_stalking", false) and vitals_done()
 
