@@ -54,6 +54,7 @@ func test_the_mantle_is_closed_and_painted_as_itself() -> void:
 func test_the_far_figure_wears_it_too() -> void:
 	var st := Carved.style({"body": 1, "headwear": 0}, 5)
 	st.mantle = false
+	st.scarf = -1 # a mantle takes a neckerchief's place: count the mantle alone
 	var n0 := Carved.parts(st).size()
 	st.mantle = true
 	check_eq(Carved.parts(st).size(), n0 + 1, "one more carved part")
