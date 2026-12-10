@@ -22,6 +22,7 @@ const SHADE_UP := 0.14 ## darker toward the feet, like the world's baked shade
 const TAG_HEIGHT := 2.2 ## the name tag over a traveller's head
 const BUILDS := [0.88, 1.0, 1.12, 1.24] ## Appearance "body": girth of the body and limbs
 const ZOMBAI_VARIANTS := 4
+const BRUTE_LIMB := 1.08 ## the far brute's arms and legs, thicker than its build alone gives (brute_style)
 const HEAD_UP := 0.13 ## the head's centre above the head bone
 const ARM_IN := 0.035 ## the arm is carved this much closer in than the shoulder joint
 ## Face (Appearance "face": Narrow, Square, Round, Strong brow): [skull half widths, jaw width].
@@ -100,6 +101,7 @@ static func zombai_style(variant: int) -> Dictionary:
 static func brute_style(variant: int) -> Dictionary:
 	var st := zombai_style(variant)
 	st.bulk = BUILDS[BUILDS.size() - 1]
+	st.brute = true # RealBody: limbs packed with muscle (RealBody.BRUTE_LIMB)
 	return st
 
 
@@ -276,7 +278,7 @@ static func parts(st: Dictionary) -> Array:
 		var sh: Vector3 = W[s + "UpperArm"] + Vector3(-ARM_IN * x, -0.01, 0)
 		var el: Vector3 = W[s + "LowerArm"] + Vector3(-ARM_IN * 0.5 * x, 0, 0)
 		var wr: Vector3 = W[s + "Hand"]
-		var g := sqrt(B)
+		var g := sqrt(B) * (BRUTE_LIMB if bool(st.get("brute", false)) else 1.0)
 		_ball(out, s + "UpperArm", sh + Vector3(0, -0.02, 0), Vector3(0.066, 0.072, 0.066) * g, sleeve, 6, 4) # deltoid
 		_seg(out, s + "UpperArm", sh, el, 0.06 * g, 0.05 * g, sleeve)
 		_ball(out, s + "LowerArm", el, Vector3(0.05, 0.05, 0.05) * g, sleeve, 6, 4) # elbow
@@ -290,7 +292,7 @@ static func parts(st: Dictionary) -> Array:
 		var hj: Vector3 = W[s + "UpperLeg"]
 		var kn: Vector3 = W[s + "LowerLeg"]
 		var an: Vector3 = W[s + "Foot"]
-		var g := sqrt(B)
+		var g := sqrt(B) * (BRUTE_LIMB if bool(st.get("brute", false)) else 1.0)
 		_seg(out, s + "UpperLeg", hj + Vector3(0, 0.04, 0), kn, 0.088 * g, 0.062 * g, trousers)
 		_seg(out, s + "LowerLeg", kn, an + Vector3(0, 0.3, 0), 0.062 * g, 0.054 * g, trousers)
 		_ball(out, s + "LowerLeg", kn + Vector3(0, 0, 0.006), Vector3(0.064, 0.06, 0.066) * g, trousers, 6, 4) # knee
