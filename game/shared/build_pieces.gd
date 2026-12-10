@@ -101,7 +101,15 @@ const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway
 ## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
 ## workbench down on it. One each; never within CLAIM_GAP of another's stone, nor over anyone
 ## else's building, a ruin's pad, a king's road or Spawn Meadow.
+## The claim grows as you build it up (roadmap Phase 3, "a claim marker that stakes your land and
+## grows as you build it up"): a metre of radius for every CLAIM_GROW_EVERY pieces you have
+## standing past the stone itself, up to CLAIM_GROW_MAX, so two claims at their fullest just meet
+## across CLAIM_GAP. `claim_radius` (state form) and `claim_radius_in` (list form: a stone's
+## "legs" carries its growth on the list and the wire) give the radius; CLAIM_RADIUS is the
+## new stone's.
 const CLAIM_RADIUS := 30.0
+const CLAIM_GROW_EVERY := 6
+const CLAIM_GROW_MAX := 5.0
 const CLAIM_GAP := 70.0 ## metres between two boundary stones: two claims and a strip between
 const CLAIM_SPAWN := 32.0 ## metres a boundary stone keeps from the spawn point: no claim covers it
 const CLAIM_HALF := Vector2(0.45, 0.25) ## the stone and its post, seen from above
@@ -444,7 +452,24 @@ static func in_reach(state: Dictionary, who: String, at: Vector2, own_bench: Dic
 	if not own_bench.is_empty() and at.distance_to(_flat((own_bench.pos as Vector3))) <= BUILD_RANGE:
 		return true
 	var mine := claim_of(state, who)
-	return not mine.is_empty() and at.distance_to(mine.at as Vector2) <= CLAIM_RADIUS
+	return not mine.is_empty() and at.distance_to(mine.at as Vector2) <= claim_radius(state, mine)
+
+
+## How many metres a claim has grown past CLAIM_RADIUS when its owner has `pieces` standing,
+## the stone among them.
+static func claim_grow(pieces: int) -> float:
+	return minf(CLAIM_GROW_MAX, floorf(float(maxi(pieces - 1, 0)) / float(CLAIM_GROW_EVERY)))
+
+
+## How far boundary stone `stone` of `state` claims: CLAIM_RADIUS and what its owner's building
+## has grown it.
+static func claim_radius(state: Dictionary, stone: Dictionary) -> float:
+	return CLAIM_RADIUS + claim_grow(count_of(state, str(stone.owner)))
+
+
+## The same for a stone in list or from_wire form: its "legs" is its growth.
+static func claim_radius_in(stone: Dictionary) -> float:
+	return CLAIM_RADIUS + clampf(float(stone.get("legs", 0.0)), 0.0, CLAIM_GROW_MAX)
 
 
 ## `owner`'s boundary stone, or {}.
@@ -461,7 +486,7 @@ static func claim_of(state: Dictionary, owner: String) -> Dictionary:
 static func claim_owner_at(state: Dictionary, at: Vector2) -> String:
 	for id in state.pieces:
 		var p: Dictionary = state.pieces[id]
-		if str(p.kind) == "claim" and (p.at as Vector2).distance_to(at) <= CLAIM_RADIUS:
+		if str(p.kind) == "claim" and (p.at as Vector2).distance_to(at) <= claim_radius(state, p):
 			return str(p.owner)
 	return ""
 
@@ -471,7 +496,7 @@ static func claim_owner_at(state: Dictionary, at: Vector2) -> String:
 ## but its own ("mine"), so there it says "me" or "other".
 static func claim_owner_in(list_form: Array, at: Vector2) -> String:
 	for p in list_form:
-		if str(p.kind) == "claim" and Vector2((p.pos as Vector3).x, (p.pos as Vector3).z).distance_to(at) <= CLAIM_RADIUS:
+		if str(p.kind) == "claim" and Vector2((p.pos as Vector3).x, (p.pos as Vector3).z).distance_to(at) <= claim_radius_in(p):
 			if p.has("owner"):
 				return str(p.owner)
 			return "me" if bool(p.get("mine", false)) else "other"
@@ -547,7 +572,7 @@ static func _plan_palisade(state: Dictionary, who: String, aim: Vector2, yaw: fl
 		dir = dir.normalized()
 		at = end + dir * PALISADE_HALF.x
 		rot = atan2(-dir.y, dir.x)
-	if at.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+	if at.distance_to(mine.at as Vector2) > claim_radius(state, mine):
 		return _no("far")
 	if count_of(state, who) >= MAX_PIECES:
 		return _no("full")
@@ -584,7 +609,7 @@ static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: flo
 	var mine := claim_of(state, who)
 	if mine.is_empty():
 		return _no("no_claim")
-	if aim.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+	if aim.distance_to(mine.at as Vector2) > claim_radius(state, mine):
 		return _no("far")
 	if count_of(state, who) >= MAX_PIECES:
 		return _no("full")
@@ -658,7 +683,7 @@ static func _plan_barricade(state: Dictionary, who: String, aim: Vector2, yaw: f
 	var mine := claim_of(state, who)
 	if mine.is_empty():
 		return _no("no_claim")
-	if aim.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+	if aim.distance_to(mine.at as Vector2) > claim_radius(state, mine):
 		return _no("far")
 	if count_of(state, who) >= MAX_PIECES:
 		return _no("full")
@@ -673,7 +698,7 @@ static func _plan_barricade(state: Dictionary, who: String, aim: Vector2, yaw: f
 			dir = dir.normalized()
 			aim = end + dir * half.x
 			rot = atan2(-dir.y, dir.x)
-			if aim.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+			if aim.distance_to(mine.at as Vector2) > claim_radius(state, mine):
 				return _no("far")
 	var ax := Vector2(cos(rot), -sin(rot))
 	var lo := INF
@@ -1476,12 +1501,17 @@ static func turn_of(base: Dictionary, piece: Dictionary) -> float:
 ## open, hp}], hp the share of whole (hp_share).
 static func list(state: Dictionary) -> Array:
 	var out: Array = []
+	var counts := {} # owner -> pieces standing, for a boundary stone's growth
+	for id in state.pieces:
+		var o := str(state.pieces[id].owner)
+		counts[o] = int(counts.get(o, 0)) + 1
 	for id in state.pieces:
 		var p: Dictionary = state.pieces[id]
 		var base := base_of(state, str(p.owner))
 		var c := centre(base, p)
+		var legs := claim_grow(int(counts.get(str(p.owner), 0))) if str(p.kind) == "claim" else float(p.legs)
 		out.append({"id": int(p.id), "kind": str(p.kind), "pos": Vector3(c.x, float(p.y), c.y), "turn": turn_of(base, p),
-			"legs": float(p.legs), "owner": str(p.owner), "open": bool(p.get("open", false)), "hp": hp_share(p),
+			"legs": legs, "owner": str(p.owner), "open": bool(p.get("open", false)), "hp": hp_share(p),
 			"tier": int(p.get("tier", 0))})
 	out.sort_custom(func(a, b): return a.id < b.id)
 	return out
@@ -1559,17 +1589,21 @@ static func ward_centres(state: Dictionary, lit: Array) -> Array:
 		if b.is_empty() or str(b.kind) != "brazier":
 			continue
 		var c := claim_of(state, str(b.owner))
-		if c.is_empty() or (b.at as Vector2).distance_to(c.at as Vector2) > CLAIM_RADIUS:
+		if c.is_empty() or (b.at as Vector2).distance_to(c.at as Vector2) > claim_radius(state, c):
 			continue
-		if not out.has(c.at):
-			out.append(c.at)
+		var w := Vector3((c.at as Vector2).x, (c.at as Vector2).y, claim_radius(state, c))
+		if not out.has(w):
+			out.append(w)
 	return out
 
 
 ## Whether (x, z) lies inside a warded claim (`wards`).
 static func warded(x: float, z: float) -> bool:
 	for c in wards:
-		if Vector2(x, z).distance_to(c as Vector2) <= CLAIM_RADIUS:
+		if c is Vector3: # (x, z, the claim's radius), from ward_centres
+			if Vector2(x, z).distance_to(Vector2(c.x, c.y)) <= c.z:
+				return true
+		elif Vector2(x, z).distance_to(c as Vector2) <= CLAIM_RADIUS:
 			return true
 	return false
 

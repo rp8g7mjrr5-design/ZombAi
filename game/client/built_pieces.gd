@@ -347,17 +347,18 @@ func show_claims(pieces: Array, near: Vector3) -> int:
 		if str(p.get("kind", "")) != "claim":
 			continue
 		var pos: Vector3 = p.pos
-		if Vector2(pos.x, pos.z).distance_to(Vector2(near.x, near.z)) > CLAIM_RING_RANGE + BuildPieces.CLAIM_RADIUS:
+		var radius := BuildPieces.claim_radius_in(p) # grown as its owner built it up
+		if Vector2(pos.x, pos.z).distance_to(Vector2(near.x, near.z)) > CLAIM_RING_RANGE + radius:
 			continue
 		var side := 0 if bool(p.get("mine", false)) else 1
-		claims[side].append(Vector2(pos.x, pos.z))
-		key += "%d:%.1f:%.1f;" % [side, pos.x, pos.z]
+		claims[side].append([Vector2(pos.x, pos.z), radius])
+		key += "%d:%.1f:%.1f:%.0f;" % [side, pos.x, pos.z, radius]
 	if key != _rings_key:
 		_rings_key = key
 		for side in 2:
 			var xs: Array = []
-			for at in claims[side]:
-				xs.append_array(BuildPieceProps.claim_pegs(at))
+			for c in claims[side]:
+				xs.append_array(BuildPieceProps.claim_pegs(c[0], c[1]))
 			var mm: MultiMesh = _rings[side].multimesh
 			mm.instance_count = xs.size()
 			for i in xs.size():

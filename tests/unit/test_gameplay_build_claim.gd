@@ -151,3 +151,58 @@ func test_nobody_sets_a_workbench_on_your_land() -> void:
 	srv.free()
 	srv2.free()
 	_clear()
+
+
+## The claim grows as you build it up (roadmap Phase 3): a metre for every CLAIM_GROW_EVERY
+## pieces past the stone, up to CLAIM_GROW_MAX, the same on the server's state, on the wire, on
+## the client's own state, in the ward, on the map and in the ring of pegs.
+func test_the_claim_grows_as_you_build() -> void:
+	check_eq(BuildPieces.claim_grow(1), 0.0, "the stone alone")
+	check_eq(BuildPieces.claim_grow(1 + BuildPieces.CLAIM_GROW_EVERY - 1), 0.0, "not yet")
+	check_eq(BuildPieces.claim_grow(1 + BuildPieces.CLAIM_GROW_EVERY), 1.0, "a metre")
+	check_eq(BuildPieces.claim_grow(1000), BuildPieces.CLAIM_GROW_MAX, "never past the cap")
+	check(BuildPieces.CLAIM_GROW_MAX * 2.0 + BuildPieces.CLAIM_RADIUS * 2.0 <= BuildPieces.CLAIM_GAP, "two full claims only meet")
+	WorldGen.reset()
+	var d: TestCase = Doors.new()
+	var at: Vector2 = _open()
+	var bench: Dictionary = d._bench(at)
+	var st := BuildPieces.new_state()
+	var r := _plan(st, "Fern", "claim", at + Vector2(2.0, 0.0), bench)
+	check(r.ok, "the stone: %s" % r.reason)
+	var stone := BuildPieces.add(st, r)
+	var c: Vector2 = stone.at
+	var edge := c + Vector2(BuildPieces.CLAIM_RADIUS + 1.5, 0.0)
+	check_eq(BuildPieces.claim_radius(st, stone), BuildPieces.CLAIM_RADIUS, "a new stone claims CLAIM_RADIUS")
+	check_eq(BuildPieces.claim_owner_at(st, edge), "", "just past it is nobody's")
+	check(not BuildPieces.in_reach(st, "Fern", edge, {}), "nor Fern's to build on")
+	# Twelve pieces of Fern's standing (laid straight into the state: their spots don't matter here).
+	for i in 2 * BuildPieces.CLAIM_GROW_EVERY:
+		var id := int(st.next_id)
+		st.next_id = id + 1
+		st.pieces[id] = {"id": id, "owner": "fern", "kind": "chest", "cell": Vector2i.ZERO, "side": 0, "y": 0.0,
+			"legs": 0.0, "at": c + Vector2(0.0, 3.0 + float(i)), "rot": 0.0, "items": {}}
+	check_eq(BuildPieces.claim_radius(st, stone), BuildPieces.CLAIM_RADIUS + 2.0, "two metres more")
+	check_eq(BuildPieces.claim_owner_at(st, edge), "fern", "the edge is Fern's now")
+	check(BuildPieces.in_reach(st, "Fern", edge, {}), "and Fern builds there")
+	# On the list and the wire the stone's legs carry its growth; the client reads it back.
+	var listed: Dictionary = BuildPieces.list(st).filter(func(p): return str(p.kind) == "claim")[0]
+	check_eq(float(listed.legs), 2.0, "the list says how far it grew")
+	var back: Array = BuildPieces.from_wire(BuildPieces.to_wire(st, "Bram"))
+	var wired: Dictionary = back.filter(func(p): return str(p.kind) == "claim")[0]
+	check_eq(BuildPieces.claim_radius_in(wired), BuildPieces.CLAIM_RADIUS + 2.0, "and the wire")
+	check_eq(BuildPieces.claim_owner_in(back, edge), "other", "Bram's client sees it is someone's")
+	var mine := BuildPieces.mine_state(BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")))
+	check(BuildPieces.in_reach(mine, "me", edge, {}), "Fern's own ghost agrees")
+	# The ward reaches as far, and the map and the build-mode ring draw it there.
+	st.pieces[int(st.next_id)] = {"id": int(st.next_id), "owner": "fern", "kind": "brazier", "cell": Vector2i.ZERO,
+		"side": 0, "y": 0.0, "legs": 0.0, "at": c + Vector2(-3.0, 0.0), "rot": 0.0, "items": {}}
+	var bid := int(st.next_id)
+	st.next_id = bid + 1
+	BuildPieces.wards = BuildPieces.ward_centres(st, [bid])
+	check(BuildPieces.warded(edge.x, edge.y), "warded out to the grown edge")
+	check(not BuildPieces.warded(edge.x + 3.0, edge.y), "not past it")
+	BuildPieces.wards = []
+	var shown: Dictionary = MapWindow.claims(back)[0]
+	check_near(float(shown.r_uv) * WorldGen.size_m(), BuildPieces.CLAIM_RADIUS + 2.0, 0.01, "the map draws the grown ring")
+	check(BuildPieceProps.claim_pegs(c, BuildPieces.CLAIM_RADIUS + 3.0).size() >= BuildPieceProps.claim_pegs(c).size(), "more pegs round a wider ring")
+	_clear()
