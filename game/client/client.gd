@@ -1283,13 +1283,15 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack,
 	# and the finish catches like the follow-through that put it there.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
-	var feel := HitFeel.feel_for(kind, over or finish)
+	# So does the haymaker that punishes a checked sprinter (Gloam.SPRINTER_CHECK_RIPOSTE).
+	var punish := kind == "heavy" and walker_ids.any(func(w): return zombai.punishes(int(w), _now()))
+	var feel := HitFeel.feel_for(kind, over or finish or punish)
 	var hold := HitFeel.stop_seconds(feel) if peer_id == my_id else 0.0
 	# So does an ambush (Gloam.AMBUSH): a blow on one that hadn't seen anyone yet.
 	var ambush := walker_ids.any(func(w): return zombai.has(int(w)) and zombai.state(int(w)) in Gloam.UNAWARE)
 	if ambush:
 		ambushes_seen += 1
-	finish = finish or ambush or over
+	finish = finish or ambush or over or punish
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
 	if zombai_figures != null:
 		zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)

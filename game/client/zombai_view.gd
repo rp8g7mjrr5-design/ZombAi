@@ -150,6 +150,7 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 		var c: Dictionary = walkers[id]
 		c.flinch_at = after
 		c.held_until = after
+		c.erase("riposte_until") # only the first blow punishes, as on the server (punishes)
 		# Swatted (Gloam.HOUND_SWAT): any blow on a hound winding up its bite turns it away (a
 		# hound has no poise), so it breaks off on the frame: a jab twists it away with a yelp,
 		# a heavy rocks it back.
@@ -175,6 +176,7 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			c.state = "stagger"
 			c.stagger_at = after
 			c.check_at = after
+			c.riposte_until = after + Gloam.SPRINTER_CHECK_RIPOSTE # the next blow punishes it
 			checks += 1
 			events.append({"id": id, "event": "checked"})
 			continue
@@ -232,6 +234,12 @@ static func _follows_through(c: Dictionary, at: float) -> bool:
 ## struck() will show it: asked first, so your swing can catch a beat longer (HitFeel "over").
 func follows_through(id: int, now: float) -> bool:
 	return walkers.has(id) and _follows_through(walkers[id], now)
+
+
+## Whether a blow landing on walker `id` at `now` punishes it (Gloam.RIPOSTE after a check,
+## SPRINTER_CHECK_RIPOSTE): asked first, so your haymaker catches heavier (HitFeel "over").
+func punishes(id: int, now: float) -> bool:
+	return walkers.has(id) and now < float(walkers[id].get("riposte_until", -INF))
 
 
 ## Drops bodies that have finished sinking. Returns the ids dropped.
