@@ -54,3 +54,36 @@ func test_a_brute_is_drawn_on_its_own_body() -> void:
 	check(sk_w.get_bone_pose_scale(sk_w.find_bone("Head")).is_equal_approx(Vector3.ONE), "a walker's head is its own size")
 	figs.clear()
 	figs.free()
+
+
+func test_the_brute_has_thick_arms_and_legs_not_wasted_ones() -> void:
+	var b := RealBody.shape_of(Carved.brute_style(0))
+	var w := RealBody.shape_of(Carved.zombai_style(0))
+	check(b.brute and not w.brute, "the brute's near body knows it")
+	var bp := RealBody.parts_of(b)
+	check(bp.has("sleeves:%d:zb" % b.build) and bp.has("trousers:%d:zb" % b.build) and bp.has("body:%d:zb" % b.build),
+		"its limbs and the rags over them are its own parts")
+	check(bp.has("head:%d:%d:z" % [b.face, 1 if b.beard == 1 else 0]) and bp.has("eyes:z"), "its head is still a dead man's")
+	check(not RealBody.parts_of(w).has("sleeves:%d:zb" % w.build), "a walker keeps its wasted limbs")
+	var living := Carved.style({"body": 1}, 3)
+	living.brute = true
+	check(not RealBody.shape_of(living).brute, "only the dead are brutes")
+	check(RealBody.BRUTE_LIMB > 1.0, "thicker than a living traveller's")
+	# the upper arm, measured on the near body's distance function: thicker by the limb girth
+	var arm_b: Callable = RealBody.part("body:%d:zb" % b.build).fn
+	var arm_w: Callable = RealBody.part("body:%d" % b.build).fn
+	var probe := Vector3(0.235, 1.18, 0.11) # in front of the left upper arm
+	check(float(arm_b.call(probe)) < float(arm_w.call(probe)) - 0.006, "the brute's upper arm fills out toward the probe")
+
+
+func test_the_far_brute_has_thick_limbs_too() -> void:
+	var b := Carved.brute_style(2)
+	var plain := b.duplicate()
+	plain.brute = false
+	var reach := func(st: Dictionary) -> float:
+		var w := 0.0
+		for p in (Carved.geometry(st).verts as PackedVector3Array):
+			if p.y > 1.05 and p.y < 1.3:
+				w = maxf(w, absf(p.x))
+		return w
+	check(float(reach.call(b)) > float(reach.call(plain)) + 0.002, "the arms stand out wider (%.3f against %.3f)" % [float(reach.call(b)), float(reach.call(plain))])

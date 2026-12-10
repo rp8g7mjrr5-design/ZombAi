@@ -84,3 +84,48 @@ func test_dev_command_rigs_a_reeling_walker() -> void:
 	var r := Gloam.strike(srv.gloam, int(w.id), 1, here, 100.5, Weapons.damage(Weapons.FISTS, "heavy"), true)
 	check(bool(r.felled), "a haymaker now follows through")
 	srv.free()
+
+
+func _wire(id: int, kind: String, state: String) -> PackedFloat32Array:
+	return PackedFloat32Array([id, 0, 0, 0, Gloam.STATES.find(state), 0.0, Gloam.KIND_ORDER.find(kind)])
+
+
+func test_the_client_shows_it_go_over_on_the_frame() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(3, "walker", "hunt"), 1.0)
+	v.struck("heavy", [3], [], 1.05)
+	check_eq(v.state(3), "stagger", "the first haymaker rocks it")
+	var events := v.struck("heavy", [3], [], 1.8)
+	check_eq(v.state(3), "trip", "the second puts it over at once")
+	check(events.any(func(e): return str(e.event) == "trip"), "with its grunt")
+	check(v.since_trip(3, 1.9) < 0.2, "from the frame the blow landed")
+	check_eq(v.follow_throughs, 1, "counted")
+	v.feed(_wire(3, "walker", "stagger"), 1.9)
+	check_eq(v.state(3), "trip", "a late update from before the blow doesn't stand it back up")
+	v.feed(_wire(3, "walker", "trip"), 2.0)
+	check_eq(v.state(3), "trip", "the server agrees")
+	check(v.since_trip(3, 2.0) < 0.3, "and the fall isn't restarted")
+
+
+func test_the_client_waits_on_a_slow_one_a_brute_and_a_hound() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(4, "walker", "hunt"), 1.0)
+	v.struck("heavy", [4], [], 1.05)
+	v.struck("heavy", [4], [], 1.05 + Gloam.FOLLOW_UP + 0.3)
+	check_eq(v.state(4), "stagger", "too slow: it only reels again")
+	v.feed(_wire(5, "brute", "hunt"), 1.0)
+	v.struck("heavy", [5], [], 1.05)
+	v.struck("heavy", [5], [], 1.5)
+	check(v.state(5) != "trip", "a brute stays up")
+	v.feed(_wire(6, "hound", "hunt"), 1.0)
+	v.struck("heavy", [6], [], 1.05)
+	v.struck("heavy", [6], [], 1.5)
+	check(v.state(6) != "trip", "a hound isn't put over")
+	check_eq(v.follow_throughs, 0, "none counted")
+
+
+func test_one_that_comes_into_view_reeling_can_be_put_over() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(7, "walker", "stagger"), 1.0)
+	v.struck("heavy", [7], [], 1.4)
+	check_eq(v.state(7), "trip", "the rig's walker, reeling as it rises")

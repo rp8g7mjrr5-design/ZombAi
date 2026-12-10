@@ -121,14 +121,17 @@ static func shape_of(st: Dictionary) -> Dictionary:
 	var hw := int(st.get("headwear", 0))
 	return {"build": build, "face": int(st.get("face", 0)), "hair": int(st.get("hair", 0)),
 		"beard": int(st.get("beard", 0)), "headwear": hw, "zombai": z,
+		"brute": bool(st.get("brute", false)) and z, # Carved.brute_style: limbs packed with muscle, not wasted
 		"mantle": bool(st.get("mantle", false)) and hw != 1 and not z, # a hood has its own cowl
 		"satchel": bool(st.get("satchel", false)) and not z}
 
 
 static func key_of(shape: Dictionary) -> String:
 	return "%d.%d.%d.%d.%d.%d%s" % [shape.build, shape.face, shape.hair, shape.beard, shape.headwear, 1 if shape.zombai else 0,
-		(".m" if shape.get("mantle", false) else "") + (".s" if shape.get("satchel", false) else "")]
+		(".m" if shape.get("mantle", false) else "") + (".s" if shape.get("satchel", false) else "") + (".b" if shape.get("brute", false) else "")]
 
+
+const BRUTE_LIMB := 1.06 ## a brute's limb girth against a living traveller's 1.0 and a walker's wasted 0.86: corded arms and thighs, never puffed (more and the arms swell into the chest)
 
 ## Girth for a build index (Lean, Average, Sturdy, Broad).
 static func girth(build: int) -> float:
@@ -138,18 +141,19 @@ static func girth(build: int) -> float:
 ## The parts a shape is made of: [part key, ...]. Each part depends only on what it needs.
 static func parts_of(shape: Dictionary) -> Array:
 	var z := "z" if shape.zombai else ""
+	var zb := "zb" if shape.get("brute", false) else z # the brute's limbs and the rags over them
 	var face: int = shape.face
 	var out := ["head:%d:%d:%s" % [face, 1 if shape.beard == 1 else 0, z],
 		"hands:%d" % shape.build,
-		"shirt:%d:%s" % [shape.build, z], "sleeves:%d:%s" % [shape.build, z], "belt:%d" % shape.build,
-		"trousers:%d:%s" % [shape.build, z], "boots", "eyes:%s" % z]
+		"shirt:%d:%s" % [shape.build, zb], "sleeves:%d:%s" % [shape.build, zb], "belt:%d" % shape.build,
+		"trousers:%d:%s" % [shape.build, zb], "boots", "eyes:%s" % z]
 	if not shape.zombai:
 		out.append("jerkin:%d" % shape.build)
 		out.append(("satchel:%d" if shape.get("satchel", false) else "pack:%d") % shape.build)
 		out.append("bracers:%d" % shape.build)
 		out.append("wraps:%d" % shape.build)
 	else:
-		out.append("body:%d" % shape.build)
+		out.append("body:%d:%s" % [shape.build, zb] if shape.get("brute", false) else "body:%d" % shape.build)
 	if shape.hair != 5:
 		out.append("hair:%d:%d:%d:%s" % [shape.hair, face, shape.headwear, z])
 	if shape.beard >= 2:
@@ -310,8 +314,9 @@ static func part(key: String) -> Dictionary:
 	var name := a[0]
 	var bi := int(a[1]) if a.size() > 1 and a[1].is_valid_int() else 1
 	var b := girth(bi)
-	var z := key.ends_with(":z")
-	var g := 0.86 if z else 1.0
+	var brute := key.ends_with(":zb")
+	var z := key.ends_with(":z") or brute
+	var g := BRUTE_LIMB if brute else (0.86 if z else 1.0)
 	match name:
 		"head":
 			var ops := _head(int(a[1]), z)
@@ -326,11 +331,12 @@ static func part(key: String) -> Dictionary:
 				"lo": Vector3(-0.37, 0.6, -0.08), "hi": Vector3(0.37, 0.95, 0.1), "cell": 0.0095,
 				"kind": SKIN, "zkind": ZSKIN, "paint": func(p: Vector3) -> Color: return _paint_skin(p, false, false, false)}
 		"body":
+			var gb := BRUTE_LIMB if brute else 0.86 # a walker wasted, a brute's limbs packed
 			var t := _torso(b, 0.86)
 			var limbs := []
 			for x in [-1.0, 1.0]:
-				limbs.append(S.group(_arm(x, b, 0.86), S.UNION, 0.025))
-				limbs.append(S.group(_leg(x, b, 0.86), S.UNION, 0.04))
+				limbs.append(S.group(_arm(x, b, gb), S.UNION, 0.025))
+				limbs.append(S.group(_leg(x, b, gb), S.UNION, 0.04))
 			var ops2: Array = t + limbs
 			return {"fn": func(p: Vector3) -> float: return S.eval(ops2, p),
 				"lo": Vector3(-0.36, 0.05, -0.2), "hi": Vector3(0.36, 1.5, 0.2), "cell": 0.026,
@@ -1128,7 +1134,7 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 	if not hit.is_empty():
 		return hit
 	var name := key.split(":")[0]
-	var z := key.ends_with(":z")
+	var z := key.ends_with(":z") or key.ends_with(":zb")
 	var bi := 1
 	var a := key.split(":")
 	if a.size() > 1 and a[1].is_valid_int() and name in ["hands", "shirt", "sleeves", "belt", "trousers", "jerkin", "pack", "body", "bracers", "wraps"]:

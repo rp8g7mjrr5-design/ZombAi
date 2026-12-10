@@ -1,0 +1,1 @@
+- [x] Followed through shows on the frame on the client (follow-up from the follow-through).
