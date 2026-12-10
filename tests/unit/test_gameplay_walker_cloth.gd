@@ -1,6 +1,6 @@
 extends TestCase
 ## Fighting pays into crafting (gameplay backlog, basics 2, 2026-11-30): a walker you put down
-## sometimes leaves a scrap of cloth (always the first in a login, never more than a short run
+## sometimes drops a scrap of cloth at its feet for E to pick up (always the first in a login, never more than a short run
 ## without), cloth is also woven from plant fibre at a bench, and a cloth bandage heals twice
 ## a fibre one. H picks the cloth one only when you're hurt by more than a fibre one heals.
 
@@ -115,9 +115,10 @@ func test_a_cloth_bandage_heals_twice_as_much_on_the_server() -> void:
 	srv.free()
 
 
-func test_putting_a_walker_down_leaves_cloth_in_your_pack() -> void:
+func test_a_walker_drops_its_cloth_where_it_fell() -> void:
 	var at := _field()
 	var srv := _server(at)
+	var lying := 0
 	for n in 6:
 		srv._on_chat(1, "/gloam")
 		srv.sessions[1].last_command = -1000.0
@@ -129,15 +130,47 @@ func test_putting_a_walker_down_leaves_cloth_in_your_pack() -> void:
 		srv.sessions[1].swing = {}
 		srv.vitals_of(1).stamina = 100.0
 		w.pos = at + Vector3(sin(yaw), 0.0, cos(yaw)) * 1.2
+		var fell: Vector3 = w.pos
+		srv.test_outbox.clear()
 		check(srv.attack_request(1, "light", yaw).ok, "swing goes")
 		srv.test_now += Weapons.swing_seconds(Weapons.FISTS, "light") + 0.01
 		srv._tick_swings(srv.test_now)
 		check_eq(Gloam.count(srv.gloam), 0, "down")
+		check_eq(_sent(srv, 1, "s2c_gather_result"), [], "nothing jumps into the pack mid-fight")
+		var now_lying := GroundDrops.count(srv.drops)
 		if n == 0:
-			check_eq(Inventory.count(srv.sessions[1].character.inventory, "cloth"), 1, "the first one always leaves cloth")
-			check_eq(_sent(srv, 1, "s2c_gather_result"), [["cloth", 1]], "with the haul toast")
-	var cloth := Inventory.count(srv.sessions[1].character.inventory, "cloth")
-	check(cloth >= 2 and cloth <= 6, "six walkers, at least two scraps (%d)" % cloth)
+			check_eq(now_lying, 1, "the first one always leaves cloth")
+			check(not _sent(srv, 1, "s2c_drops").is_empty(), "everyone is told it lies there")
+			var d: Dictionary = GroundDrops.list(srv.drops)[0]
+			check_eq(str(d.item), Gloam.CLOTH_ITEM)
+			check(Vector2(d.pos.x - fell.x, d.pos.z - fell.z).length() < 0.01, "at the walker's feet")
+		lying = now_lying
+	check_eq(Inventory.count(srv.sessions[1].character.inventory, "cloth"), 0, "none went straight into the pack")
+	check(lying >= 2 and lying <= 6, "six walkers, at least two scraps lie out (%d)" % lying)
 	check_eq(int(srv.sessions[1].gloam_downs), 6)
-	check_eq(_sent(srv, 1, "s2c_gather_result").size(), cloth, "one toast per scrap")
+	# E picks them up one by one, each with the haul toast.
+	srv.test_outbox.clear()
+	for i in lying:
+		check(srv.pickup_request(1).ok, "picked up")
+	check_eq(Inventory.count(srv.sessions[1].character.inventory, "cloth"), lying, "all of it in the pack")
+	check_eq(_sent(srv, 1, "s2c_gather_result").size(), lying, "one toast per scrap")
+	srv.free()
+
+
+func test_cloth_never_lands_out_of_reach() -> void:
+	var srv := _server(_field())
+	var by := Vector3(_field().x, Terrain.height(_field().x, _field().z), _field().z)
+	var far := by + Vector3(3.0, 0.0, 0.0)
+	var spot: Vector3 = srv.cloth_spot(by, far)
+	check_near(Vector2(spot.x - by.x, spot.z - by.z).length(), srv.CLOTH_FALL, 0.01, "pulled in to CLOTH_FALL")
+	check(srv.CLOTH_FALL < GroundDrops.REACH, "a step away: inside E's reach")
+	check(not GroundDrops.nearest(GroundDrops.list({"drops": {1: {"id": 1, "item": "cloth", "n": 1, "pos": spot, "until": INF, "used": 0}}}), by).is_empty(), "E from where you stand finds it")
+	var near := by + Vector3(0.0, 0.0, 0.8)
+	var spot2: Vector3 = srv.cloth_spot(by, near)
+	check(Vector2(spot2.x - near.x, spot2.z - near.z).length() < 0.01, "a close one stays where it fell")
+	# An arrow's kill: the scrap lies where the walker dropped, however far off.
+	var shot := Vector3(by.x + 14.0, Terrain.height(by.x + 14.0, by.z), by.z)
+	var spot3: Vector3 = srv.cloth_spot(by, shot, INF)
+	check(Vector2(spot3.x - shot.x, spot3.z - shot.z).length() < 0.01, "an arrow's kill: at its feet, 14 m off")
+	check_near(spot3.y, shot.y, 0.05, "on the ground out there, not at the archer's height")
 	srv.free()
