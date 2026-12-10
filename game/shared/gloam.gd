@@ -316,6 +316,10 @@ const HOUND_SWAT := 0.5
 ## answered quickly, as with the swatted hound; a heavy still staggers it as before.
 const SPRINTER_CHECK := 0.5
 const SPRINTER_CHECK_SHOVE := 0.5
+## Check and punish (2026-12-10): the first blow within SPRINTER_CHECK_RIPOSTE of a check lands as a
+## riposte (RIPOSTE), as after a parry: jab, then haymaker, puts a sprinter down even bare-handed
+## (4 + 9 x 1.5 against its 14). Long enough for a jab's recovery and a haymaker's windup.
+const SPRINTER_CHECK_RIPOSTE := 1.0
 ## Followed through (2026-12-10): a second heavy blow on a walker or sprinter within FOLLOW_UP
 ## seconds of the heavy that staggered it puts it over (a trip: down for the finish, GROUND_HEAVY).
 ## Two haymakers in rhythm and the third lands on the ground. Not a brute (steady), a crawler
@@ -1350,6 +1354,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.until = now + SPRINTER_CHECK
 		w.target = from
 		_shove(w, from, now, SPRINTER_CHECK_SHOVE)
+		w.riposte_until = now + SPRINTER_CHECK_RIPOSTE # off its line: the next blow punishes it
 		state.checks = int(state.get("checks", 0)) + 1
 	elif str(w.kind) == "crawler" and not str(w.state) in ["grab", "recover", "stagger"]:
 		# Kicked (2026-12-09): a jab knocks a crawler back off your ankles (its claw, once

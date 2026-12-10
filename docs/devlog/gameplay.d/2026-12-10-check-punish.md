@@ -1,0 +1,4 @@
+## Check and punish (2026-12-10)
+- **What:** a check (`Gloam.strike`'s jab on a winding sprinter) sets `riposte_until` to now + `SPRINTER_CHECK_RIPOSTE` (1.0 s), so the next blow lands at `RIPOSTE` (x1.5), as after a parry. Bare hands: jab 4 + haymaker 9 x 1.5 = 17.5 against a sprinter's 14, so jab, haymaker puts it down. The window holds a jab's swing and a haymaker's windup (0.9 s, checked in the test).
+- **Tests:** two more in `test_gameplay_check.gd` (jab then haymaker down; too slow is a plain haymaker). The `gameplay_check` bot now throws the haymaker once the jab's swing is over and fails if it lands inside the window without putting the sprinter down (`punished`, `punish_late`); the no-damage watch is now `SAFE` (while it reels), since a missed punish lets it come again. Local night run: punished=1.
+- **Dropped:** my #565 (cloth falls when the pack is full) was superseded by the building thread's #562 (cloth always falls at the walker's feet) and closed.

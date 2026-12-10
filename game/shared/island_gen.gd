@@ -194,6 +194,8 @@ const LIME_KILN := {"kind": "lime_kiln", "grade": 1, "radius": 11.0, "band": [0.
 const LIME_KILN_SPACING := 0.6 ## of SPACING: a kiln and its stacks, small beside a quarry
 const POTTERY := {"kind": "potters_yard", "grade": 1, "radius": 11.0, "band": [0.1, 0.8], "count": 1.5}
 const POTTERY_SPACING := 0.6 ## of SPACING: a potter's yard is a workplace, not a settlement
+const SMUGGLERS := {"kind": "smugglers_cache", "grade": 2, "radius": 10.0, "band": [0.0, 0.4], "count": 1.0}
+const SMUGGLERS_SPACING := 0.6 ## of SPACING: a hidden landing, small and out of the way
 const HAY_MEADOW := {"kind": "hay_meadow", "grade": 1, "radius": 12.0, "band": [0.12, 0.8], "count": 1.5}
 const HAY_SPACING := 0.6 ## of SPACING: a field at haymaking, not a settlement
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
@@ -303,6 +305,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_fords(L, seed, size)
 		_place_lime_kilns(L, seed, size)
 		_place_hay_meadows(L, seed, size)
+		_place_smugglers(L, seed, size)
 		_place_potteries(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
@@ -2002,6 +2005,57 @@ static func _place_potteries(L: Dictionary, seed: int, size: float) -> void:
 			_add_site(L, {"id": L.ruins.size(), "kind": POTTERY.kind, "grade": int(POTTERY.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - to_water.angle()})
 			placed += 1
+
+
+## Smugglers' caches: a hidden landing at the back of a sea beach. Of SALT_LOOK spots by the
+## sea with the wet sand in reach, the one farthest from any road wins; it faces the sea.
+static func _place_smugglers(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6151 + 233
+	var want := maxi(1, int(round(float(SMUGGLERS.count) * size * size / REF_AREA)))
+	var r: float = SMUGGLERS.radius
+	var band: Array = SMUGGLERS.band
+	var spacing := SMUGGLERS_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var reach := r + 60.0
+	for n in want:
+		var best := Vector2.INF
+		var best_road := -INF
+		var looked := 0
+		for attempt in 3000:
+			if looked >= SALT_LOOK:
+				break
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			var road := WorldGen._sample(L.road_d, p.x, p.y)
+			if road < r + 20.0:
+				continue
+			if not _site_ok(L, p, r, int(SMUGGLERS.grade), "shore", [], spacing):
+				continue
+			var wet := _wet_sand_gap(L, p, reach)
+			if wet >= reach or wet < r + 8.0:
+				continue
+			looked += 1
+			if road > best_road:
+				best_road = road
+				best = p
+		if best == Vector2.INF:
+			continue
+		var sea := Vector2.DOWN
+		var near := INF
+		for k in 16:
+			var u := Vector2.from_angle(TAU * k / 16.0)
+			var d := 0.0
+			while d < near:
+				var q := best + u * d
+				if shape(L, q.x, q.y) >= 0.975:
+					near = d
+					sea = u
+					break
+				d += 2.0
+		_add_site(L, {"id": L.ruins.size(), "kind": SMUGGLERS.kind, "grade": int(SMUGGLERS.grade), "pos": best, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - sea.angle()})
 
 
 ## Hay meadows: a field caught at haymaking, out in the farmland first, then the moor's edge.
