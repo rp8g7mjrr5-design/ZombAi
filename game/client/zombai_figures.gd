@@ -51,12 +51,22 @@ const HOUND_YELP_PITCH := 1.9
 const SPRINTER_CHECK_PITCH := 1.35 ## a checked sprinter's cry: its keen pitched up, short
 const HOUND_WHINE_PITCH := 1.55 ## turning tail, the last of a broken pack ## swatted off its bite: the sprinter's cry, short and high
 
+## At your back (2026-12-10): one of the dead that comes round behind you (out past BACK_ANGLE off
+## where the camera looks, within BACK_NEAR) groans (a sprinter cries) as it gets there, so a
+## flanker (Gloam.FLANK_ANGLE) is heard before it reaches you. Once a BACK_GAP each; not hounds
+## (they ring you, always half behind).
+const BACK_NEAR := 5.0
+const BACK_ANGLE := 1.9 ## rad (about 110 degrees) off the camera's forward
+const BACK_GAP := 2.5
+
 var _meshes: Array = [] ## ArrayMesh per ZombaiBody variant
 var _brute_meshes := {} ## variant -> the brute's far ArrayMesh (Carved.brute_mesh), built when one first shows
 var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
 var _rasp: AudioStreamWAV
 var _keens: Array = [] ## AudioStreamWAV per Sfx keen variant (the sprinter's cry)
 var _thud: AudioStreamWAV
+var ear_pos := Vector3.INF ## where you stand (the client sets it each frame; INF: no back cues)
+var ear_forward := Vector3.ZERO ## where the camera looks
 ## id -> {node: Node3D, sk: Skeleton3D, voice: AudioStreamPlayer3D, last: Vector3, phase,
 ## speed, t, pose: Dictionary, groan_at: float, thudded: bool, kind: String}
 var _figs := {}
@@ -206,12 +216,16 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			if f.kind == "brute" and st == "recover" and str(f.get("st", "")) == "grab":
 				_say(f, _thud, 0.45, 2.0) # the slam hits the ground
 		f.st = st
+		var cue := back_cue(f, at_your_back(pos, ear_pos, ear_forward), st, now)
 		if st == "down" and not bool(f.thudded) and view.since_down(id, now) * clip_pace(str(f.kind)) >= AvatarClips.KNOCKDOWN * 0.7:
 			f.thudded = true
 			_say(f, _thud, 0.55, -4.0)
 		elif st == "trip" and not bool(f.thudded) and view.since_trip(id, now) >= Gloam.TRIP_FALL * 0.75:
 			f.thudded = true # it hits the dirt: a dull thud, lighter than one put down for good
 			_say(f, _thud, 0.7, -7.0)
+		elif cue:
+			_cry(f, id, st, now) # it came round behind you: you hear it get there
+			f.back_cues = int(f.get("back_cues", 0)) + 1
 		elif st != "down" and st != "trip" and now >= float(f.groan_at):
 			_cry(f, id, st, now)
 		_figs[id] = f
@@ -347,6 +361,29 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 				f.groan_at = now + _next_groan(int(e.id), "hunt", f.t, str(f.kind))
 				n += 1
 	return n
+
+
+## Whether one at `pos` is at your back: within BACK_NEAR of `ear` and past BACK_ANGLE off
+## `forward` (flat).
+static func at_your_back(pos: Vector3, ear: Vector3, forward: Vector3) -> bool:
+	if not ear.is_finite():
+		return false
+	var off := Vector2(pos.x - ear.x, pos.z - ear.z)
+	var fwd := Vector2(forward.x, forward.z)
+	if off.length() > BACK_NEAR or off.length() < 0.01 or fwd.length() < 0.01:
+		return false
+	return absf(fwd.angle_to(off)) > BACK_ANGLE
+
+
+## Whether figure `f` (any Dictionary: it keeps at_back and back_at in it) cues now: hunting,
+## it has just come round to your back (`back`, not last frame), and not within BACK_GAP of its last.
+static func back_cue(f: Dictionary, back: bool, st: String, now: float) -> bool:
+	var was := bool(f.get("at_back", false))
+	f.at_back = back
+	if not back or was or not st in ["hunt", "drawn"] or now - float(f.get("back_at", -INF)) < BACK_GAP:
+		return false
+	f.back_at = now
+	return true
 
 
 ## Seconds until a walker's next groan (a sprinter's next cry: quicker).

@@ -1,0 +1,1 @@
+- **Sit by the fire.** Sit down facing a lit fire and your traveller leans their hands out over their knees to it and keeps their eyes on the flames, rubbing their hands now and then.

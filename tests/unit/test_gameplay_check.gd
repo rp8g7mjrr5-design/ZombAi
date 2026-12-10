@@ -129,3 +129,15 @@ func test_too_slow_and_its_a_plain_haymaker() -> void:
 	var r := Gloam.strike(g, int(w.id), 1, me, 0.2 + Gloam.SPRINTER_CHECK_RIPOSTE + 0.1, Weapons.damage(Weapons.FISTS, "heavy"), true)
 	check(not bool(r.riposte), "the moment's gone")
 	check(not bool(r.down), "bare hands need the punish")
+
+
+func test_the_client_punish_lands_heavy() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(5, "sprinter", "grab"), 1.0)
+	check(not v.punishes(5, 1.0), "nothing to punish yet")
+	v.struck("light", [5], [], 1.05)
+	check(v.punishes(5, 1.8), "the next blow punishes it")
+	check_eq(HitFeel.feel_for("heavy", v.punishes(5, 1.8)), "over", "with the heavier catch")
+	check(not v.punishes(5, 1.05 + Gloam.SPRINTER_CHECK_RIPOSTE + 0.1), "not once the moment's gone")
+	v.struck("heavy", [5], [], 1.8)
+	check(not v.punishes(5, 1.85), "only the first blow")

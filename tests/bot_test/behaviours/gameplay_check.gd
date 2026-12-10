@@ -46,7 +46,8 @@ var reeled := 0 ## the wire showed it staggered after the jab
 var _jab_hit_at := -1.0
 var _haymaker_at := -1.0
 var punished := 0 ## jab, haymaker: down
-var punish_late := 0 ## the haymaker landed after the window (a slow link): counted ## the wire showed it staggered after the jab
+var punish_late := 0 ## the haymaker landed after the window (a slow link): counted
+var punish_heavy := 0 ## the client view gave the punishing haymaker the heavier catch ## the wire showed it staggered after the jab
 var whiffs := 0
 var refused := 0
 var rested := 0
@@ -188,8 +189,13 @@ func _on_landed(peer: int, kind: String, _ids: Array) -> void:
 
 func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> void:
 	if peer == bot.my_id and _step == Step.WATCH and kind == "heavy" and walker_ids.has(_walker):
+		var heavy_feel := HitFeel.feel_for(kind, _view.punishes(_walker, bot.elapsed)) == "over"
+		if heavy_feel:
+			punish_heavy += 1
 		if downed.has(_walker):
 			punished += 1
+			if not heavy_feel and client_checks > 0 and bot.elapsed - _jab_hit_at < Gloam.SPRINTER_CHECK_RIPOSTE - 0.1:
+				fail("our punish on sprinter %d didn't get the heavier catch on the client" % _walker)
 		elif bot.elapsed - _jab_hit_at < Gloam.SPRINTER_CHECK_RIPOSTE - 0.1:
 			fail("our haymaker %.2f s after the check didn't put sprinter %d down" % [bot.elapsed - _jab_hit_at, _walker])
 		else:
@@ -249,6 +255,7 @@ func on_finish() -> void:
 	stat("reeled", reeled)
 	stat("punished", punished)
 	stat("punish_late", punish_late)
+	stat("punish_heavy", punish_heavy)
 	stat("whiffs", whiffs)
 	stat("refused", refused)
 	stat("rested", rested)

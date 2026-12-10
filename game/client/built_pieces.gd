@@ -12,7 +12,9 @@ extends Node3D
 ## The breaking look (Building 5): a piece that has taken blows is drawn darker, the more the
 ## nearer it is to giving (DAMAGE_DARKEN at its last hit point); each blow (its hp lower in a
 ## new list) shakes its boards for SHAKE_SECONDS and booms there (Sfx.board_thud), and a piece
-## that breaks snaps (Sfx.snap) where it stood. No numbers, no bars. A door or gate that opens
+## that breaks snaps (Sfx.snap) where it stood. Each blow also knocks a few splinters off it
+## (`splinters`: SPLINTERS chips of its own colour, timber or stone, a short hop, gone in under
+## a second; art bible section 10, a gather's size of effect). No numbers, no bars. A door or gate that opens
 ## or shuts in a new list creaks there (Sfx.door_swing), the shut one with its latch.
 
 const NODE_NAME := "BuiltPieces"
@@ -43,6 +45,14 @@ var drums_beat := 0 ## alarm drums that started beating in the last list (tests)
 var _rest := {} ## a chest, bedroll or brazier id -> the height it stood at in the last list
 const LAND_DROP := 0.3 ## a loose piece this much lower in a new list fell (its floor went): a thud
 var _rings: Array = [] ## [yours, others'] MultiMeshInstance3D: claimed land's edge in build mode
+const SPLINTERS := 5 ## chips per blow
+const BREAK_SPLINTERS := 14 ## chips when a piece gives way: the loud moment, still under a second
+var _tint := {} ## piece id -> its boards' colour in the last list, for the chips when it breaks
+const SPLINTER_POOL := 40 ## flying chips at once; the oldest slot is reused past this
+var _chips: MultiMeshInstance3D
+var _bits: Array = [] ## flying chips: NodeFx bit dicts plus "slot" and "age"
+var _next_chip := 0
+var _blows := 0 ## blows seen, so each burst flies differently
 var _rings_key := ""
 
 
@@ -75,6 +85,20 @@ func setup() -> void:
 	_ghost.material_override = _good
 	_ghost.visible = false
 	add_child(_ghost)
+	var cm := MultiMesh.new()
+	cm.transform_format = MultiMesh.TRANSFORM_3D
+	cm.use_colors = true
+	cm.mesh = mesh
+	cm.instance_count = SPLINTER_POOL
+	for i in SPLINTER_POOL:
+		cm.set_instance_transform(i, Transform3D(NodeProps.HIDDEN, Vector3.ZERO))
+	_chips = MultiMeshInstance3D.new()
+	_chips.name = "Splinters"
+	_chips.multimesh = cm
+	_chips.material_override = Emberlight.material("solid")
+	_chips.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_chips.visible = false # only while chips fly: a quiet camp stays one draw call
+	add_child(_chips)
 
 
 ## Make the drawn pieces match `pieces` ([{id, kind, pos, turn, legs}], BuildPieces.from_wire)
@@ -88,6 +112,7 @@ func sync(pieces: Array) -> int:
 	var where := {}
 	var opens := {}
 	var rests := {}
+	var tints := {}
 	landed = 0
 	drums_beat = 0
 	_ranges = {}
@@ -104,6 +129,11 @@ func sync(pieces: Array) -> int:
 		if _hp.has(id) and share < float(_hp[id]) - 0.0001:
 			_shakes[id] = SHAKE_SECONDS
 			_sound(_thud_stream(), where[id])
+			if not parts.is_empty():
+				_blows += 1
+				_fly(splinters(p.pos as Vector3, parts[0].color as Color, id * 7919 + _blows * 104729))
+		if not parts.is_empty():
+			tints[id] = parts[0].color
 		if str(p.get("kind", "")) in BuildPieces.LOOSE:
 			var y := (p.pos as Vector3).y
 			if _rest.has(id) and y < float(_rest[id]) - LAND_DROP:
@@ -122,14 +152,20 @@ func sync(pieces: Array) -> int:
 					_drum = Sfx.alarm_drum()
 				_sound(_drum, where[id], DRUM_HEARD) # the dead are at someone's line
 				drums_beat += 1
+				MapWindow.heard_drum(id, p.pos as Vector3, bool(p.get("mine", false)), MapWindow.clock())
 			opens[id] = beating
 	for id in _hp:
 		if not hp.has(id) and float(_hp[id]) < 0.999:
 			_sound(_snap_stream(), _where.get(id, Vector3.ZERO)) # it gave under the blows
+			if _tint.has(id):
+				_blows += 1
+				var foot: Vector3 = _where.get(id, Vector3.ZERO) - Vector3(0.0, 1.2, 0.0)
+				_fly(splinters(foot, _tint[id] as Color, id * 7919 + _blows * 104729, BREAK_SPLINTERS))
 	_hp = hp
 	_where = where
 	_open = opens
 	_rest = rests
+	_tint = tints
 	var mm := _mmi.multimesh
 	mm.instance_count = xs.size()
 	_xforms = []
@@ -151,7 +187,59 @@ func shaking() -> int:
 	return _shakes.size()
 
 
+## The splinters a blow knocks off a piece standing at `at` whose boards are `colour`: SPLINTERS
+## thin chips (or grit, for stone: the piece's own colour either way) from about waist height on
+## the piece, hopping out and dropping to its foot within a second. NodeFx's bit dicts, so
+## NodeFx.bit_xform flies them. Seeded, so tests see the same burst. A piece that breaks throws
+## BREAK_SPLINTERS (`n`) instead.
+static func splinters(at: Vector3, colour: Color, seed: int, n: int = SPLINTERS) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var out: Array = []
+	for i in n:
+		var a := rng.randf() * TAU
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		out.append({"p0": at + dir * rng.randf_range(0.1, 0.4) + Vector3.UP * rng.randf_range(0.5, 0.9),
+			"v": dir * rng.randf_range(0.8, 1.6) + Vector3.UP * rng.randf_range(1.0, 2.0),
+			"life": rng.randf_range(0.75, 0.95), "fall": "arc", "ground": at.y + 0.02,
+			"size": Vector3(0.035, 0.025, rng.randf_range(0.1, 0.2)),
+			"spin": Vector3(rng.randf_range(-1, 1), 1.0, rng.randf_range(-1, 1)).normalized() * rng.randf_range(5.0, 10.0),
+			"phase": 0.0, "glow": 0.0, "color": colour.lightened(rng.randf() * 0.12)})
+	return out
+
+
+## Splinters in flight (tests).
+func flying() -> int:
+	return _bits.size()
+
+
+func _fly(bits: Array) -> void:
+	if _chips == null:
+		return
+	var mm := _chips.multimesh
+	for b in bits:
+		var slot := _next_chip
+		_next_chip = (_next_chip + 1) % SPLINTER_POOL
+		_bits = _bits.filter(func(o): return int(o.slot) != slot)
+		b.slot = slot
+		b.age = 0.0
+		mm.set_instance_color(slot, (b.color as Color).srgb_to_linear())
+		mm.set_instance_transform(slot, NodeFx.bit_xform(b, 0.0))
+		_bits.append(b)
+	_chips.visible = not _bits.is_empty()
+
+
 func _process(delta: float) -> void:
+	if not _bits.is_empty() and _chips != null:
+		var cm := _chips.multimesh
+		var alive: Array = []
+		for b in _bits:
+			b.age = float(b.age) + delta
+			cm.set_instance_transform(int(b.slot), NodeFx.bit_xform(b, float(b.age)))
+			if float(b.age) < float(b.life):
+				alive.append(b)
+		_bits = alive
+		_chips.visible = not _bits.is_empty()
 	if _shakes.is_empty() or _mmi == null:
 		return
 	var mm := _mmi.multimesh
@@ -259,17 +347,18 @@ func show_claims(pieces: Array, near: Vector3) -> int:
 		if str(p.get("kind", "")) != "claim":
 			continue
 		var pos: Vector3 = p.pos
-		if Vector2(pos.x, pos.z).distance_to(Vector2(near.x, near.z)) > CLAIM_RING_RANGE + BuildPieces.CLAIM_RADIUS:
+		var radius := BuildPieces.claim_radius_in(p) # grown as its owner built it up
+		if Vector2(pos.x, pos.z).distance_to(Vector2(near.x, near.z)) > CLAIM_RING_RANGE + radius:
 			continue
 		var side := 0 if bool(p.get("mine", false)) else 1
-		claims[side].append(Vector2(pos.x, pos.z))
-		key += "%d:%.1f:%.1f;" % [side, pos.x, pos.z]
+		claims[side].append([Vector2(pos.x, pos.z), radius])
+		key += "%d:%.1f:%.1f:%.0f;" % [side, pos.x, pos.z, radius]
 	if key != _rings_key:
 		_rings_key = key
 		for side in 2:
 			var xs: Array = []
-			for at in claims[side]:
-				xs.append_array(BuildPieceProps.claim_pegs(at))
+			for c in claims[side]:
+				xs.append_array(BuildPieceProps.claim_pegs(c[0], c[1]))
 			var mm: MultiMesh = _rings[side].multimesh
 			mm.instance_count = xs.size()
 			for i in xs.size():
