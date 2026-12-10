@@ -1307,6 +1307,56 @@ static func board_thud() -> AudioStreamWAV:
 	return _wav(data)
 
 
+## A door or gate swinging (BuiltPieces, when one opens or shuts in a new list): a short dry
+## creak of the hinge, stick-slip catches ringing a small wooden body (like mill_creak, higher
+## and quicker), and on `opening` false the latch's clack as it lands home. About 0.4 s, quiet
+## (peak about 0.3 full scale), faded at both ends so nothing clicks.
+const DOOR_LENGTH := 0.42
+const DOOR_LATCH_AT := 0.3 ## when the shut door's latch clacks home
+
+
+static func door_swing(opening: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7410 if opening else 7420
+	var length := DOOR_LENGTH if not opening else DOOR_LATCH_AT + 0.05
+	var w := TAU * (560.0 if opening else 500.0) / RATE
+	var rr := 0.99
+	var c1 := 2.0 * rr * cos(w)
+	var c2 := -rr * rr
+	var y1 := 0.0
+	var y2 := 0.0
+	var catch_ph := 0.0
+	var lp := 0.0
+	var nlp := 0.0
+	var data := PackedByteArray()
+	for i in int(RATE * length):
+		var t := float(i) / RATE
+		var k := minf(t / DOOR_LATCH_AT, 1.0)
+		var env := smoothstep(0.0, 0.12, k) * (1.0 - smoothstep(0.7, 1.0, k))
+		# The catches speed up as the door gets going (or slow as it closes).
+		var rate := (40.0 + 50.0 * k) if opening else (90.0 - 45.0 * k)
+		catch_ph += rate / RATE
+		var x := 0.0
+		if catch_ph >= 1.0:
+			catch_ph -= 1.0
+			x = rng.randf_range(0.5, 1.0)
+		var y := c1 * y1 + c2 * y2 + x * 0.1
+		y2 = y1
+		y1 = y
+		lp += (y - lp) * 0.4
+		var v := lp * env * 0.55
+		if not opening:
+			var dt := t - DOOR_LATCH_AT
+			if dt >= 0.0:
+				nlp += 0.3 * (rng.randf_range(-1.0, 1.0) - nlp)
+				v += (nlp * 1.6 + sin(TAU * 190.0 * dt) * 0.5) * exp(-dt * 60.0) * 0.3
+		var fade := clampf((length - t) / 0.02, 0.0, 1.0) * minf(1.0, t * 400.0)
+		var s16 := int(clampf(v * fade, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## A tied bundle meeting the ground (GroundDropsView, a stack dropped from a pack): a soft
 ## cloth flump, low-passed noise over a short low thump with a faint crunch of what's inside,
 ## no ring and no rattle (it is hessian, not boards). `lift` is the other way round, the bundle

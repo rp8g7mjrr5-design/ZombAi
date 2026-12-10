@@ -12,7 +12,8 @@ extends Node3D
 ## The breaking look (Building 5): a piece that has taken blows is drawn darker, the more the
 ## nearer it is to giving (DAMAGE_DARKEN at its last hit point); each blow (its hp lower in a
 ## new list) shakes its boards for SHAKE_SECONDS and booms there (Sfx.board_thud), and a piece
-## that breaks snaps (Sfx.snap) where it stood. No numbers, no bars.
+## that breaks snaps (Sfx.snap) where it stood. No numbers, no bars. A door or gate that opens
+## or shuts in a new list creaks there (Sfx.door_swing), the shut one with its latch.
 
 const NODE_NAME := "BuiltPieces"
 const GHOST_ALPHA := 0.5
@@ -34,6 +35,8 @@ var _xforms: Array = [] ## every part's resting transform
 var _shakes := {} ## piece id -> seconds of shaking left
 var _thud: AudioStream
 var _snap: AudioStream
+var _open := {} ## door or gate id -> whether it stood open in the last list
+var _creaks := [] ## [opening, shutting] Sfx.door_swing, made on first use
 var _rings: Array = [] ## [yours, others'] MultiMeshInstance3D: claimed land's edge in build mode
 var _rings_key := ""
 
@@ -78,6 +81,7 @@ func sync(pieces: Array) -> int:
 	var xs: Array = []
 	var hp := {}
 	var where := {}
+	var opens := {}
 	_ranges = {}
 	for p in pieces:
 		var id := int(p.get("id", -1))
@@ -92,11 +96,17 @@ func sync(pieces: Array) -> int:
 		if _hp.has(id) and share < float(_hp[id]) - 0.0001:
 			_shakes[id] = SHAKE_SECONDS
 			_sound(_thud_stream(), where[id])
+		if str(p.get("kind", "")) in ["door", "gate"]:
+			var now_open := bool(p.get("open", false))
+			if _open.has(id) and bool(_open[id]) != now_open:
+				_sound(_creak_stream(now_open), where[id])
+			opens[id] = now_open
 	for id in _hp:
 		if not hp.has(id) and float(_hp[id]) < 0.999:
 			_sound(_snap_stream(), _where.get(id, Vector3.ZERO)) # it gave under the blows
 	_hp = hp
 	_where = where
+	_open = opens
 	var mm := _mmi.multimesh
 	mm.instance_count = xs.size()
 	_xforms = []
@@ -140,6 +150,17 @@ func _thud_stream() -> AudioStream:
 	if _thud == null:
 		_thud = Sfx.board_thud()
 	return _thud
+
+
+func _creak_stream(opening: bool) -> AudioStream:
+	if _creaks.is_empty():
+		_creaks = [Sfx.door_swing(true), Sfx.door_swing(false)]
+	return _creaks[0 if opening else 1]
+
+
+## How many doors and gates the last list held, open or shut (tests).
+func doors_heard() -> int:
+	return _open.size()
 
 
 func _snap_stream() -> AudioStream:
