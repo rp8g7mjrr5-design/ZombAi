@@ -641,6 +641,7 @@ func body_pose() -> Dictionary:
 	if still > 0.0:
 		g = AvatarClips.blend(g, AvatarClips.idle(clock, winded, cold * (1.0 - warm), warm), still)
 	AvatarClips.wounded(g, phase, speed / leg_scale, wounded)
+	AvatarClips.winded_walk(g, clock, speed / leg_scale, winded)
 	AvatarClips.wade(g, speed / leg_scale, wade)
 	AvatarClips.shake_off(g, shake_t)
 	return g

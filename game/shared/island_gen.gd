@@ -206,6 +206,8 @@ const TAR_KILN := {"kind": "tar_kiln", "grade": 1, "radius": 11.0, "band": [0.15
 const TAR_SPACING := 0.6 ## of SPACING: a burner's pit in the pines, not a settlement
 const TREE_LOOKOUT := {"kind": "tree_lookout", "grade": 1, "radius": 9.0, "band": [0.15, 0.85], "count": 1.5}
 const LOOKOUT_SPACING := 0.6 ## of SPACING: one tree and a cold camp, not a settlement
+const BELL_PITS := {"kind": "bell_pits", "grade": 1, "radius": 12.0, "band": [0.2, 0.9], "count": 1.0}
+const BELL_SPACING := 0.6 ## of SPACING: a scatter of shafts on the moor, not a settlement
 const HAY_MEADOW := {"kind": "hay_meadow", "grade": 1, "radius": 12.0, "band": [0.12, 0.8], "count": 1.5}
 const HAY_SPACING := 0.6 ## of SPACING: a field at haymaking, not a settlement
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
@@ -315,6 +317,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_fords(L, seed, size)
 		_place_lime_kilns(L, seed, size)
 		_place_hay_meadows(L, seed, size)
+		_place_bell_pits(L, seed, size)
 		_place_tree_lookouts(L, seed, size)
 		_place_tar_kilns(L, seed, size)
 		_place_weirs(L, seed, size)
@@ -2214,6 +2217,33 @@ static func _place_tree_lookouts(L: Dictionary, seed: int, size: float) -> void:
 			if not _site_ok(L, p, r, int(TREE_LOOKOUT.grade), "", ground, spacing):
 				continue
 			_add_site(L, {"id": L.ruins.size(), "kind": TREE_LOOKOUT.kind, "grade": int(TREE_LOOKOUT.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			placed += 1
+
+
+## Bell pits: a scatter of shallow shafts sunk for coal or ironstone, out on the moor first,
+## then the stone hills or the pine hills.
+static func _place_bell_pits(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6247 + 263
+	var want := maxi(1, int(round(float(BELL_PITS.count) * size * size / REF_AREA)))
+	var r: float = BELL_PITS.radius
+	var band: Array = BELL_PITS.band
+	var spacing := BELL_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for ground in [["moor"], ["moor", "stone_hills", "pine_hills"]]:
+		for attempt in want * 1500:
+			if placed >= want:
+				return
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(BELL_PITS.grade), "", ground, spacing):
+				continue
+			_add_site(L, {"id": L.ruins.size(), "kind": BELL_PITS.kind, "grade": int(BELL_PITS.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			placed += 1
 
