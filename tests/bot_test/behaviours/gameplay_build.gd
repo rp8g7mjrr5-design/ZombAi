@@ -47,6 +47,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      lit fire keeps walkers off (refused, say with no claim: counted);
 ##   6b2. /raise ward after a feed that lit it: "Warded here: yes" (the hearth ward: nothing
 ##      rises inside a claim whose brazier burns); unlit, either answer is counted;
+##   6b3. /raise drum sets an alarm drum beyond the brazier, clear of the stone, and the list
+##      holds it as its own (refused, say on rough ground: counted);
 ##   6c. /raise bedroll lays its bedroll outside the doorway, then /hurt 1000 knocks it down and
 ##      it comes to on the bedroll ("You come to on your bedroll.", within BEDROLL_NEAR of it);
 ##   7. after its next reconnect, the login's s2c_pieces still holds what stands.
@@ -69,7 +71,7 @@ const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the se
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "shelter", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "barricade", "pit", "threat", "tolling", "siege", "breach", "brazier", "feed", "ward", "bedroll", "knockout"]
+	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "barricade", "pit", "threat", "tolling", "siege", "breach", "brazier", "feed", "ward", "drum", "bedroll", "knockout"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -122,6 +124,8 @@ var bedrolls := 0
 var warded := 0
 var _lit := false
 var barricades := 0
+var drums := 0 ## alarm drums set down beside the stone
+var drum_refused := 0
 var pits := 0
 var threat_checks := 0
 var tolled := 0
@@ -356,6 +360,9 @@ func _on_system(text: String) -> void:
 			if text == Benches.refusal_text(key):
 				_walk_on(text)
 				return
+		if text == BuildPieces.refusal_text("claimed"): # on another bot's claimed land
+			_walk_on(text)
+			return
 		return
 	if step == "shelter":
 		_sent_at = -1.0
@@ -472,7 +479,7 @@ func _on_system(text: String) -> void:
 		raised += 1
 		_sent_at = -1.0
 		_step += 1
-		if step in ["claim", "palisade", "gate", "barricade", "pit", "brazier", "bedroll"]:
+		if step in ["claim", "palisade", "gate", "barricade", "pit", "brazier", "drum", "bedroll"]:
 			if _list.any(func(p): return bool(p.mine) and str(p.kind) == step):
 				if step == "claim":
 					claimed += 1
@@ -486,6 +493,8 @@ func _on_system(text: String) -> void:
 					barricades += 1
 				elif step == "pit":
 					pits += 1
+				elif step == "drum":
+					drums += 1
 				else:
 					gated += 1
 				_built = _mine
@@ -554,7 +563,7 @@ func _on_system(text: String) -> void:
 		_check_bedroll_at = bot.elapsed + 1.0 # the next snapshots carry where it came to
 		_bedroll_pos = (bed[0].pos as Vector3) if not bed.is_empty() else Vector3.INF
 		return
-	if step in ["claim", "palisade", "gate", "barricade", "pit", "brazier", "bedroll"] and BuildPieces.REFUSALS.values().has(text):
+	if step in ["claim", "palisade", "gate", "barricade", "pit", "brazier", "drum", "bedroll"] and BuildPieces.REFUSALS.values().has(text):
 		# too near spawn, a road or another bot's camp (no claim, so no palisade); a palisade's
 		# ground too rough or wet: counted, and on to the siege
 		if step == "claim":
@@ -569,6 +578,8 @@ func _on_system(text: String) -> void:
 			barricade_refused += 1
 		elif step == "pit":
 			pit_refused += 1
+		elif step == "drum":
+			drum_refused += 1
 		elif step == "bedroll":
 			bedroll_refused += 1
 			_built = _mine
@@ -680,6 +691,8 @@ func on_finish() -> void:
 	stat("bedrolls", bedrolls)
 	stat("warded", warded)
 	stat("barricades", barricades)
+	stat("drums", drums)
+	stat("drum_refused", drum_refused)
 	stat("barricade_refused", barricade_refused)
 	stat("pits", pits)
 	stat("threat_checks", threat_checks)

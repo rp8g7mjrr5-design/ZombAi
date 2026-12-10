@@ -167,6 +167,25 @@ static func parts(p: Dictionary) -> Array:
 			for x in [-1.0, 1.0]:
 				for z in [-1.0, 1.0]:
 					put.call(Vector3(x * hx * 0.82, h * 0.35, z * hx * 0.82), Vector3(0.12, h * 0.7, 0.12), BEAM)
+		"drum":
+			# An alarm drum (the roadmap's warning bell): two pine posts and a crossbar, a
+			# hollowed ash log hung along it on two cords with a dark slot cut down its side, a
+			# beater lashed to swing against it, and the tripline: a cord run out low to a stake
+			# a few strides off. Sounding ("open"), the log hangs swung out on its cords.
+			var hx := BuildPieces.DRUM_HALF.x
+			var h := BuildPieces.DRUM_H
+			for x in [-hx, hx]:
+				put.call(Vector3(x, (h - 0.2) * 0.5, 0), Vector3(0.14, h + 0.2, 0.14), BEAM.darkened(0.05))
+			put.call(Vector3(0, h - 0.05, 0), Vector3(hx * 2.0 + 0.3, 0.13, 0.14), BEAM.darkened(0.12))
+			var swing := Basis(Vector3.RIGHT, 0.35 if bool(p.get("open", false)) else 0.0)
+			var hang := Vector3(0, h - 0.1, 0)
+			put.call(hang + swing * Vector3(0, -0.75, 0), Vector3(hx * 1.5, 0.34, 0.34), Palette.TRUNK.lightened(0.08), swing)
+			put.call(hang + swing * Vector3(0, -0.6, 0.17), Vector3(hx * 1.1, 0.05, 0.02), Palette.SOOT, swing)
+			for x in [-hx * 0.55, hx * 0.55]:
+				put.call(hang + swing * Vector3(x, -0.28, 0), Vector3(0.03, 0.56, 0.03), Palette.LEATHER_DARK, swing)
+			put.call(Vector3(hx * 0.3, 0.95, -0.28), Vector3(0.06, 0.7, 0.06), BOARD, Basis(Vector3.BACK, 0.3))
+			put.call(Vector3(0, 0.12, -1.6), Vector3(0.02, 0.02, 2.6), Palette.LEATHER_DARK)
+			put.call(Vector3(0, 0.12, -2.9), Vector3(0.07, 0.4, 0.07), BEAM)
 		"gate":
 			# A palisade gate: two stakes either side, like the run's, a taller post at each
 			# side of the opening, and a gate of five stakes cut level, held by two rails and a

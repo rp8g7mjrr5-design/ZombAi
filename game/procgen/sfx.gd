@@ -1359,6 +1359,38 @@ static func door_swing(opening: bool, heavy: bool = false) -> AudioStreamWAV:
 	return _wav(data)
 
 
+## An alarm drum beating (BuiltPieces, when one starts sounding): three hollow knocks on a
+## hung log, a low wooden body ringing at about 120 Hz with its overtone, the beater's crack on
+## top, each a little softer, carried far. About 1.2 s, peak about 0.5 full scale, faded at
+## both ends.
+const DRUM_LENGTH := 1.2
+const DRUM_BEATS := [0.0, 0.32, 0.64]
+
+
+static func alarm_drum() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7510
+	var data := PackedByteArray()
+	var nlp := 0.0
+	for i in int(RATE * DRUM_LENGTH):
+		var t := float(i) / RATE
+		var v := 0.0
+		nlp += 0.25 * (rng.randf_range(-1.0, 1.0) - nlp)
+		for k in DRUM_BEATS.size():
+			var dt := t - float(DRUM_BEATS[k])
+			if dt < 0.0:
+				continue
+			var loud := 1.0 - 0.18 * float(k)
+			var body := sin(TAU * 118.0 * dt) * exp(-dt * 9.0) + 0.45 * sin(TAU * 263.0 * dt) * exp(-dt * 16.0)
+			var crack := nlp * exp(-dt * 90.0) * 1.2
+			v += (body * 0.7 + crack) * loud
+		var fade := clampf((DRUM_LENGTH - t) / 0.05, 0.0, 1.0) * minf(1.0, t * 400.0)
+		var s16 := int(clampf(v * fade * 0.42, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	return _wav(data)
+
+
 ## A tied bundle meeting the ground (GroundDropsView, a stack dropped from a pack): a soft
 ## cloth flump, low-passed noise over a short low thump with a faint crunch of what's inside,
 ## no ring and no rattle (it is hessian, not boards). `lift` is the other way round, the bundle

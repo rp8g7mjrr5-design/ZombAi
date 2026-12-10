@@ -37,6 +37,9 @@ var _thud: AudioStream
 var _snap: AudioStream
 var _open := {} ## door or gate id -> whether it stood open in the last list
 var _creaks := [] ## Sfx.door_swing: [door opening, shutting, gate opening, shutting], made on first use
+var _drum: AudioStream
+const DRUM_HEARD := 90.0 ## metres an alarm drum carries: further than a blow, it is meant to
+var drums_beat := 0 ## alarm drums that started beating in the last list (tests)
 var _rest := {} ## a chest, bedroll or brazier id -> the height it stood at in the last list
 const LAND_DROP := 0.3 ## a loose piece this much lower in a new list fell (its floor went): a thud
 var _rings: Array = [] ## [yours, others'] MultiMeshInstance3D: claimed land's edge in build mode
@@ -86,6 +89,7 @@ func sync(pieces: Array) -> int:
 	var opens := {}
 	var rests := {}
 	landed = 0
+	drums_beat = 0
 	_ranges = {}
 	for p in pieces:
 		var id := int(p.get("id", -1))
@@ -111,6 +115,14 @@ func sync(pieces: Array) -> int:
 			if _open.has(id) and bool(_open[id]) != now_open:
 				_sound(_creak_stream(now_open, str(p.kind) == "gate"), where[id])
 			opens[id] = now_open
+		elif str(p.get("kind", "")) == "drum":
+			var beating := bool(p.get("open", false))
+			if beating and not bool(_open.get(id, false)):
+				if _drum == null:
+					_drum = Sfx.alarm_drum()
+				_sound(_drum, where[id], DRUM_HEARD) # the dead are at someone's line
+				drums_beat += 1
+			opens[id] = beating
 	for id in _hp:
 		if not hp.has(id) and float(_hp[id]) < 0.999:
 			_sound(_snap_stream(), _where.get(id, Vector3.ZERO)) # it gave under the blows
@@ -185,12 +197,12 @@ func _snap_stream() -> AudioStream:
 
 
 ## A one-shot 3D sound at `at` that frees itself.
-func _sound(stream: AudioStream, at: Vector3) -> void:
+func _sound(stream: AudioStream, at: Vector3, heard: float = SOUND_RANGE) -> void:
 	if not is_inside_tree():
 		return
 	var p := AudioStreamPlayer3D.new()
 	p.stream = stream
-	p.max_distance = SOUND_RANGE
+	p.max_distance = heard
 	p.unit_size = 6.0
 	add_child(p)
 	p.global_position = at
