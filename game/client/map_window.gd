@@ -99,13 +99,22 @@ static func heard_drum(id: int, pos: Vector3, mine: bool, now: float) -> void:
 ## DRUM_HOLD.
 static func drum_marks(now: float) -> Array:
 	var out: Array = []
+	for d in recent_drums(now):
+		out.append({"uv": uv_of(d.pos), "age": d.age, "mine": d.mine})
+	return out
+
+
+## The drums that beat in the last DRUM_HOLD seconds at `now`: [{pos: Vector3, age, mine}],
+## forgetting older beats (the map and the compass strip both read this).
+static func recent_drums(now: float) -> Array:
+	var out: Array = []
 	for id in drum_beats.keys():
 		var b: Dictionary = drum_beats[id]
 		var age := now - float(b.at)
 		if age > DRUM_HOLD or age < 0.0:
 			drum_beats.erase(id)
 			continue
-		out.append({"uv": uv_of(b.pos), "age": age, "mine": bool(b.mine)})
+		out.append({"pos": b.pos, "age": age, "mine": bool(b.mine)})
 	return out
 
 
