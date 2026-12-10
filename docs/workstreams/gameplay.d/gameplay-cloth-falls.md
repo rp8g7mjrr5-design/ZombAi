@@ -1,0 +1,1 @@
+- [x] A walker's cloth falls at its feet instead of going straight into the pack (follow-up from #276): `Server.cloth_spot` lays it at the walker's feet, never more than CLOTH_FALL (1.5 m) from whoever put it down, and E picks it up. Follow-ups: cloth from walkers felled by arrows or stake pits (today only a blow pays).

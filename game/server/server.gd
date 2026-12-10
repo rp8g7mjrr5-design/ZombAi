@@ -1188,6 +1188,10 @@ func unbuild_request(id: int) -> Dictionary:
 	return {"ok": true, "reason": "", "text": "You take down the %s%s." % [BuildPieces.LABELS.get(str(p.kind), str(p.kind)), got_text], "fire_id": -1}
 
 
+## How far from the one who put a walker down its cloth may land (m): inside GroundDrops.REACH,
+## so the scrap is a step away and E picks it up (cloth_spot).
+const CLOTH_FALL := 1.5
+
 ## Seconds between pieces lists sent for walkers' blows (bash_piece's `soon`).
 const PIECE_SEND_GAP := 0.25
 var _pieces_owed := false ## a walker's blow is not sent yet
@@ -3414,6 +3418,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var downed: Array = []
 	for wid in walkers:
 		var bolts_before := int(gloam.get("bolts", 0))
+		var fell_at: Vector3 = Gloam.get_by_id(gloam, int(wid)).get("pos", pos)
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
 		if int(gloam.get("bolts", 0)) > bolts_before:
 			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
@@ -3441,9 +3446,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
 		if bool(r.get("down", false)):
 			downed.append(int(wid))
-			var spoils := _walker_spoils(id)
+			var spoils := _walker_spoils(id, pos, fell_at)
 			s.gloam_downs = int(s.get("gloam_downs", 0)) + 1
-			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), " (+%d cloth)" % spoils if spoils > 0 else ""])
+			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), ", its cloth falls" if spoils > 0 else ""])
 	if not all_hits.is_empty():
 		Vitals.dealt(vitals_of(id), now)
 		s.swing_hits = int(s.get("swing_hits", 0)) + all_hits.size()
@@ -3515,17 +3520,31 @@ func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight:
 ## leave a scrap of cloth (Gloam.drops_cloth: always the first in a login, then a chance with
 ## a short run of bad luck at most). It goes straight into the pack with the hunt's toast
 ## (s2c_gather_result, on Net/Play since v3; no new RPC). Returns how much cloth went in.
-func _walker_spoils(id: int) -> int:
+func _walker_spoils(id: int, by: Vector3, fell_at: Vector3) -> int:
 	var s: Dictionary = sessions[id]
 	var dry := int(s.get("cloth_dry", 0))
 	if not Gloam.drops_cloth(int(s.get("gloam_downs", 0)), dry, loot_rng.randf()):
 		s.cloth_dry = dry + 1
 		return 0
 	s.cloth_dry = 0
-	var added := give_item(id, Gloam.CLOTH_ITEM, 1)
-	if added > 0:
-		_send(id, "s2c_gather_result", [Gloam.CLOTH_ITEM, added])
-	return added
+	if GroundDrops.add(drops, Gloam.CLOTH_ITEM, 1, cloth_spot(by, fell_at), now_seconds()) < 0:
+		return 0
+	_drops_changed()
+	return 1
+
+
+## Where a put-down walker's cloth lands (follow-up from #276): at its feet, where the fight
+## was, but never further than CLOTH_FALL from the one who struck it, so one step and E picks it
+## up (GroundDrops.REACH). On the ground under that spot, or at the striker's height on a floor.
+func cloth_spot(by: Vector3, fell_at: Vector3) -> Vector3:
+	var flat := Vector2(fell_at.x - by.x, fell_at.z - by.z)
+	if flat.length() > CLOTH_FALL:
+		flat = flat.normalized() * CLOTH_FALL
+	var at := Terrain.clamp_to_world(Vector3(by.x + flat.x, by.y, by.z + flat.y))
+	var y := Terrain.height(at.x, at.z)
+	if not is_finite(y) or absf(y - by.y) > 0.6:
+		y = by.y
+	return Vector3(at.x, y, at.z)
 
 
 ## The first hunt (2026-11-24): player `id`'s blow brought creature `cid` down, so its drops
