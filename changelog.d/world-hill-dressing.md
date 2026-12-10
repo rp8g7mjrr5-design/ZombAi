@@ -1,1 +1,0 @@
-- **Life in the stony hills.** The bare hills now have rock shelters, where a slab fallen across two boulders made a roof someone wintered under (a cold fire ring, soot on the stone, a few bones), and spills of broken scree down the slopes.

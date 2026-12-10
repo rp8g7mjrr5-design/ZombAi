@@ -1,1 +1,0 @@
-- [x] Hold the struck walker or grazer too during the hit-stop: walkers were already held; grazers now hold too (`GrazerFigures.bolt` `hold`), dust kicks off when it ends.

@@ -1,1 +1,0 @@
-- **Hoods in four wools.** Hoods now come in undyed grey, walnut, moss or slate, so two hooded travellers at the fire aren't twins. Your hood's shade comes with your character; nothing to choose.

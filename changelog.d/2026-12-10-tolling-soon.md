@@ -1,1 +1,0 @@
-- **The bell rings twice.** On a Tolling night the far bell now sounds again, nearer, a minute before dark, and tells you which side the dead are coming from. That's your cue to get to the walls.

@@ -1,1 +1,0 @@
-- **Holy wells by the roads.** Just off the roads you'll find old pilgrims' springs under a little roof, with a dead thorn beside them hung with faded rags and a wayside shrine behind. Step off the road for water and bandages, but the last pilgrim never left.

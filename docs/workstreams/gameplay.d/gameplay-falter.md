@@ -1,3 +1,0 @@
-- [x] They falter: a heavy kill makes the others close by flinch.
-- [ ] A short grunt from the ones that falter, so the beat is heard too.
-- [ ] Tune FALTER_SECONDS after a night at round 3 and on (the night's fun report line).

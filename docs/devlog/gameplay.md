@@ -2990,3 +2990,954 @@ next protocol bump (a pitch on c2s_attack) and MoveSolids; see the follow-ups.
 - Factions don't exist yet: `owner` is the lower-case character name. Building 3 adds the grid cell for pieces with its own add-only columns.
 - Tests: `test_gameplay_world_structures.gd` (both stores when DATABASE_URL is set: per-world keys, oldest first, removal; a bench standing after a restart with nobody online; an old save moving in; a wipe's new world starting with none). The restart test's helper now calls `load_structures()` like `start()`, and checks the bench stands before Fern logs back in.
 - Tested locally against a real Postgres 16, a throwaway cluster in /tmp: the unit suite with DATABASE_URL, and the 90 s WebSocket bot test, which left one standing row for bot _7's bench.
+
+## 2026-12-09 — the ambush
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: new, combat feel; pairs with the short bow (#421).
+
+**Fun:** the bow's twang is quiet, and now that matters. A walker that hasn't seen anyone yet
+(wandering, or shuffling toward a noise) takes the first blow twice as hard. One full-draw arrow
+(22 x 2) or one club haymaker from behind (25 x 2) drops it where it stands; bare fists don't
+(9 x 2), and a brute never goes down to one (110). Picking off a ruin's guards one at a time
+before they see you is a whole new way to play a ruin.
+
+What changed:
+- `Gloam.UNAWARE` ["wander", "drawn"], `Gloam.AMBUSH` 2.0, `Gloam.unaware(w)`; `strike` applies it
+  (the finish on a walker down, GROUND_HEAVY, wins; never both) and returns "ambush".
+- Server: counts `ambushes` per session and logs "[gloam] X ambushed walker N". "/gloam far"
+  (dev and bot) raises an unbound walker `SUMMON_FAR` 16 m off, past any walker's sight.
+- Client: a blow on a walker the view still shows unaware plays the deeper smack (the finish's
+  `FINISH_PITCH`); `ambushes_seen` counts them. No words (owner direction).
+- Tests: `test_gameplay_ambush.gd`; the bow and brute tests set their walkers hunting where they
+  count plain hits. Bot: `gameplay_bow` now opens with "/gloam far" and checks that an arrow that
+  strikes the walker while the wire still shows it unaware puts it down alone.
+
+Notes to next week's self: there is no way to sneak yet (crouch, quieter steps); today the
+ambush is a walker that hasn't turned toward you. See the follow-ups.
+
+## 2026-12-09 — the thunk and the quiver
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: follow-up from "arrows stop at walls". A blocked shot used to just end in the air.
+
+- `ArrowFlight.launch(..., into_wall)`: when the client's `ArrowPath.stop` falls short of the
+  bow's reach, the flight is `stuck`. At the end it stays `STICK_SECONDS` (1.4 s) pointing the way
+  it flew, its shaft swaying by `quiver(since)` (0.14 rad at 9 Hz, damped at 4.5/s), then goes.
+  The server's drop already lies at the wall's foot, so the arrow is still there to pick up.
+- `cut()` (the server said it struck a body) clears `stuck`: a hit never sticks.
+- `Sfx.thunk()`: a 0.3 s hard wooden tock with a splinter of noise and a 95 Hz buzz that dies
+  away, peak about 0.35 full scale, played from the arrow (AudioStreamPlayer3D, unit size 4).
+- `client.arrows_stuck` counts them. The bot test's side of this is gameplay_bow's
+  `walled_shots`, which comes from the same `ArrowPath.stop`. Bots stay art-free, so the
+  drawing is covered by unit tests only.
+
+Art bible: no glow, no particles, no words: a sway and a sound.
+
+## 2026-12-09 — arrows stop at walls
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: backlog, "Arrows stop at walls and built pieces (MoveSolids)", follow-up from #421.
+
+- New shared `ArrowPath`: a slab test of the flight (a flat ray from the archer's feet along the
+  heading) against every MoveSolids box, keeping the first one whose height span holds the
+  arrow there (`CHEST` 1.35 m above the feet, falling `DROP` 0.3 m over the full flight,
+  the same numbers ArrowFlight draws; a unit test keeps them equal). A workbench top (0.92 m)
+  is under it, so you shoot over a bench; walls, doors and chests stop it. A foundation or floor
+  under the archer is under it too.
+- Server `_land_swing`: for a bow, the targets are cut to those no further than the stop before
+  `Weapons.targets_hit`; `arrow_rest` lays a stopped miss 0.3 m short of the wall, our side.
+- Client `_loose`: the drawn arrow flies only as far as the stop.
+- gameplay_bow bot: every hit on our walker must be within the stop from where we stand (plus
+  1.5 m for the walker moving between the wire and the blow); counts `walled_shots`.
+
+I left MoveSolids untouched (the base-building thread's file) and only read `MoveSolids.all()`.
+- The land stops arrows too, but only a crest: the terrain must rise past the bow's chest
+  height plus `AIM_RISE` (0.15) per metre out, as an archer would aim over a gentle slope. A
+  first try that used the arrow's falling flight line stopped full-range shots on ordinary
+  Ashgrove slopes (the bow tests' 32 m shots ended at 22 m), so I loosened it to that.
+
+## 2026-12-09 — barricade
+
+# The spiked barricade (2026-12-09)
+
+KINDS[12] "barricade" (appended; no protocol bump, older clients skip it). A free piece on
+your own claim like the palisade (`_plan_barricade`: claim, reach, the five-point ground
+spread under PALISADE_SPREAD, water, solids, floors, roads, ruins, nodes), 2 m wide and
+1.1 m tall, one box. It sits on its lowest ground with legs up to its highest, and `restore`
+works the legs out again from the ground (`barricade_top`), since only runs did before.
+
+The point: walkers still bash it like a wall (BASH_DAMAGE 20 against BARRICADE_HP 300, 15
+blows), but in `_tick_gloam`'s bash loop each blow that lands (bash_damage > 0, so not while
+its owner is offline and not on stone) also takes SPIKE_DAMAGE 5 off the walker
+(`BuildPieces.spike`). A 30 hp walker dies on the sixth blow; a brute (110 hp) breaks it in
+five. The down is handled like `Gloam.strike`'s (erased, downs+1, a body to trip on) without
+calling strike, which would set prey and state as if a player hit it.
+
+Props: a log and three crosses of tilted stakes with pale tips, 13 boxes.
+
+Bot: "/raise barricade" after the gate, out in front of the doorway (-ax1 * 5.4); refused
+(rough ground, road) is counted.
+
+Tried first: putting the spike in Gloam.step itself; left it in the server so the combat
+thread's Gloam stays untouched.
+
+## 2026-12-09 — base-threat
+
+# Base threat (2026-12-09)
+
+The building plan's milestone 2 ends with "threat and night rounds at your walls"; the vision
+lists base threat as size, noise, light and stored wealth. This lands size, light and wealth:
+`BuildPieces.threat(state, owner, lit)` is a point per standing piece, THREAT_LIGHT (6) per lit
+brazier, and a point for every THREAT_WEALTH (10) items in that owner's pieces (chests).
+`threat_tier` turns it into 0 to 3 extra Zombai a wave (THREAT_STEPS 12, 30, 60: a hut, a
+walled camp, a big stocked one).
+
+`Server._threat_rise` runs in `_tick_gloam` after the ordinary rises, once per wave (keyed on
+the round number, reset at day): for each logged-in owner within THREAT_HOME (claim radius +
+10 m) of their boundary stone, it raises the tier's worth of walkers on a ring at claim radius
++ 4 m (outside the hearth ward, through `Gloam.may_rise_at` so spawn and landings stay clear),
+sets them "drawn" at the stone, and sends the owner one system line. They're ordinary walkers
+from then on: they see you and hunt, or reach the walls and bash. Offline owners are skipped,
+matching the offline guard.
+
+Kept out of gloam.gd: the rise uses `Gloam.rise` and the existing "drawn" state only.
+
+Not yet: noise (hammering) in the score, and the Tolling. Bot: "/raise threat" after the pit
+checks the server's score counts at least every own piece the list shows.
+
+## 2026-12-09 — bash
+
+# Building 5: walkers bash what is in the way (2026-12-09)
+
+**What shipped.** `BuildPieces` gained hit points (`max_hp`, `hp_of`, `hp_share`), `damage` (a
+piece at 0 goes, then `_unsupported` is run until nothing more falls; `can_remove` now uses the
+same helper), `blocking` (what is right in front of a stuck walker) and `between` (a piece on the
+line from a walker to its prey), `repair_cost` and `needs_mending`. `Gloam._move` notices a
+hunting or drawn walker that gained under `BASH_STUCK` (40%) of its stride and starts a bash; the
+hunt's grab check starts a bash instead when a piece stands between. A bash reuses the "grab"
+state (so the client draws the same arms-up telegraph with no wire change for walkers) with
+`w.bash` set; the blow comes out of `Gloam.step` as `bashes`, and `Server.bash_piece` applies
+`BuildPieces.BASH_DAMAGE`. Mending is `c2s_place("repair")` (`Server.mend_request`; the name
+`repair_request` was already the workbench repair). Protocol v26 only widens s2c_pieces to nine
+values (v25 frozen).
+
+**What didn't work first.**
+- The first `blocking` probed a single point `radius + 0.3` ahead; a walker pushed out of a wall
+  stands 0.47 m from its centre line, so the point landed past a 0.24 m wall. It now marches
+  from the walker's centre out to `radius + BASH_REACH` in 5 cm steps.
+- The bot's door takedown failed twice on a hut built up a rise: the foundation's top was 1.4 m
+  above the bot's feet, so the eye-height ray ran under the door and the knee pass found the
+  foundation ("Something stands on it"). `target` now looks at 1.2, 1.8 and 2.4 m in its first
+  pass and skips foundations there (the knee pass still finds them). The unit test
+  `test_aiming_at_a_door_up_a_rise` uses the bot's exact spot. This was latent since Building 4.
+- `/raise batter` first gave only the mending cost; the bot has no hammer of its own (/raise
+  lends one and takes it back), so it now also gets a hammer if it has none.
+
+**Notes to next self.** Every blow resends the whole piece list to everyone: fine for a hut, not
+for 400-piece camps under a night wave; send deltas when the load test says so. Bound test
+walkers (/gloam) bash too, so a bot's hut can in principle be broken by another bot's walker in
+the bot test; `gameplay_build` would then see fewer pieces after relogin. Not seen in runs; if it
+shows up, keep bound walkers off pieces whose owner isn't their bot.
+
+**Tests.** `test_gameplay_build_bash.gd` (6 tests); the 180 s WebSocket bot test passed the
+build bot's batter and mend steps (battered=1, mended=1, chest_moves=4). One run failed on the
+known `gameplay_gather_v3` "moved while standing still" flake, which predates this work.
+
+**Found by CI on this PR.** The door takedown failed again ("Something stands on it") on a hut
+whose door stood about 2.7 m above the ground outside: even the 2.4 m look missed the door and
+the knee pass found the foundation. `target` now has a second, higher look (3.0 and 3.6 m above
+your feet). It only runs when the first (1.2 to 2.4 m) finds nothing, and neither pass takes a
+foundation or a lid. A first try put all five heights in one pass, and the doorway's thicker
+lintel then won over the door at head height. `test_aiming_up_at_a_high_door_and_not_at_the_floor`
+covers the high door, and also that a floor overhead is never taken for the wall in front of you.
+
+## 2026-12-09 — bedroll
+
+# The bedroll (2026-12-09)
+
+Roadmap Phase 3 lists "a bedroll respawn". KINDS[11] "bedroll" (appended; no protocol bump):
+a free piece laid like a chest (`_plan_bedroll`: within reach of your bench or on your own
+land, on the highest of the ground and your floors your feet reach, its length along the
+way you face), one each ("bedrolls" refusal). It is one low box you can stand on
+(BEDROLL_H 0.2, under STEP_UP), tall enough that the takedown's knee pass finds it.
+Cost: 2 hide and 3 plant fibre, so the first bedroll comes after a first hunt.
+
+`Server.come_to_spot` checks `BuildPieces.bedroll_spot` first: knocked down anywhere, you
+come to on top of your bedroll, and a second system line says so. Everything else in the
+knock-down (the sack where you fell, full health, the run's end, `came_ashore`) is unchanged,
+so the trip back for the sack stays the price.
+
+Bot: after the brazier, "/raise bedroll" outside the doorway, then "/hurt 1000"; a second
+after "You come to on your bedroll." it must stand within BEDROLL_NEAR (1.5 m) of it.
+It passed with woke_on_bedroll=1.
+
+Next: the bedroll lying on a foundation inside the hut in the bot test; a bedroll a walker
+can't reach (Shelter's roof) as the "safe" spawn the vision hints at.
+
+## 2026-12-09 — bolt-whine
+
+# The bolt on the client (2026-12-09)
+
+- **What:** `ZombaiView.feed` emits "bolt" (and counts `bolts`) when a hound's wire state goes from hunt, grab, recover or stagger straight to "drawn", which is what `Gloam._bolt` does. `ZombaiFigures.play_events` plays it as the keen pitched to `HOUND_WHINE_PITCH` (1.55) at -5 dB and pushes its next groan 30 s out, so it whines once and goes quiet.
+- **Known overlap:** a hunting hound that loses prey that outran it also goes hunt to drawn and whines. That is rare (hounds are fast) and the whine fits a hound giving up, so it stays.
+- **Bot:** gameplay_bolt feeds its own ZombaiView and fails if the bolter was seen on two or more wires after the bolt and the view never emitted "bolt".
+
+## 2026-12-09 — bolt
+
+# The broken pack (2026-12-09)
+
+- **What:** `Gloam._cow_pack` now tallies downs per pack (`state.pack_downs`). When the second of a pack goes down and exactly one is left, `_bolt` turns that one "drawn" toward a point `HOUND_BOLT_DIST` (30 m) straight away from where its packmate fell, lets go of its prey, and stamps `bolting_until` (+5 s). While bolting `_think` notices no one and a blow doesn't turn it back to "hunt"; when the time is up `step` crumbles it ("gone into the dark"). A bite winding up on the bolter is called off.
+- **Why:** the pack fight had no end beat. Cowing gave a breath after each kill, but the last hound fought to the death like the first. Now thinning the pack pays off with a clear win: you see it run.
+- **Kept:** one down is only cowed; a pack that rose two strong doesn't bolt after one down (units hold both). The tally key is dropped when the pack is gone or bolts.
+- **Server:** "[gloam] X broke a pack: the last hound bolts"; `/gloam fell`'s reply ends "The last one bolts." on the bolt.
+- **Bot:** `gameplay_bolt` on *_4 after gameplay_cowed and gameplay_tumble: `/gloam pack`, `/gloam fell` twice, then the bolter must never come in to bite, no health lost, and off the wire within HOUND_BOLT_SECONDS + 1.5 s.
+- **Next:** the client could play a whine as it turns tail (the "drawn" state change on a hound); for now it just runs.
+
+## 2026-12-09 — bot-spacing
+
+# Bot flake: crafts dropped inside the server's request gap (2026-12-09)
+
+- **Symptom:** "gameplay_wear: no s2c_craft_result for repair_stone_maul within 5 s" (PR 519) and "client_craft_window: craft torch was never answered" (run 48379108844), both on bot *_4 in the short phase.
+- **Cause:** `Server._play_allowed` drops a second c2s_craft (or c2s_place) from one player inside `PLAY_REQUEST_GAP` (0.1 s) without an answer. *_4 runs gameplay_wear, client_craft_window, client_pack_craft and the fun metrics, and two of them can press within a tick of each other.
+- **Fix (bot side):** `bot.send_play` holds a c2s_craft or c2s_place sent within `SPACED_GAP` (0.15 s) of the last one and sends it from `_process` when the gap has passed. Attacks, dodges and blocks are untouched (timing tests rely on them going out at once).
+- **Left for later:** a real player double-clicking Make loses the second press silently too; an answer ("busy") would be kinder, but it changes what the client shows, so not today.
+
+## 2026-12-09 — brazier
+
+# Braziers (2026-12-09)
+
+Milestone 2's last line is "threat and night rounds at your walls"; the plan's milestone 3
+lists braziers. A brazier is the cheapest thing that makes walls worth holding at night, so
+it came first. KINDS[10] "brazier" (appended; no protocol bump): a free piece on your own
+land (`_plan_brazier`: claim, ground within 0.8 m across, water, road, ruin, node, solids,
+nothing over it), solid as one 1.6 m box you can stand on (top), not bashed (walkers walk
+round a stone plinth).
+
+The fire is a real campfire. `Server.feed_request` (c2s_place "feed", E by your brazier)
+takes BRAZIER_FEED (2 pine wood) and makes or extends a `campfires` entry with "brazier": the
+piece id at `BuildPieces.brazier_fire` (the basin top), BRAZIER_BURN (600 s) a feed, never
+more than BRAZIER_MAX (1800 s) ahead ("burning" refusal past that). Everything campfires do
+comes free: s2c_campfires draws it on every client, `Campfires.positions` feeds Gloam's
+FIRE_KEEPAWAY, `Campfires.is_warm` warms (and Shelter's hearth reads it), the burn-out line
+(now "Your brazier has burned out."). `_pieces_changed` douses any brazier fire whose piece
+is gone (taken down). MAX_FIRES still caps the world. Not saved, like campfires.
+
+`CampfireProps.parts` puts a fire's ring on the fire's own height, not the ground, when the
+fire is more than 0.5 m above the terrain: that's the only change to the fire's look.
+
+The bot feeds its brazier after the siege breach, last, because a lit fire within 6 m would
+keep the siege walker off the wall. `gameplay_world_v9`'s fire check allowed only a
+campfire's burn time; it now allows BRAZIER_MAX too.
+
+Next: braziers on a foundation or floor (today only on the ground); a fuel cost that rises
+at night; the client's own count-down glow on the basin.
+
+## 2026-12-09 — built-tops-in-checks
+
+# Bots and the store check know what is built (2026-12-09)
+
+Main's bot test flagged a pair bot standing on the build bot's foundation. There were 150
+"desync: peer at height 2.665 but terrain says 2.24" lines, plus a persistence mismatch (saved
+at 2.24, last seen at 2.66). In #412, `bot.gd`'s desync check started using
+`MoveSolids.off_ground`, which stands a body on a built top. Only the bots running
+`gameplay_build` ever published `BuildPieces.placed`, though, so every other bot process (the
+pairs, the probe) saw no foundation and flagged anyone on it. `bot.gd` now publishes every
+s2c_pieces itself. `verify_store.gd` loads characters without loading what was built, so
+`CharacterData.normalize` settles someone last seen on a foundation onto the ground under the
+same spot. It now accepts the same flat spot on the ground when the bot was last above it by
+no more than a foundation's legs plus a storey, and logs it.
+
+## Buried (2026-12-09)
+
+- `Gloam.overreach` on a brute (steady, so no stumble) now adds `BRUTE_BURIED` (1.2 s) to its
+  recovery (2.0 s), and it stays put in "recover". It's the brute's version of the overreach: a
+  late dodge earns a punish window. The server's log line says "buries its fists".
+- Bot: `gameplay_buried` (bot *_1, after gameplay_detour) dodges the slam inside the close-call
+  window and times the wire's "recover". It must last at least 2.7 s (2.0 + 1.2 - 0.5 for the 5 Hz
+  wire). Local: `recover_secs=3.2`.
+- Tests: `tests/unit/test_gameplay_buried.gd` (2). test_gameplay_overreach's brute case now
+  expects the recover state kept, rather than a refusal.
+
+## 2026-12-09 — claim-ring
+
+# The claim ring in build mode (2026-12-09)
+
+A follow-up from the claim and the palisade: the map showed claims, but on the ground you had
+to guess where 30 m ran out, and the palisade wants to be laid along that edge.
+`BuildPieceProps.claim_pegs(at)` gives a peg every CLAIM_PEG_GAP (3 m) round CLAIM_RADIUS,
+each on the ground under it (sunk 8 cm), none in water: 63 for a full ring. `BuiltPieces`
+holds two more MultiMeshes (yours in the ghost's pale tint, others' in its smoulder) built in
+`show_claims(pieces, near)` only when the set of claims within CLAIM_RING_RANGE (120 m) of
+you changes, and shown only while build mode is open (`_update_build`; `_cancel_place`
+hides them). Two extra draw calls in build mode, none otherwise. Client only: no server or
+protocol change, so the bot test is unchanged and the unit tests cover it.
+
+Tried first: one MultiMesh with per-instance colours, but the ghost materials are unshaded
+see-through StandardMaterial3D with a fixed albedo; two instances kept the ghost's look.
+
+## 2026-12-09 — claim
+
+# Stake your land: the boundary stone (2026-12-09)
+
+This is milestone 2's first step (`docs/research/base_building_plan.md`; vision, "Claimed land").
+The claim marker is a third free piece after the chest: "claim" in `BuildPieces.KINDS` (index 7).
+It is saved in world_structures like any piece and drawn by `BuildPieceProps` as a rough
+standing stone with a post and a strip of madder cloth (ROCK, BEAM, CLOTH[1]: grounded and
+muted, readable across a field). No protocol bump: from_wire skips kinds it doesn't know, so a
+v26 client just doesn't draw the stone. A v26 client walking into one is corrected by the
+server like any other solid it doesn't predict.
+
+Rules live in `BuildPieces` so the client's ghost asks the same questions:
+- `plan` refuses "claimed" first for anyone but the owner, whatever the kind.
+- `in_reach` replaces the bare BUILD_RANGE check: within 20 m of your bench, or on your claim.
+- `_plan_claim`: one each ("claims"); not within CLAIM_SPAWN of the spawn point; not within
+  CLAIM_GAP of another stone, nor within CLAIM_RADIUS of anyone else's piece or workbench
+  ("claim_near"); not on a king's road; not on a ruin's pad; dry; not in a solid.
+- `others_refusal` lets the client see others' claims in its whole list (its own state, from
+  mine_state, holds only its own pieces).
+The server's bench_request refuses a workbench on someone else's claim.
+
+**Found on the way.** `key_of` gave free pieces (chests, now stones) the key "f:0:0", a
+foundation's key at cell (0, 0). So `_taken` refused a foundation at its owner's first cell
+whenever they had a chest or stone. Free pieces now key as "free:<kind>" and never meet a grid
+piece. It surfaced as "taken" in the claim test, when a foundation was planned beside a stone.
+
+**Notes to next self.** Benches.list carries no owner, so `_plan_claim` tells your bench from
+others' by its position against `own_bench`. Add owners to the list when factions land. The map
+doesn't show claims yet; that is the next visible step.
+
+## The cowed pack (2026-12-09)
+
+- `Gloam._cow_pack`, called from `strike`'s down branch for a hound: each packmate (same `pack`
+  id) that is darting stops and goes back out to the ring (`ringed` false, so `_hound_hunt`
+  sends it out), and `dart_at` is pushed to at least now + `HOUND_COWED` (3 s). A bite already
+  in its windup still lands. This doesn't hold others back: lone hounds and other packs are untouched.
+- Why: a pack of three circling and darting one at a time is a lot to read. Dropping one now gets
+  you a visible breath, which pays off focus fire and gives the fight a rhythm.
+- Bot rigs: `/gloam pack` (a bound pack, ids in the reply), `/gloam fell` (the nearest goes down as if
+  struck; the reply says how many backed off). `/gloam rest` also lays the pack to rest.
+- Bot: `gameplay_cowed` (bot *_4, long runs). It fells one once the pack is ringed, then the wire must show none
+  of the rest within the bite's start, and no health lost, for HOUND_COWED - 0.5 s. Local:
+  `backed_off=2 closest=4.2 held_off=1`.
+- Tests: `tests/unit/test_gameplay_cowed.gd` (3).
+
+## Walking round (2026-12-09)
+
+- `Gloam._detour`: a hunting or drawn walker that walks into a solid and gets nowhere (Building 5's
+  BASH_STUCK test), where the solid isn't something it can beat down (a bench, stone, a chest), now
+  turns DETOUR_TURN (90 degrees) off its line for DETOUR_SECONDS (1.4 s) and walks along it. Its own
+  side comes first (by id parity). If it's still stuck halfway through a detour, it tries the other side. No
+  pathfinding, as the building plan says: enough to round a bench or a hut's corner.
+- Why: a walker pressed against the far face of the spawn bench never came round, so a bench was a
+  safe spot (cheese). It's also the likely cause of today's "never bit / never grabbed / never
+  clawed" bot flakes, since other bots set benches and huts down near spawn.
+- Tests: `tests/unit/test_gameplay_detour.gd` (3). The two walk-round tests fail with `_detour` taken
+  out (checked), and pass with it.
+- Bot: `gameplay_detour` (bot *_1, long runs) stands across the spawn bench from a walker that
+  rises on the far side. It must come round and raise its arms within 18 s. It fails only if the
+  walker reached the bench and still never came round. Local: `reached_bench=True round_secs=3.3`.
+
+## 2026-12-09 — door-rise
+
+# Doors up a rise (2026-12-09)
+
+Main's bot test went red: "open: expected 'You open the door.', got 'No door of yours to open
+here.'". The bot walks to a spot 1 m outside its door, which is close on the flat, but
+`BuildPieces._near` also wanted the door's foot within 2.0 m of your feet. A foundation's legs
+reach 2.5 m plus its 0.25 m lift, so a hut up a rise put its door out of reach from the ground
+outside. The limit is now `NEAR_RISE` (2.9 m): the full legs and lift, never a storey (3 m).
+`test_a_door_up_a_rise_opens_from_below` covers it. Building 5 has the matching fix for E and R's
+aim (`target`) on a rise.
+
+## 2026-12-09 — gate
+
+# The palisade gate (2026-12-09)
+
+A closed palisade ring locked its builder out, so the gate was the palisade's first gap to
+close. KINDS[9] "gate" (appended; no protocol bump). `is_run(kind)` covers palisade and gate:
+both are planned by `_plan_palisade` (same claim, ground and snapping rules) and joined end
+to end, and a gate's ends count for `palisade_end_near`. Solids: two side sections and the
+gate leaf (GATE_W 1.6 m), which swings in round its -x post when open, like a door, leaving
+the gap clear. `door_near` returns the nearer of your door and your gate, so E, the prompt
+("[E] Open the gate") and the server's door_request ("You open the gate.") all work with no
+new message. HP is DOOR_HP: the gate gives first, as the plan says doors do.
+
+The wire's legs value is a door's open flag, but a gate needs both its rise and the flag, so
+a gate sends rise + GATE_OPEN (100) when open; `from_wire` splits them again. Contained to
+the gate; older clients skip the kind.
+
+Look: two stakes each side like the run's, a taller post at each side of the gap, and a gate
+of five stakes cut level with two rails and a brace, hung clear of the highest ground it
+swings over (21 boxes).
+
+Bug fixed on the way (the bot test found it): with the palisade refused, the gate fell back
+to the hut's foundation centre and was built straight through the deck, because the solids
+check only probes at knee height. `_plan_palisade` now also refuses ("taken") where a
+foundation, floor or chest top stands over the ground along the run (`MoveSolids.floor_at`).
+The bot skips the gate when its palisade was refused and prints the reason.
+
+Next: open and shut the gate in the bot test (it would have to walk the 7 m to it).
+
+## Hammer din in base threat (2026-12-09)
+Base threat now counts noise, the last of the vision's four inputs. `BuildPieces.din` is a static map, owner (lower case) to recent blow times, pruned on each new blow so it stays short; `threat()` only adds it when given a clock (`now >= 0`), so every old caller and test gets the plain score unchanged. Server calls pass `now_seconds()`. Tests clear `din` in `_clear`. Known gap: the din is in memory only and resets on a server restart, which is fine for a two-minute window. Note to next self: chopping and mining near your own claim could count too, but they need a "whose camp is this" check first.
+
+## 2026-12-09 — hearth-ward
+
+# The hearth ward (2026-12-09)
+
+Roadmap Phase 3: "an ember hearth that stops the Zombai rising inside". The brazier already
+keeps walkers off its own few metres (as a campfire); now a lit brazier standing on its
+owner's own claim also wards that claim: nothing rises within CLAIM_RADIUS (30 m) of the
+stone. Walkers rise 26 to 40 m from a player (Gloam.RISE_MIN/MAX), so for a player at home
+most rises still land, just outside the claim, and the walkers have to walk in. That keeps
+nights tense (they still come) while the home ground stops spawning them at your back.
+
+`BuildPieces.wards` is a static list of warded stones, recomputed each gloam tick in the
+server from the lit braziers (`Server.lit_braziers`: the campfire entries carrying
+"brazier"). `Gloam.may_rise_at` got one check, `BuildPieces.warded(x, z)`, so ruin rises,
+packs and pairs respect it too. The one-line touch to gloam.gd is the only change there.
+
+Dev word "/raise ward" answers "Warded here: yes|no"; the bot asks after its feed step and
+fails only if it lit its own brazier and the server says no.
+
+Tests reset `BuildPieces.wards` in `_clear`; any test that ticks a server's gloam
+recomputes it from that server's braziers (empty), so nothing leaks between tests.
+
+## 2026-12-09 — kick-client
+
+# The kick on the client (2026-12-09)
+
+- `ZombaiView.struck`: a light blow on a crawler whose view isn't clawing, recovering or reeling sets it "stagger" at once (stagger_at, counted in `kicks`), so it rocks back on the frame instead of a fifth of a second later when the next wire says so. Matches `Gloam.strike`'s kick.
+- Bot: gameplay_kick feeds its own ZombaiView and requires our jab to draw the crawler reeling.
+
+## 2026-12-09 — kick
+
+# Kicked (2026-12-09)
+
+- **What:** `Gloam.strike` on a crawler that isn't already clawing, recovering or reeling, with a blow that doesn't stagger (a light), puts it in "stagger" for `CRAWLER_KICK_SECONDS` (0.4 s) and shoves it `CRAWLER_KICK` (0.7 m) away from the striker. Returns `kicked`; the server logs "[gloam] X kicked crawler N back". A heavy is still the finish (GROUND_HEAVY), and a raised claw still comes.
+- **Why:** the crawler fight was one note: stand there, haymaker it twice. A jab now does something too: it buys room, and from 1.9 m the crawler needs a good second to come back into its lunge, which is time for the haymaker's 0.4 s windup. A short loop with a choice in it.
+- **Bot:** `gameplay_kick` on *_1 after gameplay_buried. `/gloam kick` rigs a crawler 1.7 m off (in a jab's reach, short of its 1.3 m lunge). One bare jab must strike it; the wire must show it reel and at least 0.35 m further off, and no claw within the reel. A claw already up when the jab landed is counted.
+- **Next:** the client could show the kick as a shove on the frame (today the next wire shows the reel, up to 0.2 s later).
+
+## 2026-12-09 — knocked into
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: follow-up from the shove (#453). A shoved walker that comes up against another of the dead
+on its feet knocks it off balance.
+
+- `Gloam._knock_into(state, now)` runs every step after the moves: each walker still inside its
+  shove (`shove_until`) checks the others within their two radii (+5 cm), and each it touches
+  goes through `stumble` (so the usual rules hold: not a crawler or hound, not one already down,
+  not inside its steady time). Each shove knocks each walker once (`knocked`). `state.knocks`
+  counts them.
+- "/gloam pair" (dev, bots): a second bound walker rises `PAIR_GAP` (1.1 m) straight behind the
+  first; "/gloam rest" lays it to rest too, whether or not the first still stands.
+- gameplay_bow's hunting round is now a pair. When the first staggering arrow shoves the front
+  one while the second stands within reach behind it, the wire must show the second stumble
+  (`knocked_into`).
+- Also in this PR, a fix to the sneak's bot check (from #443): a local run failed "walker 3 rose
+  with its back to us by day but saw us (hunt)". There was no ambush in the server log, so the
+  walker was hunting, but another bot had crossed in front of it. The check now fails only
+  when the hunting walker faces us (a hunter faces its prey) and otherwise counts
+  `turned_to_others`.
+
+Local bot run: `knocked_into=1 shoved_m=0.22 unseen_behind=1 turned_to_others=0`.
+
+## 2026-12-09 — map-claims
+
+# Claimed land on the map (2026-12-09)
+
+`MapWindow.claims(pieces)` turns every boundary stone in `BuildPieces.placed` into a ring:
+the stone's sheet point and CLAIM_RADIUS on the sheet. `_draw` paints the rings under every other mark: yours in
+HudStyle.EMBER with a faint wash (LAND_WASH 0.14), others' in MAP_INK. The legend gains "Your
+land" once you have one. There is no new wire: the client already has every piece within the
+s2c_pieces list, and a claim is a piece. Checked by eye with a software-GL render under xvfb (a
+dark ring reads well on the painted relief). The art bible's restraint holds: a line and a
+wash, no icons or text on the sheet.
+
+Follow-up: a faint ring on the ground in build mode, so the edge is visible in the world too.
+
+## Bot test: the mend step's aim drift (2026-12-09)
+`gameplay_build`'s mend failed on other threads' PRs with "You don't have the materials to mend it." The batter lends only the repair cost of the piece it hit; if the aim drifts after the blow onto another piece of the bot's that a walker damaged, the mend targets that one and the bot can't pay. "It needs no mending." (a whole neighbour) is the same drift. Both now go through the existing re-face-and-retry, then count `mend_missed` and skip the stone, like "nothing in its sights". The game's refusal is right; only the test was brittle.
+
+## 2026-12-09 — offline-guard
+
+# A base is only attacked while its owner is online (2026-12-09)
+
+The vision's rule ("a base is only attacked by the Zombai while at least one of its owners is
+online"); there are no factions yet, so "owners" is the piece's builder. `BuildPieces`
+gains `guard_offline` (off by default, so unit tests and the client are untouched) and
+`awake` (online owners, lower case); `asleep(owner)` and `bash_damage` returns 0 for an
+asleep owner's piece. Because Gloam asks `bash_damage` before it starts a bash (the stone
+tier's hook), a walker meets an absent owner's wall the way it meets stone: it stands there
+and never reaches whoever shelters behind it. `Server.start` turns the rule on;
+`_wake_owners` (every gloam tick, from the logged-in sessions) keeps `awake`.
+
+Tested in `test_gameplay_build_offline.gd` (damage by who is home, a walker standing at an
+empty camp with someone else inside, the server's roll of who is home). The bot test's
+siege is the online half of it; an offline half would need the bot to log out while a
+walker stands at its wall, which the runner can't stage yet.
+
+Next: when factions land, "owners" becomes the faction; PvP raiding (a server rule, off by
+default) uses the same hook.
+
+## The overreach (2026-12-09)
+
+- `Gloam.overreach(state, id, now)`: called by the server when a missed grab was a close call
+  (`_close_call`, Dodge.CLOSE_CALL 0.35 s). A walker in "recover" becomes "stumble" for its
+  `blow_recover` (the same time it would have spent recovering), so nothing gets slower or faster.
+  The only change is that a heavy blow now trips it (the existing stumble rule in `strike`),
+  which chains into the finish on the ground. Not brutes (steady), hounds or crawlers.
+- Before this, a close call only refunded stamina, which you feel but can't see. Now the late dodge
+  shows on the walker too.
+- Bot: `gameplay_overreach` (bot *_7, after gameplay_rescue). It dodges when the wire shows
+  windup_left between 0.12 and 0.32. It fails if two clean close calls (grab closed on air) both
+  went without a lurch. Local run: `in_window=1 clean=1 overreached=1`.
+- Tests: `tests/unit/test_gameplay_overreach.gd` (5).
+
+## 2026-12-09 — palisade
+
+# The palisade (2026-12-09)
+
+Milestone 2's third step ("the claim marker and protection, the stone tier, the palisade").
+A palisade is KINDS[8], appended so older clients skip it rather than misread it: no protocol
+bump, the wire shape is unchanged. It is a free piece (`at`, `rot`, like a chest or a boundary
+stone) but `bashable` now lets it through, so `blocking` and `between` treat it as a wall and
+a hunting walker beats on it (timber HP, BASH_DAMAGE a blow, not built up in stone: no
+STONE_COST entry, so `can_upgrade` says no and R shows nothing).
+
+`_plan_palisade`: only with a claim of your own (new refusal "no_claim"), centre within
+CLAIM_RADIUS of your stone. A first run lies across your view (rot = yaw, so it runs along
+(cos yaw, -sin yaw)). `palisade_end_near` finds the nearest end of one of yours within
+PALISADE_SNAP (2.5 m) of the aim that no other run already shares; the new run then starts
+exactly at that end and points at the aim. That is what makes ringing land quick: you walk
+the line and look where it goes. Refusals: water anywhere along it, a rise over
+PALISADE_SPREAD (1.2 m), a king's road, a ruin, a resource node, or any solid at five points
+along it (pushed out at a 0.16 m radius). The sample points stop 0.4 m short of the ends:
+at ±1.2 the first try refused a 90 degree corner against the run it joins.
+
+The run's `y` is the lowest ground along it and `legs` the rise to the highest, so the solid
+box (y - 0.3 to y + legs + PALISADE_H) is tall enough at the high end. The table keeps no
+legs: `restore` measures the rise again from the ground (`palisade_ground`), as `legs_at`
+does for foundations. Look (`BuildPieceProps`): ten stakes each sunk to the ground right
+under it, tops level-ish with a fixed jitter, a pale BOARD point on each (a box turned 45
+degrees about z), two lashing rails behind: 22 boxes, inside MAX_PARTS.
+
+Bot: "/raise palisade" after the claim, at the hut's back past the stone; a refusal (no claim
+because the claim was refused, rough ground) is counted as `palisade_refused`.
+
+Next: a faint claim ring on the ground in build mode; a gate in a palisade run (a door that
+hangs in a palisade); stakes that splinter a walker that beats on them (with the combat thread).
+
+## Parry shove (2026-12-09)
+
+- `Gloam.parried(state, id, now, from = null)`: with the parrier's position it also starts a shove of
+  `PARRY_SHOVE` (0.35 m) through the shared `_shove` helper. Brutes never.
+  Old callers without `from` keep the plain reel.
+- `_move` reads the per-walker `shove_m` (defaults to STAGGER_SHOVE for walkers shoved before this
+  shipped). `_shove` also clears `knocked`, so "once per shove" is really per shove now; before, a
+  walker could only ever knock a given neighbour once in its life.
+- First tried 1.0 m (more than a heavy blow, "the parry pays more"): it put the walker 2.5 m off, out of
+  bare hands' reach (1.4 + 0.45 radius), so the parry's promised free swing needed a step in. Cut to
+  0.35 m, which a unit test holds inside a fist haymaker's reach from GRAB_START.
+- Bot: gameplay_gloam reports `parry_shoved_m` and fails under
+  0.12 x PARRY_SHOVE, the same slack as the bow's shove check.
+- Tests: `tests/unit/test_gameplay_parry_shove.gd` (5).
+
+## The rescue (2026-12-09)
+
+- `Gloam.strike`: the walker's prey before the blow (`was_after`) decides it. A heavy blow during
+  a grab's windup on someone other than the striker breaks it whatever the damage (poise only
+  guards the grab on whoever is hitting it). Brutes (steady) never. Returns `rescued` (who was
+  saved, -1 for none) and counts `state.rescues`. The server logs "[gloam] A pulled walker N off B".
+- Why: bare hands' haymaker (9) is under a walker's poise (12) so a lone player can't stun-lock a
+  grab (qa, 2026-11-25). That rule also made a friend's fists useless when you got grabbed. On a
+  server of up to 100 the co-op save is the better moment; it can't stun-lock, because the walker
+  turns on the rescuer and the next save is theirs to make.
+- Bot rig `/gloam rescue` (bots and dev servers): a bound walker rises 1.3 m off with its arms up for
+  prey id 0 (no player), windup 3 s (`RESCUE_RIG_*` in server.gd), so the grab closes on nobody.
+- Bot: `gameplay_rescue` (bot *_7, long runs): one bare haymaker must make the wire show it reel
+  within 1 s. Local run: `landed=1 rescued=1 whiffs=0`.
+- Tests: `tests/unit/test_gameplay_rescue.gd` (5).
+
+## The riposte (2026-12-09)
+
+- `Gloam.parried` stamps `riposte_until` (now + PARRY_STAGGER). `strike` multiplies the first
+  blow inside that window by `RIPOSTE` (1.5) and clears the stamp, so only that blow gets it. The
+  ground finish and the ambush come first in the elif chain (a parried walker is neither down
+  nor unaware). `strike` returns `riposte`, and the server logs it.
+- Bot: `gameplay_riposte` (bot *_7, after gameplay_rescue and gameplay_overreach) parries with
+  gameplay_gloam's timing (PARRY_LEAD 0.14), steps in if the parry shove left the walker past
+  1.6 m, then throws one haymaker and reads "/gloam status". Local: `hp_after=17 weapon=fists`.
+- Found on the way: bot *_7 held a tool from earlier behaviours, so its "bare-handed" haymakers were
+  an axe's 16, over a walker's poise, which made the rescue check prove nothing. The rescue and
+  riposte bots now put the tool away for the fight (c2s_hand -1) and take it back after, and they
+  read what they swung with from s2c_swing.
+- Tests: `tests/unit/test_gameplay_riposte.gd` (4).
+
+## 2026-12-09 — shelter
+
+# Shelter: a roof and a fire mend you (2026-12-09)
+
+The plan's "a roof over you and a fire inside speed warmth and rest recovery", milestone 2.
+There is no warmth or rest need yet, so it rides on the one recovery we have: the
+out-of-combat health trickle, which stops at half (Vitals.HP_REGEN_CAP) so that bandages
+matter. `Shelter.level(pos, warm)`: NONE; ROOF when a floor or roof box (BuildPieces.placed,
+anyone's) has its underside 1.6 to 6.5 m over your feet and your feet are inside its
+footprint; HEARTH when also within Campfires.WARM_RADIUS of a lit fire. `Shelter.cap` (0.5,
+0.8, 1.0) and `Shelter.rate` (1, 1, 2) go into two new optional `Vitals.tick` arguments; the
+server's `_tick_vitals` reads `shelter_of(id)`. Bandages still matter in the open and mid-
+fight; the hut is where you top up between nights.
+
+Client: no wire change. It works out the same level from the pieces and fires it already has
+and `VitalsBar.hearth_tint` breathes the health fill warm (a 2.4 s cycle) while you mend at
+a hearth. No words on screen. Bot: "/raise shelter" after the floor answers the server's
+level, and the bot checks the roofed part against its own `Shelter.roofed` from the pieces
+it was sent (an agreement check; it stands outside the hut, so it reads 0 both ways today).
+
+Next: let the bot step inside under its floor and light a fire for a HEARTH reading; when
+warmth and rest needs land, Shelter is where they read from.
+
+## 2026-12-09 — the shove
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: new, combat feel. A staggering heavy blow froze the walker where it stood. Now it rocks
+back off you.
+
+- `Gloam.strike`: in the plain stagger branch (not a brute, not mid-trip or stumble), the walker
+  gets `shove` (unit, away from the hitter; straight back from its facing if the hitter stands
+  on it) and `shove_until` (now + `SHOVE_SECONDS` 0.25).
+- `Gloam._move`: while staggered and before `shove_until`, it slides `STAGGER_SHOVE / SHOVE_SECONDS`
+  per second (0.8 m in all) through `_place`, so MoveSolids still stops it at a wall or bench.
+- No protocol change: the walker's position is already on the wire, and the client already
+  interpolates it, so the rock-back shows as a quick slide.
+- gameplay_bow bot: the first full draw that staggers our hunting walker without putting it
+  down must show it driven back on the wire (`shoved_m`). A local run showed 0.29 m: the last
+  wire position before the hit trails the walker by its step toward us, so the check only asks
+  for more than 0.1 m (without the shove a staggered walker stands still, so it reads 0 or less).
+
+Tests: `test_gameplay_shove.gd` covers a heavy blow driving it back about 0.8 m, straight away
+and then standing; a light blow and a brute not moving; and the spawn bench stopping it.
+
+## 2026-12-09 — siege
+
+# Building 6: the hut in the bot test (2026-12-09)
+
+`gameplay_build` gains two steps after the chest: "siege" (`/raise siege`) and "breach" (watch
+s2c_pieces until the bot's wall is gone, at most 30 s). `Server.siege_command` batters the bot's
+newest wall to 3 blows from breaking and raises a walker bound to the bot 1.4 m outside it, away
+from the foundation it stands on. The bound walker walks straight (no weave) towards the bot,
+who stands outside the doorway on the far side, so it meets the wall, beats on it (`Gloam`
+bash) and breaks it in about 8 s; `_siege_through` crumbles it once it is through, so no bot
+gets grabbed. Locally: breached=1 and siege_timeouts=0 in a 180 s run.
+
+Also in this PR, the bot turns to a doorway post (`_face_post`) before "/raise batter". After the
+door comes down, the gap has nothing to aim at. Before this, a run counted batter_missed instead
+of testing the blow.
+
+The plan asked for a restart in the bot test. The runner has no server restart, so the unit
+tests carry it (hit points and pieces after `load_structures` on a fresh server). If the runner
+ever gains a restart, add it to this behaviour.
+
+Render budget: `test_a_full_camp_fits_the_render_budget` syncs 400 pieces (mostly walls) into
+BuiltPieces: one visible MultiMesh, 3,400 parts at 12 triangles each, about 40,800 triangles.
+
+**What didn't work first.** On a hut up a slope, the siege walker met the foundation's raised
+side before the wall. It beat on the foundation (400 hit points, about 40 s), and the breach
+timed out. `/raise siege` now also batters the foundation under the wall, and the bot counts a
+breach as any of its pieces gone. Breaking the foundation takes down the wall and everything else on it.
+
+Found by a local bot run: the siege walker broke the foundation the bot stood on (it batters
+the foundation too, for slopes), and every client failed "desync: at height 3.62 but terrain
+says 3.16". The server had settled nobody yet: the tick builds its snapshot in the movement
+loop, before the walkers' blows, while s2c_pieces went out the moment the piece broke. The
+snapshot is now built after the tick's walkers (`snapshot_entries`), and on a tick where a
+piece changed (`_pieces_tick`) everyone is settled again first. The same race could show
+whenever a floor goes from under someone mid-tick.
+
+## 2026-12-09 — the sneak
+
+_Owner-requested non-stop run (project thread "Improve combat and zombie gameplay")._
+
+Item: new, combat feel; the way in for the ambush (Gloam.AMBUSH). Before this, a walker's sight
+was a circle, so the ambush could only ever be opened with the bow: any melee weapon needs you
+within 3 m and every walker saw you from 9 m (14 at night).
+
+What changed:
+- `Gloam.sees(w, pos, night)`: by day a walker, brute or crawler sees `sight_of` ahead and only
+  `SIGHT_BEHIND` (1.2 m) more than `FRONT_HALF` (75°) off its facing. Bare hands reach 1.4 m,
+  so every melee weapon swings from out of its notice (a unit test checks every weapon).
+- At night everything senses all round, so the waves and their pacing are untouched; sprinters
+  and hounds always sense all round (by ear and nose). Bound test walkers still see you anywhere.
+- `_nearest_seen` replaces the not-hunting walker's `_nearest` call in `_think`.
+- "/gloam behind" (dev, bots): by day a walker rises `SUMMON_BEHIND` (4 m) in front of you with
+  its back to you, ambling straight away for `BEHIND_LINGER`; by night it is "/gloam far".
+- gameplay_bow's ambush round now opens with "/gloam behind", and by day fails if the walker saw
+  us before the first arrow (stats `backs_turned`, `unseen_behind`).
+
+What didn't work first: the existing "shambles by day" test put the player square to a fresh
+walker's side (yaw 0, player on +x), which is now out of view; it faces the player now.
+
+Known gaps: walker facing is its last travel direction, so one standing still keeps facing
+wherever it last walked. That reads right on screen (the client draws the same yaw).
+
+## 2026-12-09 — stake-pit
+
+# The stake pit (2026-12-09)
+
+The vision's defences list "pit traps". KINDS[13] "pit" (appended, no protocol bump): a
+free piece on your own claim, planned through `_plan_barricade` with its own half (0.8 m
+square) and a tighter ground spread (PIT_SPREAD 0.4), set level at the middle of the ground
+under it with no legs. It is one thin box with a top (you and the walkers walk across its
+rim), and not bashable, so walkers never stop to beat on it.
+
+`BuildPieces.spring_pits` runs each gloam tick after the bashes: for every pit (not one whose
+owner is offline, same rule as bashing) not still holding a walker, the first walker whose
+feet are inside its square and that `Gloam.stumble` will put over (on its feet, not a crawler
+or hound) trips, and the stakes take PIT_DAMAGE 10 (`spike` with a damage argument). The pit
+is busy for Gloam.TRIP_SECONDS, so the next walker walks over the fallen one's back (and
+likely trips on it through the crowd rules anyway). A trip is a down for the player's heavy
+finisher (GROUND_HEAVY), which is the fun: the pit sets up your swing.
+
+The trip uses the existing trip timings, so clients draw it with no new code; the walker
+lies on the ground level, not lower in the pit. Tried and dropped: a longer hold in the pit
+(changing `until`) would have broken the client's fall/lie/get-up timing.
+
+Bot: "/raise pit" after the barricade, beside it (-ax1 * 5.4 + ax0 * 3.2); refused on
+uneven ground is counted. The unit test covers the spring directly.
+
+## 2026-12-09 — stone
+
+# The stone tier (2026-12-09)
+
+Milestone 2's second step. `BuildPieces` gains the tier as data on a piece ("tier", 0 timber
+and 1 stone). `max_hp(kind, tier)` and `full_hp(p)` read it, and `hp_of`, `hp_share` and
+`needs_mending` follow. `bash_damage(walker_kind, piece)` holds the plan's table: timber gives
+to everything; stone gives only to a brute. `Gloam` asks it before starting a bash, both for the
+piece in front of a stuck walker and for a piece between it and its prey. Against stone it does
+neither, so a hunting walker stands outside your stone wall and waits. The server's blow uses
+the striking walker's kind. The tier goes on the wire as the tenth value (protocol v27; v26
+frozen here, as shipped by Building 5) because the client draws it. `BuildPieceProps._in_stone`
+recolours every part that isn't a beam or a strap into coursed ROCK shades, so the shapes, the
+part count and the render budget are unchanged.
+
+R does double duty, deciding client-side by the target (`BuildMode.r_word`): mend if
+battered, else build up in stone. The server checks both again. Building up needs the piece
+whole ("Mend it before you build it up."), so a battered timber wall can't be turned into a
+fresh stone one for less than a mend.
+
+Bot: "/raise stone" (lends the stone, upgrade_request, takes the loan back on a refusal) after
+the mend. On one run the stone step aimed at nothing although the mend had just hit the post:
+the bot's yaw had drifted. It now re-faces the doorway post before each of batter, mend and
+stone, and the next run passed with stoned=1.
+
+## 2026-12-09 — swat-yelp
+
+# The swat on the client (2026-12-09)
+
+- **What:** `ZombaiView.struck` on a hound whose view shows its bite winding up: a light blow sets it to "recover" at once with `stagger_at` (HoundBody's 0.5 s recoil) and `swat_at`, counts `swats`, and returns a "swatted" event; a late wire still saying "grab" within STAGGER_HOLD is held at "recover". A heavy blow on a biting hound now reels it on the frame (a hound has no poise), where before the client waited for the next wire.
+- `ZombaiFigures.play_events` plays "swatted" as the sprinter's keen pitched to `HOUND_YELP_PITCH` (1.9), -3 dB; `client._on_zombai_struck` now passes struck events to it (only "swatted" has a sound there).
+- **Bot:** gameplay_swat feeds its own ZombaiView the wire and requires the jab to read as "swatted" whenever the view showed the bite winding up.
+- **Not done:** a dart (hound running in, "hunt" on the wire) that is swatted still only flinches until the next wire; the client can't tell a dart from a run in.
+
+## 2026-12-09 — swat
+
+# Swatted (2026-12-09)
+
+- **What:** `Gloam.strike` on a hound that is darting in or winding up its bite (any weight, a light jab too) puts it in "recover" for `HOUND_SWAT` (0.5 s), calls off the dart and the ring, and sets its next dart after the usual gap. It returns `swatted: true`; the server logs "[gloam] X swatted hound N away" and counts `s.swats`.
+- **Why:** hounds were the one enemy where the answer was only "block or eat it". A fist jab lands in 0.12 s and a bite winds up for 0.4 s, so a player who watches for the dart and answers fast now wins the exchange. Before this a light blow did nothing to a hound mid-bite (only heavies stagger).
+- **Kept:** heavies still stagger (that branch comes first); walkers, sprinters and brutes still need a heavy over their poise to break a windup (unit test holds it).
+- **Bot:** `gameplay_swat` on *_8 after gameplay_hound. `/gloam swat` rigs a hound 1.3 m off with its bite on us winding for `SWAT_RIG_WINDUP` (1.5 s, slower than a real bite because the wire is 5 Hz and a bot can't react to a 0.4 s tell reliably). One bare jab must strike it, then no bite for the windup plus HOUND_SWAT, and the wire must show it back out past its reach.
+- **Tried and dropped:** jabbing off the wire's "grab" tell on a real hound: at 5 Hz the tell arrives up to 0.2 s late, so half the jabs would land after the bite. The rig tests the rule; timing is the player's job.
+- **Next:** a client cue for a swat (a yelp and a twist) would make it read better; the hound currently just shows its recover pose.
+
+## 2026-12-09 — tolling
+
+# The Tolling, a first cut (2026-12-09)
+
+The vision's horde night: triggered by threat, a bell the evening before, more rounds. This cut
+does the trigger, the bell and a heavier night at your walls, building on base threat:
+
+- `Server._tolling_check` runs each gloam tick. At the first dusk tick of a day it rolls, for
+  each owner home within THREAT_HOME of their stone, `BuildPieces.tolls(threat, roll)` (score
+  at least TOLLING_THREAT 30, chance TOLLING_CHANCE 0.35). A hit picks a side and sends "A
+  far bell tolls from the <side>". Dawn or day clears every toll.
+- On a tolled night `_threat_rise` sends `tolling_tier(tier)` (2 * tier + 1) per wave instead
+  of the tier, each rising within TOLLING_SPREAD (0.6 rad) of the bell's side, with the line
+  "The Tolling: they come from the <side>." So a well-built camp gets a real siege from one
+  direction, and the dusk warning gives you time to man that wall.
+
+Not in this cut: extra rounds and soldiers (those live in Gloam, the combat lane's file), and
+the bell as a sound. `/raise tolling` (dev) tolls for you at once; its reply is the line itself,
+so the bot gets it once. Unit test covers the tier, the side and the dawn reset.
+
+## The alarm drum (2026-12-10)
+The roadmap's "warning bell", made of wood because the world has no metal yet: a hollowed log in a frame with a tripline. Shared: "drum" goes on the end of KINDS (old clients' from_wire skips unknown kinds, so no protocol bump), it's free and LOOSE (it drops with a broken floor like a brazier), and it isn't bashable. `_plan_brazier` takes a `kind` and plans both. Sounding rides on the wire's existing "open" flag (legs + GATE_OPEN, like a gate), so the client needs no new message: `BuiltPieces.sync` plays `Sfx.alarm_drum` when a drum's flag goes from quiet to sounding, and the props swing the log out. The server's `_beat_drums` runs every 10 ticks and sends the pieces list only when a drum starts or stops. Placing it for the bot: my first spot (beside the stone) was "taken" by the stone in a sim of the raise sequence. Then in the bot test the bedroll was refused every time the drum stood (cause not pinned down). Beyond the brazier (ax0 -4.6) both stand; I checked it in a unit sim over five spots and the bot test passed. Found on the way: both bench bots waited forever on BuildPieces' "claimed" refusal (a bench on the builder bot's land). It wasn't one of the texts they knew, so it read as "no answer". They walk on now. Tests: `test_gameplay_build_drum.gd`.
+
+## Hear the one at your back (2026-12-10)
+- **What:** `ZombaiFigures.at_your_back(pos, ear, forward)` is true for a walker within `BACK_NEAR` (5 m) of you and more than `BACK_ANGLE` (1.9 rad, about 110°) off the camera's forward. `back_cue(f, back, st, now)` fires once when a hunting (or drawn) one comes into that zone, at most once per `BACK_GAP` (2.5 s) per walker. The figure then plays its usual cry right away (`_cry`: a groan, or a sprinter's keen), which resets its groan clock so it doesn't double up. Each frame the client sets `ear_pos` (the predicted position) and `ear_forward` (the camera's -Z). Hounds are left out because they ring you and are always half behind you.
+- **Why:** flanking (#576) brings the dead round your sides. Without a cue, the one that gets behind you is unfair, because the action camera can't see it. Sound only, nothing on screen (no words mid-fight).
+- **Tests:** `tests/unit/test_client_zombai_back.gd` (3). In the `gameplay_flank` bot, the bot turns its back at the rise and feeds the wire through `back_cue`. It fails if they close in behind it and neither cues. Local run: back_cues=2.
+
+## Barricade runs (2026-12-10)
+Lining barricades up by eye left gaps a walker squeezed through. `_plan_barricade` now does what `_plan_palisade` does: the nearest free end of your own barricades within BARRICADE_SNAP of the aim becomes the new one's end, and it points from there towards the aim (`rot = atan2(-dir.y, dir.x)`, the same convention as the palisade). The push-out check already skipped the ends (|k| = 1), so two barricades can touch. The claim distance is checked again on the snapped point. The client ghost shows the snap for free because it runs the same plan. Test: `test_barricades_run_end_to_end`.
+
+## A bolting hound hears no noise (2026-12-10)
+- **Bug:** CI on #570 and #571 failed `gameplay_bolt` with "hound N bolted but came in to 1.1 m 1.8 s later". `Gloam.noise` (another bot's swing or gather nearby) only skipped walkers in `BUSY`. A bolting hound is "drawn", so the noise set its target back next to us and it ran in.
+- **Fix:** `noise` skips a walker while it's bolting (`bolting_until`). Unit test `test_a_noise_doesnt_call_a_bolter_back`. The cause comes from reading the code against the failure. The CI log doesn't show the noise itself.
+
+## Braziers on decks (2026-12-10)
+`_plan_brazier` only read Terrain, so a brazier aimed at your foundation sat in the ground under it (or was refused as "taken"). It now takes `feet_y` like the chest and bedroll: if `MoveSolids.floor_at` under your feet is boards over the ground, every plinth corner has to be on that deck (within 5 cm) and the piece's y is the deck. The roof check (nothing above) is unchanged. Found on the way: the client called `BuildPieces.plan` without the feet height, so a chest or bedroll ghost on an upstairs floor showed at ground level while the server put it on the floor. The client now passes `my_pos.y`. Test: `test_a_brazier_on_your_foundation`.
+
+## Check and punish (2026-12-10)
+- **What:** a check (`Gloam.strike`'s jab on a winding sprinter) sets `riposte_until` to now + `SPRINTER_CHECK_RIPOSTE` (1.0 s), so the next blow lands at `RIPOSTE` (x1.5), as after a parry. Bare hands: jab 4 + haymaker 9 x 1.5 = 17.5 against a sprinter's 14, so jab, haymaker puts it down. The window holds a jab's swing and a haymaker's windup (0.9 s, checked in the test).
+- **Tests:** two more in `test_gameplay_check.gd` (jab then haymaker down; too slow is a plain haymaker). The `gameplay_check` bot now throws the haymaker once the jab's swing is over and fails if it lands inside the window without putting the sprinter down (`punished`, `punish_late`); the no-damage watch is now `SAFE` (while it reels), since a missed punish lets it come again. Local night run: punished=1.
+- **Dropped:** my #565 (cloth falls when the pack is full) was superseded by the building thread's #562 (cloth always falls at the walker's feet) and closed.
+
+## Checked: a jab knocks a sprinter off its swipe (2026-12-10)
+- **What:** in `Gloam.strike`, a non-staggering blow (a jab) on a sprinter winding up its swipe sets it "stagger" for `SPRINTER_CHECK` (0.5 s), shoves it back `SPRINTER_CHECK_SHOVE` (0.5 m; `_shove` only moves a staggered one, so stagger, not recover), breaks the swipe, counts `checks` and returns `checked`. A heavy still staggers it the old way. A walker's grab still wants a heavy over its poise. The server logs "[gloam] X checked sprinter N off its swipe"; `/gloam check` rigs a sprinter in reach with its swipe winding up (`SWAT_RIG_WINDUP`).
+- **Client:** `ZombaiView.struck` puts it "stagger" on the frame (`check_at`, `checks`) with a "checked" event, and `feed` holds it against a late wire still showing the swipe. `ZombaiFigures` plays its keen pitched up (`SPRINTER_CHECK_PITCH` 1.35) for the cry.
+- **Why:** the sprinter (combat plan: "hear it, turn, block or parry") had only the guard and the parry. Like the swatted hound, the quick dead now have a quick answer, and the parry stays the bigger reward (it tumbles them).
+- **Tests:** `test_gameplay_check.gd` (6 tests); bot `gameplay_check` on _8 after `gameplay_swat` (it needs the night, like the hound and swat checks). Local night run: client_checks=1, reeled=2, bitten=0.
+- **First-swing flake (CI on #553):** a 45 s ENet run had one bot's heavy never answer with `s2c_swing_hits`, and its probe light was accepted (the server had no swing). No dodge, unstuck or knock-down. I couldn't find the cause from the job log, and it passed on its one re-run. Next time, look at the server log in the artifact for that bot's swing.
+
+## The claim grows as you build it up (2026-12-10)
+Roadmap Phase 3: "a claim marker that stakes your land and grows as you build it up". `BuildPieces.claim_grow(pieces)` is a metre per CLAIM_GROW_EVERY (6) of the owner's pieces standing past the stone, capped at CLAIM_GROW_MAX (5 m), so two full claims at CLAIM_GAP (70 m) only touch. Nothing is stored: `claim_radius(state, stone)` counts the owner's pieces (`count_of`), and `list()` puts the growth in a claim stone's "legs", which a claim never used, so the wire carries it with no protocol change and older clients ignore it (claim props and boxes don't read legs). `claim_radius_in(p)` reads it back on the client.
+
+Using the grown radius: `in_reach`, `claim_owner_at`, `claim_owner_in`, the "far" checks for palisades, braziers, drums, barricades and pits, `ward_centres` (now Vector3(x, z, radius); `warded` still takes a bare Vector2 at CLAIM_RADIUS, as the tests set it), the build-mode ring (`claim_pegs(at, radius)`) and the map's ring. Kept at CLAIM_RADIUS: a new stone's own checks (`_plan_claim`, `others_refusal`) and the threat ranges THREAT_HOME (40 m) and THREAT_RING (34 m), which still cover a full claim at home.
+
+Known edge: a claim shrinks again when pieces come down, so a palisade at the grown edge is left standing just outside its owner's land. It still belongs to them and is still bashed. Nobody else can build within CLAIM_GAP of the stone, so nobody can take that strip. Bot test: from the claim step on, every list's stone must carry `claim_grow` of the bot's own pieces (`claim_grown` stat).
+
+## Clawed (2026-12-10)
+- **What:** when `Gloam.overreach` makes a walker stumble (its grab dodged late), `_claw` finds the nearest other walker within `blow_reach + CLAW_EXTRA` (0.6 m) and inside `CLAW_ARC` (0.9 rad) of its facing. That one goes to "stumble" (`STUMBLE_SECONDS`), so its own grab or bash is off. Brutes (steady), hounds and crawlers are left out, as are ones already down, tripped or stumbling. The server logs "clawed walker N on its lunge".
+- **The commit:** a grab used to keep turning to face its prey right up to closing, so the lunge pointed wherever you had dodged. It now stops turning in its last `GRAB_COMMIT` (0.35 s, the same as `Dodge.CLOSE_CALL`). This changes no hit: a grab still lands by distance only. It does make the late dodge read honestly, because the arms close where you were.
+- **Tried first:** without the commit, the bot's sideways dodge pulled the lunge 90° off its line and the claw never landed (local run: overreached=1, clawed=0).
+- **Rig:** `/gloam crossed` raises a walker in reach with a 2 s grab on you, and a second reeling 0.9 m behind you on its line.
+- **Tests:** `tests/unit/test_gameplay_claw.gd` (5, including the rig and the commit). Bot `gameplay_claw` (bot _2) times a sideways dodge off the wire's windup_left. If the first overreaches, the second must stumble. Local run: clawed=1.
+- **Seen once, not mine:** one local run had bot _1 fail `world_ground_truth` ("0.20 m off the ground") and a desync. It did not recur on the rerun. That is a terrain or move lane check.
+
+## A walker's cloth falls at its feet (2026-12-10)
+`_walker_spoils(id, by, fell_at)` used to `give_item` the cloth and send the haul toast at the blow. Now it lays the scrap with `GroundDrops.add` at `cloth_spot(by, fell_at)` and calls `_drops_changed`; E (`pickup_request`) brings it in with the usual toast. `cloth_spot` keeps the walker's own feet, but after a blow pulls the spot in to CLOTH_FALL (1.5 m) from the striker, inside GroundDrops.REACH (2 m), so it is always one step and E. An arrow's kill (a bow's swing in `_land_swing`) passes INF: the scrap lies where the walker dropped and the archer walks out for it. The walker's position is read before `Gloam.strike` (which removes a downed walker). Height: the ground under the spot, or the height of the feet it is laid by (the walker's, or the striker's when pulled in) if that is more than 0.6 m off (a ruin floor), as `GroundDrops.spot_ahead` does. The bot test's gloam bot now presses E once /gloam status says its walker is down (`cloth_pickups` stat). Drops live 300 s (GroundDrops.LIFETIME), so a scrap left mid-night is still there after the fight. Blows and arrows paid cloth before and still do; stake pits and fire still pay nothing.
+
+## Detour bot check fails only on a walker still at the bench (2026-12-10)
+- **Seen:** CI on #543 (run 48466631764): "[gameplay_detour] walker 13 reached the bench and never came round it in 18 s". It came once in the recent runs; #543 doesn't touch movement or benches, and the same check passed locally (came_round=1, 4.8 s).
+- **Why it can happen without the bug:** in a full run other bots build and stand near Spawn Meadow's bench, so a walker that came off the bench can be held up by a piece or a crowd before it reaches us. The check counted that as "never came round".
+- **Change:** the check keeps the walker's last wire position. It fails only if, at the end, the walker is still within AT_BENCH of the bench (the bug it guards: stood against the far face for good), and now says where it stood. One that came off the bench and stalled elsewhere is counted in `left_bench`.
+- **Next:** if `left_bench` shows up in CI, look at what stands near the meadow bench in a full run; the bot could pick the bench's other long side.
+
+## Door and gate creaks (2026-12-10)
+Doors and gates swung in silence for everyone but the opener, who heard the generic hammer knock (`sfx_craft`). `BuiltPieces.sync` now remembers each door's and gate's open flag (`_open`) and, when a new list flips it, plays `Sfx.door_swing` there as a 3D one-shot, like the blow's thud. The sound is mill_creak's stick-slip resonator, higher (560/500 Hz) and quicker; shutting adds a short noise-and-190 Hz clack at DOOR_LATCH_AT. Peak about 0.3 full scale. The first list after login doesn't creak (nothing to compare with). Test: `test_a_door_creaks_when_it_swings`.
+
+## Beating the drum by hand (2026-12-10)
+c2s_place already carries a word, so "beat" needs no protocol change (it joins door, feed, unbuild, repair and upgrade in the words echoed back as themselves). `beat_drum` sets the same open/ring_until as the tripline, so `beat_drums` lets it fall quiet on time, and keeps its own `hand_at` gap so the tripline's DRUM_GAP isn't touched. The client tries the drum after the door and the brazier in `_update_door`, and the bench prompt yields to it. A "sounding" refusal carries no text, so a held E says nothing. Test: `test_you_beat_it_by_hand`, shared and through the server.
+
+## Drums on the compass strip (2026-12-10)
+Follow-up from the drum on the map (#570). `MapWindow.recent_drums(now)` is now the one place that ages and forgets beats (`drum_marks` maps it to the sheet). `CompassStrip.drum_marks(yaw, me, drums)` gives a mark per drum heard within DRUM_HOLD: none within DRUM_HIDE_DISTANCE (12 m) or past DRUM_FAR (300 m). Marks fade with the beat's age but never drop below a third while the beat is held. A drum behind you gets the edge chevron the players' marks use. `feed` reads the beats every UPDATE_INTERVAL. A drum's mark is a small ring under the top edge, apart from the home diamond (also near the top) and the herd notch; ember for yours (HudStyle.EMBER), pale for others' (the player dot's colour). A screenshot of the strip (drawn alone on a plain backdrop): building/compass-drums.png in the project files. No bot-test step: bots don't draw the HUD.
+
+Bot fix in the same PR: CI failed once on #588 with "logged back in and its 9 pieces were not in the list". The build bot had been cut off mid-siege (`skipped=1`, `breached=0`, `siege_timeouts=0`), and the siege walker can break the wall, or the foundation with all it held, after the last list the bot saw. `gameplay_build.on_login` now drops its expectation to "the camp is still there" (`_built` at most 1) when the step it cut short was siege or breach, and counts it in `cut_in_siege`.
+
+## A beating drum draws the dead (2026-12-10)
+`Server._drum_noise(p)` calls `Gloam.noise` at the drum with DRUM_NOISE (40 m, against NOISE_RADIUS 25 and BUILD_NOISE 22). It runs from `beat_request` (by hand) and for every drum `_beat_drums` finds newly sounding (the tripline). Gloam.noise already skips busy walkers (hunting, mid-grab) and a bolting hound, so a walker fighting you isn't pulled off, only the idle and wandering. It runs only with the gloam on. Tested in `test_you_beat_it_by_hand`: a walker 35 m off is drawn to the drum and one at 50 m isn't. No new bot step: the drum step's tripline already sounds, and the walkers it draws are the bot's own risen walker plus any wandering in range, which the bot test copes with like any noise. Each beat also counts a point in its owner's din (`BuildPieces.hammered`, base threat), as a hammer blow does, so a camp that drums a lot draws more at night.
+
+## The drum on the map (2026-12-10)
+Follow-up from the alarm drum. `BuiltPieces.sync` already noticed a drum start beating (its "open" flag flipping on); it now also calls `MapWindow.heard_drum(id, pos, mine, MapWindow.clock())`. `MapWindow.drum_beats` is static, so beats are kept while the map is shut. `drum_marks(now)` lists beats younger than DRUM_HOLD (45 s) and forgets the rest; `drum_ring(age)` gives the spreading ring (every DRUM_PULSE, 1.6 s) and its fade. `_draw` paints them over the claim rings, and `_process` redraws only while the map is open and a beat is held. Colours are the claim rings' own (LAND_MINE, LAND_THEIRS), one thin line and a dot: restrained, per the art bible. No protocol change. No bot-test step: bots don't run BuiltPieces or the map; `test_a_walker_at_the_line_beats_it` checks the beat reaches the map, ages and is forgotten.
+
+Bot fix in the same PR: the build bot took another bot's "X has arrived." line as the answer to /raise feed and failed (seen once locally). `gameplay_build._on_system` now skips arrival and leave notices, as `FunMetrics.is_notice` does.
+
+## A grunt when one falters (2026-12-10)
+- **What:** `ZombaiFigures.falters(was, st, since_flinch)` is true when a figure goes from hunt, drawn or wander to "stagger" with no blow of ours on it in the last `FALTER_UNSTRUCK` (0.3 s). It then plays a short groan pitched up (`FALTER_GRUNT_PITCH`, a sprinter's higher still) at -5 dB. Brutes never falter. A reel out of a grab is a parry, which has its own sounds, so it doesn't count.
+- **Known edge:** if the wire shows a struck walker's stagger before s2c_gloam_hits arrives, `since_flinch` is still large and it grunts on top of the blow's sounds. No test has caught it, and it would sound like a hit grunt anyway.
+- **Tests:** `tests/unit/test_client_zombai_falter.gd` (2). The `gameplay_falter` bot feeds a ZombaiView and fails if the falter wouldn't grunt. Local run: grunts=1.
+- **Also:** `gameplay_falter` (#581) now waits for `gameplay_gloam` on bot _3. Its kill had taken the login's guaranteed first cloth, and gameplay_gloam's cloth check failed in a local run.
+
+## They falter (2026-12-10)
+- **What:** when `Gloam.strike` puts a walker down with a heavy blow (`stagger`), `_falter` sets the others hunting that same player within `FALTER_RADIUS` (5 m) of the fallen to "stagger" for `FALTER_SECONDS` (0.6 s), and `strike` returns their ids as `faltered`. Brutes (steady), hounds (their pack is cowed instead), crawlers and anything mid-blow are left out. The server counts `falters` and logs it. The client already rocks a walker back when it first shows "stagger" (`ZombaiView` `stagger_at`), so nothing new goes on the wire.
+- **Why:** flanking (#576) makes a group dangerous. The falter pays a clean haymaker kill with tempo, the classic beat of a crowd fight: drop one, turn, take the next. A jab's kill doesn't do it, so it rewards committing to the heavy.
+- **Rig:** `/gloam falter` raises a reeling walker with 1 health in reach and a second hunting `FALTER_RIG_GAP` (2.2 m) behind it.
+- **Tests:** `tests/unit/test_gameplay_falter.gd` (4, including the rig through `_land_swing`). Bot `gameplay_falter` (bot _3): one haymaker, then the wire must show the second reeling. Local run: faltered=1.
+- **Next:** a short grunt from the ones that falter (a groan cut short), so the beat is heard as well as seen. Watch whether 0.6 s makes nights too easy at round 3 and on.
+
+## The finish lands heavy (2026-12-10)
+- **What:** `HitFeel.feel_for(kind, payoff)` gives "over" for a haymaker that is a payoff: a follow-through (`ZombaiView.follows_through`) or a finish on one lying down (`ZombaiView.grounded`, `Gloam.GROUND_HEAVY`). `Client._on_zombai_struck` uses it for your hit-stop and camera dip. Before, the finish already smacked deeper (`FINISH_PITCH`) but caught like a plain haymaker. A jab never gets it.
+- **Tests:** `test_the_finish_on_a_floored_brute_lands_heavy_too`; the `gameplay_floored` bot now throws a third haymaker once the second swing is over and fails if the client view doesn't call the brute grounded (the "over" feel) while it lies there. `finishes` and `finish_missed` are counted. Local bot test: finishes=1.
+- **Seen on the way:** a parse error in a bot behaviour (an untyped `:=` from a Variant) also produced `client_zombai` grab-count mismatches in the same run, which went away with the fix. If those turn up alone, look at load order, not the view.
+
+## They come round you (2026-12-10)
+- **What:** `Gloam._flanks` ranks, per prey, the walkers hunting (or already grabbing, recovering or reeling on) that player by distance. The nearest comes straight; every other one still hunting aims at a point turned `FLANK_ANGLE` (1.1 rad; wider for the fourth on, up to `FLANK_MAX`) round the prey from its own line, alternating sides, `FLANK_SHRINK` of the way in. The target is redone every tick, so it spirals in. Inside `blow_start + FLANK_CLOSE` it comes straight. Hounds (they ring), crawlers and bound test walkers are left out, unless a walker is marked `flanks` (the `/gloam flank` rig).
+- **Tried first:** ranking only the ones in "hunt". Once the first started its grab, the second became "nearest", came straight, and the third changed sides halfway in. Keeping the busy ones in the ranking keeps the sides steady. With 0.9 rad and `FLANK_CLOSE` 1.5 the spread at contact was only 10, 47 and -26 degrees. At 1.1 and 1.0 it's 10, 71 and -92.
+- **Tests:** `tests/unit/test_gameplay_flank.gd` (7). The bot `gameplay_flank` (bot _6) runs `/gloam flank` and needs the two at least 30 degrees apart round it once both are within 3.5 m. Local run: spread_deg=82, flanked=1.
+- **Next:** a flanker coming from out of the camera's view should be heard first. Its shamble's footstep or groan, panned, when it passes behind your shoulder, would keep this fair.
+
+## Floored brute shows on the frame (2026-12-10)
+- **What:** no wire change was needed. `Client._close_call_check` (your dodge made a slam close on air) now calls `ZombaiView.mark_buried(id, now)`, which on a brute sets `buried_until` (its recovery plus `Gloam.BRUTE_BURIED`), as the server's `Gloam.overreach` does. In `ZombaiView.struck`, a heavy on a buried brute records `shaken_at`; `_follows_through` on a brute is "buried and shaken within FOLLOW_UP", so the second heavy puts it in "trip" on the frame and `follows_through` gives the "over" hit-stop, dip and smack (#536).
+- **Limit:** only your own close call marks it. A brute buried by a friend's dodge still shows its fall on the next update.
+- **Tests:** two client tests in `test_gameplay_floored.gd`; the `gameplay_floored` bot feeds a `ZombaiView`, marks it buried as the client does, and fails if the server floors the brute but the view didn't on the blow (`shown`, `unseen` counted). Local bot test: shown=1.
+
+## Floored: two haymakers on a buried brute put it over (2026-12-10)
+- **What:** `Gloam.overreach` on a brute (the late dodge, `BRUTE_BURIED`) now also sets `buried_until` (the end of that recovery). In `Gloam.strike`, a heavy on a brute still in "recover" before `buried_until` records `staggered_at` (it doesn't rock back); a second heavy within `FOLLOW_UP` puts it in "trip" (`trips`, `floored` counted) and returns `floored` and `felled`. The server logs "[gloam] X floored brute N: its fists were still in the dirt" and counts `s.floored`. The finish (`GROUND_HEAVY`) then works as on any tripped walker.
+- **Why:** before, a buried brute was only a window for extra damage: five club haymakers whatever you did. Now the dance pays off: read the tell, dodge late, two haymakers, finish.
+- **Rig:** `/gloam buried` raises a brute `RESCUE_RIG_DISTANCE` off in "recover" for `BURIED_RIG_SECONDS` (3 s) with `buried_until` set.
+- **Tests:** `test_gameplay_floored.gd` (6 tests: two floor it; a club and the deep finish; not in a plain recovery; too slow or after it pulls free; jabs don't; the rig). Bot `gameplay_floored` on _1 after the follow-through: two bare haymakers (the second sent once the first swing is over, or the server says "busy"), then "trip" on the wire within 1.2 s. Local bot test: floored=1.
+- **Not done:** the client doesn't predict it (it can't tell a buried brute from a plain recovery on the wire), so the fall shows on the next update, up to 0.2 s later, without the "over" hit-stop. A wire flag for buried would fix both at the next protocol bump.
+
+## Follow-through window fits every weapon (2026-12-10)
+- **Bug:** `Gloam.FOLLOW_UP` was 1.3 s, but two heavies swung back to back land one whole swing apart (`Weapons.swing_seconds`): the club's is 1.51 s and the stone maul's 1.73 s. The heaviest weapons, the ones built to stagger, could never follow through. The unit and bot tests only swung bare hands (0.92 s), so they missed it.
+- **Fix:** `FOLLOW_UP` 2.0 s (the maul plus slack). `test_every_weapon_can_follow_through_with_itself` checks every melee weapon and tool's heavy cycle plus 0.2 s fits, so a slower weapon later fails the test, not the fight. `test_a_club_puts_one_over_in_two` swings a club twice.
+- **Feel:** bare hands get a looser rhythm (any second haymaker inside 2 s). A walker that has come out of its 0.7 s stagger and raised its arms still shrugs off bare hands (the poise branch comes first); a club breaks the grab and puts it over.
+- Local bot test with the night on passed (night bots swing clubs).
+
+## The follow-through lands heavy (2026-12-10)
+- **What:** `HitFeel.STOP.over` (0.095 s) and `KICK.over` (0.016 rad), against a heavy's 0.065 s and 0.011 rad. `ZombaiView.follows_through(id, now)` asks before `struck` changes the state; `Client._on_zombai_struck` uses "over" as the blow's feel for your own hit-stop, camera dip and `_feel_blow`, and plays the deeper `FINISH_PITCH` smack (for others' blows too).
+- **Restraint:** under a tenth of a second and under a degree of dip, so it reads as a heavier catch, not a freeze (art bible section 10).
+- **Tests:** `test_your_follow_through_catches_a_beat_longer`; the `gameplay_follow_through` bot counts `heavier` and fails if the client showed the walker go over without the longer hit-stop. Local bot test: heavier=1, shown=1.
+- **Next:** an "over" for the shove into a fallen one (knock-into) might fit too; check in a playtest that the two don't blur.
+
+## Followed through on the frame (2026-12-10)
+- **What:** `ZombaiView.struck` predicts `Gloam.strike`'s follow-through: a heavy on a walker or sprinter (not crawler, hound or brute; not grabbing, stumbling or tripping) within `Gloam.FOLLOW_UP` of its `stagger_at` sets it "trip" at once (`trip_at`, `felled_at`), counts `follow_throughs`, and returns a "trip" event (the grunt). `feed` holds the trip for `STAGGER_HOLD` against a late wire from before the blow, and a walker first seen reeling now gets `stagger_at` (it was -INF, so the client couldn't predict a follow-through on one that came into view staggered).
+- **Why not on a raised grab:** bare hands on a winding walker can be shrugged off (`BREAK_POISE`) and the blow doesn't say the weapon, so the next wire decides there, as for the stagger.
+- **Tests:** three client tests in `test_gameplay_follow_through.gd`; the `gameplay_follow_through` bot now feeds a `ZombaiView` the same wire and fails if the server puts the walker over but the view didn't on the blow (`shown`, `unseen` counted). Local bot test: shown=1.
+- **Next:** if the prediction misfires (server staggered instead), the next wire stands it back up within a fifth of a second; watch for a visible hop in a playtest.
+
+## 2026-12-10 — follow-through
+
+# Followed through (2026-12-10)
+
+- **What:** `Gloam.strike` stamps `staggered_at` on every heavy that staggers; a heavy within `FOLLOW_UP` (1.3 s) of that, on a walker or sprinter that isn't already down, trips it (`TRIP_SECONDS`, open to GROUND_HEAVY) instead of staggering it again. Returns `felled`; the server logs "[gloam] X followed through: walker N goes over". Not a brute (steady branch comes first), a hound or a crawler; a bare haymaker on a walker winding its grab still shrugs off (the poise branch comes first). The trip here skips the crawl chance a stumble-trip rolls.
+- **Why:** haymakers were a flat count (four bare-handed). Now rhythm matters: a bare heavy cycle is 0.92 s, inside the 1.3 s window, so heavy, heavy, finish drops a walker in three (9 + 9 + 18). Pressure pays.
+- **Bot:** `gameplay_follow_through` on *_1 after gameplay_kick: `/gloam reel` rigs a walker 1.3 m off already reeling (Server.REEL_RIG_SECONDS 1.0); one bare haymaker must strike it and the wire must show "trip".
+- **Watch:** gameplay_gloam's haymaker fight now usually trips its walker on the second blow; it only checks the walker goes down within MAX_SWINGS, which this helps.
+
+## The icon shelf test's stall (2026-12-10)
+Main CI at 03:01 UTC (run 48461139897) went red on `test_shelf_draws_on_a_thread`: 77 of 84 icons, no new one for "10 s", then the test process exited 134 after a signal 11 in its cleanup. What the log shows: the thread was not deadlocked. `finish()` joined it, and the file's next tests ran and passed, so the thread finished its icon once it got to run. I couldn't reproduce it in 12 runs with all four cores busy. Two changes in the test only: the stall is timed by the wall clock instead of by counting 20 ms sleeps, and the window is 30 s instead of 10 s. A thread that has really stopped still fails it. I tried joining the thread from the shelf's PREDELETE, for a shelf dropped mid-draw. GDScript can't run its own methods or read its members there, so that doesn't work; nothing drops a running shelf today anyway. The exit-time signal 11 isn't explained yet. If it comes back without a stall, look at static Resource caches (ItemIcons._cache holds ImageTextures past the RenderingServer at exit).
+
+## The cue when your land grows (2026-12-10)
+Follow-up from the claim growing (#580). `BuiltPieces.sync` keeps your stone's growth from the last list (`_my_grow`, its "legs" via the list). When a new list has it higher, it counts `grew`, shows the rings with `show_claims(pieces, stone)` at the new radius for GROW_SHOW (4 s; `_process` hides them after, and build mode re-shows them next frame if the hammer is out), and plays `Sfx.land_grows()` at the stone: three soft rising tones, quieter and slower than the arrival. There's no cue on the first list (a login), when the claim shrinks, or for someone else's claim. Headless MultiMesh instance transforms read back as zero, so the test checks the peg count at the grown radius instead of a peg's position. No bot-test step: bots don't run BuiltPieces; the bot test already checks the growth on the wire.
+
+## Landing thud and the gate's creak (2026-12-10)
+Client-only polish on top of the loose drop and the door creak. `BuiltPieces._rest` keeps each chest's, bedroll's and brazier's height from the last list; one that comes back more than LAND_DROP lower fell with its floor and gets `Sfx.board_thud` at its new spot. That is the same stream as a blow, which reads right: boards hitting boards. Gates now creak with the resonator at 0.62 of the door's pitch, a bigger hinge. Test: `test_a_dropped_chest_lands_and_a_gate_creaks_low`.
+
+## Loose pieces drop when their floor goes (2026-12-10)
+`BuildPieces.damage` takes down walls, doors and lids that lose support, but a chest, bedroll or brazier on a broken foundation or floor kept its old y and floated. `settle_loose` now drops them to `max(Terrain.height, MoveSolids.floor_at(...))`, probing with `from_y = y + 0.02 - STEP_UP` so the piece's own top (above y) and floor_at's step-up give don't count. It runs inside `_pieces_changed`, after the first publish, so every path that changes pieces settles them (breaks, takedowns, the load). The store has no "move a structure" call and I didn't add one: the row keeps the deck's height and the load settles it to the same place. A dropped brazier's campfire moves with it (`brazier_fire`). Test: `test_what_stood_on_a_broken_floor_drops` (drop, stack kept, published, and the same after a restart).
+
+## The punish lands heavy (2026-12-10)
+- **What:** `ZombaiView.struck`'s check sets `riposte_until` (+ `Gloam.SPRINTER_CHECK_RIPOSTE`), every blow clears it (only the first punishes, as on the server), and `ZombaiView.punishes(id, now)` asks before the blow. `Client._on_zombai_struck` adds it to the payoff for `HitFeel.feel_for` ("over") and the deeper `FINISH_PITCH` smack.
+- **Not done:** a parry's riposte (`Gloam.parried`) doesn't get it yet: s2c_block's parry doesn't name the walker, so the view can't tell which one is open. A walker id on that message at the next protocol bump would do it.
+- **Tests:** `test_the_client_punish_lands_heavy`; the `gameplay_check` bot counts `punish_heavy` and fails if a punish that put the sprinter down inside the window didn't get the heavier catch on the client. Local night run: punish_heavy=1.
+
+## Siege lists coalesced (2026-12-10)
+Every walker blow on a piece called `_pieces_changed`, which sends every logged-in player the whole world's pieces list (BuildPieces.to_wire per player, many KB for a big camp). Twenty walkers at a wall meant a dozen full lists a second to everyone. Now the walkers' blows (and only those: `soon`) go out at once only after a quiet PIECE_SEND_GAP (0.25 s); otherwise the list is owed and `_tick_gloam` sends it when the gap is up, so the first blow still lands with no delay and the breaking look's shake still plays (the client shakes on any hp drop in a new list). A break is never held. The real fix is an hp-only message at the next protocol bump; this needed none. Test: `test_walker_blows_share_a_pieces_list`.
+
+## Splinters at the blow (2026-12-10)
+Follow-up from the breaking look (Building 5). `BuiltPieces.sync` already shook a piece and played the board thud when its hp share dropped in a new list; it now also flies `splinters(pos, colour, seed)`: SPLINTERS (5) thin chips of the piece's first part's colour (already darkened by damage, and grey for a stone piece), from 0.5 to 0.9 m up, hopping out 0.8 to 1.6 m/s and landing at the piece's foot, gone in 0.75 to 0.95 s. They are NodeFx bit dicts flown by `NodeFx.bit_xform`, in a pooled MultiMesh of SPLINTER_POOL (40) slots, "Splinters", hidden whenever nothing flies, so a quiet camp is still one draw call (`test_a_camp_is_one_multimesh...` now counts three MultiMeshes and one visible). No allocation per frame beyond the alive list, like NodeFx. Screenshot at noon (an offscreen render with time frozen 0.16 s after a blow) in the project files, building/splinters-noon.png: small board-brown chips, restrained. No bot-test step: bots don't draw; the bot test's batter step already proves the blow reaches the list. A piece that breaks (gone from the list after taking blows, the snap) throws BREAK_SPLINTERS (14) from its foot in the colour it had in the last list (`_tint`); one taken down by its owner at full hp doesn't.
+
+## Cloth from the stakes (2026-12-10)
+Follow-up from the cloth falling at a walker's feet. `Server._stake_spoils()` runs when `BuildPieces.spike` reports a death, from `spring_pits` (a pit) or the barricade bash in `_tick_gloam`. It rolls `loot_rng` against Gloam.CLOTH_CHANCE with no pity count (the pity is a person's run of bad luck; the stakes have no session to keep it in) and lays the scrap at the newest of `gloam.bodies`, which `spike` has just appended, on the ground there. No bot-test step: a pit death needs a worn walker in a pit at night, and the cloth is a roll; `test_the_stakes_pay_too` covers the share and the spot.
+
+## The Tolling a minute ahead (2026-12-10)
+`_tolling_check` used to return early on any dusk tick after the roll. Now it rolls once per dusk as before, then, while dusk lasts, checks `WorldClock.seconds_until_next_phase` against TOLLING_SOON and calls `_tolling_soon`, which marks each toll "warned" and sends the second line to its owner if online. The first night wave starts at night_elapsed 0, so this lands a minute before it. No bot-test step: it's on the world clock, and the bot test's tolling step already proves the toll itself. Tested in `test_a_wave_comes_to_your_walls` (not before the minute, then once).

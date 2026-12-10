@@ -1,1 +1,0 @@
-- **The dead hear your drum too.** A beating alarm drum now carries to every Zombai within about 40 metres, and they shamble towards it. Beat it by hand and your friends come running, and so do the dead. Where you hang a drum is now a choice: by the hut to wake the camp, or out past your stakes and pits as a lure. A camp that drums a lot is louder, and the night remembers it.

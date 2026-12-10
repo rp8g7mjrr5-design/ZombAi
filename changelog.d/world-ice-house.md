@@ -1,1 +1,0 @@
-- **Ice houses in the woods.** A great house once kept its ice in a turfed mound among the trees. Its stone passage still stands open, the door lies torn off in the grass, and a chest was left in the passage.

@@ -1,1 +1,0 @@
-- [x] Shipwreck loot: `Loot.PLACES.shipwreck` (sailcloth, rope, waterskin, maul).

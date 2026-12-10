@@ -1,1 +1,0 @@
-- [x] Road ruts read as pale planks up close: now dark tapered grooves (flat strip mesh, toward mud).

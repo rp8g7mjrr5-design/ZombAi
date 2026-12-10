@@ -1,1 +1,0 @@
-- **Spears come off your back.** Put a spear in your hand and your traveller reaches up over the shoulder for it instead of to the hip. Friends draw theirs the same way.

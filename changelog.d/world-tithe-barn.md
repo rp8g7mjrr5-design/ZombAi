@@ -1,1 +1,0 @@
-- **Tithe barns (from the 7 January wipe).** Out in the best fields stand the abbey's great stone barns. Their tall gables are visible from far across the farmland, half the roof has fallen in on its timbers, and the last harvest is still rotting at both ends. You'll find sacks of old grain inside, and the steward's chest in a corner. They're on the map.

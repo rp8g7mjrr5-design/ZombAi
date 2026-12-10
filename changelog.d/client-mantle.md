@@ -1,1 +1,0 @@
-- **Some travellers wear a mantle.** About one traveller in three now throws a dark wool mantle over their shoulders, open down the front and pinned at the throat. With the new leather tannings, a crowd at the fire no longer looks like one person copied.

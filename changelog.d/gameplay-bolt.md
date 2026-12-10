@@ -1,1 +1,0 @@
-- **Break the pack.** Drop two hounds of a pack and the last one loses its nerve: it bolts, tail down, and is gone into the dark. Thin a pack fast and the fight is won.

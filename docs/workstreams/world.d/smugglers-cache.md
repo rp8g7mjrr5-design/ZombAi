@@ -1,1 +1,0 @@
-- [x] Smugglers' cache on lonely beaches (v4).

@@ -1,1 +1,0 @@
-- **Your land on the map.** Press **M** and your claimed land shows as a ring in ember around your boundary stone. Land other players have claimed shows as a dark ring, so you can see where to settle before you walk there.

@@ -1,2 +1,0 @@
-- [x] Floored: two haymakers on a buried brute put it over (follow-up from the buried brute and the follow-through).
-- [ ] At the next protocol bump: a buried flag on the wire so the client can show a floored brute on the frame with the "over" hit-stop.

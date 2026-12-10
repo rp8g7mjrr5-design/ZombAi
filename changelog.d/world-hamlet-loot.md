@@ -1,1 +1,0 @@
-- **Plague hamlets kept their sick-room stores.** The chests behind the boarded doors hold more bandages and cloth than anywhere else. Worth the climb over the barricade if you can survive what's inside.

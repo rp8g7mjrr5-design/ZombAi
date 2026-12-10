@@ -1,1 +1,0 @@
-- **Check a sprinter.** A sprinter throws its whole body into its swipe, so a quick jab as it winds up knocks it off its line: the swipe is off, it reels back with a sharp cry, and you have a moment before it comes again.

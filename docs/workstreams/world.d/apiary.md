@@ -1,1 +1,0 @@
-- [x] Apiary: a beekeeper's hut and benches of straw skeps in the fields (generator v4).

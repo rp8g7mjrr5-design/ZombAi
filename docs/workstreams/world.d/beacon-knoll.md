@@ -1,1 +1,0 @@
-- [x] A beacon tower on a real headland: the pad rises 7 m as a knoll over the shore (v4 only).

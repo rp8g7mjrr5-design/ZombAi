@@ -1,1 +1,0 @@
-- Basics 3, the island's draw in about a second: flora's ranked layout is cached with the world (PR "Flora layout cached between landings"). Follow-up: `WorldSolids` build, about 396 ms on seed 5.
