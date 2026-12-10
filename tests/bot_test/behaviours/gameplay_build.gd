@@ -87,6 +87,7 @@ var _sent_at := -1.0
 var _holding := false
 var _tries := 0
 var _mine := 0
+var cut_in_siege := 0 ## logged out while the siege walker was at our wall (counted)
 var claim_grown := 0.0 ## the most our claim grew past CLAIM_RADIUS (m)
 var _list: Array = []
 var _built := 0
@@ -160,6 +161,13 @@ func setup(net: Node) -> void:
 func on_login(reconnect: bool, _character: Dictionary) -> void:
 	if _step >= 0 and _step < STEPS.size():
 		skipped += 1
+		if STEPS[_step] in ["siege", "breach"]:
+			# Cut off mid-siege: the walker may have broken the wall, or the foundation under it
+			# with all it held, in the last moments before we left, after the last list we saw
+			# (a blow's list is owed up to PIECE_SEND_GAP). How many fell isn't known here, so
+			# the relogin only checks that our camp is still there at all.
+			cut_in_siege += 1
+			_built = mini(_built, 1)
 		_release(STEPS.size())
 	if reconnect and _built > 0 and back_after_login == 0:
 		_await_relogin = true
@@ -680,6 +688,7 @@ func _walk_on(text: String) -> void:
 
 func on_finish() -> void:
 	stat("claim_grown", claim_grown)
+	stat("cut_in_siege", cut_in_siege)
 	stat("raised", raised)
 	stat("hut_seen", hut_seen)
 	stat("door_swung", door_swung)

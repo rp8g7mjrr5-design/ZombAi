@@ -8,6 +8,9 @@ extends Control
 ## - an ember diamond for the Spawn Meadow, so new players can always find their way home,
 ## - a small muted notch for each herd of grazers in view, so a herd over the hill draws you
 ##   out of the meadow (one mark a herd, never one a deer; none at the edges).
+## - a small ring for each alarm drum that beat lately (MapWindow.recent_drums), ember for
+##   yours, pale for anyone else's, fading as the beat gets older; at the edge a chevron, so
+##   when you hear your drum from the woods one glance says which way home is.
 ##
 ## North is -Z (Godot's forward), east is +X. Headings are radians clockwise from north.
 ## All the maths is in static functions so it can be unit-tested headless.
@@ -36,6 +39,10 @@ const HOME_COLOR := HudStyle.EMBER
 const HERD_COLOR := HudStyle.BRASS ## muted: a hint to go and look, not a waypoint
 const HERD_JOIN := 15.0 ## m: grazers this close to one another are one herd, one mark
 const HERD_HIDE_DISTANCE := 15.0 ## m: a herd this close is right in front of you, no mark
+const DRUM_MINE_COLOR := HudStyle.EMBER ## your drum: the camp you built
+const DRUM_COLOR := Color(0.98, 0.95, 0.86) ## anyone else's, pale like a player's dot
+const DRUM_HIDE_DISTANCE := 12.0 ## m: standing at the drum, no mark
+const DRUM_FAR := 300.0 ## m: drums further than this are someone else's trouble
 
 var font: Font
 ## Set by the client each frame.
@@ -47,6 +54,7 @@ var _marks: Array = []
 var _home := {}
 var herds: Array = [] ## Array of Vector3, every grazer in view (HerdView)
 var _herd_marks: Array = []
+var _drum_marks: Array = []
 
 
 ## The compass heading of a camera with this yaw (the client's cam_yaw: the camera looks
@@ -154,6 +162,25 @@ static func herd_marks(yaw: float, my_pos: Vector3, positions: Array, width: flo
 	return out
 
 
+## One mark per drum that beat lately (`drums`: MapWindow.recent_drums): {x, edge, side, alpha,
+## mine}. None within DRUM_HIDE_DISTANCE or past DRUM_FAR; yours and others' alike fade as
+## the beat ages (MapWindow.DRUM_HOLD), never below a third while it is held.
+static func drum_marks(yaw: float, my_pos: Vector3, drums: Array, width: float = WIDTH) -> Array:
+	var h := heading(yaw)
+	var out: Array = []
+	for d in drums:
+		var pos: Vector3 = d.pos
+		var dist := Vector2(pos.x - my_pos.x, pos.z - my_pos.z).length()
+		if dist < DRUM_HIDE_DISTANCE or dist > DRUM_FAR:
+			continue
+		var rel := relative(h, bearing(my_pos, pos))
+		var sx: Array = strip_x(rel, width)
+		var fade := clampf(1.0 - float(d.age) / MapWindow.DRUM_HOLD, 0.0, 1.0)
+		out.append({"x": sx[0], "edge": sx[1], "side": -1 if rel < 0.0 else 1,
+			"alpha": 0.35 + 0.65 * fade, "mine": bool(d.mine)})
+	return out
+
+
 ## Letters and ticks fade out over the last EDGE_FADE px of the strip so they slide in
 ## and out smoothly instead of hanging half off the end.
 static func edge_fade(x: float, width: float = WIDTH) -> float:
@@ -176,6 +203,7 @@ func feed(p_cam_yaw: float, p_me: Vector3, p_others: Array, p_herds: Array = [])
 	_marks = player_marks(cam_yaw, me, others, WIDTH)
 	_herd_marks = herd_marks(cam_yaw, me, herds, WIDTH)
 	_home = home_mark(cam_yaw, me, WIDTH)
+	_drum_marks = drum_marks(cam_yaw, me, MapWindow.recent_drums(MapWindow.clock()), WIDTH)
 	queue_redraw()
 
 
@@ -224,6 +252,14 @@ func _draw() -> void:
 		var hx: float = m.x
 		var a: float = m.alpha * edge_fade(hx, w)
 		draw_colored_polygon(PackedVector2Array([Vector2(hx - 3.5, 1.0), Vector2(hx + 3.5, 1.0), Vector2(hx, 6.0)]), Color(HERD_COLOR, 0.8 * a))
+	# Drums that beat lately: a small ring under the top edge (a chevron at the strip's end).
+	for m in _drum_marks:
+		var col := Color(DRUM_MINE_COLOR if bool(m.mine) else DRUM_COLOR, m.alpha)
+		if m.edge:
+			_draw_chevron(m.x, mid, m.side, col)
+		else:
+			draw_arc(Vector2(m.x, 8.0), 4.0, 0.0, TAU, 16, Color(HudStyle.SHADOW, HudStyle.SHADOW.a * m.alpha), 2.5, true)
+			draw_arc(Vector2(m.x, 8.0), 4.0, 0.0, TAU, 16, col, 1.5, true)
 	# Players: dots on the strip, chevrons at the edges for those out of view.
 	for m in _marks:
 		var col := Color(PLAYER_COLOR, m.alpha)
