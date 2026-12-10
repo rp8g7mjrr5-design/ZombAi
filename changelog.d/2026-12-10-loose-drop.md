@@ -1,0 +1,1 @@
+- **Nothing floats when the floor goes.** If the Zombai break the floor or foundation under your chest, bedroll or brazier, it now drops to whatever is underneath instead of hanging in the air. Your chest keeps everything in it, and a lit brazier keeps burning where it lands.
