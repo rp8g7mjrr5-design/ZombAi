@@ -1,0 +1,5 @@
+## Detour bot check fails only on a walker still at the bench (2026-12-10)
+- **Seen:** CI on #543 (run 48466631764): "[gameplay_detour] walker 13 reached the bench and never came round it in 18 s". It came once in the recent runs; #543 doesn't touch movement or benches, and the same check passed locally (came_round=1, 4.8 s).
+- **Why it can happen without the bug:** in a full run other bots build and stand near Spawn Meadow's bench, so a walker that came off the bench can be held up by a piece or a crowd before it reaches us. The check counted that as "never came round".
+- **Change:** the check keeps the walker's last wire position. It fails only if, at the end, the walker is still within AT_BENCH of the bench (the bug it guards: stood against the far face for good), and now says where it stood. One that came off the bench and stalled elsewhere is counted in `left_bench`.
+- **Next:** if `left_bench` shows up in CI, look at what stands near the meadow bench in a full run; the bot could pick the bench's other long side.

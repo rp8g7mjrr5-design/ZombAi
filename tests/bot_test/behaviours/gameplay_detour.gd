@@ -9,7 +9,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      ROUND_WITHIN: before Gloam._detour it stood against the bench's far face for good;
 ##   4. "/gloam rest".
 ## A walk to the bench that times out, or a walker that never even reached the bench (something
-## else in its way), is counted, not failed.
+## else in its way), is counted, not failed. So is one that left the bench but was held up
+## somewhere else (another bot's piece or a crowd near the meadow's bench, in a full run): it is
+## only a failure when, at the end, it still stands against the bench.
 
 const MY_SUFFIX := "_1"
 const LONG_RUN := 120.0
@@ -41,6 +43,8 @@ var stuck_elsewhere := 0
 var rested := 0
 var skipped := 0
 var round_secs := -1.0
+var _last := Vector2.INF ## its last position on the wire
+var left_bench := 0 ## reached the bench, came off it, held up elsewhere: counted
 
 
 func setup(net: Node) -> void:
@@ -127,8 +131,12 @@ func on_play(_delta: float) -> void:
 			bot.move = Vector2.ZERO
 			bot.yaw = _face
 			if bot.elapsed - _risen_at > ROUND_WITHIN:
-				if reached_bench:
-					fail("walker %d reached the bench and never came round it in %.0f s" % [_walker, ROUND_WITHIN])
+				var at_bench := _last.distance_to(_bench) <= AT_BENCH
+				if reached_bench and at_bench:
+					fail("walker %d reached the bench and never came round it in %.0f s (still at %.1f m from it, at %s)" % [_walker, ROUND_WITHIN, _last.distance_to(_bench), str(_last)])
+				elif reached_bench:
+					left_bench += 1 # it came off the bench: the detour worked, something else held it
+					skipped += 1
 				else:
 					stuck_elsewhere += 1
 					skipped += 1
@@ -177,7 +185,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 	for w in Gloam.from_wire(entries):
 		if int(w.id) != _walker:
 			continue
-		if Vector2(float(w.x), float(w.z)).distance_to(_bench) <= AT_BENCH:
+		_last = Vector2(float(w.x), float(w.z))
+		if _last.distance_to(_bench) <= AT_BENCH:
 			reached_bench = true
 		if str(w.state) == "grab":
 			came_round += 1
@@ -193,5 +202,6 @@ func on_finish() -> void:
 	stat("round_secs", round_secs)
 	stat("walk_timeouts", walk_timeouts)
 	stat("stuck_elsewhere", stuck_elsewhere)
+	stat("left_bench", left_bench)
 	stat("rested", rested)
 	stat("skipped", skipped)
