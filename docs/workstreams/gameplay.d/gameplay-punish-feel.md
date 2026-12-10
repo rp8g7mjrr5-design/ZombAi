@@ -1,0 +1,2 @@
+- [x] The punish after a check lands heavy on the client.
+- [ ] At the next protocol bump: the parried walker's id on s2c_block's parry, so the riposte after a parry gets the same heavier catch.
