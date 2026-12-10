@@ -210,6 +210,12 @@ const FALTER_SECONDS := 0.6
 ## lunge, takes the claws and stumbles (a grab of its own is off). Slip out from between two and
 ## they maul each other. Not a brute (steady) or a hound or crawler (low and quick).
 const CLAW_EXTRA := 0.6
+## The quake (2026-12-10): a brute's slam that meets only earth (dodged late, Gloam.overreach)
+## shakes the ground where its fists land, QUAKE_AT along its facing: any other of the dead on
+## its feet within QUAKE_RADIUS of that spot is thrown down (trip), open to the finish. Bait the
+## slam into a crowd. Not another brute, a hound (sure-footed) or a crawler (already down).
+const QUAKE_AT := 2.0
+const QUAKE_RADIUS := 1.5
 ## In the last GRAB_COMMIT of a windup (the close call's window, Dodge.CLOSE_CALL) a grab no
 ## longer turns after you: it lunges where you were, so a late dodge leaves it reaching at air.
 const GRAB_COMMIT := 0.35
@@ -1147,6 +1153,7 @@ static func overreach(state: Dictionary, id: int, now: float) -> bool:
 		w.buried_until = float(w.until) # Floored: two haymakers before it pulls free put it over
 		w.buried = int(w.get("buried", 0)) + 1
 		state.buried = int(state.get("buried", 0)) + 1
+		_quake(state, w, now)
 		return true
 	w.was_drawn = false
 	w.state = "stumble"
@@ -1156,6 +1163,28 @@ static func overreach(state: Dictionary, id: int, now: float) -> bool:
 	state.overreaches = int(state.get("overreaches", 0)) + 1
 	_claw(state, w, now)
 	return true
+
+
+## The quake: brute `w`'s slam just met only earth; the others on their feet round where its
+## fists landed are thrown down (see QUAKE_AT). Returns their ids (also w.quaked).
+static func _quake(state: Dictionary, w: Dictionary, now: float) -> Array:
+	var spot := _flat(w.pos) + Vector2(sin(float(w.yaw)), cos(float(w.yaw))) * QUAKE_AT
+	var out: Array = []
+	for o in state.walkers:
+		if o == w or steady(str(o.kind)) or str(o.kind) in ["hound", "crawler"]:
+			continue
+		if not str(o.state) in ["hunt", "drawn", "wander", "grab", "stagger", "recover", "stumble"]:
+			continue
+		if _flat(o.pos).distance_to(spot) > QUAKE_RADIUS:
+			continue
+		o.state = "trip"
+		o.tripped_at = now
+		o.until = now + TRIP_SECONDS
+		o.bash = -1
+		out.append(int(o.id))
+	w.quaked = out
+	state.quakes = int(state.get("quakes", 0)) + out.size()
+	return out
 
 
 ## Clawed: walker `w` just overreached; the nearest other within its reach plus CLAW_EXTRA, inside

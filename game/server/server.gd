@@ -1698,6 +1698,9 @@ func _tick_gloam(now: float) -> Dictionary:
 		var claws_before := int(gloam.get("claws", 0))
 		if _close_call(int(wid), now) and Gloam.overreach(gloam, int(wid), now):
 			print("[gloam] walker %d overreached and %s" % [int(wid), "buries its fists" if Gloam.steady(_walker_kind(int(wid))) else "stumbles"])
+			if not (Gloam.get_by_id(gloam, int(wid)).get("quaked", []) as Array).is_empty():
+				print("[gloam] brute %d's slam threw down walker %s" % [int(wid), Gloam.get_by_id(gloam, int(wid)).quaked])
+				Gloam.get_by_id(gloam, int(wid)).quaked = []
 			if int(gloam.get("claws", 0)) > claws_before:
 				print("[gloam] walker %d clawed walker %d on its lunge" % [int(wid), int(Gloam.get_by_id(gloam, int(wid)).get("clawed", -1))])
 	for g in r.grabs:
@@ -3738,7 +3741,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word == "buried" else ("sprinter" if word == "check" else "walker")))
+	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word in ["buried", "quake"] else ("sprinter" if word == "check" else "walker")))
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
 	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
 	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
@@ -3748,7 +3751,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word in ["rescue", "swat", "reel", "buried", "check", "falter", "crossed"]:
+	if word in ["rescue", "swat", "reel", "buried", "check", "falter", "crossed", "quake"]:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
@@ -3814,6 +3817,19 @@ func gloam_command(id: int, arg: String) -> String:
 		w.prey = id
 		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
 		return "A hound rises %.1f m in front of you, its bite winding up (walker %d)." % [dist, int(w.id)]
+	if word == "quake":
+		# "/gloam quake" (bots, dev servers): a brute rises in reach with its slam on you winding up
+		# (CROSSED_RIG_WINDUP), and a walker stands reeling CROSSED_RIG_BEHIND behind you, where
+		# its fists will land: dodge the slam late and the ground throws the walker down (Gloam.QUAKE_AT).
+		w.state = "grab"
+		w.prey = id
+		w.grab_at = now_seconds() + CROSSED_RIG_WINDUP
+		var under := Gloam.summon(gloam, id, pos, yaw, now_seconds(), "walker", -CROSSED_RIG_BEHIND)
+		under.state = "stagger"
+		under.until = now_seconds() + CROSSED_RIG_WINDUP + 2.0
+		under.prey = id
+		s.gloam_partner = int(under.id)
+		return "A brute rises %.1f m in front of you, its slam coming, a Zombai just behind you (walker %d, walker %d)." % [dist, int(w.id), int(under.id)]
 	if word == "crossed":
 		# "/gloam crossed" (bots, dev servers): a walker rises in reach with its grab on you winding
 		# up (CROSSED_RIG_WINDUP), and a second stands reeling CROSSED_RIG_BEHIND behind you, on its
