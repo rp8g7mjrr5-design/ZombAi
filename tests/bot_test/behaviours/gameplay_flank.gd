@@ -162,6 +162,10 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 	spread_deg = maxi(spread_deg, roundi(rad_to_deg(apart)))
 	if apart >= SPREAD and flanked == 0:
 		flanked += 1
+	if flanked > 0 and back_cues > 0:
+		# Seen what we came for: lay them to rest before two sets of hands knock us down (a
+		# knock-down moves us, and the wildlife check would read the move as a desync).
+		_rest()
 
 
 func on_finish() -> void:
