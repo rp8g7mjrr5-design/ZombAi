@@ -1,1 +1,0 @@
-- **Hear it run.** When the last hound of a pack turns tail, it lets out a long whine as it goes. That's the sound of winning.

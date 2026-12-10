@@ -3246,3 +3246,539 @@ waits for that to land.
   offset off the turf (under a centimetre); not worth a second IK.
 - A slope shot was tried; the hillside's long grass hides the feet at any camera that shows
   the whole body. The unit test checks the uphill knee bends and the hips sink.
+
+## 2026-12-09 — brute-build
+
+### The brute's own bulk (2026-12-09)
+
+- `Carved.brute_style(variant)`: the walker variant's face, hair and rags on the heaviest build (`BUILDS[3]`, 1.24), so both the carved far figure (`Carved.brute_mesh`) and the realistic near body (`RealBody` build 3, its own cached shape) carry the bulk in the torso and limbs.
+- `ZombaiFigures`: a brute builds its far mesh per variant when the first one shows (`_brute_meshes`), dresses in `brute_style`, keeps `BRUTE_SCALE` (1.3, 1.16, 1.3) and scales its `Head` bone back by `BRUTE_HEAD` (0.87). The animator only sets bone rotations and positions, so the scale holds (tested across a sync).
+- Measured on the carved figure: the build alone barely widens the silhouette across the shoulders (arms hang from fixed joints, +2%), but deepens the chest 22 to 37%. So the width still comes from the node scale and the head bone takes it back: head about 1.13 of a walker's, chest depth 1.6 to 1.8.
+- Tried first: a smaller node scale (1.17) and the build alone. From the front the brute read narrower than before; dropped.
+- Next: thicker upper arms need their own SDF radius in `_arm` (a `brute` flag on the shape); the build's girth hardly reaches them.
+
+## 2026-12-09 — brute-lumber
+
+### The brute's heavy walk (2026-12-09)
+
+- `ZombaiBody.lumber(phase, speed, t, sd)`: the shamble plus weight. The root sinks `LUMBER_SINK` (4.5 cm) onto each leg with `abs(sway)`, the chest rolls (`LUMBER_ROLL`) and twists against the stride, and both arms hang forward and out (0.26 rad) and swing `LUMBER_SWING` against their own side's leg. No reaching arm and no dead arm: the brute's blow is the two-handed slam, so its walk carries both arms.
+- `ZombaiFigures.pose_for` uses it for kind "brute" in the walking states; the slam, stagger, stumble and trip clips are unchanged.
+- First try had the arm swing sign backwards (an arm swung forward with its own leg, a march); the test pins it to the foot coming through.
+- Next: a heavier footfall (a dust puff and thud on each plant) belongs with the sound and effects stream.
+
+## 2026-12-09 — draw-from-back
+
+# Spears drawn over the shoulder (follow-up from the draw motion)
+
+- `AvatarClips.draw(t, back)`: the reach key becomes an over-the-shoulder reach
+  (`DRAW_BACK_X` -2.3, `DRAW_BACK_ELBOW` -2.25, the chest turning into it); hang, present and
+  carry are shared, so both draws end the same.
+- `HeldItems.FROM_BACK` (the two spears) and `drawn_from_back(id)`; `AvatarAnimator.draw(from_back)`
+  keeps it in `action_args`; `client` passes it for your own hand bar and for others' `s2c_held`.
+- First pass at -2.5/-2.1 put the forearm out flat behind the head from the side; pulled in.
+- Shots: `/mnt/project-files/animation/draw-from-back/` (the reach at the swap moment, from the
+  side and behind; spear left off so the arm reads).
+
+## 2026-12-09 — drop-thud-stoop
+
+# Dropping and taking in sound and motion (ws/builder/drop-thud-stoop)
+
+Gameplay's request from ground drops (#352): a dropped bundle should read in sound and motion,
+not only in the toast.
+
+What shipped (client only, no protocol change):
+- `GroundDropsView.sync` now returns the drops that are new since the last sync. Each one
+  falls the last `SETTLE_DROP` (0.35 m) over `SETTLE_SECONDS`, squashes by `SETTLE_SQUASH` and
+  comes back (`settle(age)`), and makes `Sfx.bundle(false)` there as a 3D sound heard within
+  `SOUND_RANGE` (18 m). The view only processes while something is settling.
+- `reset()` on login (in place of the old empty `sync` in `client.gd`): the first list after it
+  is what is already lying there, so a login never flumps every bundle in view at once.
+- `AvatarClips.stoop` (0.6 s, upper body plus a crouch; arms held forward against the back's
+  bend so they hang to the ground instead of swinging back) and `AvatarAnimator.stoop()`,
+  gated like `bandage()` (not over a swing, guard, gather, the bench, lying, sitting or a dodge).
+  `client.gd` plays it and `Sfx.bundle(true)` (a light hessian rustle, `sfx_lift`) on the E
+  press, before the server answers, so the press answers within a frame.
+
+Decisions:
+- The stoop is local only: the server tells nobody else that someone picked a bundle up. Others
+  see the bundle vanish. A "someone took it" event is a protocol job; left as a follow-up for the
+  next bump rather than adding a bump here.
+- The stoop plays on every E press at a bundle, also when the pack turns out to be full: it
+  reads as "tried", and the server's "no room" note follows.
+- No bot behaviour: everything here is client presentation (bots are headless network clients
+  and see the same s2c_drops as before). Unit tests cover the landing/reset logic, the settle
+  curve, both sounds' length and loudness, and the stoop's reach and gating.
+- No noon/night shots this run (kept lean; the bundle's look at rest is unchanged, only its
+  first 0.32 s and the traveller's stoop are new). Worth a clip in the next animation pass.
+
+Tried and fixed: the first stoop pose only bent the spine, and a hanging arm swings backwards
+with a forward bend, so the hand barely dropped 4 cm; holding the arms forward by about the
+bend fixed it. `MultiMesh.get_instance_transform` reads back identity on the headless dummy
+renderer, so the landing test checks `parts_for(drop, age_of(id))` instead.
+
+Next time: a stoop for others when the protocol carries "picked up"; the stoop's legs could
+plant a forward foot when standing still (today it uses the crouch and a small foot offset).
+
+## 2026-12-09 — far-hood
+
+# The carved far figure's hood (backlog: "a peaked hood that reads as cloth from the front on Carved")
+
+- `Carved`: the hood's ball is fuller and sits further back (+12 mm wide, +12 mm tall), a fold
+  falls from the crown into the cowl at the back, and a darker inner ball frames the face, so
+  from the front at 32 m and past the face sits in the hood's shadow.
+- Tried first: a peak pointing up and back off the crown. At 34 m it read as an animal's ear
+  (art bible section 11, cheesy); turned it to fall down the back instead.
+- Checked at 34 m with a narrow lens, grass hidden: `/mnt/project-files/art-direction/far-hood/`
+  (top row before, bottom after; front, side, back).
+
+## Flora layout cache (2026-12-09)
+
+- `Flora.build` on seed 5 at 1,500 m: 643 ms cold. The ranked spot list (`ranked_layout(spots())`) was most of it.
+- The ranked list now rides in the world cache next to the node layout (`WorldCache` FORMAT 3, key `flora_ranked`). On a return landing `Flora.build` takes about 162 ms plus 44 ms to read the 583 KB part back.
+- A first landing still rolls it, but `Flora.world_ranked()` keeps the result so later builds in the same run reuse it (480 ms cold now).
+- `Chunks.instance_buffer` / `Chunks.put` write a layer's MultiMesh in one buffer assignment; NodeProps uses the same writer now, so there is one copy of the 3x4 row-major layout.
+- Old FORMAT 2 cache files are just rolled again: `install` refuses a file without both parts, so nothing breaks for saved worlds.
+- Next: `WorldSolids` is about 396 ms on first build and is the biggest piece left of "the island's draw in about a second".
+
+## The struck grazer holds through your hit-stop (2026-12-09)
+
+- The walker half of this item was already in (`ZombaiView.struck(..., hold)`). Grazers still carried on through your swing's 40 to 65 ms hold, with their dust kicking at once.
+- `GrazerFigures.bolt(id, herd, now, snort, hold)` now records `held[id] = now + hold`. `sync` skips a held grazer (its MultiMesh slots keep last frame's transforms and gait does not advance), then lets go. The dust is born at the end of the hold; `dust_xform` already draws nothing at a negative age.
+- `client.gd` passes `HitFeel.stop_seconds(kind)` for your own blow only, as for walkers. Someone else's blow holds nothing.
+- The snort still plays at once with your smack: sound is fine landing on the impact.
+- Unit test in test_client_grazers.gd; the bot behaviour client_hit_feel checks the grazer hold matches the swing's and counts `grazers_held`.
+
+## 2026-12-09 — grime
+
+# Mud and blood that build up and wash off (owner polish list: "Wear and variety", first half)
+
+- `Grime` (game/client/grime.gd; `Wear` was taken by item wear in shared/): per traveller in
+  view, client-side only, nothing on the wire or in a save. Mud: 0.0012 a metre walked, 0.25 a
+  second wading a marsh (`Wade.wading`). Blood: 0.4 on your own hurt, 0.12 on anyone's landed
+  blow on the Zombai (`_on_zombai_struck`). Standing more than 15 cm deep in clear water washes
+  0.45 a second; both fade over about 8 minutes on their own. Forgotten when a player leaves.
+- `RealBody.set_wear(sk, mud, blood)`: `MUD_STEPS` 4 and `BLOOD_STEPS` 3 levels, folded with the
+  wince into one cached copy of the look's material per state (`state_material`, keyed by look,
+  wince, mud, blood). Near and far bodies show the wear, only the near one the wince, the
+  shadow caster stays plain. `_apply_state` also runs when a body is dressed late, so a figure
+  that builds after it got muddy shows it.
+- Shader: mud caked to a ragged line that climbs to `MUD_HEIGHT` (0.55 m), spatter above it;
+  blood spots on the hands and forearms and a little down the chest front. First pass had
+  blood over the whole sleeves and the hood at half: far too much (art bible section 10). Now
+  at most about a fifth of the forearm.
+- Shot: `/mnt/project-files/art-direction/materials/wear-clean-muddy-caked-bloody.png`.
+
+Not done from the item: "a few gear sets so no two travellers look alike" (that's a new
+Appearance key and a protocol bump; see the trade-layer item).
+
+## 2026-12-09 — held-kit-materials
+
+# Held kit materials (the look of held items)
+
+- Next to the realistic figures (owner direction 2026-11-30) the held items were flat-shaded,
+  one-colour carved blocks and read as toys. They keep their shapes and triangle counts but
+  each part now has a kind (`HeldItems.K_WOOD/K_STONE/K_FIBRE/K_HIDE/K_RAG`), set by a static
+  `_k` that `parts()` switches as it goes (`_lash` and `_haft` set their own), carried to the
+  shader in vertex UV.x.
+- `geometry()` keeps flat facets for stone and the flame, and uses the primitive's own normals
+  for the round kinds (smooth), except where a normal turns more than ~70 degrees from the face
+  (a cylinder's cap rim), so the ends stay crisp.
+- `HeldItems.material()` is one ShaderMaterial for every item: wood grain streaks in item
+  space (so they run along the haft however the hand turns it), a grip polished and darkened
+  within 0.1 m of the hand, stone speckle and flake scars, twisted lashing, a spiral hide wrap,
+  the torch rag's weave, and the figures' restrained moonlit edge (RealBody.NIGHT_RIM).
+- World's test `test_world_held_items` asked for flat facets everywhere; it now asks for flat
+  stone and round wood, and the held material instead of Carved's.
+- Not done: the hand doesn't close round the haft (RealBody's hand is one relaxed sculpt).
+
+## 2026-12-09 — idle-fidgets
+
+# Idle fidgets
+
+- `AvatarClips.idle(t)` adds one small upper-body gesture every `FIDGET_PERIOD` (13 s) at a
+  hashed moment in each period, eased in and out over `FIDGET` (1.8 s): a glance back over a
+  shoulder (alternating sides), a shoulder roll, a neck stretch. None in the first period, so
+  stopping never starts mid-gesture. Upper-body actions (swing, block, draw) cover it as before.
+- Tried and dropped: a thumb hitching the pack strap. Without IK on the hand, two tries put the
+  arm out to the side like a wave; the neck stretch replaced it.
+- `fidget_at(t)` is pure, for the test (counts, every kind, the head's speed under 2.5 rad/s).
+- Shots: `/mnt/project-files/animation/idle-fidgets/` (still, glance, roll, stretch mid-way).
+
+## The island cache survives drawing changes (2026-12-09)
+
+- `WorldCache.sources()` hashed 20 scripts. Flora's file held both its roll and its `build()`, and `build()` names `Chunks` and `Emberlight`; through them the hash also took in `FieldWalls`, `RuinKit`, `MillSails`, `Sfx` and `SurfaceTex`. `RuinKit` changes in nearly every world PR and `Emberlight` in most art ones, so nearly every update rolled every island fresh (6 s instead of about 1 s on a 3 km island).
+- Flora's roll moved to `FloraParts` (spots, generate, parts, layout, rank, ranked layout and its world cache, count, `_Grid`), as NodeParts was split from NodeProps. `Flora` keeps the drawing (`build`, `_meshes`, materials, density). Callers that wanted the roll now name `FloraParts` directly; no aliases were left behind, so nothing reaches the roll through `Flora` by accident.
+- `WorldCache.ROOTS` names `FloraParts`. The closure is now 13 scripts: the shared generator, `Props`, `CoastDress`, `NodeParts`, `FloraParts` and `Palette`.
+- `Palette` stays in on purpose: the cached flora ranked layout and node layout carry their colours, so a colour change must roll again. Taking colours out of the cached data (draw-time tint) is the next step if Palette churn turns out to matter.
+- `test_every_script_the_rolls_reach_is_hashed` now also checks Flora, Chunks, Emberlight, SurfaceTex, RuinKit, FieldWalls, MillSails, Sfx and NodeProps are not hashed.
+- The art lint's colour allowance moved with the literals: flora.gd 11 became flora_parts.gd 11 (flora.gd has none now).
+- `shared/wade.gd` used `Flora.spots()`; it now names `FloraParts`, so shared (server) code no longer reaches Flora's drawing either.
+
+## 2026-12-09 — leather-tints
+
+# Leather tannings per traveller (wear and variety)
+
+- `Palette.LEATHER_TINTS` holds five multipliers on the leather colour; `Carved.leather_tint(seed)`
+  picks one by `hash(seed * 7919 + 131)` and `Carved.style` stores it as `leather_tint`.
+- The far carved figure multiplies its `leather` and `dark` colours by it; the near RealBody
+  shader multiplies the leather kind (k == 4) by a `leather_tint` vec3 uniform, set per look
+  material, so it costs no extra draw or material beyond one per distinct look.
+- Didn't work: the first tints (x0.68 to x1.22) were invisible at play distance; the leather's
+  painted scuffs swamp them. Doubled the spread (smoke x0.45, pale x1.5).
+- Bug caught by the test: `Color.to_html()` clamps above 1.0, so the pale tint (all channels
+  over 1) keyed the same look material as untinted leather. The key uses `str()` now.
+- The Zombai get a tint too (their style starts from a traveller's); their clothes shader drains
+  it with the rest, which reads fine.
+
+## 2026-12-09 — mantle
+
+# A wool mantle as a gear set (wear and variety)
+
+- `Carved.style` gets `mantle` from `Carved.wears_mantle(seed)` (one in `MANTLE_ONE_IN` = 3).
+  `RealBody.shape_of` keeps it only without a hood (the hood has its own cowl) and never on a
+  Zombai, so the Zombai's few baked shapes stay few. `key_of` appends ".m", so old keys are
+  unchanged.
+- The part (`_mantle`): the torso grown 3.4 cm, cut at y 1.285 and inside the same shoulder
+  ellipsoid as the hood's cowl (so the arms swing clear), the neck cut out, a slit down the
+  front and a pin at the throat; folds toward the hem. It rides the torso (`_limb_of`), like
+  the pack. Region `R_MANTLE` (13) stitches its hem.
+- Didn't work: the first try grew a rolled collar from the neck tube; at 1.5 m it read as a
+  neck brace, swallowed the neck and was the same colour as the linen tunic. Dropped the
+  collar and made the wool dark (`RealBody.MANTLE_WOOL`).
+- The far carved figure adds one cylinder at the shoulders in the same wool.
+- Cost: one more part (about 1.2k triangles at LOD 0, a third of the hood) for a third of travellers, baked once
+  per build.
+
+## 2026-12-09 — momentum-lean
+
+# The momentum lean
+
+- `AvatarAnimator.momentum` (x pitch, y bank) follows the smoothed ground acceleration
+  `_accel` (already measured for the gear springs) in the facing's frame: `MOMENTUM_LEAN`
+  0.011 rad per m/s^2 past a 1.5 m/s^2 dead zone (net jitter and the walk's own sway), at
+  most 0.14 forward, 0.12 back, 0.16 to a side, eased at 7/s.
+- It goes on Root's pitch and roll. Root sits on the ground, so the body tilts about the feet
+  and the planted feet barely move; `ground_feet` doesn't read Root's rotation and doesn't
+  need to at these angles. The neck takes back 55% so the head stays level (the test checks
+  the head tilts less than the hips).
+- Off under a swing or a guard and off the ground: those set their own balance.
+- Numbers from the shot script: a 6 m/s run round a 3.75 m bend banks 0.085 rad (5 degrees),
+  a hard stop from 6 m/s sits back 0.09, a 14 m/s^2 start leans 0.095. Restrained on purpose
+  (art bible: restrained motion); raise `MOMENTUM_LEAN` if it reads too little in play.
+
+## 2026-12-09 — node-build-speed
+
+### Basics 3: NodeProps.build 40% faster (2026-12-09)
+
+Measured on seed 5 at 1500 m (1,019 nodes, this box, the layout already cached): `NodeProps.build()` took 194 ms. Now it takes about 116 ms (part index 19 ms, chunks 96 ms, `_show` 0, NodeFx 1 ms).
+
+- `_chunked` used to walk every slot of every node once per layer to find each part's node position. That cost about 9 ms a layer, 80 ms for the nine layers. Now `part_index(lay)` does it once for all layers, and in the same pass marks which parts start hidden (every node starts live, so its depleted look is hidden).
+- Each chunk's MultiMesh is written with one `buffer` assignment (`_put`, Godot's 3x4 row-major transform plus a linear colour) instead of a `set_instance_transform` and a `set_instance_color` call for every part. The depleted parts go in collapsed (`HIDDEN` basis) with the chunk's `shown` count and the root's `hidden` keys exactly as `_show` left them, so build() no longer runs a `_show` pass (26 ms).
+- Checked: the 108 tests that touch NodeProps pass. A new test checks the buffer layout float by float, that exactly the depleted parts start hidden, that chunks draw only with something to show, and that a node still swaps looks. Under software GL, the spawn shot shows the same trees and stones in the same places and colours as main. The headless renderer keeps no MultiMesh data, so only a GL run can check the buffer.
+- Left: the part index (19 ms) and the per-part loop in `_chunked` are plain GDScript, about 3 µs a part. Storing each part's node in the layout (a WorldCache FORMAT bump) would remove the index pass.
+
+## Ruins laid out once a landing (2026-12-09)
+
+- `RuinKit.parts(r)` ran three times per ruin on every landing: `WorldSolids.landmark_solids`, then `layout` and `spin_layout` inside `build_ruin`. Over seed 5 at 1,500 m (5,426 parts) each pass was about 190 ms.
+- It is now memoised per `[ruin, WorldGen.config()]` and cleared when the world changes; `_roll_parts` is the old body. The list is shared, so callers must only read it (none write today; checked every caller).
+- `RuinKit.build` after `WorldBuilder.build` went from 260 to 395 ms down to about 15 ms headless. `WorldSolids.all()` is about 430 ms cold, of which the ruin parts are now paid once.
+- Next on `WorldSolids`: the scatter solids (about 110 ms) and `part_solid` (about 95 ms, 22k columns) could ride in the world cache like the node and flora layouts.
+
+## 2026-12-09 — satchel
+
+# A satchel instead of the pack (wear and variety)
+
+- `Carved.style` gets `satchel` from `Carved.carries_satchel(seed)` (one in
+  `SATCHEL_ONE_IN` = 4); `RealBody.shape_of` keeps it off the Zombai, `key_of` appends ".s",
+  and `parts_of` swaps "pack:b" for "satchel:b".
+- The pack's straps down the front are painted by the shader (`strap()`), not modelled, so a
+  satchel needed the look material to know: a `carry` uniform (0 pack, 1 satchel) in
+  `look_material` and its key. With `carry` 1, `strap()` paints one sash, a band about a plane
+  through the z axis from the right shoulder (-0.11, 1.47) to the left hip (0.22, 0.98), so the
+  same band crosses the chest, the back and the shoulder's top.
+- The satchel: a rounded box at the left hip, a flap with a buckle, and the strap's sewn ends
+  rising toward the belt; it rides the torso (no spring yet). It sits clear of the thigh
+  (x 0.236 against the thigh's 0.175 at most) and on the far side from the knife.
+- The far figure loses the pack, bedroll and pack straps and gets a box at the hip and two
+  slanted strap strips, front and back.
+- First satchel was too small to read from behind at 4 m; grew it about 20%.
+
+## 2026-12-09 — social-look
+
+# Travellers look at each other (social look)
+
+- `client._look_for`: after the Zombai check, if nothing set a look and the traveller stands
+  (anim speed under 0.5 m/s) and is in a looking spell (`SocialLook.looking(id, now)`: 45% of
+  each 9 s period, phased by id), it looks at the nearest other traveller within
+  `LOOK_FRIEND_RANGE` (6 m) who isn't behind it, eyes to eyes (`SocialLook.at` gives yaw and a
+  clamped pitch). The animator's own easing (`LOOK_RATE`) turns the head in and out, so the
+  spells' edges never snap.
+- Client only, no protocol: the look is invented locally, the same rule for everyone in view.
+  Your own traveller still looks where the camera does.
+- A Zombai in view always wins: nobody admires a friend while one is coming.
+
+## 2026-12-09 — solids-cache
+
+Basics 3, the rest of the draw in about a second (ws/builder/solids-cache). Builder, 2026-12-09.
+
+What: `WorldSolids.all()` (the camera's decoration solids: 17,070 on the live island,
+seed 1126 at 3 km on v3) now rides in the island cache file. `WorldSolids.set_all()` files a
+kept list back into its grid; `is_built()` and `reset()` for the cache and the tests.
+
+Why its own key: the solids are worked out from the drawn meshes, so `WorldSolids` reaches 64
+scripts (the drawing, ruins, bodies, build pieces...). Adding it to `ROOTS` would have undone
+#326/#377's narrowing and thrown the whole island away on most updates. So the file carries
+`solids_id` (hash of what `WorldSolids` reaches, `SOLIDS_ROOTS`) beside the solids; `install`
+takes them only when it matches, otherwise `warm()` builds them once and writes the file back.
+No `FORMAT` bump: a file from before has no solids, so it still reads and gets them added.
+`bake()` now writes two lines (rolls id, solids id); a one-line baked file still reads its
+rolls id, and the solids id falls back to the live hash or the build number.
+
+Measured (headless, this box, seed 1126 3 km v3, baked ids like an exported build, second
+landing): warm + solids before 538-641 ms + 446-487 ms (about 1.05 s), after 707-815 ms + 0
+(about 0.73 s). About 0.32 s off each landing. The file grows by about 5.7 MB raw before zstd
+(deserialise 69 ms, re-grid 39 ms).
+
+Didn't do: packing the solids into flat PackedFloat64Arrays. It would cut the 110 ms read
+further, but dictionaries round-trip exactly and the test compares them as-is. Running from
+source (not exported) the live `solids_id` hash costs about 370 ms per call, so a source run
+gains nothing; only shipped builds (baked) see the saving.
+
+Next: `Flora.build` (measure first), and the part index pass (NodeParts.layout per-part node).
+
+## 2026-12-09 — torch-flame
+
+# A held torch's flame gutters
+
+- The flame was merged into the held torch's mesh (its glow surface), so it couldn't move.
+  `HeldItems.mesh(id, flame := true)`: in a hand (`attach`) the torch uses the bare mesh plus a
+  `TorchFlame` MeshInstance3D (`flame_mesh()`, the glow layer moved so its base, `FLAME_BASE`,
+  is the origin). The whole torch mesh with its flame stays for the pack preview and anything
+  else that shows the item.
+- `animate_flame(skel, seconds)`, called with the torch light from `_update_hand` for every
+  traveller: height +- `FLAME_LEAP` (22%) on three quick waves, narrowing as it leaps, and a
+  lean of up to 0.12 rad; offset per skeleton so two torches never move together. One
+  transform set a frame, nothing for other items.
+- One more draw call per held torch (the flame node); it casts no shadow.
+
+## 2026-12-09 — torch-light
+
+# The held torch lights the ground
+
+- A held torch had a glowing flame and nothing else: at night it lit nothing. Now your own
+  torch carries an unshadowed OmniLight3D at its flame (`HeldItems.light_torch`, called from
+  `_update_hand` every frame with `id == my_id`), `Lamps.FLAME` coloured, range 8.5 m,
+  `TORCH_DAY` 0.25 to `TORCH_NIGHT` 1.9 by `Lamps.night_glow`, flickering on `Lamps.flicker`
+  at 2.2x a lantern's depth.
+- Only yours (art bible section 7: few lights, all but the sun unshadowed, at most 8 near the
+  player); everyone else's torch glows by its flame. That also keeps a crowd of torch-bearers
+  from costing a light each.
+- The light lives under the held mesh, so `attach` swapping the item frees it with the mesh;
+  `light_torch` also frees it when you stop being the one holding it.
+- Not done: the flame mesh itself doesn't flicker (it is merged into the held mesh's glow
+  surface); a vertex wobble on a torch-only glow material would do it.
+
+## 2026-12-09 — wet
+
+# Wet clothes (wear and variety)
+
+- `Grime` keeps `wet` (0..1, a share of `RealBody.WET_HEIGHT`, 1 m): in water it rises at
+  `SOAK` 2.5/s to the water's depth over the ground (a marsh soaks to `WADE_WET`, the knees);
+  out of it, or in shallower water, it dries at `DRY` (1/90 per second), so the line falls
+  from the top. Client only, like the mud and blood.
+- `RealBody.set_wear(sk, mud, blood, wet := 0.0)` adds `WET_STEPS` (4) levels to the cached
+  state materials (`state_material(base, w, m, b, wt := 0)`; the key gains a field).
+- Shader: below a soft, slightly uneven line at `WET_HEIGHT * wet`, cloth goes to 0.42 of its
+  colour and leather to 0.6, both a little glossier. Skin, hair and iron stay as they are.
+- Didn't work: the first darkening (0.58 / 0.7) was correct in the numbers but read as
+  nothing next to the dry figure; went deeper.
+
+## 2026-12-09 — wince
+
+# Faces wince (owner polish list: "small expressions when hurt or straining")
+
+- Shader uniform `wince` (0..1): the brows lower 2 mm and tilt their inner ends down and
+  together, two short furrows between them, the eyes narrow (`WINCE_SQUINT` 0.55), the lips
+  press paler.
+- Per figure without instance uniforms: `RealBody.set_wince(sk, amount)` swaps the near body
+  (Real0 only) to a copy of its look's material at one of `WINCE_STEPS` (3) levels, cached per
+  look and level and shared. Nothing changes while the level holds; the far body is left alone.
+- `AvatarAnimator.wince()`: a heavy swing strains up to `WINCE_HEAVY` (0.7) through its windup,
+  full as it lands, fading over the recovery; a light swing 0.35 as it lands; a knock on the
+  guard (jolt); `hurt()` holds a full wince for 0.24 s then eases off by `WINCE_HURT` (0.6 s).
+  `client` calls `hurt()` on your own traveller when the vitals say a grab or blow hurt you;
+  others' hurts aren't on the wire, so for them it's the strain only.
+- Three steps, not a smooth ramp: a 0.5 step reads as a single move at play distance. If it
+  looks steppy on a real GPU up close, raise `WINCE_STEPS` (each is one more material per look).
+- Shot: `/mnt/project-files/art-direction/materials/wince-calm-strain-full.png`.
+
+## 2026-12-09 — winded
+
+# Out of breath (winded idle)
+
+- There's no sprint or stamina on the wire, so the animator judges it: `winded` rises over
+  `WIND_UP` (25 s) of moving at 4 m/s or more, plus `WIND_SWING` (0.08) a swing, and falls
+  over `WIND_DOWN` (7 s) standing (twice as long walking). Everyone sees the same thing,
+  yours and other travellers, from the motion alone.
+- `AvatarClips.idle(t, winded)` damps the calm breath and adds `_winded`: a hunch (spine and
+  chest forward, the neck taking some back so the eyes stay up), a fast breath at
+  `WINDED_RATE` 4.8 rad/s with a sharp gasp in (the positive half only) lifting the shoulders,
+  and looser elbows. A second oscillator over the first rather than a faster first one, so
+  the pose never jumps as `winded` changes (the test checks a frame's step).
+- Fidgets fade out while winded (`_fidget` takes a scale).
+- Tried dropping the hips with each gasp: it sank the planted feet, because `plant_legs` has
+  already run by then; left the hips alone.
+- Stills undersell it: the heaving is the point. Shots are calm vs winded at a gasp's top.
+
+## 2026-12-09 — zombai-lean
+
+# The Zombai lean with their momentum
+
+- `ZombaiGear.step` already measured each figure's smoothed ground acceleration for the gear
+  springs; it now also keeps `momentum` and adds it to the pose's Root (pitch, roll) with the
+  neck taking some back, using `AvatarAnimator`'s `MOMENTUM_*` constants so the living and the
+  dead lean alike.
+- `ZombaiFigures._with_gear` passes `lean = false` while the figure staggers, trips,
+  stumbles, grabs or recovers; those clips set their own balance. A downed figure never
+  reaches the gear.
+- Walkers shamble slowly; with the 1.5 m/s^2 dead zone they barely lean except lurching off.
+  The sprinter at 7 m/s round a bend banks about 0.1 rad.
+- The feed is 5 Hz and interpolated, so the acceleration is smoothed twice (velocity at 12/s,
+  acceleration at 20/s) before the lean's own 7/s; no visible jitter in the unit run, not yet
+  seen on a live server.
+
+## 2026-12-10 — brute-arms
+
+### The brute's arms and legs (2026-12-10)
+
+- `RealBody.shape_of` carries `brute` (only for the dead; `Carved.brute_style` sets it), `key_of` adds ".b", and `parts_of` gives the brute its own `body`, `shirt`, `sleeves` and `trousers` parts with a `:zb` tail. `part()` reads `:zb` as dead plus `BRUTE_LIMB` (1.06) limb girth in place of the walker's wasted 0.86. Head, eyes and hair keep `:z`, so they share the walkers' meshes.
+- `Carved`: the far brute's arm and leg segments are scaled by `Carved.BRUTE_LIMB` (1.08).
+- The first try had 1.2 on the limbs and the torso. It read puffy, with the arms swelling into the chest from the front (shot kept as `arms-after-three-quarter-puffy-rejected.png`). Now the torso stays at the walker's 0.86 and the limbs get 1.06.
+- Cost: one more near body to build (4 variants of shirt, sleeves, trousers and body at build 3), and only when a brute first shows.
+
+## 2026-12-10 — brute-heave
+
+### The brute's heave (2026-12-10)
+
+- `ZombaiBody._heave(p, t, still)`, called at the end of `lumber` with `still = 1 - go`: one breath every `TAU / HEAVE_RATE` (about 3.5 s). The breath in (`pow(max(sin), 0.7)`, quick and full) straightens the spine and chest by up to `HEAVE`, lifts the head 0.12 rad, spreads the upper arms 0.07 rad and raises the root 1.2 cm; the breath out sags the other way, gentler.
+- Walking it fades out (the stride's own roll and sink carry the weight). Walkers and sprinters are unchanged.
+- `t` already carries a per-walker offset, so two brutes side by side never breathe together (see the shots: one in, one out).
+
+## 2026-12-10 — cold-hug
+
+### Cold idle: the self-hug and shiver (2026-12-10)
+
+- `Client.cold_of(wet, night)` = smoothstep(0.25, 0.8, wet) * smoothstep(0.3, 0.9, night). Wet comes from the grime tracker, night from `Lamps.night_glow`. Both have to be there; a dry night or a wet noon is not cold. No server state: it's purely how the figure stands.
+- `AvatarAnimator.cold` feeds `AvatarClips.idle(t, winded, cold)`. `_cold` blends the upper arms to cross the chest (x -0.35, y -side*0.95/0.85 so the forearms fold inward, elbows -1.75/-1.65; left a touch tighter so the forearms stack instead of clipping), hunches spine/neck/head, and adds a fast shiver (41 and 57 rad/s) gated by a slow burst envelope so it comes in fits.
+- Being winded fades the cold out (smoothstep 0.2..0.7 of winded), and cold fades out the idle fidget.
+- What didn't work: +side on the arm's y splayed the arms out like a shrug; crossing them with z (like the block pose) raised the forearms toward the face. Turning the upper arm in about its own bone with a deep elbow is what reads as a hug.
+- Next: a breath-fog puff on cold nights would sell it more, but it's an effect, so keep it faint (art bible s.11).
+
+## 2026-12-10 — hood-wools
+
+### Hood wools (2026-12-10)
+
+- `Carved.hood_dye(seed)`: an index into the new `Palette.HOOD_WOOLS` (grey, walnut, moss, slate), a quarter each. `hood_colour(0)` is exactly the old `WOOL.darkened(0.18)`, and the near hood's paint for dye 0 is the old expression, so a grey hood is unchanged to the bit.
+- `RealBody.shape_of` carries `hood_dye` only under a hood and never on the Zombai. `key_of` adds `.h<dye>` and `parts_of` uses `hood:<face>:<dye>` only for dyes above 0, so every grey-hooded body keeps its old key and cache.
+- The far figure's hood and cloak use `hood_col`, which now follows the dye.
+- First shades were too rich in daylight (moss read green, walnut orange); pulled all three towards grey. Per the art bible a hood reads by its shape; the shade only tells two apart.
+
+## 2026-12-10 — hound-hear
+
+### Hounds hear a runner (2026-12-10)
+
+- The client fills `ZombaiFigures.loud` with every avatar moving faster than `HoundBody.PRICK_SPEED` (3.2 m/s on the feet: a run, not a walk). `_hear` finds the nearest within `PRICK_RANGE` (18 m) and remembers when and from which bearing.
+- While the hound is unaware (wander, drawn) and heard something within `PRICK_HOLD` (2.5 s), `prick` eases in at `PRICK_IN` (6/s, fast) and out at 2/s: head up past the timed listen's pitch, turned up to `PRICK_TURN` towards the noise, chest lifted, legs still. A hunting hound already has you and isn't changed.
+- Purely a tell: the server still decides when a pack wakes. It answers last night's follow-up ("tie the listen to the player's noise"). The hearing test's settle check lands on purpose in the sniff part of the hound's own `SNIFF_BOUT`, since the timed listen also lifts the head.
+
+## 2026-12-10 — hound-hocks
+
+### The hound's hind legs (2026-12-10)
+
+- `HoundBody` gets a fourth baked mesh, "hind": the thigh angled forward `HIND_STIFLE` (0.35 rad) to the stifle, the shin back `HIND_HOCK` (0.6 rad) to a bare hock, then the hock bone near upright (`HIND_CANNON_TILT`) to the paw. The paw lands about under the hip at the front leg's length, which is tested from the constants.
+- `build()` gives Leg2 and Leg3 the hind mesh. `pose()` and `apply()` are unchanged: the leg still swings about the hip, and a fixed crook already reads as a dog in motion.
+- Triangles stay under 1k (tested).
+- The tail: three segments from `TAIL_ROOT`, each drooping more (`TAIL_BENDS` 0.55, 1.05 and 1.35 rad down from straight back) and thinning to the tip. Got the cylinder's tilt sign wrong at first (each piece pointed up and away); the test now pins each piece's axis back up toward the rump.
+- Next, the rest of the item: a far LOD for the hound (fewer segments past 30 m).
+
+## 2026-12-10 — hound-sniff
+
+### Hounds sniff when they stand (2026-12-10)
+
+- `HoundBody.sniff(t)`: each `SNIFF_BOUT` (7 s) the head is down (`SNIFF_PITCH` 1.05 rad) casting `SNIFF_SWEEP` side to side with a fast snuffle in bursts for about 62% of it, then up (`LISTEN_PITCH`) and turned to one side, alternating sides bout to bout, then down again. The body tips 0.08 rad forward while the nose is down.
+- `pose()` blends it in by stillness (smoothstep 0.2..1.2 m/s) only for the unaware states, `wander` and `drawn`. A hunting hound that stands still keeps its head up.
+- New `head_yaw` key in the pose; `apply` turns the Head node by it.
+- Standing legs no longer pace in place: the idle leg sway is scaled by (1 - still).
+- The nose only gets to about 0.45 m off the ground; the neck is baked into the body mesh so the head can't reach further without a neck node. Reads fine at play distance.
+- Follow-up idea: the listen could fire when you make noise nearby instead of on a timer, which would make sneaking past a pack a real read.
+
+## 2026-12-10 — neckerchief
+
+### The neckerchief gear set (2026-12-10)
+
+- `Carved.scarf_of(seed)`: -1, or an index into `Palette.SCARF_DYES` (madder, woad, weld), for one in `SCARF_ONE_IN` (4). `RealBody.shape_of` drops it under a hood or a mantle, and on the Zombai; `key_of` adds `.k<dye>` only when worn, so existing keys and caches don't change.
+- `RealBody._scarf(dye)`: a tapered capsule round the neck between two clip planes tilted forward by `SCARF_DROP` (0.33 rad), so the band rides on the collar at the nape and drops into the shirt's opening at the throat, with a small knot. Twisted folds and fbm in the distance function; one part per dye (three meshes at most), skinned to the torso chain so it follows Chest and Neck.
+- The carved far figure gets a short band at the neck in the same dye.
+- Took four tries: level clip planes buried the band under the shirt's high collar; raising it made it read as a bow tie; widening it made a neck brace. Tilting the band forward is what reads as cloth.
+- `test_client_gear_sets`' far-figure mantle test now sets `scarf = -1`: its seed (5) wears a neckerchief, which the mantle replaces, so the part count held level.
+
+## 2026-12-10 — sit-warm
+
+### Sitting at a fire (2026-12-10)
+
+- `AvatarClips.sitting(t, warm)`: the warm layer (`_warm`) laid over the sitting pose with `reach` `WARM_SIT_REACH` (0.45 rad) more forward, so the hands clear the knees; the slow look-around fades out so the eyes stay on the flames. The animator passes its `warm` (from `Client.warm_of`) through.
+- 0.75 rad of reach put the hands up by the face like claws; none put them through the knees.
+- The sitting rest pose already has the arms forward (-0.95), so the hand is the tell, not the upper arm: the test checks that.
+
+## 2026-12-10 — wade
+
+### Wading (2026-12-10)
+
+- The client sets `AvatarAnimator.wade` to the water's depth over the feet (`Terrain.water_level() - pos.y`, clamped 0..2), for every traveller.
+- `AvatarClips.wade(p, speed, depth)` lays over the move pose after the wounded layer: nothing below `WADE_FROM` (0.25 m), full by `WADE_FULL` (0.7 m). Upper arms out 0.3 rad (0.65 by `WADE_DEEP`, 1.05 m) with their swing cut by 60%, forearms up to -0.65 (-0.95 deep), palms down; the hip twist grows 80% with the chest taking half of it back, and the back leans 0.1 rad on the move.
+- No change to the legs: a real high-knee wade would mean changing `foot_path`'s lift and the feet's IK in water; the arms carry the read, and the legs are under the surface anyway.
+
+## 2026-12-10 — warm-hands
+
+### Warming hands at a fire (2026-12-10)
+
+- `Client.warm_of(fires, pos, yaw)`: a lit fire within `Campfires.WARM_RADIUS` (4 m) that the traveller faces (fully inside 0.54 rad, gone by `WARM_FACING` 0.9 rad), fading over the outer 45% of the radius. Every traveller, not just you: the client already has the fires list.
+- `AvatarAnimator.warm` feeds `AvatarClips.idle(t, winded, cold * (1 - warm), warm)`, so a fire cancels the cold hug. `_warm`: upper arms (-0.6, -side*0.3), elbows -1.2 so the forearms rise in front of the chest, wrists back `WARM_WRIST` (-0.5) so the palms face the flames; every `WARM_RUB` (6.5 s) for `WARM_RUB_LEN` (1.6 s) the arms turn in to bring the hands together and scrub. The fidget fades out while warming.
+- Took five tries: the first shots landed mid-rub and hid every change (pick a time past `WARM_RUB_LEN`); arms straight out at -1.25 read as a Zombai reach; turning the forearms over drooped the hands. Bent elbows with the wrists back is what reads as warming.
+
+## 2026-12-10 — winded-mouth
+
+### An open mouth when winded (2026-12-10)
+
+- `AvatarAnimator.pant()`: `smoothstep(PANT_FROM, 1, winded)`, so the mouth opens once a traveller is more than a little blown and closes as the breath comes back.
+- `RealBody.set_pant(sk, amount)` in `PANT_STEPS` (3) levels, on the near body only, like the wince. `state_material` takes a sixth level (`pa`) in its key. The shader's lip block drops the lower lip 3.5 mm and paints the dark of the mouth between the lips, wider in the middle (a 4th-power falloff across). There's no jaw bone and no sculpt change, so it costs nothing at the far LODs.
+- `client.gd` sets it beside the wince every frame for every traveller.
+- Next: a soft panting sound for your own traveller (sound stream), and a wince and gasp together reads as a grimace, which seems right.
+
+## 2026-12-10 — wounded
+
+### The wounded stance (2026-12-10)
+
+- `Client.wound_of(hp, max_hp)`: 0 above `WOUND_FROM` (45%) of health, 1 by `WOUND_FULL` (15%), 0 at 0 hp (the knockdown takes over) or before vitals are known. Only your own health reaches the client (`s2c_vitals`), so only your own traveller shows it. Showing other players' wounds would need a protocol field; worth it once groups play together.
+- `AvatarClips.wounded(p, phase, speed, w)` lays over the move pose after the idle blend in `AvatarAnimator.move_pose`, so it works standing, walking and running, and the action layer (swing, block, draw) still takes the arms over it.
+- The limp: the right foot strikes at phase 0.5, so the weight it bears is `max(-cos(TAU*(phase-0.08)), 0)`. The root drops `WOUND_DIP` and the spine leans off it `WOUND_LEAN`; the neck takes some of that back so the camera-facing head stays level. No timing change: a true limp shortens the hurt leg's stance, which would mean warping the phase integration and the foot planting. The dip alone reads.
+- The clutch took three tries. Upper arm (0.12, 0.45, -0.12) put the hand out in front of the belly like a gesture; (0.3, 0.15) put it at the belt but floating forward. (0.35, 0.32, -0.2) with the elbow at -1.85 lays the hand flat on the right side above the belt.
+- Running halves the clutch so the arm can pump.
+
+## 2026-12-10 — zombai-spot
+
+### The spotted jolt (2026-12-10)
+
+- `ZombaiFigures.sync` notes `spotted_at` when a walker's view state goes from `Gloam.UNAWARE` (wander, drawn) straight to `hunt`. One that first comes into view already hunting doesn't jolt.
+- `ZombaiBody.spot(p, s, sd)` lays a `SPOT` (0.8 s) jolt over the drawn pose, after the stare: in over 0.1 s, out from 0.25 s. Root up 3 cm, spine -0.25, chest -0.15, head -0.35 with the loll straightened, upper arms -0.4 and out 0.18, elbows -0.3.
+- Walkers, sprinters, brutes and crawlers; hounds have their own pose and aren't changed. It lines up with the groan the server's turn-on event already plays.
+
+## 2026-12-10 — zombai-stare
+
+### The Zombai's stare (2026-12-10)
+
+- `ZombaiFigures.stare_at(pos, yaw, targets)`: the nearest traveller within `STARE_RANGE` (14 m) whose bearing is within `STARE_MAX` (1.15 rad) of the walker's facing, as {yaw, pitch}; past that it lets go rather than turn its head round like an owl.
+- `_stare` eases towards it at `STARE_RATE` (3.5/s: it finds you a beat late, then holds) and lays it on the drawn pose (after `_with_gear`, which duplicates, so `f.pose` never accumulates): neck 0.4, head 0.45, chest 0.15 of the yaw.
+- Only in `STARE_STATES` (hunt, drawn, grab, recover, wary). Walkers, sprinters and brutes; hounds have their own head and aren't changed.
+- The client fills `eyes` with every avatar's position each frame before `sync`. The server doesn't send who a walker is after, so it stares at whoever's nearest; with two players that's usually right.
+- Offline render note: `zz_*` render scripts that make `ZombaiFigures` and dress a traveller print SCRIPT ERRORs from the dressing threads on main too (checked); they don't come from this change and don't show in the bot test.

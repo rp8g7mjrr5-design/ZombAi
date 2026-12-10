@@ -1,1 +1,0 @@
-- **Smugglers' caches on lonely beaches.** Far from any road, at the back of a beach, someone ran goods ashore: a boat turned over on trestles, kegs stacked under a tarp weighted with stones, a cold fire and a signal post with its dark lantern facing the sea. The chest under the tarp is worth the walk.

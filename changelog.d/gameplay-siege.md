@@ -1,1 +1,0 @@
-- Behind the scenes, the nightly bot test now builds a hut, has a Zombai break through its wall, and checks that what's left is still there after logging back in. We also checked that a full 400-piece camp draws as one batch, well inside the frame budget.

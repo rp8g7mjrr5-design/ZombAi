@@ -1,1 +1,0 @@
-- **Call them home.** Stand by your alarm drum and press E to beat it yourself. Everyone within earshot hears it, which makes it the camp's way of saying "come back, now".

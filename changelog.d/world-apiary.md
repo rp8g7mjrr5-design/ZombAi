@@ -1,1 +1,0 @@
-- **Apiaries.** At the edge of the fields, a beekeeper's hut and two benches of straw skeps, one knocked off into the grass. The bees are long gone; the beekeeper's berries, apples and cloth are still there.

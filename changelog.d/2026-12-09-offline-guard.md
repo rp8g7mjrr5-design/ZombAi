@@ -1,1 +1,0 @@
-- **Your base is safe while you're away.** The Zombai only attack a base while its owner is online. Log off and they'll walk right past your walls; log back in and your camp is exactly as you left it, so a night you're not there to fight is never a night you lose your home.

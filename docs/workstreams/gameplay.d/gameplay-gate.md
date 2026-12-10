@@ -1,1 +1,0 @@
-- [x] The palisade gate (follow-up from the palisade): a run with a gate of stakes that opens for its builder (E), joined like a palisade run, DOOR_HP; bot step "gate". Follow-ups: the bot walks to its gate and opens and shuts it; a gate's latch sound.

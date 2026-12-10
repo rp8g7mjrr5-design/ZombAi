@@ -1,1 +1,0 @@
-- [x] Kicked: a light blow on a crawler knocks it back CRAWLER_KICK and holds it reeling (2026-12-09).

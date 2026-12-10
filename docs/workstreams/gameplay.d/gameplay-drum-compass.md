@@ -1,1 +1,0 @@
-- [x] A mark on the compass strip toward a drum that beat lately (follow-up from the drum on the map): a ring, ember for yours, a chevron when behind (`CompassStrip.drum_marks`). Follow-ups: none planned.

@@ -1,1 +1,0 @@
-- **Fords have paths.** A worn strip of earth now leads down to the first stepping stone and up the far bank, so you can spot a crossing from the field.

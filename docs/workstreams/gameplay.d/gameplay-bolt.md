@@ -1,1 +1,0 @@
-- [x] The broken pack: two hounds of a pack down and the last one bolts and is gone (HOUND_BOLT_DOWNS, 2026-12-09).

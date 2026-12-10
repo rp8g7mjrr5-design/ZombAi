@@ -1,1 +1,0 @@
-- [x] A faint claim ring on the ground in build mode (follow-up from the claim and the palisade): pale pegs round your own land, red round others' within 120 m, only while the hammer is out (`BuildPieceProps.claim_pegs`, `BuiltPieces.show_claims`).

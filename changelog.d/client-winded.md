@@ -1,1 +1,0 @@
-- **Catch your breath.** Run hard for a while or swing through a fight, then stop: your traveller stands hunched, shoulders heaving with fast breaths, and settles back to calm after a few seconds of rest. You can see who just ran in from the dark.

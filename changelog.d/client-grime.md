@@ -1,1 +1,0 @@
-- **The road shows on you.** Travellers slowly pick up mud as they walk and get caked to the knees wading a marsh; a grab or a fight leaves blood on the hands and forearms. Wade into the sea or a lake and it washes off. Everyone in view wears theirs.

@@ -1,1 +1,0 @@
-- **They claw each other.** Get caught between two of the dead, wait for the grab, and dodge out at the last moment: the one that lunged carries on through where you were and claws its packmate, which stumbles with its own grab gone. A grab now commits in its last instant too: it stops turning after you, so a late dodge always leaves it reaching at air.

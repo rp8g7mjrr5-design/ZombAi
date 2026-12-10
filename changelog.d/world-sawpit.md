@@ -1,1 +1,0 @@
-- **Sawpits.** In clearings in the woods, a plank-lined pit with a log laid over it and the long saw still standing in the cut, sawn boards stacked to dry, a pile of logs waiting, and stumps all round. The sawyers left an axe, fibre and a spear.

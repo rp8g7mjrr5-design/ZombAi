@@ -1,1 +1,0 @@
-- **Your land grows as you build.** A boundary stone still claims 30 metres round it to start, but now the claim reaches a metre further for every six pieces you have standing, up to 35 metres. Build a real camp and you get room to ring it with stakes and pits. The ring of pegs in build mode, the map and your hearth's ward all follow the bigger claim.

@@ -1,1 +1,0 @@
-- **The marsh isn't empty any more (from the 7 January wipe).** Out in the bog you'll pass old peat cuttings, with the turves still stacked to dry and the spade left stuck in the bank, and carts that slid off the causeway and sank to the axle. A few peat banks reach up onto the moor too.

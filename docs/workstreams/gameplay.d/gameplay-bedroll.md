@@ -1,1 +1,0 @@
-- [x] The bedroll respawn (roadmap Phase 3): one bedroll each (2 hide, 3 plant fibre) where you build; knocked down, you come to on it (`BuildPieces.bedroll_spot`, `Server.come_to_spot`); bot step "bedroll" and "knockout". Follow-ups: a bedroll inside the hut in the bot test.

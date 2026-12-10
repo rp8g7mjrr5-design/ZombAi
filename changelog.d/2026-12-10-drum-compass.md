@@ -1,1 +1,0 @@
-- **Drums on your compass.** When an alarm drum beats, a small ring now marks its direction on the compass strip for the next 45 seconds or so: ember for yours, pale for anyone else's, fading as the beat gets older. If it's behind you, a chevron at the strip's edge shows which way to turn. Hear your drum from the woods, glance up, and run home.

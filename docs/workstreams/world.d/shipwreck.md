@@ -1,1 +1,0 @@
-- [ ] Shipwreck loot in `Loot.PLACES` (cloth, plant fibre, waterskin; follow-up from the shipwreck PR).
