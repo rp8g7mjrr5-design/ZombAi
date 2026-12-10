@@ -171,6 +171,7 @@ var _accel := Vector2.ZERO ## the body's ground acceleration (x, z), m/s^2, smoo
 const PANT_FROM := 0.15 ## how winded before the mouth starts to open (pant)
 var winded := 0.0 ## 0..1: how out of breath (WIND_UP)
 var cold := 0.0
+var warm := 0.0 ## 0..1: standing at a fire, facing it (AvatarClips._warm), set by the client
 var wounded := 0.0 ## 0..1: how badly hurt this body is (AvatarClips.wounded), set by the client ## 0..1: how chilled (soaked at night: client.gd sets it); standing, they hug themselves (AvatarClips.idle)
 var momentum := Vector2.ZERO ## the momentum lean: x pitch (+ forward), y bank (+ to the left), rad
 var _yaw_rate := 0.0 ## rad/s the body turns, smoothed
@@ -606,7 +607,7 @@ func body_pose() -> Dictionary:
 	var g := AvatarClips.gait(phase, speed / leg_scale)
 	var still := 1.0 - clampf(speed / 0.8, 0.0, 1.0)
 	if still > 0.0:
-		g = AvatarClips.blend(g, AvatarClips.idle(clock, winded, cold), still)
+		g = AvatarClips.blend(g, AvatarClips.idle(clock, winded, cold * (1.0 - warm), warm), still)
 	AvatarClips.wounded(g, phase, speed / leg_scale, wounded)
 	return g
 
