@@ -350,6 +350,8 @@ func _send(line: String) -> void:
 func _on_system(text: String) -> void:
 	if _step < 0 or _step >= STEPS.size() or _sent_at < 0.0 or _sent_at > bot.elapsed:
 		return
+	if text.ends_with(" has arrived.") or text.ends_with(" has left."):
+		return # another bot coming or going (FunMetrics.is_notice), not the answer to our line
 	var step: String = STEPS[_step]
 	if step == "bench":
 		if text.begins_with(BENCH_OK):

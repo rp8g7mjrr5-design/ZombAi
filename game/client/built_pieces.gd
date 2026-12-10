@@ -122,6 +122,7 @@ func sync(pieces: Array) -> int:
 					_drum = Sfx.alarm_drum()
 				_sound(_drum, where[id], DRUM_HEARD) # the dead are at someone's line
 				drums_beat += 1
+				MapWindow.heard_drum(id, p.pos as Vector3, bool(p.get("mine", false)), MapWindow.clock())
 			opens[id] = beating
 	for id in _hp:
 		if not hp.has(id) and float(_hp[id]) < 0.999:
