@@ -1,0 +1,1 @@
+- **Potter's yards by the rivers.** Where the clay is good, a potter worked: a clay pit dug toward the water, a squat round kiln with its dark firing mouth, pots still set out to dry, a kick wheel with a half-thrown pot slumped on it, and a heap of broken wasters. Look for a waterskin and cloth.
