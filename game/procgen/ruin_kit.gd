@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "pit_liquor", "bank_floor", "pan_floor", "trodden_earth", "ford_path"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth", "ford_path"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -33,6 +33,7 @@ const FORD_STEP := 0.85 ## metres between a ford's stepping stones, a comfortabl
 const FORD_FREEBOARD := 0.22 ## metres a stepping stone's top stands over the water
 const FORD_PATH_FAR := 5.0 ## metres of worn path up the far bank past the last stone
 const KILN_RADIUS := 1.9 ## metres: the lime kiln's outer radius at its foot; each course steps in a little
+const POT_KILN_RADIUS := 1.35 ## metres: a potter's kiln at its foot; the dome draws in above
 const KILN_COURSE := 0.55 ## metres: one course of the kiln's dry stone
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
@@ -166,6 +167,13 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"contraband": _contraband(out, r, piece)
+			"lantern_post": _lantern_post(out, r, piece)
+			"clay_pit": _clay_pit(out, r, piece)
+			"pottery_kiln": _pottery_kiln(out, r, piece)
+			"ware_board": _ware_board(out, r, piece)
+			"potters_wheel": _potters_wheel(out, r, piece)
+			"waster_heap": _waster_heap(out, r, piece)
 			"lime_kiln": _lime_kiln(out, r, piece)
 			"ford_stones": _ford_stones(out, r, piece)
 			"saw_pit": _saw_pit(out, r, piece)
@@ -2658,6 +2666,151 @@ static func _lime_kiln(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var a := rng.randf() * TAU
 		_put(out, r, o, rot, "kiln_fallen", "RuinStone", Vector3(cos(a), 0.0, sin(a)) * (KILN_RADIUS + rng.randf_range(0.5, 1.4)) + Vector3(0.0, 0.18, 0.0),
 			Vector3(0.6, 0.36, 0.42), STONE.darkened(rng.randf_range(0.04, 0.16)), Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A clay pit: a shallow dug hollow of wet grey clay, the spoil banked round three sides and a
+## few cut lumps left lying.
+static func _clay_pit(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var sz := RuinLayout.CLAY_PIT
+	var clay := Palette.MUD.lerp(Palette.ROCK, 0.45)
+	_put(out, r, o, rot, "clay_floor", "RuinStone", Vector3(0.0, 0.02, 0.0), Vector3(sz.x, 0.04, sz.y), clay.darkened(0.12))
+	for k in 3:
+		_put(out, r, o, rot, "clay_spoil", "RuinRound", Vector3(-sz.x * 0.33 + float(k) * sz.x * 0.33, 0.14, -sz.y * 0.5 - 0.6),
+			Vector3(1.6, 0.28, 0.9), Palette.BARE_EARTH.lerp(clay, 0.3).darkened(rng.randf_range(0.02, 0.12)))
+	for s in [-1.0, 1.0]:
+		_put(out, r, o, rot, "clay_spoil", "RuinRound", Vector3(s * (sz.x * 0.5 + 0.6), 0.12, 0.0), Vector3(0.9, 0.24, 1.6), Palette.BARE_EARTH.lerp(clay, 0.3).darkened(rng.randf_range(0.02, 0.12)))
+	for k in rng.randi_range(3, 5):
+		_put(out, r, o, rot, "clay_lump", "RuinStone", Vector3(rng.randf_range(-sz.x * 0.4, sz.x * 0.4), 0.09, rng.randf_range(-sz.y * 0.4, sz.y * 0.4)),
+			Vector3(0.32, 0.14, 0.24), clay.lightened(0.04), Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A potter's kiln: a squat round kiln of clay-daubed stone, its dome drawing in course by
+## course to a smoke hole, the dark firing mouth low on its front (+z) and a few fired bricks
+## fallen from the top. The body is seen from far off.
+static func _pottery_kiln(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var daub := CLAY.darkened(0.1)
+	var y := 0.0
+	var rads := [1.0, 0.97, 0.88, 0.72, 0.5]
+	var hs := [0.5, 0.42, 0.36, 0.3, 0.24]
+	for k in rads.size():
+		var rad: float = POT_KILN_RADIUS * float(rads[k])
+		var h: float = hs[k]
+		_put(out, r, o, rot, "pot_kiln", "RuinRound", Vector3(0.0, y + h * 0.5, 0.0), Vector3(rad * 2.0, h, rad * 2.0),
+			(STONE_DARK if k == 0 else daub).darkened(rng.randf_range(0.0, 0.06)), Basis.IDENTITY, true)
+		y += h
+	_put(out, r, o, rot, "pot_kiln_vent", "RuinRound", Vector3(0.0, y + 0.02, 0.0), Vector3(0.36, 0.04, 0.36), STONE_SOOT)
+	_put(out, r, o, rot, "pot_kiln_mouth", "RuinStone", Vector3(0.0, 0.3, POT_KILN_RADIUS - 0.05), Vector3(0.55, 0.55, 0.2), STONE_SOOT)
+	_put(out, r, o, rot, "pot_kiln_ash", "RuinStone", Vector3(0.0, 0.02, POT_KILN_RADIUS + 0.4), Vector3(0.8, 0.04, 0.6), Palette.FIRE_CHAR.lerp(Palette.ROCK, 0.5))
+	for k in rng.randi_range(2, 4):
+		var a := rng.randf_range(-PI, PI)
+		var d := POT_KILN_RADIUS + rng.randf_range(0.3, 0.9)
+		_put(out, r, o, rot, "kiln_brick", "RuinStone", Vector3(cos(a) * d, 0.06, sin(a) * d), Vector3(0.24, 0.1, 0.12), daub.lightened(0.05),
+			Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A drying board: a long plank on two stone blocks, pots of a few sizes stood along it to dry,
+## one or two knocked off and lying in the grass.
+static func _ware_board(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	for x in [-1.1, 1.1]:
+		_put(out, r, o, rot, "board_block", "RuinStone", Vector3(x, 0.2, 0.0), Vector3(0.35, 0.4, 0.45), STONE)
+	_put(out, r, o, rot, "ware_plank", "RuinWood", Vector3(0.0, 0.43, 0.0), Vector3(2.9, 0.06, 0.4), OLD_PLANK)
+	var n: int = piece.get("pots", 6)
+	var fallen := rng.randi_range(1, 2)
+	for k in n:
+		var w := rng.randf_range(0.2, 0.32)
+		var h := rng.randf_range(0.24, 0.42)
+		var c := CLAY.darkened(rng.randf_range(0.0, 0.12))
+		if k < fallen:
+			_put(out, r, o, rot, "ware_pot", "RuinRound", Vector3(rng.randf_range(-1.4, 1.4), w * 0.5, rng.randf_range(0.5, 0.9)), Vector3(w, h, w), c,
+				Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5))
+		else:
+			_put(out, r, o, rot, "ware_pot", "RuinRound", Vector3(-1.25 + 2.5 * (float(k - fallen) + 0.5) / float(n - fallen), 0.46 + h * 0.5, 0.0), Vector3(w, h, w), c)
+
+
+## A kick wheel: a heavy stone flywheel low down turned by the foot, an axle up to the small
+## wooden wheelhead with a half-thrown pot slumped on it, and a block to sit on.
+static func _potters_wheel(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	_put(out, r, o, rot, "kick_wheel", "RuinRound", Vector3(0.0, 0.12, 0.0), Vector3(0.8, 0.14, 0.8), STONE_DARK)
+	_put(out, r, o, rot, "wheel_axle", "RuinWood", Vector3(0.0, 0.42, 0.0), Vector3(0.07, 0.6, 0.07), OLD_TIMBER)
+	_put(out, r, o, rot, "wheelhead", "RuinRound", Vector3(0.0, 0.74, 0.0), Vector3(0.44, 0.05, 0.44), OLD_PLANK)
+	_put(out, r, o, rot, "slumped_pot", "RuinRound", Vector3(0.03, 0.82, 0.0), Vector3(0.22, 0.12, 0.2), Palette.MUD.lerp(Palette.ROCK, 0.45),
+		Basis(Vector3.BACK, rng.randf_range(-0.25, 0.25)))
+	_put(out, r, o, rot, "wheel_seat", "RuinWood", Vector3(0.0, 0.25, -0.75), Vector3(0.45, 0.5, 0.35), OLD_TIMBER.darkened(0.05))
+
+
+## A waster heap: the broken and misfired pots thrown out of the kiln over the years, a low
+## mound of earth and sherds with curved pieces lying loose round its foot.
+static func _waster_heap(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	_put(out, r, o, rot, "waster_mound", "RuinRound", Vector3(0.0, 0.18, 0.0), Vector3(2.4, 0.36, 2.0), Palette.BARE_EARTH.lerp(CLAY, 0.5).darkened(0.08))
+	_put(out, r, o, rot, "waster_mound", "RuinRound", Vector3(0.1, 0.44, -0.05), Vector3(1.3, 0.2, 1.1), Palette.BARE_EARTH.lerp(CLAY, 0.6).darkened(0.04))
+	for k in int(piece.get("shards", 14)):
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0.0, 1.5)
+		var up := 0.5 - d * 0.35 if d < 1.0 else 0.04
+		_put(out, r, o, rot, "waster_shard", "RuinStone", Vector3(cos(a) * d, maxf(0.04, up), sin(a) * d * 0.85),
+			Vector3(rng.randf_range(0.14, 0.26), 0.04, rng.randf_range(0.1, 0.18)), CLAY.darkened(rng.randf_range(0.0, 0.2)),
+			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.5, 0.5)))
+
+
+## Contraband: kegs stood and stacked under an oiled tarp, the tarp pulled down over them and
+## weighted at its edges with beach stones, one corner turned back to show the kegs.
+static func _contraband(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var stave := Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.3).darkened(0.12)
+	var n: int = piece.get("kegs", 6)
+	var low := mini(n, 4)
+	for k in low: # the bottom row, standing
+		var x := -1.05 + 2.1 * (float(k) + 0.5) / float(low)
+		var c := stave.darkened(rng.randf_range(0.0, 0.1))
+		_put(out, r, o, rot, "keg", "RuinRound", Vector3(x, 0.36, rng.randf_range(-0.08, 0.08)), Vector3(0.5, 0.72, 0.5), c)
+		for y in [0.14, 0.58]:
+			_put(out, r, o, rot, "keg_hoop", "RuinRound", Vector3(x, y, 0.0), Vector3(0.53, 0.04, 0.53), IRON)
+	for k in n - low: # the rest lying on top, across the row
+		var x := -0.6 + 1.2 * (float(k) + 0.5) / float(maxi(1, n - low))
+		_put(out, r, o, rot, "keg", "RuinRound", Vector3(x, 0.98, 0.0), Vector3(0.46, 0.66, 0.46), stave.darkened(rng.randf_range(0.0, 0.1)),
+			Basis(Vector3.FORWARD, PI * 0.5) * Basis(Vector3.UP, rng.randf() * TAU))
+	var tarp := Palette.COAT.lerp(Palette.ROCK, 0.25)
+	var top := 1.3 if n > low else 0.78
+	_put(out, r, o, rot, "tarp", "RuinThatch", Vector3(0.0, top, -0.05), Vector3(2.5, 0.04, 1.0), tarp)
+	for s in [-1.0, 1.0]:
+		var drop := Basis(Vector3.RIGHT, s * 1.05)
+		_put(out, r, o, rot, "tarp", "RuinThatch", Vector3(0.0, top * 0.5, s * 0.62) + Vector3(0.0, 0.0, -0.05), Vector3(2.5, 0.04, top * 0.95), tarp.darkened(0.06), drop)
+	for k in rng.randi_range(4, 6):
+		var x := rng.randf_range(-1.2, 1.2)
+		var z := (0.95 if k % 2 == 0 else -1.05) + rng.randf_range(-0.05, 0.05)
+		_put(out, r, o, rot, "tarp_stone", "RuinStone", Vector3(x, 0.1, z), Vector3(0.3, 0.2, 0.26), Palette.ROCK.darkened(rng.randf_range(0.0, 0.15)),
+			Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A signal post: a pole with a short arm reaching toward the sea (+z), the lantern hanging from
+## it long since dark, a coil of rope at the foot.
+static func _lantern_post(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var lean := Basis(Vector3.RIGHT, rng.randf_range(-0.06, 0.06))
+	_put(out, r, o, rot, "signal_post", "RuinWood", Vector3(0.0, 1.5, 0.0), Vector3(0.14, 3.0, 0.14), OLD_TIMBER, lean)
+	_put(out, r, o, rot, "signal_arm", "RuinWood", Vector3(0.0, 2.85, 0.35), Vector3(0.08, 0.08, 0.8), OLD_TIMBER, lean)
+	_put(out, r, o, rot, "signal_lantern", "RuinWood", Vector3(0.0, 2.5, 0.68), Vector3(0.22, 0.32, 0.22), IRON)
+	_put(out, r, o, rot, "signal_glass", "RuinStone", Vector3(0.0, 2.5, 0.68), Vector3(0.18, 0.2, 0.24), Palette.ROCK.darkened(0.3))
+	_put(out, r, o, rot, "rope_coil", "RuinRound", Vector3(0.35, 0.06, -0.25), Vector3(0.5, 0.1, 0.5), ROPE.darkened(0.1))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

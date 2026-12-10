@@ -40,6 +40,7 @@ var downs := 0 ## walkers seen put down since the last clear()
 var bolts := 0 ## hounds seen turn tail, the last of a broken pack (Gloam.HOUND_BOLT_DOWNS)
 var kicks := 0 ## crawlers seen kicked back by a jab (Gloam.CRAWLER_KICK)
 var swats := 0 ## hounds seen swatted off their bite (Gloam.HOUND_SWAT)
+var checks := 0 ## sprinters seen checked off their swipe by a jab (Gloam.SPRINTER_CHECK)
 var follow_throughs := 0 ## walkers seen put over by a second haymaker (Gloam.FOLLOW_UP)
 
 
@@ -87,6 +88,9 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		# A late update from before a swat still shows the bite winding up: it's off.
 		if str(c.state) == "recover" and st == "grab" and now - float(c.get("swat_at", -INF)) < STAGGER_HOLD:
 			st = "recover"
+		# A late update from before a check still shows the swipe winding up: it's off.
+		if str(c.state) == "stagger" and st == "grab" and now - float(c.get("check_at", -INF)) < STAGGER_HOLD:
+			st = "stagger"
 		# A late update from before a follow-through still shows it reeling: it's going over.
 		if str(c.state) == "trip" and st != "trip" and now - float(c.get("felled_at", -INF)) < STAGGER_HOLD:
 			st = "trip"
@@ -164,6 +168,15 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			c.stagger_at = after
 			kicks += 1
 			events.append({"id": id, "event": "struck"})
+			continue
+		# Checked (Gloam.SPRINTER_CHECK): a jab on a sprinter winding up its swipe knocks it off
+		# its line on the frame, with a sharp cry.
+		if kind != "heavy" and str(c.get("kind", "")) == "sprinter" and str(c.state) == "grab":
+			c.state = "stagger"
+			c.stagger_at = after
+			c.check_at = after
+			checks += 1
+			events.append({"id": id, "event": "checked"})
 			continue
 		# Followed through (Gloam.FOLLOW_UP): a haymaker on a walker still reeling from the last
 		# one puts it over on the frame, with its grunt, instead of a fifth of a second later.

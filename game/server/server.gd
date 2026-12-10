@@ -1188,6 +1188,10 @@ func unbuild_request(id: int) -> Dictionary:
 	return {"ok": true, "reason": "", "text": "You take down the %s%s." % [BuildPieces.LABELS.get(str(p.kind), str(p.kind)), got_text], "fire_id": -1}
 
 
+## How far from the one who put a walker down its cloth may land (m): inside GroundDrops.REACH,
+## so the scrap is a step away and E picks it up (cloth_spot).
+const CLOTH_FALL := 1.5
+
 ## Seconds between pieces lists sent for walkers' blows (bash_piece's `soon`).
 const PIECE_SEND_GAP := 0.25
 var _pieces_owed := false ## a walker's blow is not sent yet
@@ -1656,7 +1660,7 @@ func _tick_gloam(now: float) -> Dictionary:
 		var dealt := BuildPieces.bash_damage(_walker_kind(int(b.walker)), struck)
 		var hit := bash_piece(int(b.piece), dealt, "walker %d" % int(b.walker), true)
 		if str(struck.get("kind", "")) == "barricade" and dealt > 0.0 and BuildPieces.spike(gloam, int(b.walker), now):
-			print("[gloam] walker %d died on a spiked barricade" % int(b.walker))
+			print("[gloam] walker %d died on a spiked barricade%s" % [int(b.walker), ", its cloth falls" if _stake_spoils() else ""])
 			continue
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
@@ -1664,7 +1668,8 @@ func _tick_gloam(now: float) -> Dictionary:
 	if tick % DRUM_EVERY == 0:
 		_beat_drums(now)
 	for sp in BuildPieces.spring_pits(pieces, gloam, now, _pit_busy):
-		print("[gloam] walker %d fell into a stake pit%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else ""])
+		var paid := bool(sp.down) and _stake_spoils()
+		print("[gloam] walker %d fell into a stake pit%s%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else "", ", its cloth falls" if paid else ""])
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:
 		_save_piece_hp()
 		_hp_saved_at = now
@@ -3414,6 +3419,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var downed: Array = []
 	for wid in walkers:
 		var bolts_before := int(gloam.get("bolts", 0))
+		var fell_at: Vector3 = Gloam.get_by_id(gloam, int(wid)).get("pos", pos)
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
 		if int(gloam.get("bolts", 0)) > bolts_before:
 			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
@@ -3433,6 +3439,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if bool(r.get("kicked", false)):
 			s.kicks = int(s.get("kicks", 0)) + 1
 			print("[gloam] %s kicked crawler %d back" % [s.character.name, int(wid)])
+		if bool(r.get("checked", false)):
+			s.checks = int(s.get("checks", 0)) + 1
+			print("[gloam] %s checked sprinter %d off its swipe" % [s.character.name, int(wid)])
 		if bool(r.get("swatted", false)):
 			s.swats = int(s.get("swats", 0)) + 1
 			print("[gloam] %s swatted hound %d away" % [s.character.name, int(wid)])
@@ -3441,9 +3450,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
 		if bool(r.get("down", false)):
 			downed.append(int(wid))
-			var spoils := _walker_spoils(id)
+			var spoils := _walker_spoils(id, pos, fell_at, INF if bow else CLOTH_FALL)
 			s.gloam_downs = int(s.get("gloam_downs", 0)) + 1
-			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), " (+%d cloth)" % spoils if spoils > 0 else ""])
+			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), ", its cloth falls" if spoils > 0 else ""])
 	if not all_hits.is_empty():
 		Vitals.dealt(vitals_of(id), now)
 		s.swing_hits = int(s.get("swing_hits", 0)) + all_hits.size()
@@ -3515,17 +3524,53 @@ func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight:
 ## leave a scrap of cloth (Gloam.drops_cloth: always the first in a login, then a chance with
 ## a short run of bad luck at most). It goes straight into the pack with the hunt's toast
 ## (s2c_gather_result, on Net/Play since v3; no new RPC). Returns how much cloth went in.
-func _walker_spoils(id: int) -> int:
+func _walker_spoils(id: int, by: Vector3, fell_at: Vector3, fall: float = CLOTH_FALL) -> int:
 	var s: Dictionary = sessions[id]
 	var dry := int(s.get("cloth_dry", 0))
 	if not Gloam.drops_cloth(int(s.get("gloam_downs", 0)), dry, loot_rng.randf()):
 		s.cloth_dry = dry + 1
 		return 0
 	s.cloth_dry = 0
-	var added := give_item(id, Gloam.CLOTH_ITEM, 1)
-	if added > 0:
-		_send(id, "s2c_gather_result", [Gloam.CLOTH_ITEM, added])
-	return added
+	if GroundDrops.add(drops, Gloam.CLOTH_ITEM, 1, cloth_spot(by, fell_at, fall), now_seconds()) < 0:
+		return 0
+	_drops_changed()
+	return 1
+
+
+## A walker that just died on your stakes (a pit or a spiked barricade, BuildPieces.spike) pays
+## like one you put down by hand, CLOTH_CHANCE, but with no pity count (that is a person's run
+## of bad luck, and stakes have none): the scrap lies where it died, the last of Gloam's bodies,
+## for whoever comes out in the morning. True when one fell.
+func _stake_spoils() -> bool:
+	var bodies: Array = gloam.get("bodies", [])
+	if bodies.is_empty() or loot_rng.randf() >= Gloam.CLOTH_CHANCE:
+		return false
+	var at: Vector3 = bodies[bodies.size() - 1].pos
+	var y := Terrain.height(at.x, at.z)
+	if not is_finite(y) or absf(y - at.y) > 0.6:
+		y = at.y
+	if GroundDrops.add(drops, Gloam.CLOTH_ITEM, 1, Vector3(at.x, y, at.z), now_seconds()) < 0:
+		return false
+	_drops_changed()
+	return true
+
+
+## Where a put-down walker's cloth lands (follow-up from #276): at its feet, where the fight
+## was. After a blow it is never further than `fall` (CLOTH_FALL) from the one who struck it, so
+## one step and E picks it up (GroundDrops.REACH); an arrow's kill passes INF, so the archer walks
+## out to where it dropped. On the ground under that spot, or at the height of the feet it is
+## laid by (the walker's, or the striker's when pulled in) on a floor.
+func cloth_spot(by: Vector3, fell_at: Vector3, fall: float = CLOTH_FALL) -> Vector3:
+	var flat := Vector2(fell_at.x - by.x, fell_at.z - by.z)
+	var ref_y := fell_at.y # where it fell: its own feet's height
+	if flat.length() > fall:
+		flat = flat.normalized() * fall
+		ref_y = by.y # pulled in beside the striker: their feet's height
+	var at := Terrain.clamp_to_world(Vector3(by.x + flat.x, ref_y, by.z + flat.y))
+	var y := Terrain.height(at.x, at.z)
+	if not is_finite(y) or absf(y - ref_y) > 0.6:
+		y = ref_y
+	return Vector3(at.x, y, at.z)
 
 
 ## The first hunt (2026-11-24): player `id`'s blow brought creature `cid` down, so its drops
@@ -3666,7 +3711,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word == "buried" else "walker"))
+	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word == "buried" else ("sprinter" if word == "check" else "walker")))
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
 	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
 	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
@@ -3676,7 +3721,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word in ["rescue", "swat", "reel", "buried"]:
+	if word in ["rescue", "swat", "reel", "buried", "check"]:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
@@ -3728,6 +3773,13 @@ func gloam_command(id: int, arg: String) -> String:
 		w.state = "hunt"
 		w.prey = id
 		return "A crawler rises %.1f m in front of you, at your feet (walker %d)." % [dist, int(w.id)]
+	if word == "check":
+		# "/gloam check" (bots, dev servers): a sprinter rises in reach with its swipe on you
+		# already winding up (SWAT_RIG_WINDUP), so a bot's light jab can check it (Gloam.strike).
+		w.state = "grab"
+		w.prey = id
+		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
+		return "A sprinter rises %.1f m in front of you, its swipe winding up (walker %d)." % [dist, int(w.id)]
 	if word == "swat":
 		# "/gloam swat" (bots, dev servers): a hound rises in reach with its bite on you already
 		# winding up (SWAT_RIG_WINDUP), so a bot's light jab can turn it away (Gloam.strike's swat).

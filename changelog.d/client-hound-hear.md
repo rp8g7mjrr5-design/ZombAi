@@ -1,0 +1,1 @@
+- **Hounds hear you run.** Sprint past a pack that hasn't found you and their heads snap up and turn towards you, and stay up a couple of seconds after you stop. Walk, and they keep their noses down.
