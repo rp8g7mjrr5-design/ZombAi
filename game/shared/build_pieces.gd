@@ -1198,6 +1198,32 @@ static func damage(state: Dictionary, id: int, amount: float) -> Dictionary:
 	return {"hp": 0.0, "broken": true, "gone": gone}
 
 
+## The pieces that stand on boards rather than in the ground: when the floor under one goes,
+## it drops to whatever is under it now (`settle_loose`).
+const LOOSE := ["chest", "bedroll", "brazier"]
+
+
+## Drop every LOOSE piece near `near` (flat points; [] for all) to what is under it now, the
+## highest of the ground and the tops of standing pieces (BuildPieces.placed, published first).
+## Nothing in it is lost: a chest keeps its stack. Returns the pieces that dropped.
+static func settle_loose(state: Dictionary, near: Array = []) -> Array:
+	var out: Array = []
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.kind) not in LOOSE:
+			continue
+		var at: Vector2 = p.at
+		if not near.is_empty() and not near.any(func(q): return at.distance_to(q as Vector2) <= CELL * 1.5):
+			continue
+		var y := float(p.y)
+		# Its own top is above `y`, so only what is under it counts (STEP_UP is floor_at's give).
+		var under := maxf(Terrain.height(at.x, at.y), MoveSolids.floor_at(Vector3(at.x, y, at.y), y + 0.02 - MoveSolids.STEP_UP))
+		if under < y - 0.05:
+			p.y = under
+			out.append(p)
+	return out
+
+
 ## What mending a piece of `kind` costs: half of building it (in stone, of building it up), each
 ## item rounded up.
 static func repair_cost(kind: String, tier: int = 0) -> Dictionary:

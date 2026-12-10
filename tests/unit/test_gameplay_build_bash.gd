@@ -217,6 +217,60 @@ func test_walker_blows_share_a_pieces_list() -> void:
 	_clear()
 
 
+## A chest on a foundation that breaks drops to the ground with its stack (a lit brazier
+## would take its fire down with it (Server._settle_loose); after a restart it stands there again.
+func test_what_stood_on_a_broken_floor_drops() -> void:
+	WorldGen.reset()
+	var d := _doors()
+	var store := JsonStore.new()
+	store.path = "user://test_build_bash_drop_%d/players.json" % Time.get_ticks_usec()
+	store.open()
+	var srv := _server(store)
+	var ch: Dictionary = d._login(srv, 1, "Fern")
+	var at: Vector2 = d._open()
+	ch.x = at.x - BuildPieces.CELL * 2.0
+	ch.z = at.y
+	ch.y = Terrain.height(ch.x, ch.z)
+	srv.sessions[1].yaw = 0.0
+	var b := Vector3(at.x + 6.0, 0.0, at.y)
+	b.y = Terrain.height(b.x, b.z)
+	Benches.restore_at(srv.benches, "Fern", b, 0.0)
+	check(srv.raise_command(1, "foundation").begins_with("You raise a foundation"), "a foundation")
+	var found: Dictionary = srv.pieces.pieces.values().filter(func(p): return p.kind == "foundation")[0]
+	var mid := BuildPieces.middle(srv.pieces, found)
+	var top := MoveSolids.floor_at(Vector3(mid.x, mid.y + 2.0, mid.z), mid.y + 2.0)
+	var spot := Vector2(mid.x, mid.z)
+	var ground := Terrain.height(spot.x, spot.y)
+	check(top > ground + 0.1, "the deck stands over the ground (%.2f over %.2f)" % [top, ground])
+	var plan := BuildPieces.plan(srv.pieces, "Fern", "chest", spot, 0.0, Benches.owned_by(srv.benches, "Fern"), [], top)
+	check(plan.ok, "a chest on the deck: %s" % plan.get("reason", ""))
+	if not plan.ok:
+		srv.free()
+		_clear()
+		return
+	var chest := BuildPieces.add(srv.pieces, plan)
+	chest.items = {"stone": 7}
+	var w: Array = srv.structures_world()
+	chest.sid = store.add_structure(int(w[0]), str(w[1]), {"owner": "fern", "kind": "chest", "tier": 0, "pos": Vector3(spot.x, float(chest.y), spot.y), "turn": 0.0, "hp": 0})
+	srv._pieces_changed()
+	check(absf(float(chest.y) - top) < 0.01, "it stands on the deck")
+	srv.bash_piece(int(found.id), 100000.0, "walker 1")
+	check(not srv.pieces.pieces.has(int(found.id)), "the foundation broke")
+	check(srv.pieces.pieces.has(int(chest.id)), "the chest is still there")
+	check(absf(float(chest.y) - ground) < 0.06, "on the ground now (%.2f, ground %.2f)" % [float(chest.y), ground])
+	check_eq(chest.items, {"stone": 7}, "nothing lost")
+	var drawn: Array = BuildPieces.placed.filter(func(p): return int(p.id) == int(chest.id))
+	check(drawn.size() == 1 and absf(float(drawn[0].pos.y) - ground) < 0.3, "and published there")
+	var srv2 := _server(store) # its row still says the deck's height: loading settles it again
+	var back: Array = srv2.pieces.pieces.values().filter(func(p): return p.kind == "chest")
+	check_eq(back.size(), 1, "the chest is back after a restart")
+	if back.size() == 1:
+		check(absf(float(back[0].y) - ground) < 0.06, "on the ground (%.2f)" % float(back[0].y))
+	srv.free()
+	srv2.free()
+	_clear()
+
+
 func test_the_breaking_look_and_the_mend_prompt() -> void:
 	var c := Palette.BUILD_BOARD
 	check_eq(BuiltPieces.damaged_colour(c, 1.0), c, "whole: as built")
