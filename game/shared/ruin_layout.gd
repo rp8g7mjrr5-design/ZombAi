@@ -734,6 +734,7 @@ const SALT_PAN_GAP := 0.5 ## metres of clay walk between two pans
 const SAW_PIT := Vector2(5.0, 1.4) ## metres: the sawpit's length and width
 const CLAY_PIT := Vector2(3.4, 2.4) ## metres: a potter's clay pit, along and across
 const ICE_MOUND := 4.2 ## metres: an ice house mound's radius at its foot; its passage runs out past it toward +z
+const FORD_PATH_BACK := 8.0 ## metres of worn path behind a ford's site, down to the first stone
 const TAR_PIT := 2.6 ## metres: a tar kiln's funnel pit, its radius to the ring of stones
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
@@ -2434,7 +2435,8 @@ static func ford(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 	loot.append({"kind": "crate", "pos": cart + Vector2(0.0, 0.2), "rot": cart_rot})
 	loot.append({"kind": "sack", "pos": cart + Vector2(side * 1.6, rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
 	loot.append({"kind": "body", "pos": Vector2(side * rng.randf_range(2.6, 3.4), rng.randf_range(6.4, 7.4)), "rot": rng.randf() * TAU})
-	return {"pieces": pieces, "loot": loot}
+	# No grass on the worn path down to the first stone (the kit lays it; the site stands dry).
+	return {"pieces": pieces, "loot": loot, "bare": [{"pos": Vector2(0.0, -FORD_PATH_BACK * 0.5 + 0.5), "rot": 0.0, "half": Vector2(0.9, FORD_PATH_BACK * 0.5 + 0.5)}]}
 
 
 ## A lime kiln (grade 1, v4): a squat round kiln of dry stone, its draw arch toward +z, the

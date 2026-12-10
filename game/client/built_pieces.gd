@@ -54,6 +54,14 @@ var _bits: Array = [] ## flying chips: NodeFx bit dicts plus "slot" and "age"
 var _next_chip := 0
 var _blows := 0 ## blows seen, so each burst flies differently
 var _rings_key := ""
+## Your land grows (the claim grows as you build it up): when a new list has your stone's growth
+## (its legs, BuildPieces.claim_radius_in) up on the last, the ring of pegs stands out round it
+## for GROW_SHOW seconds, build mode or not, with a soft rising call (Sfx.land_grows).
+const GROW_SHOW := 4.0
+var _my_grow := -1.0 ## your stone's growth in the last list; -1 before the first or with no stone
+var _grow_show := 0.0 ## seconds the grown ring has left on show
+var _grow_sound: AudioStream
+var grew := 0 ## times your land grew (tests)
 
 
 func _init() -> void:
@@ -165,6 +173,20 @@ func sync(pieces: Array) -> int:
 	_where = where
 	_open = opens
 	_rest = rests
+	var my_grow := -1.0
+	var stone := Vector3.ZERO
+	for p in pieces:
+		if str(p.get("kind", "")) == "claim" and bool(p.get("mine", false)):
+			my_grow = clampf(float(p.get("legs", 0.0)), 0.0, BuildPieces.CLAIM_GROW_MAX)
+			stone = p.pos
+	if _my_grow >= 0.0 and my_grow > _my_grow + 0.01:
+		grew += 1
+		_grow_show = GROW_SHOW
+		show_claims(pieces, stone)
+		if _grow_sound == null:
+			_grow_sound = Sfx.land_grows()
+		_sound(_grow_sound, stone + Vector3(0.0, 1.0, 0.0), BuildPieces.CLAIM_RADIUS + BuildPieces.CLAIM_GROW_MAX)
+	_my_grow = my_grow
 	_tint = tints
 	var mm := _mmi.multimesh
 	mm.instance_count = xs.size()
@@ -208,6 +230,11 @@ static func splinters(at: Vector3, colour: Color, seed: int, n: int = SPLINTERS)
 	return out
 
 
+## Whether the ring of pegs is showing (build mode, or your land just grew).
+func claims_shown() -> bool:
+	return _rings.any(func(r): return r.visible)
+
+
 ## Splinters in flight (tests).
 func flying() -> int:
 	return _bits.size()
@@ -240,6 +267,10 @@ func _process(delta: float) -> void:
 				alive.append(b)
 		_bits = alive
 		_chips.visible = not _bits.is_empty()
+	if _grow_show > 0.0:
+		_grow_show -= delta
+		if _grow_show <= 0.0:
+			hide_claims() # build mode shows them again next frame if it is up
 	if _shakes.is_empty() or _mmi == null:
 		return
 	var mm := _mmi.multimesh
@@ -347,17 +378,18 @@ func show_claims(pieces: Array, near: Vector3) -> int:
 		if str(p.get("kind", "")) != "claim":
 			continue
 		var pos: Vector3 = p.pos
-		if Vector2(pos.x, pos.z).distance_to(Vector2(near.x, near.z)) > CLAIM_RING_RANGE + BuildPieces.CLAIM_RADIUS:
+		var radius := BuildPieces.claim_radius_in(p) # grown as its owner built it up
+		if Vector2(pos.x, pos.z).distance_to(Vector2(near.x, near.z)) > CLAIM_RING_RANGE + radius:
 			continue
 		var side := 0 if bool(p.get("mine", false)) else 1
-		claims[side].append(Vector2(pos.x, pos.z))
-		key += "%d:%.1f:%.1f;" % [side, pos.x, pos.z]
+		claims[side].append([Vector2(pos.x, pos.z), radius])
+		key += "%d:%.1f:%.1f:%.0f;" % [side, pos.x, pos.z, radius]
 	if key != _rings_key:
 		_rings_key = key
 		for side in 2:
 			var xs: Array = []
-			for at in claims[side]:
-				xs.append_array(BuildPieceProps.claim_pegs(at))
+			for c in claims[side]:
+				xs.append_array(BuildPieceProps.claim_pegs(c[0], c[1]))
 			var mm: MultiMesh = _rings[side].multimesh
 			mm.instance_count = xs.size()
 			for i in xs.size():

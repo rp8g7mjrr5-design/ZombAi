@@ -1,0 +1,1 @@
+- **They falter.** Put one of the dead down with a haymaker and the others coming for you close by flinch for a moment. A clean kill buys you a breath to turn on the next.

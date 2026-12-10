@@ -44,6 +44,22 @@ func test_version_four_stones_cross_a_river() -> void:
 				elif i == 0 or i == stones.size() - 1:
 					dry_ends += 1
 			check(wet >= 3, "seed %d: stones stand in the river (%d)" % [s, wet])
+			# A worn path runs down to the first stone and up from the last, on dry ground.
+			var near_path := 0
+			var far_path := 0
+			var first: Vector3 = (stones[0].xform as Transform3D).origin
+			var last: Vector3 = (stones[stones.size() - 1].xform as Transform3D).origin
+			for p in RuinKit.parts(f):
+				if p.name == "ford_path":
+					var o: Vector3 = (p.xform as Transform3D).origin
+					check(Terrain.height(o.x, o.z) > WorldGen.water_level(), "seed %d: the path stays dry" % s)
+					if o.distance_to(first) < o.distance_to(last):
+						near_path += 1
+					else:
+						far_path += 1
+			check(near_path >= 4 and far_path >= 3, "seed %d: a path on both banks (%d, %d)" % [s, near_path, far_path])
+			var back := RuinLayout.to_world(f, Vector2(0.0, -4.0))
+			check(RuinLayout.is_bare(back.x, back.z), "seed %d: no grass on the path" % s)
 			check_eq(dry_ends, 2, "seed %d: both ends on dry ground" % s)
 	WorldGen.reset()
 

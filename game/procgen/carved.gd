@@ -49,7 +49,8 @@ static func style(look: Dictionary, appearance_seed: int) -> Dictionary:
 		"tunic": AvatarBuilder.worn_dye(Palette.CLOTH[int(lk.tunic)], appearance_seed),
 		"skin": Palette.skin_tone(int(lk.skin)), "hair_col": Palette.HAIR[int(lk.hair_colour)],
 		"trousers": Palette.TROUSER_DYES[int(lk.trousers)],
-		"hood_col": Palette.WOOL.darkened(0.18),
+		"hood_col": hood_colour(hood_dye(appearance_seed)),
+		"hood_dye": hood_dye(appearance_seed),
 		"leather_tint": leather_tint(appearance_seed),
 		"mantle": wears_mantle(appearance_seed),
 		"satchel": carries_satchel(appearance_seed),
@@ -69,6 +70,17 @@ static func leather_tint(appearance_seed: int) -> Color:
 const MANTLE_ONE_IN := 3
 static func wears_mantle(appearance_seed: int) -> bool:
 	return posmod(hash(appearance_seed * 104729 + 17), MANTLE_ONE_IN) == 0
+
+
+## The wool a traveller's hood is in, an index into Palette.HOOD_WOOLS (0, the old undyed
+## grey, for a quarter of them), from their appearance seed.
+static func hood_dye(appearance_seed: int) -> int:
+	return posmod(hash(appearance_seed * 7727 + 53), Palette.HOOD_WOOLS.size())
+
+
+## A hood's colour for dye `d`: the old WOOL.darkened(0.18) exactly for 0.
+static func hood_colour(d: int) -> Color:
+	return Palette.WOOL.darkened(0.18) if d <= 0 else Palette.HOOD_WOOLS[d % Palette.HOOD_WOOLS.size()]
 
 
 ## The neckerchief a traveller wears, an index into Palette.SCARF_DYES, or -1 for none (one in
