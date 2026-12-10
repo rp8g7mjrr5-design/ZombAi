@@ -1,0 +1,1 @@
+- **Tree lookouts in the woods.** Someone built a sentry platform up a tall dead tree, with rungs up the trunk, a rail round the deck and a rope hanging down. You can see it over the canopy from far off. At its foot is a cold camp, and a crate of arrows.
