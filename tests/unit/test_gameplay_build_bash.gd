@@ -293,9 +293,33 @@ func test_the_breaking_look_and_the_mend_prompt() -> void:
 	f.hp = 60.0
 	bp.sync(BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")))
 	check_eq(bp.shaking(), 1, "a blow shakes it")
-	bp._process(1.0)
+	check_eq(bp.flying(), BuiltPieces.SPLINTERS, "and knocks splinters off it")
+	var chips := bp.get_node("Splinters") as MultiMeshInstance3D
+	check(chips.visible, "drawn while they fly")
+	bp._process(0.3)
+	check_eq(bp.flying(), BuiltPieces.SPLINTERS, "still in the air at 0.3 s")
+	bp._process(0.7)
 	check_eq(bp.shaking(), 0, "and it settles")
+	check_eq(bp.flying(), 0, "the splinters are down and gone within a second")
+	check(not chips.visible, "and nothing is drawn for them")
+	bp.sync(BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")))
+	check_eq(bp.flying(), 0, "no blow, no splinters")
+	bp.sync([])
+	check_eq(bp.flying(), BuiltPieces.BREAK_SPLINTERS, "it gives way: a bigger burst")
+	bp._process(1.0)
+	check_eq(bp.flying(), 0, "down and gone within a second too")
 	bp.free()
+	# A burst: small, short, of the piece's own colour, from its middle, landing at its foot.
+	var at := Vector3(4.0, 2.0, -3.0)
+	var bits := BuiltPieces.splinters(at, Palette.PLANK, 11)
+	check_eq(bits.size(), BuiltPieces.SPLINTERS)
+	for b in bits:
+		check(float(b.life) < 1.0, "gone in under a second")
+		check((b.size as Vector3).length() < 0.25, "a chip, not a plank")
+		check(absf((b.color as Color).h - Palette.PLANK.h) < 0.05 or Palette.PLANK.s < 0.05, "the board's own colour")
+		var end := NodeFx.bit_xform(b, float(b.life) - 0.01)
+		check_near(end.origin.y, at.y + 0.02, 0.05, "down at the piece's foot")
+	check_eq(BuiltPieces.splinters(at, Palette.PLANK, 11)[0].p0, bits[0].p0, "seeded")
 	BuildPieces.publish([])
 
 
