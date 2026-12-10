@@ -49,6 +49,13 @@ var jolts := 0
 var close_calls := 0 ## close calls felt since reset (tests and the bot check)
 
 
+## The feel of a connecting blow of `kind`: "over" for a haymaker that is a payoff (`payoff`:
+## it puts a reeling one over, Gloam.FOLLOW_UP, or finishes one on the ground, GROUND_HEAVY),
+## else `kind` itself. A jab never gets it.
+static func feel_for(kind: String, payoff: bool) -> String:
+	return "over" if payoff and kind == "heavy" else kind
+
+
 ## How long a connecting blow of `kind` ("light" or "heavy") holds your swing.
 static func stop_seconds(kind: String) -> float:
 	return float(STOP.get(kind, STOP.light))
