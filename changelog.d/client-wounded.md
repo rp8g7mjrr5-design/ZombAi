@@ -1,0 +1,1 @@
+- **You can see when you're hurt.** Below about a third of your health your traveller hunches over, presses a hand to their side and favours the right leg, dropping a little each time it takes the weight. Patch up and they straighten again. Running, they let go to pump their arms.

@@ -230,6 +230,39 @@ static func _cold(p: Dictionary, t: float, c: float) -> void:
 		p[s + "Hand"] = hd.lerp(Vector3(0.15, 0.0, 0.0), c)
 
 
+## Badly hurt (0..1, AvatarAnimator.wounded): the traveller hunches over the wound and
+## holds their right side with the right hand, and on the move favours the right leg, dipping
+## and leaning away from it each time it takes the weight. Laid over the move pose (walk,
+## run or standing), so an action (a swing, a block) still takes the arms back.
+const WOUND_HUNCH := 0.22 ## rad the back curls over the wound, at most
+const WOUND_DIP := 0.035 ## m the body drops as the hurt leg takes the weight
+const WOUND_LEAN := 0.07 ## rad the shoulders lean off the hurt leg as it does
+static func wounded(p: Dictionary, phase: float, speed: float, w: float) -> void:
+	if w <= 0.0:
+		return
+	var go := clampf(speed / 1.2, 0.0, 1.0)
+	var run := run_amount(speed)
+	# the right foot strikes at phase 0.5: its weight-bearing peaks just after
+	var bear := maxf(-cos(TAU * (phase - 0.08)), 0.0) * go * w
+	var rp: Vector3 = p.get("root_pos", Vector3.ZERO)
+	p.root_pos = rp + Vector3(0.0, -WOUND_DIP * bear, 0.0)
+	_add(p, "Spine", Vector3(WOUND_HUNCH * w, 0.0, -WOUND_LEAN * bear))
+	_add(p, "Chest", Vector3(0.05 * w, -0.08 * w, -WOUND_LEAN * 0.5 * bear))
+	_add(p, "Neck", Vector3(-0.1 * w, 0.0, WOUND_LEAN * 0.6 * bear)) # the eyes stay up and level
+	_add(p, "Head", Vector3(0.04 * w, 0.0, 0.0))
+	# the right hand on the right side, under the ribs: held tight walking, looser running
+	var h := w * (1.0 - 0.5 * run)
+	var ua: Vector3 = p.RightUpperArm
+	var la: Vector3 = p.RightLowerArm
+	var hd: Vector3 = p.RightHand
+	p.RightUpperArm = ua.lerp(Vector3(0.35, 0.32, -0.2), h)
+	p.RightLowerArm = la.lerp(Vector3(-1.85, 0.0, 0.0), h)
+	p.RightHand = hd.lerp(Vector3(0.0, 0.0, 0.5), h)
+	# the free arm swings short and held out a little, for balance
+	var lu: Vector3 = p.LeftUpperArm
+	p.LeftUpperArm = Vector3(lu.x * (1.0 - 0.4 * w), lu.y, lu.z + 0.08 * w)
+
+
 ## Out of breath (0..1): after a long run or a fight a traveller stands hunched a little, arms
 ## loose and away from the body, the chest heaving fast and the head bobbing with it, until it
 ## eases off (AvatarAnimator.winded). A second, faster breath over the slow one, so the change
