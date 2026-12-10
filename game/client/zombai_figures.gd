@@ -59,6 +59,8 @@ const BACK_NEAR := 5.0
 ## They falter (Gloam.FALTER_SECONDS): one that reels with no blow on it (its packmate just went
 ## down to your haymaker) gives a short grunt, so the beat is heard as well as seen.
 const FALTER_GRUNT_PITCH := 1.2
+const QUAKE_PITCH := 0.3 ## the quake's thump: the slam's, deeper
+const QUAKE_HEAR := 0.5 ## s after a slam that a figure going down counts as thrown by it (the wire's slack)
 const FALTER_UNSTRUCK := 0.3 ## s: struck this recently, its reel is the blow's (it has its own sounds)
 const BACK_ANGLE := 1.9 ## rad (about 110 degrees) off the camera's forward
 const BACK_GAP := 2.5
@@ -69,6 +71,9 @@ var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
 var _rasp: AudioStreamWAV
 var _keens: Array = [] ## AudioStreamWAV per Sfx keen variant (the sprinter's cry)
 var _thud: AudioStreamWAV
+var _slams: Array = [] ## brute slams that hit the ground lately: {pos, yaw, at, f} (the quake)
+var _tripped: Array = [] ## where figures went down this frame
+var quakes := 0 ## quakes heard (tests)
 var ear_pos := Vector3.INF ## where you stand (the client sets it each frame; INF: no back cues)
 var ear_forward := Vector3.ZERO ## where the camera looks
 ## id -> {node: Node3D, sk: Skeleton3D, voice: AudioStreamPlayer3D, last: Vector3, phase,
@@ -84,6 +89,7 @@ var eyes: Array = [] ## where the travellers stand (Vector3 at the feet), set by
 const STARE_RANGE := 14.0 ## m: further than this it's only shambling towards a sound
 const STARE_MAX := 1.15 ## rad its head turns off its facing, at most; past that it lets go
 const STARE_RATE := 3.5 ## 1/s: it finds you a little late, then holds
+const TWITCHERS := ["walker", "brute"] ## kinds whose dead nerves twitch while unaware (ZombaiBody.twitch)
 const STARE_STATES := ["hunt", "drawn", "grab", "recover", "wary"]
 
 
@@ -217,6 +223,8 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		var drawn_pose := _with_gear(f, st, pos, node.rotation.y, view.since_flinch(id, now), delta)
 		_stare(f, drawn_pose, stare_at(pos, node.rotation.y, eyes) if st in STARE_STATES else {}, delta)
 		ZombaiBody.spot(drawn_pose, now - float(f.get("spotted_at", -INF)), sd)
+		if st in Gloam.UNAWARE and f.kind in TWITCHERS:
+			ZombaiBody.twitch(drawn_pose, float(f.t), id, sd) # a dead nerve firing, now and then
 		AvatarAnimator.apply_pose(f.sk, _on_ground(f, drawn_pose, st, pos, node.rotation.y, node.scale.y, delta))
 		if falters(str(f.get("st", st)), st, view.since_flinch(id, now)) and f.kind != "brute":
 			_say(f, _groans[posmod(id + 2, _groans.size())], FALTER_GRUNT_PITCH * (1.25 if f.kind == "sprinter" else 1.0), -5.0)
@@ -225,6 +233,9 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			f.thudded = false # a new fall gets its own thud
 			if f.kind == "brute" and st == "recover" and str(f.get("st", "")) == "grab":
 				_say(f, _thud, 0.45, 2.0) # the slam hits the ground
+				_slams.append({"pos": pos, "yaw": node.rotation.y, "at": now, "f": f})
+			if st == "trip":
+				_tripped.append(pos)
 		f.st = st
 		var cue := back_cue(f, at_your_back(pos, ear_pos, ear_forward), st, now)
 		if st == "down" and not bool(f.thudded) and view.since_down(id, now) * clip_pace(str(f.kind)) >= AvatarClips.KNOCKDOWN * 0.7:
@@ -240,6 +251,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			_cry(f, id, st, now)
 		_figs[id] = f
 		drawn += 1
+	_shake(now)
 	for id in _figs.keys():
 		if not live.has(id):
 			_drop(id)
@@ -371,6 +383,29 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 				f.groan_at = now + _next_groan(int(e.id), "hunt", f.t, str(f.kind))
 				n += 1
 	return n
+
+
+## The quake (Gloam.QUAKE_AT): a brute's slam that throws others down lands with a deeper,
+## heavier thump than its plain slam, once a slam: you hear the ground go.
+func _shake(now: float) -> void:
+	_slams = _slams.filter(func(sl): return now - float(sl.at) <= QUAKE_HEAR)
+	for sl in _slams:
+		if bool(sl.get("shook", false)):
+			continue
+		for p in _tripped:
+			if quake_threw(sl.pos, float(sl.yaw), p):
+				sl.shook = true
+				quakes += 1
+				_say(sl.f, _thud, QUAKE_PITCH, 6.0)
+				break
+	_tripped.clear()
+
+
+## Whether a figure that went down at `pos` was thrown by a brute's slam from `brute` facing
+## `yaw` (within Gloam.QUAKE_RADIUS, plus the wire's slack, of where its fists land).
+static func quake_threw(brute: Vector3, yaw: float, pos: Vector3) -> bool:
+	var spot := Vector2(brute.x, brute.z) + Vector2(sin(yaw), cos(yaw)) * Gloam.QUAKE_AT
+	return Vector2(pos.x, pos.z).distance_to(spot) <= Gloam.QUAKE_RADIUS + 0.5
 
 
 ## Whether a figure going from `was` to `st` is faltering: it began to reel with no blow of its

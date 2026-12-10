@@ -8,6 +8,12 @@ extends Control
 ## - an ember diamond for the Spawn Meadow, so new players can always find their way home,
 ## - a small muted notch for each herd of grazers in view, so a herd over the hill draws you
 ##   out of the meadow (one mark a herd, never one a deer; none at the edges).
+## - a small ring for each alarm drum that beat lately (MapWindow.recent_drums), ember for
+##   yours, pale for anyone else's, fading as the beat gets older; at the edge a chevron, so
+##   when you hear your drum from the woods one glance says which way home is.
+## - a small hollow ember square for your own boundary stone while you are off your land, so
+##   the way back to the camp you built is always one glance (none at the edges, and none
+##   when you have no stone).
 ##
 ## North is -Z (Godot's forward), east is +X. Headings are radians clockwise from north.
 ## All the maths is in static functions so it can be unit-tested headless.
@@ -36,6 +42,10 @@ const HOME_COLOR := HudStyle.EMBER
 const HERD_COLOR := HudStyle.BRASS ## muted: a hint to go and look, not a waypoint
 const HERD_JOIN := 15.0 ## m: grazers this close to one another are one herd, one mark
 const HERD_HIDE_DISTANCE := 15.0 ## m: a herd this close is right in front of you, no mark
+const DRUM_MINE_COLOR := HudStyle.EMBER ## your drum: the camp you built
+const DRUM_COLOR := Color(0.98, 0.95, 0.86) ## anyone else's, pale like a player's dot
+const DRUM_HIDE_DISTANCE := 12.0 ## m: standing at the drum, no mark
+const DRUM_FAR := 300.0 ## m: drums further than this are someone else's trouble
 
 var font: Font
 ## Set by the client each frame.
@@ -47,6 +57,9 @@ var _marks: Array = []
 var _home := {}
 var herds: Array = [] ## Array of Vector3, every grazer in view (HerdView)
 var _herd_marks: Array = []
+var _drum_marks: Array = []
+var _camp := {}
+const CAMP_COLOR := HudStyle.EMBER ## your camp: the same ember as the meadow, a square not a diamond
 
 
 ## The compass heading of a camera with this yaw (the client's cam_yaw: the camera looks
@@ -154,6 +167,49 @@ static func herd_marks(yaw: float, my_pos: Vector3, positions: Array, width: flo
 	return out
 
 
+## One mark per drum that beat lately (`drums`: MapWindow.recent_drums): {x, edge, side, alpha,
+## mine}. None within DRUM_HIDE_DISTANCE or past DRUM_FAR; yours and others' alike fade as
+## the beat ages (MapWindow.DRUM_HOLD), never below a third while it is held.
+static func drum_marks(yaw: float, my_pos: Vector3, drums: Array, width: float = WIDTH) -> Array:
+	var h := heading(yaw)
+	var out: Array = []
+	for d in drums:
+		var pos: Vector3 = d.pos
+		var dist := Vector2(pos.x - my_pos.x, pos.z - my_pos.z).length()
+		if dist < DRUM_HIDE_DISTANCE or dist > DRUM_FAR:
+			continue
+		var rel := relative(h, bearing(my_pos, pos))
+		var sx: Array = strip_x(rel, width)
+		var fade := clampf(1.0 - float(d.age) / MapWindow.DRUM_HOLD, 0.0, 1.0)
+		out.append({"x": sx[0], "edge": sx[1], "side": -1 if rel < 0.0 else 1,
+			"alpha": 0.35 + 0.65 * fade, "mine": bool(d.mine)})
+	return out
+
+
+## Your camp's mark: {x, distance} for your boundary stone (`stone`, with its claim's `radius`),
+## or {} when you have none (NAN), stand on your own land, or it is off the strip (behind you:
+## turn and it comes in, no chevron, so it never reads as the meadow's).
+static func camp_mark(yaw: float, my_pos: Vector3, stone: Vector3, radius: float, width: float = WIDTH) -> Dictionary:
+	if is_nan(stone.x):
+		return {}
+	var dist := Vector2(stone.x - my_pos.x, stone.z - my_pos.z).length()
+	if dist <= radius:
+		return {}
+	var sx: Array = strip_x(relative(heading(yaw), bearing(my_pos, stone)), width)
+	if sx[1]:
+		return {}
+	return {"x": sx[0], "distance": dist}
+
+
+## Your boundary stone in `pieces` (BuildPieces.placed) and its claim's radius:
+## [Vector3 (NAN when you have none), radius].
+static func my_stone(pieces: Array) -> Array:
+	for p in pieces:
+		if str(p.get("kind", "")) == "claim" and bool(p.get("mine", false)):
+			return [p.pos, BuildPieces.claim_radius_in(p)]
+	return [Vector3(NAN, NAN, NAN), 0.0]
+
+
 ## Letters and ticks fade out over the last EDGE_FADE px of the strip so they slide in
 ## and out smoothly instead of hanging half off the end.
 static func edge_fade(x: float, width: float = WIDTH) -> float:
@@ -176,6 +232,9 @@ func feed(p_cam_yaw: float, p_me: Vector3, p_others: Array, p_herds: Array = [])
 	_marks = player_marks(cam_yaw, me, others, WIDTH)
 	_herd_marks = herd_marks(cam_yaw, me, herds, WIDTH)
 	_home = home_mark(cam_yaw, me, WIDTH)
+	_drum_marks = drum_marks(cam_yaw, me, MapWindow.recent_drums(MapWindow.clock()), WIDTH)
+	var stone := my_stone(BuildPieces.placed)
+	_camp = camp_mark(cam_yaw, me, stone[0], stone[1], WIDTH)
 	queue_redraw()
 
 
@@ -219,11 +278,26 @@ func _draw() -> void:
 		else:
 			var y := 5.0
 			draw_colored_polygon(PackedVector2Array([Vector2(hx, y - 4), Vector2(hx + 4, y), Vector2(hx, y + 4), Vector2(hx - 4, y)]), HOME_COLOR)
+	# Your camp: a small hollow ember square, a boundary stone seen from above.
+	if not _camp.is_empty():
+		var cx: float = _camp.x
+		var a := edge_fade(cx, w)
+		var sq := Rect2(cx - 3.5, 1.5, 7.0, 7.0)
+		draw_rect(sq, Color(HudStyle.SHADOW, HudStyle.SHADOW.a * a), false, 2.5)
+		draw_rect(sq, Color(CAMP_COLOR, 0.9 * a), false, 1.5)
 	# Herds: a small notch hanging from the top edge, muted, fading with distance.
 	for m in _herd_marks:
 		var hx: float = m.x
 		var a: float = m.alpha * edge_fade(hx, w)
 		draw_colored_polygon(PackedVector2Array([Vector2(hx - 3.5, 1.0), Vector2(hx + 3.5, 1.0), Vector2(hx, 6.0)]), Color(HERD_COLOR, 0.8 * a))
+	# Drums that beat lately: a small ring under the top edge (a chevron at the strip's end).
+	for m in _drum_marks:
+		var col := Color(DRUM_MINE_COLOR if bool(m.mine) else DRUM_COLOR, m.alpha)
+		if m.edge:
+			_draw_chevron(m.x, mid, m.side, col)
+		else:
+			draw_arc(Vector2(m.x, 8.0), 4.0, 0.0, TAU, 16, Color(HudStyle.SHADOW, HudStyle.SHADOW.a * m.alpha), 2.5, true)
+			draw_arc(Vector2(m.x, 8.0), 4.0, 0.0, TAU, 16, col, 1.5, true)
 	# Players: dots on the strip, chevrons at the edges for those out of view.
 	for m in _marks:
 		var col := Color(PLAYER_COLOR, m.alpha)

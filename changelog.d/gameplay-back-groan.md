@@ -1,1 +1,0 @@
-- **You hear the one at your back.** When one of the dead comes round behind you, it groans as it gets there (a sprinter cries out), so a flanker never takes you by surprise. Turn, and it's there.

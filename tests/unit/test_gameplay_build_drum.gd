@@ -145,6 +145,23 @@ func test_you_beat_it_by_hand() -> void:
 	check(bool(drum.open), "sounding")
 	check_eq(srv.test_outbox.filter(func(m): return m[1] == "s2c_pieces").size(), lists + 1, "everyone gets the list that beats it")
 	check_eq(srv.beat_request(1).reason, "sounding", "not again while it sounds")
+	# The dead hear it too: a drum beat draws every walker within DRUM_NOISE that isn't busy.
+	srv.gloam_on = true
+	var near := Gloam.rise(srv.gloam, Vector3(at.x + 1.2 + srv.DRUM_NOISE - 5.0, 0.0, at.y), srv.now_seconds())
+	var far := Gloam.rise(srv.gloam, Vector3(at.x + 1.2 + srv.DRUM_NOISE + 10.0, 0.0, at.y), srv.now_seconds())
+	check(srv.DRUM_NOISE > Gloam.NOISE_RADIUS and srv.DRUM_NOISE > srv.BUILD_NOISE, "heard further than a swing or a hammer")
+	drum.open = false
+	drum.hand_at = -INF
+	check(srv.beat_request(1).ok, "beaten again")
+	check_eq(str(near.state), "drawn", "the one in earshot comes")
+	check((near.target as Vector3).distance_to(Vector3(at.x + 1.2, ch.y, at.y)) < 0.5, "to the drum")
+	check(str(far.state) != "drawn", "the one past it doesn't")
+	BuildPieces.din.erase("fern") # other tests' hammering (the count is capped)
+	var din := BuildPieces.din_points("Fern", srv.now_seconds())
+	drum.open = false
+	drum.hand_at = -INF
+	check(srv.beat_request(1).ok, "and again")
+	check_eq(BuildPieces.din_points("Fern", srv.now_seconds()), din + 1, "each beat counts in the camp's din")
 	ch.x = at.x - 10.0
 	drum.open = false
 	drum.hand_at = -INF

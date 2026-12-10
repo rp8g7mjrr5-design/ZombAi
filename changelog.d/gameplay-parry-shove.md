@@ -1,1 +1,0 @@
-- **A parry rocks them back.** Catch a Zombai's grab with a perfectly timed guard and it doesn't just reel: it rocks back a step off you, still close enough for your free swing. If one is pressed up right behind it, that one loses its footing too. Brutes still don't budge.

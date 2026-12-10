@@ -1,1 +1,0 @@
-- [x] Salt pans: clay pans, a boiling hut and a salt heap behind a beach (generator v4).

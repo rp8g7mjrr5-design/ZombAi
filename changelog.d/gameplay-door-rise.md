@@ -1,1 +1,0 @@
-- **Doors up a slope open.** A hut built up a rise, its door high over the ground outside, now opens with E from the foot of its legs, like any other door.

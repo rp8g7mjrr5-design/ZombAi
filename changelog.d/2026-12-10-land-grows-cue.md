@@ -1,1 +1,0 @@
-- **You see your land grow.** When building pushes your claim out another metre, the ring of marker pegs round it stands out for a few seconds, with or without the hammer out, and a soft rising call plays at your stone. Every few pieces you get a small "that counted" moment.

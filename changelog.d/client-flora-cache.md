@@ -1,1 +1,0 @@
-- **Back on the island faster.** The grass, flowers and scrub around you now remember where they grow, so landing on an island you've played before sets them up in about a third of the time.

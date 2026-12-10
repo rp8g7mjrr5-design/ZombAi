@@ -1,1 +1,0 @@
-- **See where your land ends.** With the hammer out, a ring of pale pegs now marks the edge of your claimed land, and a ring of red pegs marks anyone else's nearby, so you can tell at a glance where you're free to build (and where to run your palisade) before the ghost says no.

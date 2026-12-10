@@ -1,1 +1,0 @@
-- **A quicker landing.** The trees, stones and scrub you gather from now set up in about 60% of the time they took, so you're on the beach sooner, most of all on a big island.

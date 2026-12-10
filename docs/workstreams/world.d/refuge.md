@@ -1,1 +1,0 @@
-- [x] Mountain refuges: a stone hut on the highest good ground below the snow (v4).

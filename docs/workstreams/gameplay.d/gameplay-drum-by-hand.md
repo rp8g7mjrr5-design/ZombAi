@@ -1,1 +1,0 @@
-- [x] A drum beaten by hand (follow-up from the alarm drum): by your drum, "[E] Beat the drum" sends c2s_place("beat"); `Server.beat_request` sounds it (`BuildPieces.beat_drum`) unless it is already sounding or was beaten under DRUM_HAND_GAP (4 s) ago. No new message: the drum's own beat is the answer. Follow-ups: the drum on the map while it beats.

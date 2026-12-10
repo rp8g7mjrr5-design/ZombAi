@@ -1,1 +1,0 @@
-- **Knock them back.** A heavy blow that staggers a Zombai now drives it back almost a metre, away from you. Land a haymaker and watch it rock off its feet, opening room to breathe or to wind up the next one. Walls still stop them, and a brute just shrugs it off.

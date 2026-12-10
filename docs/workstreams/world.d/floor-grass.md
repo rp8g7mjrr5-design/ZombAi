@@ -1,1 +1,0 @@
-- [x] Clear grass inside the village's cottages and the farmstead's house (every walled piece, through `RuinLayout.floors`). Done by the floor-grass PR.

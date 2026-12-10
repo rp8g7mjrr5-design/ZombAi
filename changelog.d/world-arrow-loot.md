@@ -1,1 +1,0 @@
-- **Arrows where archers stood.** Hunter's blinds, watchtowers, the deserters' camp and the old battlefield now turn up arrows a few at a time, so your short bow is worth carrying. Hunter's blinds hold even more hides than before.

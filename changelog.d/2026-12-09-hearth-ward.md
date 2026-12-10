@@ -1,1 +1,0 @@
-- **The hearth ward.** Keep a brazier burning on your own claimed land and the Zombai can no longer rise anywhere inside your claim. They still come, but now they have to walk in from the wilds, where you can see them coming (and where your barricades are waiting). Let the fire die and the ground is theirs again.

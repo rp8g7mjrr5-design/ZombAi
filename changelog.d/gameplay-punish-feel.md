@@ -1,1 +1,0 @@
-- **The punish lands heavy.** The haymaker that punishes a checked sprinter now catches with the same heavier hit and deeper smack as a follow-through or a finish.

@@ -1,1 +1,0 @@
-- Basics 3, the island's draw in about a second: ruins laid out once a landing (`RuinKit.parts` memoised). Follow-up: cache `WorldSolids` in the world cache (about 200 ms left in scatter solids and landmark columns).
