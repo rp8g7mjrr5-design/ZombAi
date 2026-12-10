@@ -185,6 +185,8 @@ const PEAT_SPACING := 0.6 ## of SPACING: a cutting is a scar in the moor, not a 
 const SALT_PANS := {"kind": "salt_pans", "grade": 1, "radius": 12.0, "band": [0.0, 0.4], "count": 1.0}
 const SALT_LOOK := 12 ## spots by the sea weighed; the one nearest the wet sand (but past the pad's blend) wins
 const SALT_SPACING := 0.6 ## of SPACING: pans and a boiling hut, small beside a fishing village
+const SAWPIT := {"kind": "sawpit", "grade": 1, "radius": 11.0, "band": [0.15, 0.85], "count": 1.5}
+const SAWPIT_SPACING := 0.6 ## of SPACING: a sawpit is a clearing, not a settlement
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -288,6 +290,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_apiaries(L, seed, size)
 		_place_peat_cuttings(L, seed, size)
 		_place_salt_pans(L, seed, size)
+		_place_sawpits(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1837,6 +1840,33 @@ static func _place_salt_pans(L: Dictionary, seed: int, size: float) -> void:
 				d += 2.0
 		_add_site(L, {"id": L.ruins.size(), "kind": SALT_PANS.kind, "grade": int(SALT_PANS.grade), "pos": best, "radius": r,
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - sea.angle()})
+
+
+## Sawpits: a pit for sawing planks in a clearing of the woods, the broadleaf forest first, then
+## the pine hills.
+static func _place_sawpits(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6007 + 223
+	var want := maxi(1, int(round(float(SAWPIT.count) * size * size / REF_AREA)))
+	var r: float = SAWPIT.radius
+	var band: Array = SAWPIT.band
+	var spacing := SAWPIT_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for ground in [["forest"], ["forest", "pine_hills"]]:
+		for attempt in want * 1500:
+			if placed >= want:
+				return
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(SAWPIT.grade), "", ground, spacing):
+				continue
+			_add_site(L, {"id": L.ruins.size(), "kind": SAWPIT.kind, "grade": int(SAWPIT.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			placed += 1
 
 
 static func _place_tithe_barns(L: Dictionary, seed: int, size: float) -> void:
