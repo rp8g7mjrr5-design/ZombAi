@@ -1,0 +1,1 @@
+- **Take its legs.** A quick snap shot from the bow into a sprinter running at you knocks its legs out from under it. It goes down in the dirt, open to a finishing blow. The fast one finally has an answer from range.
