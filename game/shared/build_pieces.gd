@@ -144,6 +144,7 @@ const PIT_DAMAGE := 10.0
 const PIT_SPREAD := 0.4 ## the most the ground may fall across a pit (it's dug on the level)
 const BRAZIER_HALF := Vector2(0.8, 0.8)
 const BRAZIER_H := 1.0 ## the basin's top, where the fire sits
+const BRAZIER_DECK_ABOVE := 0.1 ## boards this far over the ground under the aim carry a brazier
 const BRAZIER_FEED := {"pine_wood": 2}
 const BRAZIER_BURN := 600.0
 const BRAZIER_MAX := 1800.0
@@ -355,7 +356,7 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 	if is_run(kind):
 		return _plan_palisade(state, who, aim, yaw, kind)
 	if kind == "brazier":
-		return _plan_brazier(state, who, aim, yaw)
+		return _plan_brazier(state, who, aim, yaw, feet_y)
 	if kind == "bedroll":
 		return _plan_bedroll(state, who, aim, yaw, own_bench, feet_y)
 	if kind == "barricade" or kind == "pit":
@@ -567,7 +568,7 @@ static func _plan_palisade(state: Dictionary, who: String, aim: Vector2, yaw: fl
 
 
 ## A brazier at `aim`: on the ground of your own land, clear of everything.
-static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: float) -> Dictionary:
+static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: float, feet_y: float = NAN) -> Dictionary:
 	var mine := claim_of(state, who)
 	if mine.is_empty():
 		return _no("no_claim")
@@ -576,16 +577,27 @@ static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: flo
 	if count_of(state, who) >= MAX_PIECES:
 		return _no("full")
 	var ax := Vector2(cos(yaw), -sin(yaw))
+	var corners := [aim, aim + ax * BRAZIER_HALF.x, aim - ax * BRAZIER_HALF.x, aim + Vector2(-ax.y, ax.x) * BRAZIER_HALF.y, aim - Vector2(-ax.y, ax.x) * BRAZIER_HALF.y]
 	var lo := INF
 	var hi := -INF
-	for q in [aim, aim + ax * BRAZIER_HALF.x, aim - ax * BRAZIER_HALF.x, aim + Vector2(-ax.y, ax.x) * BRAZIER_HALF.y, aim - Vector2(-ax.y, ax.x) * BRAZIER_HALF.y]:
-		var h := Terrain.height(q.x, q.y)
-		if h < Terrain.water_level() + DRY_ABOVE_WATER:
-			return _no("water")
-		lo = minf(lo, h)
-		hi = maxf(hi, h)
-	if hi - lo > 0.8:
-		return _no("steep")
+	# On a foundation or floor your feet reach (a raised deck by the gate, a fire on the walk):
+	# it stands on the boards, all of it on them.
+	var deck := MoveSolids.floor_at(Vector3(aim.x, feet_y, aim.y), feet_y) if not is_nan(feet_y) else -INF
+	if deck > Terrain.height(aim.x, aim.y) + BRAZIER_DECK_ABOVE:
+		for q in corners:
+			if absf(MoveSolids.floor_at(Vector3(q.x, deck + 0.3, q.y), deck + 0.3) - deck) > 0.05:
+				return _no("steep") # half off the edge
+		lo = deck
+		hi = deck
+	else:
+		for q in corners:
+			var h := Terrain.height(q.x, q.y)
+			if h < Terrain.water_level() + DRY_ABOVE_WATER:
+				return _no("water")
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+		if hi - lo > 0.8:
+			return _no("steep")
 	if WorldGen.is_kingdom() and WorldGen.road_distance(aim.x, aim.y) < WorldGen.ROAD_HALF_WIDTH + 1.0:
 		return _no("road")
 	for r in Ruins.all():
