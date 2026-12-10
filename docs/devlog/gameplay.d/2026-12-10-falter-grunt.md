@@ -1,0 +1,5 @@
+## A grunt when one falters (2026-12-10)
+- **What:** `ZombaiFigures.falters(was, st, since_flinch)` is true when a figure goes from hunt, drawn or wander to "stagger" with no blow of ours on it in the last `FALTER_UNSTRUCK` (0.3 s). It then plays a short groan pitched up (`FALTER_GRUNT_PITCH`, a sprinter's higher still) at -5 dB. Brutes never falter. A reel out of a grab is a parry, which has its own sounds, so it doesn't count.
+- **Known edge:** if the wire shows a struck walker's stagger before s2c_gloam_hits arrives, `since_flinch` is still large and it grunts on top of the blow's sounds. No test has caught it, and it would sound like a hit grunt anyway.
+- **Tests:** `tests/unit/test_client_zombai_falter.gd` (2). The `gameplay_falter` bot feeds a ZombaiView and fails if the falter wouldn't grunt. Local run: grunts=1.
+- **Also:** `gameplay_falter` (#581) now waits for `gameplay_gloam` on bot _3. Its kill had taken the login's guaranteed first cloth, and gameplay_gloam's cloth check failed in a local run.

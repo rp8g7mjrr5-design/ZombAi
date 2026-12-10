@@ -56,6 +56,10 @@ const HOUND_WHINE_PITCH := 1.55 ## turning tail, the last of a broken pack ## sw
 ## flanker (Gloam.FLANK_ANGLE) is heard before it reaches you. Once a BACK_GAP each; not hounds
 ## (they ring you, always half behind).
 const BACK_NEAR := 5.0
+## They falter (Gloam.FALTER_SECONDS): one that reels with no blow on it (its packmate just went
+## down to your haymaker) gives a short grunt, so the beat is heard as well as seen.
+const FALTER_GRUNT_PITCH := 1.2
+const FALTER_UNSTRUCK := 0.3 ## s: struck this recently, its reel is the blow's (it has its own sounds)
 const BACK_ANGLE := 1.9 ## rad (about 110 degrees) off the camera's forward
 const BACK_GAP := 2.5
 
@@ -214,6 +218,9 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		_stare(f, drawn_pose, stare_at(pos, node.rotation.y, eyes) if st in STARE_STATES else {}, delta)
 		ZombaiBody.spot(drawn_pose, now - float(f.get("spotted_at", -INF)), sd)
 		AvatarAnimator.apply_pose(f.sk, _on_ground(f, drawn_pose, st, pos, node.rotation.y, node.scale.y, delta))
+		if falters(str(f.get("st", st)), st, view.since_flinch(id, now)) and f.kind != "brute":
+			_say(f, _groans[posmod(id + 2, _groans.size())], FALTER_GRUNT_PITCH * (1.25 if f.kind == "sprinter" else 1.0), -5.0)
+			f.falter_grunts = int(f.get("falter_grunts", 0)) + 1
 		if st != str(f.get("st", st)):
 			f.thudded = false # a new fall gets its own thud
 			if f.kind == "brute" and st == "recover" and str(f.get("st", "")) == "grab":
@@ -364,6 +371,12 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 				f.groan_at = now + _next_groan(int(e.id), "hunt", f.t, str(f.kind))
 				n += 1
 	return n
+
+
+## Whether a figure going from `was` to `st` is faltering: it began to reel with no blow of its
+## own in the last FALTER_UNSTRUCK seconds.
+static func falters(was: String, st: String, since_flinch: float) -> bool:
+	return st == "stagger" and was in ["hunt", "drawn", "wander"] and since_flinch > FALTER_UNSTRUCK
 
 
 ## Whether one at `pos` is at your back: within BACK_NEAR of `ear` and past BACK_ANGLE off
