@@ -35,6 +35,7 @@ const LUMBER_ROLL := 0.12 ## rad its shoulders roll against the stride
 const LUMBER_SWING := 0.3 ## rad its hanging arms swing with the step
 const HEAVE_RATE := 1.8 ## rad/s: a standing brute's deep breath, one every 3.5 s or so
 const HEAVE := 0.09 ## rad its chest swells and straightens on each, at most
+const SPOT := 0.8 ## seconds a Zombai's jolt lasts when it first sees you (spot)
 const STAGGER := 0.7 ## seconds a stagger plays (Gloam.STAGGER_SECONDS)
 const FALL := AvatarClips.KNOCKDOWN ## seconds to go over
 
@@ -179,6 +180,24 @@ static func _heave(p: Dictionary, t: float, still: float) -> void:
 	for arm in ["Left", "Right"]:
 		var s := AvatarClips.side(arm)
 		p[arm + "UpperArm"] = (p[arm + "UpperArm"] as Vector3) + Vector3(0.0, 0.0, s * 0.07 * inn)
+
+
+## The jolt of a Zombai that has just seen you (`s` seconds since, SPOT long): its head snaps
+## up and round, its back rears and its arms fling up and out, then it drops back into the
+## hunt. Laid over whatever it was doing; nothing after SPOT.
+static func spot(p: Dictionary, s: float, sd: float = 1.0) -> void:
+	if s < 0.0 or s >= SPOT:
+		return
+	var k := smoothstep(0.0, 0.1, s) * (1.0 - smoothstep(0.25, SPOT, s))
+	p.root_pos = (p.get("root_pos", Vector3.ZERO) as Vector3) + Vector3(0.0, 0.03 * k, 0.0)
+	p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) + Vector3(-0.25 * k, 0.0, 0.0)
+	p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) + Vector3(-0.15 * k, 0.0, 0.0)
+	p["Neck"] = (p.get("Neck", Vector3.ZERO) as Vector3) + Vector3(-0.1 * k, 0.0, 0.0)
+	p["Head"] = (p.get("Head", Vector3.ZERO) as Vector3) + Vector3(-0.35 * k, 0.0, -0.15 * sd * k) # the loll straightens
+	for arm in ["Left", "Right"]:
+		var a := AvatarClips.side(arm)
+		p[arm + "UpperArm"] = (p.get(arm + "UpperArm", Vector3.ZERO) as Vector3) + Vector3(-0.4 * k, 0.0, a * 0.18 * k)
+		p[arm + "LowerArm"] = (p.get(arm + "LowerArm", Vector3.ZERO) as Vector3) + Vector3(-0.3 * k, 0.0, 0.0)
 
 
 ## The grab's windup, `k` 0..1 (0: it just started, 1: the grab closes). Both arms rise to

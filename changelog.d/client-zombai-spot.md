@@ -1,0 +1,1 @@
+- **It's seen you.** The moment a wandering Zombai notices you, it jolts: its head snaps up, its back rears and its arms fling out, then it comes for you. You always know the instant you've been spotted.
