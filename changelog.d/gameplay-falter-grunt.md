@@ -1,0 +1,1 @@
+- **You hear them falter.** When one of the dead flinches as its packmate goes down, it lets out a short grunt, so you can hear the opening even when it's behind you.
