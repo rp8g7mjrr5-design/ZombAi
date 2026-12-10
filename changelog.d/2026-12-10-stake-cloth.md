@@ -1,0 +1,1 @@
+- **Your stakes pay in cloth.** A Zombai that dies in one of your stake pits or on a spiked barricade now sometimes leaves its scrap of cloth lying where it died, just like one you cut down yourself. Walk your defences after a hard night and pick up what they earned you.

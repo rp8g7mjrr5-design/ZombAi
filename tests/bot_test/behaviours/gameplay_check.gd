@@ -9,7 +9,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      ZombaiView (fed the same wire) must read it as "checked" if it showed the swipe winding up;
 ##   3. the wire must show it reeling ("stagger"), and while it reels (Gloam.SPRINTER_CHECK, and
 ##      less than its windup past that) we must lose no health: the swipe is off;
-##   4. "/gloam rest".
+##   4. a bare haymaker once the jab's swing is over: inside Gloam.SPRINTER_CHECK_RIPOSTE of the
+##      jab it lands as a riposte and puts the sprinter down (jab, haymaker);
+##   5. "/gloam rest".
 ## A refused jab (winded) or a whiff, or a login too short, is counted, not failed.
 
 const MY_SUFFIX := "_8"
@@ -19,7 +21,8 @@ const ANSWER_TIMEOUT := 4.0
 const RIG_WINDUP := 1.5 ## Server.SWAT_RIG_WINDUP
 ## From the jab: while it reels and before a fresh swipe could land (SPRINTER_CHECK plus its
 ## windup), no health may go. Past that it is free to come again.
-const WATCH := Gloam.SPRINTER_CHECK + 0.3
+const SAFE := Gloam.SPRINTER_CHECK + 0.3
+const WATCH := 1.8 ## from the jab: room for the haymaker to land and its answer to come back
 
 enum Step { WAIT, SUMMON, JAB, WATCH, REST, DONE }
 
@@ -40,6 +43,11 @@ var jabs := 0
 var struck := 0
 var bitten := 0
 var reeled := 0 ## the wire showed it staggered after the jab
+var _jab_hit_at := -1.0
+var _haymaker_at := -1.0
+var punished := 0 ## jab, haymaker: down
+var punish_late := 0 ## the haymaker landed after the window (a slow link): counted
+var punish_heavy := 0 ## the client view gave the punishing haymaker the heavier catch ## the wire showed it staggered after the jab
 var whiffs := 0
 var refused := 0
 var rested := 0
@@ -127,6 +135,9 @@ func on_play(_delta: float) -> void:
 				whiffs += 1 # no answer we could read: counted
 				_rest()
 		Step.WATCH:
+			if _haymaker_at < 0.0 and bot.elapsed >= _jab_at + Weapons.swing_seconds(Weapons.FISTS, "light") + 0.08:
+				_haymaker_at = bot.elapsed
+				bot.send_play("c2s_attack", ["heavy", _face])
 			if bot.elapsed - _jab_at > WATCH:
 				if reeled == 0:
 					fail("the wire never showed sprinter %d reeling after our jab checked it" % _walker)
@@ -157,6 +168,8 @@ func _on_system(text: String) -> void:
 		summoned += 1
 		_sent_at = -1.0
 		_jab_at = -1.0
+		_haymaker_at = -1.0
+		_jab_hit_at = -1.0
 		_step = Step.JAB
 	elif _step == Step.REST:
 		if text.contains("%d crumbles" % _walker) or text.begins_with("Your walker") or text.begins_with("No walker"):
@@ -175,9 +188,24 @@ func _on_landed(peer: int, kind: String, _ids: Array) -> void:
 
 
 func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> void:
+	if peer == bot.my_id and _step == Step.WATCH and kind == "heavy" and walker_ids.has(_walker):
+		var heavy_feel := HitFeel.feel_for(kind, _view.punishes(_walker, bot.elapsed)) == "over"
+		if heavy_feel:
+			punish_heavy += 1
+		if downed.has(_walker):
+			punished += 1
+			if not heavy_feel and client_checks > 0 and bot.elapsed - _jab_hit_at < Gloam.SPRINTER_CHECK_RIPOSTE - 0.1:
+				fail("our punish on sprinter %d didn't get the heavier catch on the client" % _walker)
+		elif bot.elapsed - _jab_hit_at < Gloam.SPRINTER_CHECK_RIPOSTE - 0.1:
+			fail("our haymaker %.2f s after the check didn't put sprinter %d down" % [bot.elapsed - _jab_hit_at, _walker])
+		else:
+			punish_late += 1
+		_rest()
+		return
 	if peer != bot.my_id or _step != Step.JAB or kind != "light" or not walker_ids.has(_walker):
 		return
 	struck += 1
+	_jab_hit_at = bot.elapsed
 	if _view.state(_walker) == "grab":
 		var events := _view.struck(kind, walker_ids, downed, bot.elapsed)
 		if events.any(func(e): return int(e.id) == _walker and str(e.event) == "checked"):
@@ -201,7 +229,7 @@ func _on_refused(_kind: String, _reason: String) -> void:
 func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
 	if _hp >= 0 and hp < _hp and _step in [Step.JAB, Step.WATCH]:
 		bitten += 1
-		if _step == Step.WATCH:
+		if _step == Step.WATCH and bot.elapsed - _jab_at <= SAFE:
 			fail("sprinter %d swiped us %.1f s after our jab checked it" % [_walker, bot.elapsed - _jab_at])
 			_rest()
 	_hp = hp
@@ -225,6 +253,9 @@ func on_finish() -> void:
 	stat("client_checks", client_checks)
 	stat("bitten", bitten)
 	stat("reeled", reeled)
+	stat("punished", punished)
+	stat("punish_late", punish_late)
+	stat("punish_heavy", punish_heavy)
 	stat("whiffs", whiffs)
 	stat("refused", refused)
 	stat("rested", rested)

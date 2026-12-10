@@ -12,6 +12,11 @@ extends Control
 ## s2c_pieces) is drawn as the ring of ground it claims, yours in your ember with a faint wash,
 ## anyone else's in dark ink, so you see where you may build and where you may not.
 ##
+## Alarm drums (the drum's follow-up, 2026-12-10): a drum that beat in the last DRUM_HOLD seconds
+## (BuiltPieces hears it start, `heard_drum`) is a slow ring spreading from its spot, yours in
+## ember, anyone else's in ink, fading as the beat gets older. You hear the drum far off; one
+## look at M shows whose line the dead are at and which way to run.
+##
 ## The island is new each monthly wipe, so the sheet is painted from WorldGen when the world
 ## arrives, on a worker thread (a few seconds at 768 px for a 3 km island) a few seconds after
 ## you wash ashore, so it never stalls joining or the M key. Ashgrove gets its map too.
@@ -57,6 +62,10 @@ const LAND_MINE := HudStyle.EMBER ## your claimed land's ring
 const LAND_THEIRS := Palette.MAP_INK ## anyone else's
 const LAND_WASH := 0.14 ## the ring's fill
 const LAND_LINE := 1.5
+const DRUM_HOLD := 45.0 ## seconds a drum's beat stays on the map
+const DRUM_PULSE := 1.6 ## seconds for one ring to spread
+const DRUM_RING_PX := 16.0 ## how far a ring spreads at zoom 1
+const DRUM_LINE := 1.5
 # -------------------------------------------------------------------------------------------
 
 var zoom := 1.0
@@ -75,6 +84,37 @@ var _paint_in := -1.0 ## countdown to painting; < 0 when nothing is waiting
 var _title: Label
 var _mouse := Vector2(-1, -1)
 var _dragging := false
+
+## Drum id -> {pos: Vector3, at: float (seconds, Time ticks), mine: bool}: the last beat heard
+## from each drum (`heard_drum`). Static, so BuiltPieces fills it whether the map is open or not.
+static var drum_beats := {}
+
+
+## BuiltPieces heard drum `id` at `pos` start beating at `now` seconds.
+static func heard_drum(id: int, pos: Vector3, mine: bool, now: float) -> void:
+	drum_beats[id] = {"pos": pos, "at": now, "mine": mine}
+
+
+## The drums the map shows at `now` seconds: [{uv, age (s), mine}], forgetting beats older than
+## DRUM_HOLD.
+static func drum_marks(now: float) -> Array:
+	var out: Array = []
+	for id in drum_beats.keys():
+		var b: Dictionary = drum_beats[id]
+		var age := now - float(b.at)
+		if age > DRUM_HOLD or age < 0.0:
+			drum_beats.erase(id)
+			continue
+		out.append({"uv": uv_of(b.pos), "age": age, "mine": bool(b.mine)})
+	return out
+
+
+## How a drum's rings look `age` seconds after its beat: [radius share 0..1 of the spreading ring,
+## alpha]. The ring spreads every DRUM_PULSE and the whole mark fades out over DRUM_HOLD.
+static func drum_ring(age: float) -> Array:
+	var spread := fposmod(age, DRUM_PULSE) / DRUM_PULSE
+	var fade := clampf(1.0 - age / DRUM_HOLD, 0.0, 1.0)
+	return [spread, (1.0 - spread) * fade]
 
 
 ## Every claim in `pieces` (BuildPieces.placed: from_wire or list form) as the map draws it:
@@ -288,6 +328,16 @@ func feed(pos: Vector3, compass_heading: float) -> void:
 		queue_redraw()
 
 
+## Seconds on the clock drum beats are stamped with (BuiltPieces uses the same).
+static func clock() -> float:
+	return float(Time.get_ticks_msec()) / 1000.0
+
+
+func _process(_delta: float) -> void:
+	if visible and not drum_beats.is_empty():
+		queue_redraw() # the rings spread; drum_marks forgets them after DRUM_HOLD
+
+
 func open() -> void:
 	if not is_ready():
 		prepare()
@@ -398,6 +448,16 @@ func _draw() -> void:
 		draw_circle(cp, r, Color(tint, LAND_WASH))
 		draw_arc(cp, r, 0.0, TAU, 48, Color(tint, 0.85), LAND_LINE, true)
 		draw_circle(cp, 2.5, tint)
+	# Drums that beat lately: a ring spreading from each, fading with the beat's age.
+	for dm in drum_marks(clock()):
+		var dp := to_screen(dm.uv, view, sheet)
+		if not sheet.has_point(dp):
+			continue
+		var tint: Color = LAND_MINE if bool(dm.mine) else LAND_THEIRS
+		var ring := drum_ring(float(dm.age))
+		var fade := clampf(1.0 - float(dm.age) / DRUM_HOLD, 0.0, 1.0)
+		draw_arc(dp, 3.0 + DRUM_RING_PX * float(ring[0]) * sqrt(zoom), 0.0, TAU, 32, Color(tint, float(ring[1])), DRUM_LINE, true)
+		draw_circle(dp, 3.0, Color(tint, 0.35 + 0.65 * fade))
 	# Marks, then you, then names (so a name is never hidden under your arrow).
 	var grow := sqrt(zoom)
 	var hover := -1

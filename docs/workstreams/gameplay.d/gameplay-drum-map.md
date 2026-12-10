@@ -1,0 +1,1 @@
+- [x] The drum on the map while it beats (follow-up from the alarm drum): a beat heard (BuiltPieces) stays on the world map DRUM_HOLD (45 s) as a spreading ring at the drum, ember for yours, ink for others'. Follow-ups: a mark on the compass strip toward a drum of yours that beat lately (no words, just a tick).

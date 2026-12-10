@@ -698,8 +698,12 @@ func _process(delta: float) -> void:
 	map_window.step(delta)
 	grazers.sync(herd, _now(), delta)
 	zombai_figures.eyes.clear()
+	zombai_figures.loud.clear()
 	for aid in avatars:
-		zombai_figures.eyes.append((avatars[aid].node as Node3D).position)
+		var ap := (avatars[aid].node as Node3D).position
+		zombai_figures.eyes.append(ap)
+		if (avatars[aid].anim as AvatarAnimator).speed > HoundBody.PRICK_SPEED:
+			zombai_figures.loud.append(ap)
 	zombai_figures.sync(zombai, _now(), delta)
 	if logged_in and night_rounds_cue.step(delta, TimeDial.current_seconds()):
 		sfx_rising.play()
@@ -724,6 +728,7 @@ func _process(delta: float) -> void:
 		var ctx := {"pos": n.position, "yaw": n.rotation.y, "gather": gathering, "ground": _ground_fn}
 		_look_for(id, n, anim, ctx)
 		anim.cold = cold_of(grime.wet(id), Lamps.night_glow(DayNight.now_fraction()))
+		anim.warm = warm_of(fires, n.position, n.rotation.y + anim.turn)
 		anim.wounded = wound_of(vitals_bar.hp, vitals_bar.max_hp) if id == my_id and vitals_bar.known else 0.0
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
@@ -1279,13 +1284,15 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack,
 	# and the finish catches like the follow-through that put it there.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
-	var feel := HitFeel.feel_for(kind, over or finish)
+	# So does the haymaker that punishes a checked sprinter (Gloam.SPRINTER_CHECK_RIPOSTE).
+	var punish := kind == "heavy" and walker_ids.any(func(w): return zombai.punishes(int(w), _now()))
+	var feel := HitFeel.feel_for(kind, over or finish or punish)
 	var hold := HitFeel.stop_seconds(feel) if peer_id == my_id else 0.0
 	# So does an ambush (Gloam.AMBUSH): a blow on one that hadn't seen anyone yet.
 	var ambush := walker_ids.any(func(w): return zombai.has(int(w)) and zombai.state(int(w)) in Gloam.UNAWARE)
 	if ambush:
 		ambushes_seen += 1
-	finish = finish or ambush or over
+	finish = finish or ambush or over or punish
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
 	if zombai_figures != null:
 		zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)
@@ -2717,6 +2724,24 @@ static func wound_of(hp: int, max_hp: int) -> float:
 	if max_hp <= 0 or hp <= 0:
 		return 0.0
 	return 1.0 - smoothstep(WOUND_FULL, WOUND_FROM, float(hp) / float(max_hp))
+
+
+## How much a traveller at `pos` facing `yaw` is warming their hands (AvatarAnimator.warm,
+## 0..1): a lit fire within Campfires.WARM_RADIUS that they face (inside WARM_FACING), most of
+## it close in, fading towards the edge of the warmth.
+const WARM_FACING := 0.9 ## rad either side of straight ahead
+static func warm_of(fire_list: Array, pos: Vector3, yaw: float) -> float:
+	var best := 0.0
+	for f in fire_list:
+		var q: Vector3 = f.pos
+		var d := Vector2(q.x - pos.x, q.z - pos.z)
+		var dist := d.length()
+		if dist > Campfires.WARM_RADIUS or dist < 0.3:
+			continue
+		var rel := absf(wrapf(atan2(d.x, d.y) - yaw, -PI, PI))
+		var k := (1.0 - smoothstep(WARM_FACING * 0.6, WARM_FACING, rel)) * (1.0 - smoothstep(Campfires.WARM_RADIUS * 0.55, Campfires.WARM_RADIUS, dist))
+		best = maxf(best, k)
+	return best
 
 
 ## How chilled a traveller is (AvatarAnimator.cold, 0..1): soaked through and out after dark.

@@ -106,3 +106,38 @@ func test_dev_command_rigs_a_swiping_sprinter() -> void:
 	var r := Gloam.strike(srv.gloam, int(w.id), 1, here, 100.3, Weapons.damage(Weapons.FISTS, "light"), false)
 	check(bool(r.checked), "a jab checks it")
 	srv.free()
+
+
+func test_jab_then_haymaker_puts_it_down_bare_handed() -> void:
+	var g := Gloam.new_state()
+	var w := _sprinter(g)
+	var me := _here() + Vector3(0, 0, -1.2)
+	Gloam.strike(g, int(w.id), 1, me, 0.2, Weapons.damage(Weapons.FISTS, "light"), false)
+	# The haymaker follows the jab's recovery and its own windup.
+	var t := 0.2 + Weapons.swing_seconds(Weapons.FISTS, "light") + Weapons.hit_at(Weapons.FISTS, "heavy")
+	check(t - 0.2 < Gloam.SPRINTER_CHECK_RIPOSTE, "the window holds a jab and a haymaker (%.2f s)" % (t - 0.2))
+	var r := Gloam.strike(g, int(w.id), 1, me, t, Weapons.damage(Weapons.FISTS, "heavy"), true)
+	check(bool(r.riposte), "it lands as a riposte")
+	check(bool(r.down), "down it goes: jab, haymaker")
+
+
+func test_too_slow_and_its_a_plain_haymaker() -> void:
+	var g := Gloam.new_state()
+	var w := _sprinter(g)
+	var me := _here() + Vector3(0, 0, -1.2)
+	Gloam.strike(g, int(w.id), 1, me, 0.2, Weapons.damage(Weapons.FISTS, "light"), false)
+	var r := Gloam.strike(g, int(w.id), 1, me, 0.2 + Gloam.SPRINTER_CHECK_RIPOSTE + 0.1, Weapons.damage(Weapons.FISTS, "heavy"), true)
+	check(not bool(r.riposte), "the moment's gone")
+	check(not bool(r.down), "bare hands need the punish")
+
+
+func test_the_client_punish_lands_heavy() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(5, "sprinter", "grab"), 1.0)
+	check(not v.punishes(5, 1.0), "nothing to punish yet")
+	v.struck("light", [5], [], 1.05)
+	check(v.punishes(5, 1.8), "the next blow punishes it")
+	check_eq(HitFeel.feel_for("heavy", v.punishes(5, 1.8)), "over", "with the heavier catch")
+	check(not v.punishes(5, 1.05 + Gloam.SPRINTER_CHECK_RIPOSTE + 0.1), "not once the moment's gone")
+	v.struck("heavy", [5], [], 1.8)
+	check(not v.punishes(5, 1.85), "only the first blow")
