@@ -118,12 +118,12 @@ static func drum_ring(age: float) -> Array:
 
 
 ## Every claim in `pieces` (BuildPieces.placed: from_wire or list form) as the map draws it:
-## [{uv: Vector2 (the stone), r_uv: float (CLAIM_RADIUS on the sheet), mine: bool}].
+## [{uv: Vector2 (the stone), r_uv: float (its grown radius on the sheet), mine: bool}].
 static func claims(pieces: Array) -> Array:
 	var out: Array = []
 	for p in pieces:
 		if str(p.get("kind", "")) == "claim":
-			out.append({"uv": uv_of(p.pos), "r_uv": BuildPieces.CLAIM_RADIUS / WorldGen.size_m(),
+			out.append({"uv": uv_of(p.pos), "r_uv": BuildPieces.claim_radius_in(p) / WorldGen.size_m(),
 				"mine": bool(p.get("mine", false))})
 	return out
 
