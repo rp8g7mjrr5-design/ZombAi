@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "ice_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -166,6 +166,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"ice_mound": _ice_mound(out, r, piece)
+			"straw_bales": _straw_bales(out, r, piece)
 			"contraband": _contraband(out, r, piece)
 			"lantern_post": _lantern_post(out, r, piece)
 			"clay_pit": _clay_pit(out, r, piece)
@@ -2796,6 +2798,50 @@ static func _lantern_post(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	_put(out, r, o, rot, "signal_lantern", "RuinWood", Vector3(0.0, 2.5, 0.68), Vector3(0.22, 0.32, 0.22), IRON)
 	_put(out, r, o, rot, "signal_glass", "RuinStone", Vector3(0.0, 2.5, 0.68), Vector3(0.18, 0.2, 0.24), Palette.ROCK.darkened(0.3))
 	_put(out, r, o, rot, "rope_coil", "RuinRound", Vector3(0.35, 0.06, -0.25), Vector3(0.5, 0.1, 0.5), ROPE.darkened(0.1))
+
+
+## An ice house: a round mound of earth and turf drawn in to a rounded top, a passage of dressed
+## stone running out of its front (+z) with a slab roof over the inner half, the dark doorway
+## at its back, and the torn-off door lying in the grass. The mound is seen from far off.
+static func _ice_mound(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var R := RuinLayout.ICE_MOUND
+	var turf := Palette.DRY_GRASS.lerp(Palette.GRASS, 0.3).lerp(Palette.MOSS, 0.25).darkened(0.12)
+	var rads := [1.0, 0.88, 0.7, 0.45]
+	var hs := [0.9, 0.8, 0.6, 0.4]
+	var y := 0.0
+	for k in rads.size():
+		var h: float = hs[k]
+		_put(out, r, o, rot, "ice_mound", "RuinRound", Vector3(0.0, y + h * 0.5 - 0.1, 0.0), Vector3(R * 2.0 * float(rads[k]), h + 0.1, R * 2.0 * float(rads[k])),
+			turf.darkened(rng.randf_range(0.0, 0.06)), Basis.IDENTITY, true)
+		y += h
+	# The passage: two stone walls out from the mound's face, the inner half roofed with slabs.
+	var z0 := R - 1.2
+	var z1 := R + 1.0
+	for s in [-1.0, 1.0]:
+		_put(out, r, o, rot, "ice_passage", "RuinStone", Vector3(s * 0.85, 0.8, (z0 + z1) * 0.5), Vector3(0.4, 1.6, z1 - z0), STONE.darkened(rng.randf_range(0.0, 0.08)))
+	_put(out, r, o, rot, "ice_lintel", "RuinStone", Vector3(0.0, 1.7, z0 + 0.7), Vector3(2.1, 0.22, 1.4), STONE_DARK)
+	_put(out, r, o, rot, "ice_doorway", "RuinStone", Vector3(0.0, 0.7, z0 - 0.02), Vector3(1.0, 1.4, 0.1), STONE_SOOT)
+	_put(out, r, o, rot, "ice_floor", "RuinStone", Vector3(0.0, 0.03, (z0 + z1) * 0.5), Vector3(1.3, 0.05, z1 - z0), STONE_DARK.darkened(0.1))
+	_put(out, r, o, rot, "ice_door", "RuinWood", Vector3(float(piece.get("door_side", 1.0)) * rng.randf_range(1.6, 2.0), 0.06, z1 + 0.7), Vector3(0.9, 0.08, 1.4), OLD_PLANK.darkened(0.08),
+		Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)))
+
+
+## Straw bales for packing the ice: square bales stacked two high, one fallen and burst.
+static func _straw_bales(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var straw := Palette.SCRUB_DRY.lerp(Palette.ROCK, 0.2)
+	var n: int = piece.get("bales", 4)
+	for k in n:
+		var top := k >= 3
+		var x := (float(k % 3) - 1.0) * 0.95 if not top else (float(k - 3) - 0.5) * 0.95
+		_put(out, r, o, rot, "straw_bale", "RuinThatch", Vector3(x + rng.randf_range(-0.05, 0.05), 0.25 + (0.5 if top else 0.0), rng.randf_range(-0.06, 0.06)), Vector3(0.9, 0.48, 0.55),
+			straw.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.UP, rng.randf_range(-0.08, 0.08)))
+	_put(out, r, o, rot, "loose_straw", "RuinThatch", Vector3(rng.randf_range(-0.6, 0.6), 0.05, 0.9), Vector3(1.2, 0.1, 0.8), straw.darkened(0.08), Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

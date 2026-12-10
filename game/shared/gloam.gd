@@ -200,6 +200,11 @@ const SHOVE_SECONDS := 0.25
 ## feet knocks it off balance: that one stumbles (stumble, as on a body underfoot). Swing into
 ## the front of a pack and the ones behind it falter. Each shove knocks each walker once.
 const PAIR_GAP := 1.1 ## "/gloam pair": the second rises this far straight behind the first
+## They falter (2026-12-10): put one down with a heavy blow and the others coming for you within
+## FALTER_RADIUS of it flinch, staggered FALTER_SECONDS: a kill buys you a breath to turn on the
+## next. Not a brute (steady) or a hound (its pack is cowed instead), nor one already mid-blow.
+const FALTER_RADIUS := 5.0
+const FALTER_SECONDS := 0.6
 ## They come round you (2026-12-10): of the dead hunting one player, the nearest comes straight
 ## on; each of the others heads for a point turned FLANK_ANGLE (more for the third on) off its
 ## line round the prey, alternating sides, FLANK_SHRINK of the way in, so they spiral out to your
@@ -1322,7 +1327,8 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		state.bodies.append({"pos": w.pos, "at": now}) # the others can trip over it
 		if str(w.kind) == "hound":
 			_cow_pack(state, w, now)
-		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte}
+		var faltered: Array = _falter(state, w, by, now) if stagger and str(w.kind) != "hound" else []
+		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte, "faltered": faltered}
 	var broke := false
 	var swat := false
 	var felled := false
@@ -1415,6 +1421,22 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.state = "hunt"
 		w.target = from
 	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled, "floored": floored, "checked": check}
+
+
+## They falter: walker `fallen` was just put down by a heavy blow from player `by`; the others
+## hunting `by` within FALTER_RADIUS of it flinch (see FALTER_SECONDS). Returns their ids.
+static func _falter(state: Dictionary, fallen: Dictionary, by: int, now: float) -> Array:
+	var out: Array = []
+	for o in state.walkers:
+		if str(o.state) != "hunt" or int(o.get("prey", -1)) != by or steady(str(o.kind)) or str(o.kind) in ["hound", "crawler"]:
+			continue
+		if _flat(o.pos).distance_to(_flat(fallen.pos)) > FALTER_RADIUS:
+			continue
+		o.state = "stagger"
+		o.until = now + FALTER_SECONDS
+		out.append(int(o.id))
+	state.falters = int(state.get("falters", 0)) + out.size()
+	return out
 
 
 ## Walker `id`'s grab was parried at `now` (Guard.parries): it reels back, staggered for
