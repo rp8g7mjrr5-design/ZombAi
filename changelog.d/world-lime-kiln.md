@@ -1,0 +1,1 @@
+- **Lime kilns.** Up in the stony hills, a squat round kiln of dry stone with a dark draw arch, the burned lime raked into a pit in front, stacked limestone, a woodpile and a hauling sledge. The burner left a pick and torches behind.

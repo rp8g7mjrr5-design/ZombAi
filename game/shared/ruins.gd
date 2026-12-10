@@ -57,6 +57,7 @@ const LABELS := {
 	"mountain_refuge": "Mountain Refuge",
 	"tannery": "Tannery",
 	"apiary": "Apiary",
+	"lime_kiln": "Lime Kiln",
 	"old_motte": "Old Motte",
 	"roadblock": "Roadblock",
 	"tithe_barn": "Tithe Barn",

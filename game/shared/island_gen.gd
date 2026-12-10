@@ -180,6 +180,8 @@ const TANNERY_RIVER := 48.0 ## metres: at most this far from the river's middle 
 const TANNERY_SPACING := 0.6 ## of SPACING: a tannery is small, and the riverbanks are where everyone built
 const APIARY := {"kind": "apiary", "grade": 1, "radius": 9.0, "band": [0.08, 0.7], "count": 1.5}
 const APIARY_SPACING := 0.6 ## of SPACING: a few hives and a hut, small enough to sit near a neighbour
+const LIME_KILN := {"kind": "lime_kiln", "grade": 1, "radius": 11.0, "band": [0.25, 0.9], "count": 1.5}
+const LIME_KILN_SPACING := 0.6 ## of SPACING: a kiln and its stacks, small beside a quarry
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -281,6 +283,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_tanneries(L, seed, size)
 		_place_landings_v4(L, seed, size)
 		_place_apiaries(L, seed, size)
+		_place_lime_kilns(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1750,6 +1753,33 @@ static func _place_apiaries(L: Dictionary, seed: int, size: float) -> void:
 			if not _site_ok(L, p, r, int(APIARY.grade), "", ground, spacing):
 				continue
 			_add_site(L, {"id": L.ruins.size(), "kind": APIARY.kind, "grade": int(APIARY.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			placed += 1
+
+
+## Lime kilns: a squat stone kiln where the limestone was burned for mortar, out in the stone
+## hills first, then the pine hills or the moor.
+static func _place_lime_kilns(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5953 + 211
+	var want := maxi(1, int(round(float(LIME_KILN.count) * size * size / REF_AREA)))
+	var r: float = LIME_KILN.radius
+	var band: Array = LIME_KILN.band
+	var spacing := LIME_KILN_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for ground in [["stone_hills"], ["stone_hills", "pine_hills", "moor"]]:
+		for attempt in want * 1500:
+			if placed >= want:
+				return
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(LIME_KILN.grade), "", ground, spacing):
+				continue
+			_add_site(L, {"id": L.ruins.size(), "kind": LIME_KILN.kind, "grade": int(LIME_KILN.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			placed += 1
 
