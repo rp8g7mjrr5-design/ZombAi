@@ -1,0 +1,1 @@
+- **Soaked and cold.** Stand still at night while you're wet through and your traveller hunches, wraps their arms round themselves and shivers in fits. Dry off or wait for the sun and they let go. Out of breath beats cold: a winded traveller still heaves first.
