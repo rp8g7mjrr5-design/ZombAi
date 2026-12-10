@@ -1,0 +1,1 @@
+- **Brutes breathe.** A brute standing still now heaves like a bellows: every few seconds its back straightens, its chest swells and its head comes up, then it all sags out again. You'll hear the groan and see the breathing before it moves.
