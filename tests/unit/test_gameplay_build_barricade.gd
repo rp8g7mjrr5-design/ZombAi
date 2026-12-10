@@ -103,3 +103,25 @@ func test_barricades_run_end_to_end() -> void:
 	check(BuildPieces.barricade_end_near(st, "fern", end).distance_to(end) > 0.05 or is_nan(BuildPieces.barricade_end_near(st, "fern", end).x), "a shared end is taken")
 	check(not is_nan(BuildPieces.barricade_end_near(st, "fern", b.free).x), "the far end is still free")
 	_clear()
+
+
+## The client hears the stakes bite: a blow on a spiked barricade (its hit points drop between
+## lists) smacks the walker as well as thudding the boards; a blow on a wall only thuds.
+func test_you_hear_the_stakes_bite_back() -> void:
+	var st := BuildPieces.new_state()
+	var bar := BuildPieces.restore(st, "fern", "barricade", Vector3(0, 1, 0), 0.0)
+	var wall := BuildPieces.restore(st, "fern", "foundation", Vector3(10, 1, 0), 0.0)
+	var bp := BuiltPieces.new()
+	bp.sync(BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")))
+	check_eq(bp.bites, 0, "nothing yet")
+	wall.hp = 300.0
+	bp.sync(BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")))
+	check_eq(bp.bites, 0, "a blow on boards: only the thud")
+	bar.hp = 200.0
+	bp.sync(BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")))
+	check_eq(bp.bites, 1, "a blow on the stakes bites back")
+	bp.sync(BuildPieces.from_wire(BuildPieces.to_wire(st, "Fern")))
+	check_eq(bp.bites, 1, "no blow, no bite")
+	check(bp._bite_stream() != null, "the smack is made")
+	bp.free()
+	BuildPieces.publish([])

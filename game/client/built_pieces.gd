@@ -137,6 +137,11 @@ func sync(pieces: Array) -> int:
 		if _hp.has(id) and share < float(_hp[id]) - 0.0001:
 			_shakes[id] = SHAKE_SECONDS
 			_sound(_thud_stream(), where[id])
+			if str(p.get("kind", "")) == "barricade":
+				# Only the dead beat on it, and each blow tears the one beating on the stakes
+				# (BuildPieces.spike): a wet smack under the boards' thud says it bit back.
+				bites += 1
+				_sound(_bite_stream(), (p.pos as Vector3) + Vector3(0.0, 0.8, 0.0))
 			if not parts.is_empty():
 				_blows += 1
 				_fly(splinters(p.pos as Vector3, parts[0].color as Color, id * 7919 + _blows * 104729))
@@ -307,6 +312,16 @@ func _process(delta: float) -> void:
 			_shakes.erase(id)
 		else:
 			_shakes[id] = left
+
+
+var bites := 0 ## blows heard on a spiked barricade, each one biting the walker back (tests)
+var _bite: AudioStream
+
+
+func _bite_stream() -> AudioStream:
+	if _bite == null:
+		_bite = Sfx.thwack()
+	return _bite
 
 
 func _thud_stream() -> AudioStream:
