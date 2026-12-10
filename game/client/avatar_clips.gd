@@ -358,6 +358,22 @@ static func _winded(p: Dictionary, t: float, w: float) -> void:
 		_add(p, s + "LowerArm", Vector3(0.1 * w, 0.0, 0.0)) # the arms hang loose
 
 
+## Walking it off: out of breath on the move at a walk (not a run: that's still running on
+## nerve), the same hunch and heaving chest as standing winded, a little less, and the arms
+## swinging shorter and looser. Nothing when still (the idle has its own) or running.
+static func winded_walk(p: Dictionary, t: float, speed: float, w: float) -> void:
+	var walk := clampf(speed / 0.8, 0.0, 1.0) * (1.0 - run_amount(speed))
+	var k := w * walk
+	if k <= 0.0:
+		return
+	_winded(p, t, k)
+	_add(p, "Spine", Vector3(0.1 * k, 0.0, 0.0)) # bent further over on the move
+	_add(p, "Head", Vector3(0.1 * k, 0.0, 0.0)) # the head hangs a little
+	for s in SIDES:
+		var ua: Vector3 = p[s + "UpperArm"]
+		p[s + "UpperArm"] = Vector3(ua.x * (1.0 - 0.35 * k), ua.y, ua.z)
+
+
 ## Now and then a traveller standing about does something small with the upper body: glances
 ## back over a shoulder, rolls the shoulders loose, or stretches the neck. One every
 ## FIDGET_PERIOD seconds, at a varying moment, eased in and out over FIDGET seconds, so a

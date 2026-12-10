@@ -1,0 +1,1 @@
+- **Walking it off.** Run yourself ragged, then slow to a walk, and your traveller now shows it on the move as well as standing still: bent over, head hanging, chest heaving, arms swinging short, until they get their breath back.
