@@ -43,3 +43,40 @@ func test_rings_show_yours_and_theirs_and_hide() -> void:
 	bp.free()
 	BuildPieces.publish([])
 	WorldGen.reset()
+
+
+## Your land grows (the claim grows as you build it up): when your stone's growth goes up in a
+## new list, the ring stands out round it for GROW_SHOW seconds, at the grown radius, then hides;
+## not on the first list, not when it shrinks, not for someone else's.
+func test_the_ring_shows_when_your_land_grows() -> void:
+	WorldGen.reset()
+	var bp := BuiltPieces.new()
+	bp.setup()
+	var stone := {"id": 1, "kind": "claim", "pos": Vector3(40, 0, -30), "turn": 0.0, "legs": 0.0, "mine": true, "open": false, "hp": 1.0}
+	var theirs := {"id": 2, "kind": "claim", "pos": Vector3(120, 0, -30), "turn": 0.0, "legs": 0.0, "mine": false, "open": false, "hp": 1.0}
+	bp.sync([stone, theirs])
+	check_eq(bp.grew, 0, "the first list is no growth")
+	check(not bp.claims_shown(), "no ring")
+	var grown := stone.duplicate()
+	grown.legs = 1.0
+	var theirs_grown := theirs.duplicate()
+	theirs_grown.legs = 2.0
+	bp.sync([grown, theirs])
+	check_eq(bp.grew, 1, "it grew")
+	check(bp.claims_shown(), "the ring stands out")
+	var mine_ring: MultiMeshInstance3D = bp.get_node("ClaimRingMine")
+	check_eq(mine_ring.multimesh.instance_count, BuildPieceProps.claim_pegs(Vector2(40, -30), BuildPieces.CLAIM_RADIUS + 1.0).size(), "pegged at the grown edge")
+	bp._process(BuiltPieces.GROW_SHOW * 0.5)
+	check(bp.claims_shown(), "still showing")
+	bp._process(BuiltPieces.GROW_SHOW * 0.6)
+	check(not bp.claims_shown(), "then gone")
+	bp.sync([grown, theirs_grown])
+	check_eq(bp.grew, 1, "someone else's growing is theirs")
+	bp.sync([stone, theirs_grown])
+	check_eq(bp.grew, 1, "shrinking is no cue")
+	check(not bp.claims_shown(), "and no ring")
+	bp.free()
+	var w := Sfx.land_grows()
+	check(w.data.size() > 0 and float(w.data.size()) / 2.0 / Sfx.RATE < 1.2, "a short call")
+	BuildPieces.publish([])
+	WorldGen.reset()
