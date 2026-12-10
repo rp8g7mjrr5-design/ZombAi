@@ -30,6 +30,10 @@ const HIND_CANNON_TILT := 0.15 ## rad the hock bone leans forward to the paw
 const TAIL_ROOT := Vector3(0, 0.7, -0.4) ## where the tail leaves the rump
 const TAIL_LENGTH := 0.4 ## m, root to tip
 const TAIL_BENDS := [0.55, 1.05, 1.35] ## each third's angle down from straight back (rad): it droops and hangs
+const SNIFF_BOUT := 7.0 ## seconds: a standing hound's nose-down cast about, then a listen, then again
+const SNIFF_PITCH := 1.05 ## rad the head drops to work the ground
+const SNIFF_SWEEP := 0.45 ## rad the nose casts left and right
+const LISTEN_PITCH := -0.15 ## rad: the head snapped up, listening
 const COAT := Palette.HOUND_COAT
 const DARK := Palette.HOUND_DARK
 const BONE := Palette.HOUND_BONE
@@ -138,11 +142,11 @@ static func build() -> Node3D:
 ## The pose for a hound in view state `st` (ZombaiView's states): `phase` 0..1 through its
 ## gallop, `speed` m/s it really moves, `t` seconds alive, `k` 0..1 through a bite's tell,
 ## `since_hit` seconds since a heavy blow (INF: none), `since_down` seconds since put down
-## (INF: standing). Returns {lift, pitch, roll, head_pitch, head_reach, legs: [4 angles]}:
-## the body's rise (m), pitch and roll (rad), the head's pitch, the bite's thrust (m), each leg's
-## swing about its hip (rad, + forward).
+## (INF: standing). Returns {lift, pitch, roll, head_pitch, head_yaw, head_reach, legs: [4 angles]}:
+## the body's rise (m), pitch and roll (rad), the head's pitch (+ nose down) and turn, the bite's
+## thrust (m), each leg's swing about its hip (rad, + forward). Standing, it sniffs (`sniff`).
 static func pose(st: String, phase: float, speed: float, t: float, k: float = 0.0, since_hit: float = INF, since_down: float = INF) -> Dictionary:
-	var p := {"lift": 0.0, "pitch": 0.0, "roll": 0.0, "head_pitch": 0.35, "head_reach": 0.0, "legs": [0.0, 0.0, 0.0, 0.0]}
+	var p := {"lift": 0.0, "pitch": 0.0, "roll": 0.0, "head_pitch": 0.35, "head_yaw": 0.0, "head_reach": 0.0, "legs": [0.0, 0.0, 0.0, 0.0]}
 	if since_down < INF:
 		var fall := smoothstep(0.0, 0.45, since_down)
 		p.roll = 1.45 * fall
@@ -153,11 +157,17 @@ static func pose(st: String, phase: float, speed: float, t: float, k: float = 0.
 	var run := clampf(speed / 4.0, 0.0, 1.0)
 	var a := TAU * phase
 	# A rotary gallop: fronts and backs each a pair a little out of step, backs half a cycle on.
-	var swing := 0.75 * run + 0.12 * (1.0 - run) * sin(t * 1.3)
+	var still := 1.0 - smoothstep(0.2, 1.2, speed)
+	var swing := 0.75 * run + 0.12 * (1.0 - run) * sin(t * 1.3) * (1.0 - still)
 	p.legs = [swing * sin(a), swing * sin(a + 0.6), swing * sin(a + PI), swing * sin(a + PI + 0.6)]
 	p.pitch = 0.08 * run * sin(a + 0.4)
 	p.lift = 0.035 * run * absf(sin(a))
 	p.head_pitch = lerpf(0.25, 0.5, run) + 0.06 * sin(a)
+	if still > 0.0 and st in ["wander", "drawn"]: # unaware: a hunting hound keeps its eyes on you
+		var sn := sniff(t)
+		p.head_pitch = lerpf(float(p.head_pitch), float(sn.pitch), still)
+		p.head_yaw = float(sn.yaw) * still
+		p.pitch += float(sn.body) * still
 	match st:
 		"grab":
 			var crouch := smoothstep(0.0, 0.7, k)
@@ -177,6 +187,23 @@ static func pose(st: String, phase: float, speed: float, t: float, k: float = 0.
 	return p
 
 
+## A standing hound working the ground, at `t` seconds alive: for most of each SNIFF_BOUT the
+## nose is down and casting side to side with quick snuffling dips, then the head snaps up and
+## holds, turned, listening, and drops again. {pitch, yaw: the head's, body: its pitch added}.
+static func sniff(t: float) -> Dictionary:
+	var u := fposmod(t / SNIFF_BOUT, 1.0)
+	var up := smoothstep(0.62, 0.68, u) * (1.0 - smoothstep(0.9, 1.0, u)) # the listen
+	var down := 1.0 - up
+	var snuffle := 0.05 * sin(t * 11.0) * maxf(sin(t * 2.3), 0.0)
+	var cast := SNIFF_SWEEP * sin(t * 0.9)
+	var turn := 0.35 * (1.0 if fposmod(floorf(t / SNIFF_BOUT), 2.0) < 1.0 else -1.0) # which way it listens
+	return {
+		"pitch": lerpf(LISTEN_PITCH, SNIFF_PITCH + snuffle, down),
+		"yaw": lerpf(turn, cast, down),
+		"body": 0.08 * down,
+	}
+
+
 ## Poses `node` (from build) with `p` (from pose).
 static func apply(node: Node3D, p: Dictionary) -> void:
 	var body := node.get_node_or_null("Body") as Node3D
@@ -187,7 +214,7 @@ static func apply(node: Node3D, p: Dictionary) -> void:
 	body.rotation = Vector3(float(p.pitch), 0.0, float(p.roll))
 	var head := body.get_node_or_null("Head") as Node3D
 	if head != null:
-		head.rotation = Vector3(float(p.head_pitch), 0.0, 0.0)
+		head.rotation = Vector3(float(p.head_pitch), float(p.get("head_yaw", 0.0)), 0.0)
 	for i in 4:
 		var leg := body.get_node_or_null("Leg%d" % i) as Node3D
 		if leg != null:
