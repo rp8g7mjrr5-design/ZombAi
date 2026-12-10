@@ -1,0 +1,1 @@
+- **Hay meadows in the farmland.** Some fields were left mid-harvest: round haystacks along the back, stooks of sheaves drying in rows, a wain half loaded with hay, and a scythe dropped in the stubble. There are apples in the crate.

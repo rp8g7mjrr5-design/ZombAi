@@ -131,6 +131,7 @@ const PLACES := {
 	"tar_kiln": [["torch", 2, 3, 14], ["pine_wood", 2, 4, 10], ["plant_fibre", 2, 3, 6], ["cloth", 1, 2, 6], ["stone_axe", 1, 1, 4]],
 	"tree_lookout": [["arrow", 3, 6, 12], ["torch", 1, 2, 8], ["wooden_spear", 1, 1, 6], ["cooked_meat", 1, 2, 6], ["cloth", 1, 2, 4]],
 	"bell_pits": [["stone_pickaxe", 1, 1, 10], ["torch", 1, 3, 10], ["stone", 2, 4, 8], ["cloth", 1, 2, 4], ["waterskin", 1, 1, 4]],
+	"hay_meadow": [["apples", 2, 4, 10], ["plant_fibre", 2, 5, 10], ["waterskin", 1, 1, 6], ["cooked_meat", 1, 2, 6], ["cloth", 1, 2, 4]],
 	"sawpit": [["stone_axe", 1, 1, 8], ["plant_fibre", 2, 4, 10], ["wooden_spear", 1, 1, 6], ["cloth", 1, 2, 6], ["torch", 1, 2, 6]],
 	"ford": [["cooked_meat", 1, 3, 10], ["cloth", 1, 2, 8], ["waterskin", 1, 1, 8], ["wooden_spear", 1, 1, 6], ["bandage", 1, 2, 6]],
 	"lime_kiln": [["stone_pickaxe", 1, 1, 8], ["torch", 1, 2, 10], ["cloth", 1, 2, 8], ["plant_fibre", 2, 3, 8], ["waterskin", 1, 1, 6]],

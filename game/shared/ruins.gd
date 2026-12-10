@@ -60,6 +60,7 @@ const LABELS := {
 	"lime_kiln": "Lime Kiln",
 	"ford": "Ford",
 	"sawpit": "Sawpit",
+	"hay_meadow": "Hay meadow",
 	"bell_pits": "Bell pits",
 	"tree_lookout": "Tree lookout",
 	"tar_kiln": "Tar kiln",
