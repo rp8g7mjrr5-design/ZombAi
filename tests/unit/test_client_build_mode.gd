@@ -123,3 +123,27 @@ func test_a_door_creaks_when_it_swings() -> void:
 	check_eq(node.doors_heard(), 0, "gone with the list")
 	node.free()
 	BuildPieces.publish([])
+
+
+## A chest whose floor went comes down in the next list lower: it lands with a thud there. A
+## gate's creak is the lower, heavier one.
+func test_a_dropped_chest_lands_and_a_gate_creaks_low() -> void:
+	var node := BuiltPieces.new()
+	node.setup()
+	var chest := {"id": 5, "kind": "chest", "pos": Vector3(0, 2.0, 0), "turn": 0.0, "legs": 0.0, "mine": true}
+	node.sync([chest])
+	check_eq(node.landed, 0, "the first list: nothing fell")
+	var down := chest.duplicate()
+	down.pos = Vector3(0, 1.0, 0)
+	node.sync([down])
+	check_eq(node.landed, 1, "a metre lower: it came down")
+	var nudge := down.duplicate()
+	nudge.pos = Vector3(0, 0.9, 0)
+	node.sync([nudge])
+	check_eq(node.landed, 0, "a hair lower is no fall")
+	node.free()
+	BuildPieces.publish([])
+	var door := Sfx.door_swing(true)
+	var gate := Sfx.door_swing(true, true)
+	check_eq(gate.data.size(), door.data.size(), "as long as a door's")
+	check(gate.data != door.data, "but its own sound")
