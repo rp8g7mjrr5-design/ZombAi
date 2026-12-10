@@ -86,6 +86,20 @@ func test_a_walker_at_the_line_beats_it() -> void:
 	node.sync([loud])
 	check_eq(node.drums_beat, 0, "still sounding: not again")
 	node.free()
+	# The map shows the beat: a ring from the drum's spot, fading over DRUM_HOLD.
+	var heard: Dictionary = MapWindow.drum_beats.get(int(loud.id), {})
+	check(not heard.is_empty(), "the map heard it")
+	var t := float(heard.at)
+	var marks := MapWindow.drum_marks(t + 5.0)
+	check_eq(marks.size(), 1, "one drum on the map")
+	check(marks[0].uv.distance_to(MapWindow.uv_of(loud.pos)) < 0.0001, "at the drum")
+	check_eq(bool(marks[0].mine), bool(loud.get("mine", false)), "whose it is")
+	var early := MapWindow.drum_ring(0.1)
+	var late := MapWindow.drum_ring(MapWindow.DRUM_HOLD - 1.0 + 0.1)
+	check(float(late[1]) < float(early[1]) * 0.1, "an old beat is faint")
+	check(float(MapWindow.drum_ring(MapWindow.DRUM_PULSE * 0.9)[0]) > float(early[0]), "the ring spreads")
+	check(MapWindow.drum_marks(t + MapWindow.DRUM_HOLD + 1.0).is_empty(), "gone after DRUM_HOLD")
+	check(MapWindow.drum_beats.is_empty(), "and forgotten")
 	var w := Sfx.alarm_drum()
 	var peak := 0
 	for i in w.data.size() / 2:

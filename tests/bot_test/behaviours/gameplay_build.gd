@@ -28,6 +28,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      answered by s2c_chest with what it holds (a chest out of reach is counted, not failed);
 ##   5b. /raise claim sets its boundary stone behind the hut (milestone 2: claimed land), and the
 ##      list holds it as its own (a spot too near spawn, a road or another camp is counted);
+##      from then on every list's stone carries its growth (its legs), which must be
+##      BuildPieces.claim_grow of our pieces standing (the claim grows as you build it up);
 ##   5c. /raise palisade drives a run of stakes in behind the stone (milestone 2's palisade), and
 ##      the list holds it as its own (refused, say with no claim or on rough ground: counted);
 ##   5d. /raise gate hangs a palisade gate on from the run's nearer end, and the list holds it
@@ -85,6 +87,7 @@ var _sent_at := -1.0
 var _holding := false
 var _tries := 0
 var _mine := 0
+var claim_grown := 0.0 ## the most our claim grew past CLAIM_RADIUS (m)
 var _list: Array = []
 var _built := 0
 var _walk_until := 0.0
@@ -177,6 +180,13 @@ func _on_pieces(entries: PackedFloat32Array) -> void:
 	if _await_relogin and _mine >= _built:
 		back_after_login += 1
 		_await_relogin = false
+	# The claim grows as we build it up: our stone's legs on the wire carry its growth.
+	for p in _list:
+		if bool(p.mine) and str(p.kind) == "claim":
+			var want := BuildPieces.claim_grow(_mine)
+			if absf(float(p.legs) - want) > 0.01:
+				fail("our claim has grown %.0f m with %d pieces standing; it should be %.0f" % [float(p.legs), _mine, want])
+			claim_grown = maxf(claim_grown, float(p.legs))
 
 
 func _my_door() -> Dictionary:
@@ -350,6 +360,8 @@ func _send(line: String) -> void:
 func _on_system(text: String) -> void:
 	if _step < 0 or _step >= STEPS.size() or _sent_at < 0.0 or _sent_at > bot.elapsed:
 		return
+	if text.ends_with(" has arrived.") or text.ends_with(" has left."):
+		return # another bot coming or going (FunMetrics.is_notice), not the answer to our line
 	var step: String = STEPS[_step]
 	if step == "bench":
 		if text.begins_with(BENCH_OK):
@@ -667,6 +679,7 @@ func _walk_on(text: String) -> void:
 
 
 func on_finish() -> void:
+	stat("claim_grown", claim_grown)
 	stat("raised", raised)
 	stat("hut_seen", hut_seen)
 	stat("door_swung", door_swung)
