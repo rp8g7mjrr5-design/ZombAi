@@ -63,6 +63,7 @@ var _figs := {}
 var drawn := 0 ## walkers and bodies drawn last sync (tests and the F3 panel)
 var poses := {} ## id -> the pose last drawn (tests)
 var ground := Callable(Terrain, "height") ## the turf under a foot (tests may clear it)
+var loud: Array = [] ## where the travellers running hard enough to be heard stand (HoundBody.PRICK_SPEED), set by the client each frame
 var eyes: Array = [] ## where the travellers stand (Vector3 at the feet), set by the client each frame: what a hunting walker stares at
 ## A Zombai that is after someone turns its head to them and keeps it there (stare): the neck
 ## takes most of it, the chest a little, the shoulders keep their own way.
@@ -263,6 +264,7 @@ func _sync_hound(f: Dictionary, view: ZombaiView, id: int, st: String, pos: Vect
 	var down := view.since_down(id, now) if st == "down" else INF
 	var hit := view.since_stagger(id, now)
 	var p := HoundBody.pose(st, float(f.phase), float(f.speed), float(f.t), view.windup(id, now), hit, down)
+	_hear(f, p, st, pos, node.rotation.y, now)
 	poses[id] = p
 	f.pose = p
 	HoundBody.apply(node, p)
@@ -275,6 +277,25 @@ func _sync_hound(f: Dictionary, view: ZombaiView, id: int, st: String, pos: Vect
 	elif st != "down" and now >= float(f.groan_at):
 		_say(f, _groans[posmod(id + int(f.t), _groans.size())], HOUND_PITCH + 0.1 * fposmod(float(id) * 0.37, 1.0), -6.0)
 		f.groan_at = now + _next_groan(id, st, float(f.t), "sprinter")
+
+
+## An unaware, standing hound hears a traveller running near (`loud`): its head comes up and
+## turns to the noise, and stays up a while after the noise stops (HoundBody.prick).
+func _hear(f: Dictionary, p: Dictionary, st: String, pos: Vector3, yaw: float, now: float) -> void:
+	var dt := clampf(now - float(f.get("heard_now", now)), 0.0, 0.1)
+	f.heard_now = now
+	var near := HoundBody.PRICK_RANGE * HoundBody.PRICK_RANGE
+	for l in loud:
+		var d := Vector2((l as Vector3).x - pos.x, (l as Vector3).z - pos.z)
+		if d.length_squared() < near:
+			near = d.length_squared()
+			f.heard_at = now
+			f.heard_yaw = wrapf(atan2(d.x, d.y) - yaw, -PI, PI)
+	var listening := st in ["wander", "drawn"] and now - float(f.get("heard_at", -INF)) < HoundBody.PRICK_HOLD
+	var k := float(f.get("prick", 0.0))
+	k = lerpf(k, 1.0 if listening else 0.0, 1.0 - exp(-(HoundBody.PRICK_IN if listening else 2.0) * dt))
+	f.prick = k
+	HoundBody.prick(p, k, float(f.get("heard_yaw", 0.0)))
 
 
 ## Plays a feed's or a blow's moments: a rasp when arms come up, a groan when one turns on

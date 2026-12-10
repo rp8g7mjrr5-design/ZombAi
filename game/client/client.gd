@@ -698,8 +698,12 @@ func _process(delta: float) -> void:
 	map_window.step(delta)
 	grazers.sync(herd, _now(), delta)
 	zombai_figures.eyes.clear()
+	zombai_figures.loud.clear()
 	for aid in avatars:
-		zombai_figures.eyes.append((avatars[aid].node as Node3D).position)
+		var ap := (avatars[aid].node as Node3D).position
+		zombai_figures.eyes.append(ap)
+		if (avatars[aid].anim as AvatarAnimator).speed > HoundBody.PRICK_SPEED:
+			zombai_figures.loud.append(ap)
 	zombai_figures.sync(zombai, _now(), delta)
 	if logged_in and night_rounds_cue.step(delta, TimeDial.current_seconds()):
 		sfx_rising.play()
