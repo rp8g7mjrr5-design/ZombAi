@@ -6,7 +6,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   1. "/gloam reel": a walker rises in reach, already reeling from a haymaker
 ##      (Server.REEL_RIG_SECONDS, inside Gloam.FOLLOW_UP);
 ##   2. one bare-handed haymaker at it: s2c_gloam_hits must name it;
-##   3. the wire must then show it over ("trip"), down for the finish;
+##   3. the wire must then show it over ("trip"), down for the finish, and the client's
+##      ZombaiView (fed the same wire and hits) must have shown it go over on the blow's frame;
 ##   4. "/gloam rest".
 ## A refused swing, a whiff, or a login too short, is counted, not failed.
 
@@ -19,6 +20,8 @@ const WATCH := 1.2 ## seconds from the blow for the wire to show it over
 enum Step { WAIT, SUMMON, SWING, WATCH, REST, DONE }
 
 var _me := false
+var _view := ZombaiView.new() ## the client's read: it must put the walker over on the blow
+var _shown := false
 var _step := Step.WAIT
 var _next_at := 0.0
 var _sent_at := -1.0
@@ -32,6 +35,9 @@ var summoned := 0
 var swings := 0
 var struck := 0
 var felled := 0
+var shown := 0 ## follow-throughs the client showed on the frame
+var heavier := 0 ## and caught with HitFeel's longer "over" hit-stop
+var unseen := 0 ## the walker wasn't in the client's view yet when the blow landed: counted
 var whiffs := 0
 var refused := 0
 var rested := 0
@@ -166,6 +172,12 @@ func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> vo
 	if peer != bot.my_id or _step != Step.SWING or kind != "heavy" or not walker_ids.has(_walker):
 		return
 	struck += 1
+	if not _view.has(_walker):
+		unseen += 1
+	if _view.follows_through(_walker, bot.elapsed) and HitFeel.stop_seconds("over") > HitFeel.stop_seconds(kind):
+		heavier += 1
+	_view.struck(kind, walker_ids, downed, bot.elapsed)
+	_shown = _view.state(_walker) == "trip"
 	if downed.has(_walker):
 		fail("one bare haymaker put walker %d down" % _walker)
 		_rest()
@@ -182,11 +194,18 @@ func _on_refused(_kind: String, _reason: String) -> void:
 
 
 func _on_gloam(entries: PackedFloat32Array) -> void:
+	_view.feed(entries, bot.elapsed)
 	if _walker < 0 or _step != Step.WATCH:
 		return
 	for w in Gloam.from_wire(entries):
 		if int(w.id) == _walker and str(w.state) == "trip":
 			felled += 1
+			if _shown:
+				shown += 1
+				if heavier == 0:
+					fail("walker %d went over without the longer hit-stop" % _walker)
+			elif unseen == 0:
+				fail("walker %d went over but the client's view didn't show it on the blow" % _walker)
 			_rest()
 			return
 
@@ -196,6 +215,9 @@ func on_finish() -> void:
 	stat("swings", swings)
 	stat("struck", struck)
 	stat("felled", felled)
+	stat("shown", shown)
+	stat("heavier", heavier)
+	stat("unseen", unseen)
 	stat("whiffs", whiffs)
 	stat("refused", refused)
 	stat("rested", rested)

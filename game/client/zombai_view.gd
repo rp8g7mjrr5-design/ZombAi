@@ -40,6 +40,7 @@ var downs := 0 ## walkers seen put down since the last clear()
 var bolts := 0 ## hounds seen turn tail, the last of a broken pack (Gloam.HOUND_BOLT_DOWNS)
 var kicks := 0 ## crawlers seen kicked back by a jab (Gloam.CRAWLER_KICK)
 var swats := 0 ## hounds seen swatted off their bite (Gloam.HOUND_SWAT)
+var follow_throughs := 0 ## walkers seen put over by a second haymaker (Gloam.FOLLOW_UP)
 
 
 ## One s2c_gloam at time `now`. Returns the moments it brought, each {id, event}: "appear",
@@ -63,6 +64,8 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 			walkers[id] = {"from": target, "to": target, "from_yaw": yaw, "to_yaw": yaw, "since": now,
 				"state": st, "windup_left": float(w.windup_left), "windup_at": now, "flinch_at": -INF, "stagger_at": -INF,
 				"kind": str(w.kind), "trip_at": _trip_start(st, float(w.windup_left), now)}
+			if st == "stagger":
+				walkers[id].stagger_at = now # came into view reeling (a follow-through is on)
 			events.append({"id": id, "event": "appear"})
 			if st == "grab":
 				windups += 1
@@ -84,6 +87,9 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		# A late update from before a swat still shows the bite winding up: it's off.
 		if str(c.state) == "recover" and st == "grab" and now - float(c.get("swat_at", -INF)) < STAGGER_HOLD:
 			st = "recover"
+		# A late update from before a follow-through still shows it reeling: it's going over.
+		if str(c.state) == "trip" and st != "trip" and now - float(c.get("felled_at", -INF)) < STAGGER_HOLD:
+			st = "trip"
 		if st != str(c.state):
 			if st == "grab":
 				windups += 1
@@ -159,12 +165,41 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			kicks += 1
 			events.append({"id": id, "event": "struck"})
 			continue
-		# (The server says when one goes over; a brute never rocks back: Gloam.steady.)
+		# Followed through (Gloam.FOLLOW_UP): a haymaker on a walker still reeling from the last
+		# one puts it over on the frame, with its grunt, instead of a fifth of a second later.
+		if kind == "heavy" and _follows_through(c, after):
+			c.state = "trip"
+			c.trip_at = after
+			c.felled_at = after
+			c.stagger_at = -INF
+			follow_throughs += 1
+			events.append({"id": id, "event": "struck"})
+			events.append({"id": id, "event": "trip"})
+			continue
+		# (A brute never rocks back: Gloam.steady.)
 		if kind == "heavy" and (bite or not str(c.state) in ["grab", "stumble", "trip"]) and not Gloam.steady(str(c.get("kind", "walker"))):
 			c.state = "stagger"
 			c.stagger_at = after
 		events.append({"id": id, "event": "struck"})
 	return events
+
+
+## Whether a haymaker at `at` on walker `c` is a follow-through, as Gloam.strike has it: not a
+## crawler, hound or brute, not already down, its arms not up (there bare hands may only be
+## shrugged off, so the next wire decides), and staggered within Gloam.FOLLOW_UP.
+static func _follows_through(c: Dictionary, at: float) -> bool:
+	var k := str(c.get("kind", "walker"))
+	if k in ["crawler", "hound"] or Gloam.steady(k):
+		return false
+	if str(c.state) in ["grab", "stumble", "trip"]:
+		return false
+	return at - float(c.get("stagger_at", -INF)) <= Gloam.FOLLOW_UP
+
+
+## Whether a haymaker landing on walker `id` at `now` would put it over (Gloam.FOLLOW_UP), as
+## struck() will show it: asked first, so your swing can catch a beat longer (HitFeel "over").
+func follows_through(id: int, now: float) -> bool:
+	return walkers.has(id) and _follows_through(walkers[id], now)
 
 
 ## Drops bodies that have finished sinking. Returns the ids dropped.
