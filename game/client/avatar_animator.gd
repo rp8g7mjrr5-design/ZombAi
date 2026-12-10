@@ -600,7 +600,7 @@ func body_pose() -> Dictionary:
 		"sit":
 			if body_t < AvatarClips.SIT:
 				return AvatarClips.sit_down(body_t)
-			return AvatarClips.sitting(body_t - AvatarClips.SIT)
+			return AvatarClips.sitting(body_t - AvatarClips.SIT, warm)
 		"stand":
 			return AvatarClips.stand_up(body_t)
 	# move: idle blended into the gait as speed picks up.
