@@ -1,0 +1,1 @@
+- **Follow through.** Land a second haymaker while a Zombai is still reeling from the first and it goes over, flat on the ground. Your third lands twice as hard. Even bare-handed, three haymakers in rhythm drop a walker.
