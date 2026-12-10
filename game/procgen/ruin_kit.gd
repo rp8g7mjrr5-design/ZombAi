@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "pit_liquor", "bank_floor", "pan_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "pit_liquor", "bank_floor", "pan_floor", "trodden_earth", "ford_path"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -31,6 +31,7 @@ const JETTY_LIFT := 0.35 ## metres: the jetty's deck over the ground where it st
 const JETTY_FREEBOARD := 0.5 ## metres: its deck over the water past the shore
 const FORD_STEP := 0.85 ## metres between a ford's stepping stones, a comfortable stride
 const FORD_FREEBOARD := 0.22 ## metres a stepping stone's top stands over the water
+const FORD_PATH_FAR := 5.0 ## metres of worn path up the far bank past the last stone
 const KILN_RADIUS := 1.9 ## metres: the lime kiln's outer radius at its foot; each course steps in a little
 const KILN_COURSE := 0.55 ## metres: one course of the kiln's dry stone
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
@@ -2594,6 +2595,20 @@ static func _ford_stones(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		w += 0.5
 	if z_in < 0.0 or z_out < 0.0:
 		return
+	# The path worn down to the water by everyone who crossed here, and up out of it on the far
+	# side: a strip of trodden earth, wandering a little, that stops where the stones begin.
+	var drift := 0.0
+	var pz := -RuinLayout.FORD_PATH_BACK
+	while pz < z_in - 1.6:
+		drift = clampf(drift + rng.randf_range(-0.12, 0.12), -0.4, 0.4)
+		_put(out, r, o, rot, "ford_path", "RuinStone", Vector3(drift, 0.025, pz + 0.5), Vector3(rng.randf_range(1.0, 1.3), 0.03, 1.1), STREET_EARTH.darkened(rng.randf_range(0.0, 0.06)))
+		pz += 1.0
+	pz = z_out + 1.6
+	drift = 0.0
+	while pz < z_out + 1.6 + FORD_PATH_FAR:
+		drift = clampf(drift + rng.randf_range(-0.12, 0.12), -0.4, 0.4)
+		_put(out, r, o, rot, "ford_path", "RuinStone", Vector3(drift, 0.025, pz + 0.5), Vector3(rng.randf_range(1.0, 1.3), 0.03, 1.1), STREET_EARTH.darkened(rng.randf_range(0.0, 0.06)))
+		pz += 1.0
 	var z := z_in - 1.5
 	var to := z_out + 1.5
 	while z <= to:
