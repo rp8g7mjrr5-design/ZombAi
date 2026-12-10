@@ -1,0 +1,1 @@
+- **Hounds stand like dogs.** A dead hound's back legs now bend forward at the knee and back at the hock, like a real dog's, instead of straight posts, and its tail hangs and curves down off the rump instead of sticking out stiff. A pack loping out of the trees reads as hounds at a glance.

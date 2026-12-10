@@ -21,6 +21,15 @@ const HIPS := [Vector3(0.11, 0.62, 0.34), Vector3(-0.11, 0.62, 0.34),
 const LEG_LENGTH := 0.62
 const NECK := Vector3(0.0, 0.72, 0.42) ## where the head node turns
 const STRIDE := 1.9 ## metres per gallop cycle
+const HIND_THIGH := 0.24 ## m hip to stifle, angled forward HIND_STIFLE
+const HIND_SHIN := 0.24 ## m stifle to hock, angled back HIND_HOCK
+const HIND_CANNON := 0.18 ## m hock to paw, near upright
+const HIND_STIFLE := 0.35 ## rad the thigh reaches forward of straight down
+const HIND_HOCK := 0.6 ## rad the shin runs back to the hock
+const HIND_CANNON_TILT := 0.15 ## rad the hock bone leans forward to the paw
+const TAIL_ROOT := Vector3(0, 0.7, -0.4) ## where the tail leaves the rump
+const TAIL_LENGTH := 0.4 ## m, root to tip
+const TAIL_BENDS := [0.55, 1.05, 1.35] ## each third's angle down from straight back (rad): it droops and hangs
 const COAT := Palette.HOUND_COAT
 const DARK := Palette.HOUND_DARK
 const BONE := Palette.HOUND_BONE
@@ -37,7 +46,17 @@ static func pieces() -> Array:
 		var z := 0.3 - 0.08 * float(i)
 		out.append(_pc("body", "box", Vector3(0.155, 0.012, 0.014), BONE, Vector3(0, 0.62, z), Vector3(0, 0, 0), 0.7))
 	out.append(_pc("body", "box", Vector3(0.025, 0.02, 0.34), BONE, Vector3(0, 0.8, 0.0), Vector3(0.05, 0, 0), 0.7))
-	out.append(_pc("body", "cyl", Vector3(0.025, 0.012, 0.42), COAT, Vector3(0, 0.66, -0.52), Vector3(-2.2, 0, 0), 0.6))
+	# The tail: hung low and curving down off the rump, a dead dog's, not held out stiff.
+	var a := TAIL_ROOT
+	for i in TAIL_BENDS.size():
+		var ang: float = TAIL_BENDS[i] # rad from straight back, toward straight down
+		var seg := TAIL_LENGTH / float(TAIL_BENDS.size())
+		var b := a + Vector3(0, -sin(ang), -cos(ang)) * seg
+		var r0 := lerpf(0.026, 0.01, float(i) / TAIL_BENDS.size())
+		var r1 := lerpf(0.026, 0.01, float(i + 1) / TAIL_BENDS.size())
+		# a "cyl" runs along +Y: tip it over about X so +Y points from b back up to a
+		out.append(_pc("body", "cyl", Vector3(r0, r1, seg + 0.01), COAT, (a + b) * 0.5, Vector3(PI * 0.5 - ang, 0, 0), 0.6))
+		a = b
 	# Neck (on the body), then the head on its own node: skull, long muzzle, ears laid back.
 	out.append(_pc("body", "cyl", Vector3(0.07, 0.09, 0.3), COAT, Vector3(0, 0.74, 0.42), Vector3(1.0, 0, 0), 0.6))
 	out.append(_pc("head", "sphere", Vector3(0.08, 0.08, 0.1), COAT, Vector3(0, 0.06, 0.1), Vector3.ZERO, 0.6))
@@ -49,6 +68,16 @@ static func pieces() -> Array:
 	out.append(_pc("leg", "cyl", Vector3(0.045, 0.03, 0.32), COAT, Vector3(0, -0.16, 0), Vector3.ZERO, 0.6))
 	out.append(_pc("leg", "cyl", Vector3(0.025, 0.02, 0.3), COAT, Vector3(0, -0.45, -0.02), Vector3.ZERO, 0.6))
 	out.append(_pc("leg", "sphere", Vector3(0.03, 0.025, 0.05), DARK, Vector3(0, -0.6, 0.02), Vector3.ZERO, 0.4))
+	# A hind leg, a dog's and not a post: the thigh down and forward to the stifle, the shin
+	# back to the hock, then the long hock bone near upright to the paw (HIND_* angles).
+	var knee := Vector3(0, -HIND_THIGH * cos(HIND_STIFLE), HIND_THIGH * sin(HIND_STIFLE))
+	var hock := knee + Vector3(0, -HIND_SHIN * cos(HIND_HOCK), -HIND_SHIN * sin(HIND_HOCK))
+	var paw := hock + Vector3(0, -HIND_CANNON * cos(HIND_CANNON_TILT), HIND_CANNON * sin(HIND_CANNON_TILT))
+	out.append(_pc("hind", "cyl", Vector3(0.055, 0.035, HIND_THIGH + 0.04), COAT, knee * 0.5, Vector3(-HIND_STIFLE, 0, 0), 0.6))
+	out.append(_pc("hind", "cyl", Vector3(0.03, 0.022, HIND_SHIN), COAT, (knee + hock) * 0.5, Vector3(HIND_HOCK, 0, 0), 0.6))
+	out.append(_pc("hind", "sphere", Vector3(0.026, 0.03, 0.03), BONE, hock, Vector3.ZERO, 0.7)) # the point of the hock, bare
+	out.append(_pc("hind", "cyl", Vector3(0.02, 0.018, HIND_CANNON), COAT, (hock + paw) * 0.5, Vector3(-HIND_CANNON_TILT, 0, 0), 0.6))
+	out.append(_pc("hind", "sphere", Vector3(0.03, 0.025, 0.05), DARK, paw + Vector3(0, -0.01, 0.02), Vector3.ZERO, 0.4))
 	return out
 
 
@@ -59,10 +88,10 @@ static func _pc(layer: String, shape: String, size: Vector3, color: Color, pos: 
 static var _mesh_cache: Dictionary = {}
 
 
-## The three baked meshes {body, head, leg}, built once and shared by every hound.
+## The baked meshes {body, head, leg, hind}, built once and shared by every hound.
 static func meshes() -> Dictionary:
 	if _mesh_cache.is_empty():
-		var by_layer := {"body": [], "head": [], "leg": []}
+		var by_layer := {"body": [], "head": [], "leg": [], "hind": []}
 		for p in pieces():
 			by_layer[p.layer].append(p)
 		for l in by_layer:
@@ -74,7 +103,7 @@ static func meshes() -> Dictionary:
 static func triangles() -> int:
 	var m := meshes()
 	var t := 0
-	for l in ["body", "head", "leg", "leg", "leg", "leg"]:
+	for l in ["body", "head", "leg", "leg", "hind", "hind"]:
 		t += (m[l] as ArrayMesh).surface_get_array_index_len(0) / 3
 	return t
 
@@ -99,7 +128,7 @@ static func build() -> Node3D:
 	for i in HIPS.size():
 		var leg := MeshInstance3D.new()
 		leg.name = "Leg%d" % i
-		leg.mesh = m.leg
+		leg.mesh = m.leg if i < 2 else m.hind # HIPS: fronts first
 		leg.material_override = mat
 		leg.position = HIPS[i]
 		body.add_child(leg)
