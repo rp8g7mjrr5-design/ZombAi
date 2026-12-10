@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "ford", "sawpit", "salt_pans", "peat_cutting", "smugglers_cache"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "ford", "sawpit", "salt_pans", "peat_cutting", "smugglers_cache", "potters_yard"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -145,6 +145,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return ford(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"lime_kiln":
 			return lime_kiln(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"potters_yard":
+			return potters_yard(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"smugglers_cache":
 			return smugglers_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
@@ -726,6 +728,7 @@ const PEAT_FLOOR := 1.8 ## metres: the wet floor in front of the bank, where the
 const SALT_PAN := Vector2(2.6, 2.0) ## metres: one pan's outer size (x along the row, z toward the sea)
 const SALT_PAN_GAP := 0.5 ## metres of clay walk between two pans
 const SAW_PIT := Vector2(5.0, 1.4) ## metres: the sawpit's length and width
+const CLAY_PIT := Vector2(3.4, 2.4) ## metres: a potter's clay pit, along and across
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
 
@@ -2450,6 +2453,38 @@ static func lime_kiln(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 	loot.append({"kind": "crate", "pos": pile + Vector2(0.0, 1.8), "rot": rng.randf() * TAU})
 	pieces.append({"piece": "stone_sledge", "pos": Vector2(side * rng.randf_range(2.6, 3.4), rng.randf_range(4.2, 5.2)), "rot": rng.randf_range(-0.5, 0.5), "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
+
+
+## A potter's yard (grade 1, v4): by a river, where the clay is. A clay pit dug toward the
+## water (+z) with a spade left in it; the squat round kiln at the back with its dark firing
+## mouth toward the yard; a board of pots set out to dry and a kick wheel under the open sky;
+## the heap of broken wasters to one side. Loot: the potter by the kiln, a sack by the board,
+## a crate by the wheel.
+static func potters_yard(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var pit := Vector2(rng.randf_range(-1.5, 1.5), rng.randf_range(4.5, 5.5))
+	var pit_rot := rng.randf_range(-0.25, 0.25)
+	pieces.append({"piece": "clay_pit", "pos": pit, "rot": pit_rot, "seed": rng.randi()})
+	pieces.append({"piece": "spade", "pos": pit + Vector2(side * 2.3, -0.6), "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var kiln := Vector2(side * rng.randf_range(2.5, 3.5), rng.randf_range(-5.0, -4.2))
+	pieces.append({"piece": "pottery_kiln", "pos": kiln, "rot": rng.randf_range(-0.3, 0.3), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": kiln + Vector2(rng.randf_range(-0.6, 0.6), 2.4), "rot": rng.randf() * TAU})
+	var board := Vector2(-side * rng.randf_range(3.0, 4.0), rng.randf_range(-3.6, -2.6))
+	var board_rot := rng.randf_range(-0.3, 0.3)
+	pieces.append({"piece": "ware_board", "pos": board, "rot": board_rot, "pots": rng.randi_range(5, 7), "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": board + Vector2(-side * 2.0, 0.8), "rot": rng.randf() * TAU})
+	var wheel := Vector2(-side * rng.randf_range(0.2, 0.9), rng.randf_range(-0.6, 0.6))
+	pieces.append({"piece": "potters_wheel", "pos": wheel, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": wheel + Vector2(-side * 1.6, 1.4), "rot": rng.randf() * TAU})
+	var heap := Vector2(side * rng.randf_range(6.0, 7.0), rng.randf_range(-0.5, 1.5))
+	pieces.append({"piece": "waster_heap", "pos": heap, "rot": rng.randf() * TAU, "shards": rng.randi_range(12, 16), "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot, "bare": [
+		{"pos": pit, "rot": pit_rot, "half": CLAY_PIT * 0.5 + Vector2(0.6, 0.6)},
+		{"pos": kiln, "rot": 0.0, "half": Vector2(2.2, 2.6)},
+		{"pos": heap, "rot": 0.0, "half": Vector2(1.6, 1.6)}]}
 
 
 ## A smugglers' cache (grade 2, v4): a hidden landing at the back of a beach, the sea at +z.
