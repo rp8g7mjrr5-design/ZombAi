@@ -36,6 +36,7 @@ var swings := 0
 var struck := 0
 var felled := 0
 var shown := 0 ## follow-throughs the client showed on the frame
+var heavier := 0 ## and caught with HitFeel's longer "over" hit-stop
 var unseen := 0 ## the walker wasn't in the client's view yet when the blow landed: counted
 var whiffs := 0
 var refused := 0
@@ -173,6 +174,8 @@ func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> vo
 	struck += 1
 	if not _view.has(_walker):
 		unseen += 1
+	if _view.follows_through(_walker, bot.elapsed) and HitFeel.stop_seconds("over") > HitFeel.stop_seconds(kind):
+		heavier += 1
 	_view.struck(kind, walker_ids, downed, bot.elapsed)
 	_shown = _view.state(_walker) == "trip"
 	if downed.has(_walker):
@@ -199,6 +202,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			felled += 1
 			if _shown:
 				shown += 1
+				if heavier == 0:
+					fail("walker %d went over without the longer hit-stop" % _walker)
 			elif unseen == 0:
 				fail("walker %d went over but the client's view didn't show it on the blow" % _walker)
 			_rest()
@@ -211,6 +216,7 @@ func on_finish() -> void:
 	stat("struck", struck)
 	stat("felled", felled)
 	stat("shown", shown)
+	stat("heavier", heavier)
 	stat("unseen", unseen)
 	stat("whiffs", whiffs)
 	stat("refused", refused)

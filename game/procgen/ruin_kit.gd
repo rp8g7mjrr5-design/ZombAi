@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "pit_liquor", "bank_floor", "pan_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -164,6 +164,9 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
 			"lime_kiln": _lime_kiln(out, r, piece)
+			"salt_pan": _salt_pan(out, r, piece)
+			"salt_heap": _salt_heap(out, r, piece)
+			"trodden_earth": _trodden_earth(out, r, piece)
 			"peat_bank": _peat_bank(out, r, piece)
 			"turf_stack": _turf_stack(out, r, piece)
 			"tan_pit": _tan_pit(out, r, piece)
@@ -2401,9 +2404,9 @@ static func _skep_bench(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			_put(out, r, o, rot, "skep", "RuinRound", at, Vector3(0.5, 0.52, 0.5), c, Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, PI * 0.5))
 			continue
 		var y := 0.52
-		for k in 3:
-			var w: float = [0.5, 0.42, 0.26][k]
-			var h: float = [0.2, 0.18, 0.14][k]
+		for k in 4: # coiled straw: four rounds, each narrower, so the dome tapers to its top
+			var w: float = [0.52, 0.46, 0.37, 0.22][k]
+			var h: float = [0.16, 0.15, 0.13, 0.09][k]
 			_put(out, r, o, rot, "skep", "RuinRound", Vector3(x, y + h * 0.5, 0.0), Vector3(w, h, w), c.darkened(0.03 * k))
 			y += h
 		_put(out, r, o, rot, "skep_door", "RuinStone", Vector3(x, 0.56, 0.24), Vector3(0.12, 0.07, 0.04), Palette.SOOT.lerp(straw, 0.3))
@@ -2447,6 +2450,62 @@ static func _turf_stack(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			for b in n:
 				var at := turn * Vector3((float(a) - float(n - 1) * 0.5) * 0.4, 0.08 + float(k) * 0.15, (float(b) - float(n - 1) * 0.5) * 0.26)
 				_put(out, r, o, rot, "turf", "RuinStone", at, Vector3(0.38, 0.14, 0.24), dry.darkened(rng.randf_range(0.0, 0.1)), turn)
+
+
+## A salt pan: a low clay rim round a shallow floor, either still holding grey brine or dried
+## to a cracked white crust.
+static func _salt_pan(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var sz := RuinLayout.SALT_PAN
+	var clay := Palette.MUD.lerp(Palette.BARE_EARTH, 0.4).darkened(rng.randf_range(0.0, 0.08))
+	var crust := Palette.BONE.lerp(Palette.ROCK, 0.3)
+	var brine := Palette.ROCK.lerp(Palette.LAKEBED, 0.4).darkened(0.25) ## grey standing brine
+	var dry: bool = piece.get("dry", false)
+	_put(out, r, o, rot, "pan_floor", "RuinStone", Vector3(0.0, 0.04, 0.0), Vector3(sz.x - 0.2, 0.04, sz.y - 0.2),
+		crust.darkened(rng.randf_range(0.0, 0.08)) if dry else brine.darkened(rng.randf_range(0.0, 0.06)))
+	for k in 4:
+		var along_x := k < 2
+		var s := -1.0 if k % 2 == 0 else 1.0
+		var at := Vector3(0.0, 0.08, s * (sz.y * 0.5 - 0.06)) if along_x else Vector3(s * (sz.x * 0.5 - 0.06), 0.08, 0.0)
+		var size := Vector3(sz.x, 0.16, 0.14) if along_x else Vector3(0.14, 0.16, sz.y)
+		_put(out, r, o, rot, "pan_rim", "RuinStone", at, size, clay)
+	if dry:
+		for k in rng.randi_range(2, 4): # raked crust in little ridges
+			_put(out, r, o, rot, "pan_crust", "RuinStone", Vector3(rng.randf_range(-0.9, 0.9), 0.08, rng.randf_range(-0.6, 0.6)),
+				Vector3(rng.randf_range(0.5, 0.9), 0.05, 0.12), crust.lightened(0.04), Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)))
+
+
+## A heap of salt raked up by the boiling hut: three flattened rounds, each smaller, greyed by
+## the weather, a wooden rake left leaning in it.
+static func _salt_heap(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var salt := Palette.BONE.lerp(Palette.ROCK, 0.35)
+	var y := 0.0
+	for k in 3:
+		var w: float = [1.6, 1.1, 0.6][k]
+		var h: float = [0.3, 0.26, 0.2][k]
+		_put(out, r, o, rot, "salt", "RuinRound", Vector3(rng.randf_range(-0.05, 0.05), y + h * 0.5, 0.0), Vector3(w, h, w * 0.9), salt.darkened(0.04 * k + rng.randf_range(0.0, 0.04)))
+		y += h
+	var lean := Basis(Vector3.BACK, 0.55) * Basis(Vector3.UP, rng.randf_range(-0.3, 0.3))
+	_put(out, r, o, rot, "rake_haft", "RuinWood", Vector3(0.55, 0.6, 0.1), Vector3(0.05, 1.5, 0.05), OLD_TIMBER, lean)
+
+
+## Trodden earth: a yard worn bare and dark by feet and spilled liquor, a flat patch with a few
+## darker wet stains on it.
+static func _trodden_earth(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var half: Vector2 = piece.get("half", Vector2(2.0, 2.0))
+	var earth := Palette.BARE_EARTH.lerp(Palette.MUD, 0.35)
+	_put(out, r, o, rot, "trodden_earth", "RuinStone", Vector3(0.0, 0.015, 0.0), Vector3(half.x * 2.0, 0.02, half.y * 2.0), earth)
+	for k in rng.randi_range(2, 4):
+		_put(out, r, o, rot, "trodden_earth", "RuinStone", Vector3(rng.randf_range(-half.x, half.x) * 0.7, 0.025, rng.randf_range(-half.y, half.y) * 0.7),
+			Vector3(rng.randf_range(0.8, 1.6), 0.02, rng.randf_range(0.6, 1.2)), earth.darkened(rng.randf_range(0.12, 0.22)), Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## A lime kiln: courses of dry stone in a ring, each stepped in a little, a draw arch through

@@ -19,8 +19,10 @@ extends RefCounted
 ## Static maths are unit tested (test_client_hit_feel.gd); the bot check runs the same object
 ## on real hits (client_hit_feel.gd).
 
-const STOP := {"light": 0.04, "heavy": 0.065} ## seconds your swing holds when it connects
-const KICK := {"light": 0.006, "heavy": 0.011} ## radians the camera dips at the peak
+## "over": your haymaker that puts a reeling walker over (Gloam.FOLLOW_UP), the combo's payoff:
+## it catches a beat longer and dips a touch deeper (still restrained: art bible section 10).
+const STOP := {"light": 0.04, "heavy": 0.065, "over": 0.095} ## seconds your swing holds when it connects
+const KICK := {"light": 0.006, "heavy": 0.011, "over": 0.016} ## radians the camera dips at the peak
 const KICK_LEN := 0.16 ## seconds for a blow's kick to settle
 const JOLT_PITCH := 0.016 ## radians a grab throws the camera up
 const JOLT_ROLL := 0.012 ## and rolls it, alternating sides grab to grab

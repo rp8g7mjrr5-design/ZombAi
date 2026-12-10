@@ -42,19 +42,23 @@ func test_shelf_draws_on_a_thread() -> void:
 	# Wait while the thread keeps drawing: fail only if it stalls (no new icon for STALL_MS)
 	# or runs past CAP_MS. A flat 20 s budget went red on a busy CI runner at 83 of 84 icons
 	# (main at 3363b63): the thread runs at low priority and the list grows with every item.
-	const STALL_MS := 10000
+	# Timed by the wall clock, not by counting sleeps (a sleep on a loaded runner can run long).
+	# Main at 03:01 UTC on 2026-12-10 went red here with 77 of 84 and no new icon for 10 s, but
+	# the thread was not stuck: finish() joined it and the next tests ran. A 30 s stall window
+	# still catches a thread that has really stopped.
+	const STALL_MS := 30000
 	const CAP_MS := 180000
 	var want := IconShelf.wanted().size()
-	var waited := 0
-	var idle := 0
+	var began := Time.get_ticks_msec()
+	var moved := began
 	var last := shelf.ready_count()
-	while last < want and idle < STALL_MS and waited < CAP_MS:
+	while last < want and Time.get_ticks_msec() - moved < STALL_MS and Time.get_ticks_msec() - began < CAP_MS:
 		OS.delay_msec(20)
-		waited += 20
 		var now := shelf.ready_count()
-		idle = 0 if now > last else idle + 20
+		if now > last:
+			moved = Time.get_ticks_msec()
 		last = now
-	check_eq(shelf.ready_count(), want, "thread drew them all in %d ms (stalled %d ms)" % [waited, idle])
+	check_eq(shelf.ready_count(), want, "thread drew them all in %d ms (no new icon for %d ms)" % [Time.get_ticks_msec() - began, Time.get_ticks_msec() - moved])
 	shelf.finish()
 	shelf.finish() # twice is harmless
 	check_eq(shelf.texture("torch", IconShelf.TOAST_SIZE).get_width(), IconShelf.TOAST_SIZE)

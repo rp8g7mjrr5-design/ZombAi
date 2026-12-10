@@ -937,6 +937,7 @@ const TEAR_BAND := 0.2 ## how far (in the holes' noise) a Zombai's torn cloth da
 const TEAR_DARK := 0.85 ## how dark that frayed, grimy edge goes
 const ROT_VEIN := 0.75 ## how dark the veins marbling a Zombai's skin are, up close (0 none)
 const WINCE_SQUINT := 0.55 ## how far a full wince narrows the eyes
+const PANT_STEPS := 3 ## how far a winded mouth hangs open (0, half, full): a material each, near face only
 const WINCE_STEPS := 3 ## wince levels a face can show (0, half, full): a material each, swapped on the near body
 const MUD_STEPS := 4 ## levels of mud a traveller shows (clean, splashed, caked, to the knees)
 const BLOOD_STEPS := 3 ## levels of blood (none, spattered, soaked)
@@ -1458,6 +1459,16 @@ static func _set_dyes(sk: Skeleton3D, st: Dictionary) -> void:
 ## Like the wear (set_wear), it picks one of a few copies of the look's material (no per-figure
 ## uniforms: the Compatibility renderer has none), so it costs nothing while the level holds.
 ## Returns the level shown (0..WINCE_STEPS - 1).
+## Shows `amount` (0..1) of a winded traveller's open, gasping mouth on `sk`'s near face
+## (AvatarAnimator.pant): the lips part and the dark of the mouth shows between them.
+static func set_pant(sk: Skeleton3D, amount: float) -> int:
+	var lvl := _step(amount, PANT_STEPS)
+	if int(sk.get_meta("pant_step", 0)) != lvl:
+		sk.set_meta("pant_step", lvl)
+		_apply_state(sk)
+	return lvl
+
+
 static func set_wince(sk: Skeleton3D, amount: float) -> int:
 	var lvl := _step(amount, WINCE_STEPS)
 	if int(sk.get_meta("wince_step", 0)) != lvl:
@@ -1494,7 +1505,8 @@ static func _apply_state(sk: Skeleton3D) -> void:
 	var m := int(sk.get_meta("mud_step", 0))
 	var b := int(sk.get_meta("blood_step", 0))
 	var wt := int(sk.get_meta("wet_step", 0))
-	var want := {"Real0": state_material(base, w, m, b, wt), "Real1": state_material(base, 0, m, b, wt), "RealShadow": base}
+	var pa := int(sk.get_meta("pant_step", 0))
+	var want := {"Real0": state_material(base, w, m, b, wt, pa), "Real1": state_material(base, 0, m, b, wt), "RealShadow": base}
 	for n in want:
 		var mi := sk.get_node_or_null(n) as MeshInstance3D
 		if mi != null:
@@ -1503,16 +1515,17 @@ static func _apply_state(sk: Skeleton3D) -> void:
 
 ## `base` (a look's material) at wince level `w`, mud level `m` and blood level `b`: the same
 ## material when all are 0, else a copy, shared by everyone wearing that look in that state.
-static func state_material(base: ShaderMaterial, w: int, m: int, b: int, wt := 0) -> ShaderMaterial:
-	if w <= 0 and m <= 0 and b <= 0 and wt <= 0:
+static func state_material(base: ShaderMaterial, w: int, m: int, b: int, wt := 0, pa := 0) -> ShaderMaterial:
+	if w <= 0 and m <= 0 and b <= 0 and wt <= 0 and pa <= 0:
 		return base
-	var key := "%d|%d|%d|%d|%d" % [base.get_instance_id(), w, m, b, wt]
+	var key := "%d|%d|%d|%d|%d|%d" % [base.get_instance_id(), w, m, b, wt, pa]
 	if not _state_materials.has(key):
 		var mat := base.duplicate() as ShaderMaterial
 		mat.set_shader_parameter("wince", float(w) / float(WINCE_STEPS - 1))
 		mat.set_shader_parameter("mud", float(m) / float(MUD_STEPS - 1))
 		mat.set_shader_parameter("blood", float(b) / float(BLOOD_STEPS - 1))
 		mat.set_shader_parameter("wet", float(wt) / float(WET_STEPS - 1))
+		mat.set_shader_parameter("pant", float(pa) / float(PANT_STEPS - 1))
 		_state_materials[key] = mat
 	return _state_materials[key]
 
@@ -1575,6 +1588,7 @@ uniform float rag_bleach = 0.0;
 uniform float carry = 0.0; // 0: the pack's two straps down the front; 1: the satchel's sash (RealBody.look_material)
 uniform vec3 leather_tint = vec3(1.0); // how this traveller's leathers were tanned (Carved.leather_tint)
 uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
+uniform float pant = 0.0; // 0..1: a winded mouth hanging open (RealBody.set_pant)
 uniform float wince = 0.0; // 0..1: the face screwed up, straining or hurt (RealBody.set_wince)
 uniform float mud = 0.0; // 0..1: mud from the boots up (RealBody.set_wear)
 uniform float wet = 0.0; // 0..1: soaked from the feet up to WET_HEIGHT times it (RealBody.set_wear)
@@ -1792,10 +1806,15 @@ void fragment() {
 			c *= 1.0 - 0.3 * wince * fur;
 			// lips
 			vec3 u = (lp - vec3(0.0, 1.598, 0.088)) / vec3(0.024, 0.0055, 0.012);
-			vec3 l = (lp - vec3(0.0, 1.587, 0.086)) / vec3(0.021, 0.0065, 0.012);
+			vec3 l = (lp - vec3(0.0, 1.587 - 0.0035 * pant, 0.086)) / vec3(0.021, 0.0065, 0.012); // the jaw drops when winded
 			float lip = max(exp(-dot(u, u)), exp(-dot(l, l)));
 			c = mix(c, c * lip_tint.rgb, 0.85 * lip * (1.0 - 0.4 * wince)); // pressed thin in a wince
 			rough = mix(rough, 0.4, lip);
+			// winded: the lips part on the dark of the mouth, wider at the middle
+			float gy = (lp.y - 1.5925 + 0.0017 * pant) / (0.0006 + 0.0034 * pant);
+			float gap = pant * exp(-pow(lp.x / 0.0155, 4.0) - gy * gy) * step(0.08, lp.z);
+			c = mix(c, c * 0.1, clamp(gap * 1.3, 0.0, 1.0));
+			rough = mix(rough, 0.25, gap);
 		}
 	}
 	else if (k == 1) {

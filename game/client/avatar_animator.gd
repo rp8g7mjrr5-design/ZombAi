@@ -168,6 +168,7 @@ static var _hips_y := AvatarSkeleton.world_rest("Hips").y ## the hips bone's joi
 var dangle := {} ## bone -> Vector2(pitch, roll), the hanging gear's swing now
 var _dangle_v := {} ## bone -> Vector2, how fast it swings
 var _accel := Vector2.ZERO ## the body's ground acceleration (x, z), m/s^2, smoothed
+const PANT_FROM := 0.15 ## how winded before the mouth starts to open (pant)
 var winded := 0.0 ## 0..1: how out of breath (WIND_UP)
 var momentum := Vector2.ZERO ## the momentum lean: x pitch (+ forward), y bank (+ to the left), rad
 var _yaw_rate := 0.0 ## rad/s the body turns, smoothed
@@ -294,6 +295,12 @@ func shove() -> float:
 ## This body was hurt (a grab, a blow): the face screws up for WINCE_HURT seconds.
 func hurt() -> void:
 	hurt_t = 0.0
+
+
+## How far the mouth hangs open right now, 0..1 (RealBody.set_pant shows it): a winded
+## traveller gasps through an open mouth, closing it as the breath comes back.
+func pant() -> float:
+	return smoothstep(PANT_FROM, 1.0, winded)
 
 
 ## How screwed up the face is right now, 0..1 (RealBody.set_wince shows it): straining through
