@@ -1,0 +1,4 @@
+## The punish lands heavy (2026-12-10)
+- **What:** `ZombaiView.struck`'s check sets `riposte_until` (+ `Gloam.SPRINTER_CHECK_RIPOSTE`), every blow clears it (only the first punishes, as on the server), and `ZombaiView.punishes(id, now)` asks before the blow. `Client._on_zombai_struck` adds it to the payoff for `HitFeel.feel_for` ("over") and the deeper `FINISH_PITCH` smack.
+- **Not done:** a parry's riposte (`Gloam.parried`) doesn't get it yet: s2c_block's parry doesn't name the walker, so the view can't tell which one is open. A walker id on that message at the next protocol bump would do it.
+- **Tests:** `test_the_client_punish_lands_heavy`; the `gameplay_check` bot counts `punish_heavy` and fails if a punish that put the sprinter down inside the window didn't get the heavier catch on the client. Local night run: punish_heavy=1.

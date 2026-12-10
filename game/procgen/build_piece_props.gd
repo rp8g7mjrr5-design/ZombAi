@@ -270,18 +270,19 @@ static func _boards(put: Callable, x0: float, x1: float, y0: float, y1: float) -
 
 
 ## The edge of claimed land, shown in build mode (milestone 2): a ring of thin marker pegs
-## CLAIM_PEG_GAP apart round a boundary stone at `at` (the flat point), each standing on the
+## CLAIM_PEG_GAP apart round a boundary stone at `at` (the flat point), `radius` out (its grown
+## claim, BuildPieces.claim_radius_in), each standing on the
 ## ground under it; none in water. [Transform3D] for a MultiMesh of unit boxes.
 const CLAIM_PEG_GAP := 3.0
 const CLAIM_PEG := Vector3(0.07, 0.55, 0.07)
 
 
-static func claim_pegs(at: Vector2) -> Array:
+static func claim_pegs(at: Vector2, radius: float = BuildPieces.CLAIM_RADIUS) -> Array:
 	var out: Array = []
-	var n := ceili(TAU * BuildPieces.CLAIM_RADIUS / CLAIM_PEG_GAP)
+	var n := ceili(TAU * radius / CLAIM_PEG_GAP)
 	for i in n:
 		var a := TAU * float(i) / float(n)
-		var q := at + Vector2(cos(a), sin(a)) * BuildPieces.CLAIM_RADIUS
+		var q := at + Vector2(cos(a), sin(a)) * radius
 		var h := Terrain.height(q.x, q.y)
 		if h < Terrain.water_level():
 			continue

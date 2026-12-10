@@ -126,6 +126,7 @@ const PLACES := {
 	"salt_pans": [["cooked_meat", 2, 4, 14], ["cloth", 1, 2, 8], ["waterskin", 1, 1, 8], ["plant_fibre", 1, 3, 6], ["torch", 1, 1, 4]],
 	"potters_yard": [["waterskin", 1, 1, 10], ["cloth", 1, 2, 8], ["plant_fibre", 2, 4, 8], ["torch", 1, 2, 6], ["cooked_meat", 1, 2, 6]],
 	"smugglers_cache": [["cloth", 2, 3, 10], ["torch", 1, 2, 8], ["stone_spear", 1, 1, 6], ["cloth_bandage", 1, 2, 6], ["cooked_meat", 1, 3, 6]],
+	"ice_house": [["cooked_meat", 2, 4, 12], ["cloth", 1, 2, 8], ["stone_maul", 1, 1, 4], ["cloth_bandage", 1, 2, 6], ["torch", 1, 2, 6]],
 	"hay_meadow": [["apples", 2, 4, 10], ["plant_fibre", 2, 5, 10], ["waterskin", 1, 1, 6], ["cooked_meat", 1, 2, 6], ["cloth", 1, 2, 4]],
 	"sawpit": [["stone_axe", 1, 1, 8], ["plant_fibre", 2, 4, 10], ["wooden_spear", 1, 1, 6], ["cloth", 1, 2, 6], ["torch", 1, 2, 6]],
 	"ford": [["cooked_meat", 1, 3, 10], ["cloth", 1, 2, 8], ["waterskin", 1, 1, 8], ["wooden_spear", 1, 1, 6], ["bandage", 1, 2, 6]],

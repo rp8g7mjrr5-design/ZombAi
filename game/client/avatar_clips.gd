@@ -169,7 +169,7 @@ static func gait(phase: float, speed: float) -> Dictionary:
 ## Standing still, at ease: slow breathing, the weight on one leg with the hips and shoulders
 ## tilted against each other, soft elbows, the head turned a little, and every eight seconds or so
 ## the weight shifts to the other leg (`idle_weight`). Never a soldier at attention.
-static func idle(t: float, winded := 0.0, cold := 0.0) -> Dictionary:
+static func idle(t: float, winded := 0.0, cold := 0.0, warm := 0.0) -> Dictionary:
 	var p := rest()
 	var breath := sin(t * 1.9) * (1.0 - 0.6 * winded)
 	var w := idle_weight(t) # +1: the weight on the right leg, -1: on the left
@@ -202,8 +202,36 @@ static func idle(t: float, winded := 0.0, cold := 0.0) -> Dictionary:
 		_winded(p, t, winded)
 	if cold > 0.0:
 		_cold(p, t, cold * (1.0 - smoothstep(0.2, 0.7, winded))) # a hard-blown body is warm enough
-	_fidget(p, t, (1.0 - smoothstep(0.0, 0.3, winded)) * (1.0 - smoothstep(0.0, 0.4, cold)))
+	if warm > 0.0:
+		_warm(p, t, warm * (1.0 - smoothstep(0.2, 0.7, winded)))
+	_fidget(p, t, (1.0 - smoothstep(0.0, 0.3, winded)) * (1.0 - smoothstep(0.0, 0.4, cold)) * (1.0 - warm))
 	return p
+
+
+## Standing at a fire (0..1, AvatarAnimator.warm): both hands held out to it, palms to the
+## heat, the shoulders easing down; every WARM_RUB seconds or so the hands come together and
+## rub, then go back out. `reach` (rad) lifts the arms further forward: sitting, over the knees.
+const WARM_SIT_REACH := 0.45
+const WARM_RUB := 6.5 ## seconds between rubs
+const WARM_RUB_LEN := 1.6 ## seconds a rub lasts
+const WARM_WRIST := -0.5 ## rad the wrists bend back, palms to the flames
+static func _warm(p: Dictionary, t: float, w: float, reach := 0.0) -> void:
+	var u := fposmod(t, WARM_RUB)
+	var rub := smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(WARM_RUB_LEN - 0.3, WARM_RUB_LEN, u)) if u < WARM_RUB_LEN else 0.0
+	var scrub := sin(t * 14.0) * rub
+	_add(p, "Spine", Vector3(0.05 * w, 0.0, 0.0)) # leaning in to it a little
+	_add(p, "Head", Vector3(0.08 * w, 0.0, 0.0)) # looking down into the flames
+	for s in SIDES:
+		var sg := side(s)
+		var ua: Vector3 = p[s + "UpperArm"]
+		var la: Vector3 = p[s + "LowerArm"]
+		var hd: Vector3 = p[s + "Hand"]
+		var out := Vector3(-0.6 - reach, -sg * 0.3, sg * 0.06) # forward and a little apart
+		var together := Vector3(-0.62 - reach, -sg * 0.55, -sg * 0.02) # turned in, hands meeting
+		p[s + "UpperArm"] = ua.lerp(out.lerp(together, rub) + Vector3(sg * 0.04 * scrub, 0.0, 0.0), w)
+		# elbows bent, forearms up in front of the chest
+		p[s + "LowerArm"] = la.lerp(Vector3(-1.2 + 0.25 * rub, 0.0, 0.0), w)
+		p[s + "Hand"] = hd.lerp(Vector3(WARM_WRIST * (1.0 - rub), 0.0, 0.0), w) # wrists back, palms to the flames
 
 
 ## Cold (0..1): soaked through on a night out (AvatarAnimator.cold), a traveller standing about
@@ -1078,11 +1106,12 @@ static func _sit_keys() -> Array:
 
 
 ## Sitting on the ground at rest, `t` seconds in: knees up, forearms on them, a slow breath
-## and a look around now and then.
-static func sitting(t: float) -> Dictionary:
+## and a look around now and then. At a fire (`warm` 0..1) the hands go out over the knees to
+## it instead (`_warm`).
+static func sitting(t: float, warm := 0.0) -> Dictionary:
 	var breath := sin(t * 1.6)
-	var look := sin(t * 0.21) * 0.5 + sin(t * 0.13) * 0.3
-	return make({
+	var look := (sin(t * 0.21) * 0.5 + sin(t * 0.13) * 0.3) * (1.0 - warm) # at a fire, eyes on the flames
+	var p := make({
 		"root": Vector3(0.0, -0.82, -0.2),
 		"Hips": Vector3(-0.2, 0.0, 0.0), "Spine": Vector3(0.3 + 0.015 * breath, 0.0, 0.0),
 		"Chest": Vector3(0.22 + 0.02 * breath, 0.0, 0.0), "Neck": Vector3(-0.1, 0.2 * look, 0.0),
@@ -1090,3 +1119,6 @@ static func sitting(t: float) -> Dictionary:
 		"arms": {"x": -0.95, "z": 0.12, "elbow": -0.55, "hand": 0.3},
 		"legs": {"x": -2.3, "knee": 2.5, "z": 0.14, "flat": true},
 	})
+	if warm > 0.0:
+		_warm(p, t, warm, WARM_SIT_REACH) # hands out over the knees to the fire
+	return p
