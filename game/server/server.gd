@@ -1247,13 +1247,29 @@ func beat_request(id: int) -> Dictionary:
 		return {"ok": false, "reason": "nothing", "text": NO_DRUM_TEXT, "fire_id": -1}
 	if not BuildPieces.beat_drum(d, now_seconds()):
 		return {"ok": false, "reason": "sounding", "text": "", "fire_id": -1} # it is still sounding: nothing to say
-	print("[build] %s beats their alarm drum (piece %d)" % [s.character.name, int(d.id)])
+	var drawn := _drum_noise(d)
+	print("[build] %s beats their alarm drum (piece %d)%s" % [s.character.name, int(d.id), ", and %d of the dead hear it" % drawn if drawn > 0 else ""])
 	_pieces_changed()
 	return {"ok": true, "reason": "", "text": "", "fire_id": -1}
 
 
 ## Ticks between looks at the alarm drums' triplines (BuildPieces.beat_drums).
 const DRUM_EVERY := 10
+## How far a beating drum is heard by the dead (m): further than a swing or a hammer
+## (Gloam.NOISE_RADIUS, BUILD_NOISE). A drum calls your friends home and the dead to it alike,
+## so where you hang one is a choice: by the hut, or out at the line as a lure onto your stakes.
+const DRUM_NOISE := 40.0
+
+
+## Drum `p` (a piece) beats: every walker within DRUM_NOISE that isn't busy shambles to it
+## (Gloam.noise), and the beat counts in its owner's din (BuildPieces.hammered), so a camp that
+## drums a lot draws more at night. Returns how many it drew.
+func _drum_noise(p: Dictionary) -> int:
+	BuildPieces.hammered(str(p.owner), now_seconds()) # and it counts in the camp's din, like a hammer blow (base threat)
+	if not gloam_on:
+		return 0
+	var at: Vector2 = p.at
+	return Gloam.noise(gloam, Vector3(at.x, float(p.y), at.y), now_seconds(), DRUM_NOISE).size()
 
 
 ## Alarm drums a walker blundered into sound for everyone near (the "open" flag in s2c_pieces:
@@ -1261,7 +1277,8 @@ const DRUM_EVERY := 10
 func _beat_drums(now: float) -> void:
 	var r := BuildPieces.beat_drums(pieces, gloam, now)
 	for p in r[0]:
-		print("[gloam] %s's alarm drum (piece %d) is beating: the dead are at the line" % [p.owner, int(p.id)])
+		var drawn := _drum_noise(p)
+		print("[gloam] %s's alarm drum (piece %d) is beating: the dead are at the line%s" % [p.owner, int(p.id), ", and %d more come to it" % drawn if drawn > 0 else ""])
 	if not (r[0] as Array).is_empty() or not (r[1] as Array).is_empty():
 		_pieces_changed()
 

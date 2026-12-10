@@ -125,13 +125,15 @@ static func shape_of(st: Dictionary) -> Dictionary:
 		"mantle": bool(st.get("mantle", false)) and hw != 1 and not z, # a hood has its own cowl
 		"satchel": bool(st.get("satchel", false)) and not z,
 		# a hood's cowl or a mantle's collar covers the throat
+		"hood_dye": int(st.get("hood_dye", 0)) if hw == 1 and not z else 0,
 		"scarf": int(st.get("scarf", -1)) if hw != 1 and not bool(st.get("mantle", false)) and not z else -1}
 
 
 static func key_of(shape: Dictionary) -> String:
 	return "%d.%d.%d.%d.%d.%d%s" % [shape.build, shape.face, shape.hair, shape.beard, shape.headwear, 1 if shape.zombai else 0,
 		(".m" if shape.get("mantle", false) else "") + (".s" if shape.get("satchel", false) else "") + (".b" if shape.get("brute", false) else "")
-		+ (".k%d" % int(shape.scarf) if int(shape.get("scarf", -1)) >= 0 else "")]
+		+ (".k%d" % int(shape.scarf) if int(shape.get("scarf", -1)) >= 0 else "")
+		+ (".h%d" % int(shape.hood_dye) if int(shape.get("hood_dye", 0)) > 0 else "")]
 
 
 const BRUTE_LIMB := 1.06 ## a brute's limb girth against a living traveller's 1.0 and a walker's wasted 0.86: corded arms and thighs, never puffed (more and the arms swell into the chest)
@@ -166,7 +168,8 @@ static func parts_of(shape: Dictionary) -> Array:
 	if int(shape.get("scarf", -1)) >= 0:
 		out.append("scarf:%d" % int(shape.scarf))
 	if shape.headwear == 1:
-		out.append("hood:%d" % face)
+		var hd := int(shape.get("hood_dye", 0))
+		out.append("hood:%d" % face if hd <= 0 else "hood:%d:%d" % [face, hd])
 	elif shape.headwear == 2:
 		out.append("cap:%d" % face)
 	return out
@@ -371,7 +374,7 @@ static func part(key: String) -> Dictionary:
 		"beard":
 			return _beard(int(a[1]), int(a[2]))
 		"hood":
-			return _hood(int(a[1]))
+			return _hood(int(a[1]), int(a[2]) if a.size() > 2 else 0)
 		"mantle":
 			return _mantle(b)
 		"scarf":
@@ -800,7 +803,7 @@ static func _beard(style: int, face: int) -> Dictionary:
 
 
 ## A wool hood up over the head, open at the face, its cowl over the shoulders.
-static func _hood(face: int) -> Dictionary:
+static func _hood(face: int, dye := 0) -> Dictionary:
 	# the cowl is a short cape: the shoulders grown 3 cm, ending in a hem over the collarbones
 	# and the shoulder blades, so it sits on the body instead of floating round the neck
 	var cape := [S.group(_torso(1.0, 1.0), S.UNION, 0.0, 0.042),
@@ -834,7 +837,10 @@ static func _hood(face: int) -> Dictionary:
 		return d
 	return {"fn": fn,
 		"lo": Vector3(-0.25, 1.3, -0.2), "hi": Vector3(0.25, 1.86, 0.18), "cell": 0.0215,
-		"kind": CLOTH, "region": R_HOOD, "paint": func(p: Vector3) -> Color: return Palette.WOOL.darkened(0.18 + 0.05 * _n(p, 20.0, 71.0))}
+		"kind": CLOTH, "region": R_HOOD, "paint": func(p: Vector3) -> Color:
+			if dye <= 0:
+				return Palette.WOOL.darkened(0.18 + 0.05 * _n(p, 20.0, 71.0)) # the old undyed grey, exactly
+			return (Palette.HOOD_WOOLS[dye % Palette.HOOD_WOOLS.size()] as Color).darkened(0.05 * _n(p, 20.0, 71.0))}
 
 
 const MANTLE_WOOL := Palette.MANTLE_WOOL ## a dark, oiled wool: reads apart from the linen tunic
