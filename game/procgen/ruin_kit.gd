@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "shaft_dark", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -166,6 +166,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"bell_pit": _bell_pit(out, r, piece)
 			"contraband": _contraband(out, r, piece)
 			"lantern_post": _lantern_post(out, r, piece)
 			"clay_pit": _clay_pit(out, r, piece)
@@ -2796,6 +2797,39 @@ static func _lantern_post(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	_put(out, r, o, rot, "signal_lantern", "RuinWood", Vector3(0.0, 2.5, 0.68), Vector3(0.22, 0.32, 0.22), IRON)
 	_put(out, r, o, rot, "signal_glass", "RuinStone", Vector3(0.0, 2.5, 0.68), Vector3(0.18, 0.2, 0.24), Palette.ROCK.darkened(0.3))
 	_put(out, r, o, rot, "rope_coil", "RuinRound", Vector3(0.35, 0.06, -0.25), Vector3(0.5, 0.1, 0.5), ROPE.darkened(0.1))
+
+
+## A bell pit: a dark shaft in a ring of spoil heaped round it. A fresh one (age 0) has a raw
+## earth ring and a windlass over the hole, its rope going down, a basket by the rim; an old one
+## (age toward 1) has slumped, its ring low and grassed over and the hole half filled.
+static func _bell_pit(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var R := RuinLayout.BELL_PIT
+	var age: float = piece.get("age", 0.0)
+	var raw := Palette.BARE_EARTH.lerp(Palette.ROCK, 0.35).darkened(0.08)
+	var grassed := Palette.DRY_GRASS.lerp(Palette.BARE_EARTH, 0.35).darkened(0.1)
+	var spoil := raw.lerp(grassed, age)
+	var h := lerpf(0.55, 0.25, age)
+	var n := 8
+	for k in n:
+		var a := TAU * (float(k) + rng.randf_range(-0.2, 0.2)) / float(n)
+		_put(out, r, o, rot, "pit_spoil", "RuinRound", Vector3(cos(a) * R, h * 0.5, sin(a) * R), Vector3(1.5, h, 1.1), spoil.darkened(rng.randf_range(0.0, 0.08)),
+			Basis(Vector3.UP, -a))
+	var hole := lerpf(R * 1.0, R * 0.6, age)
+	_put(out, r, o, rot, "shaft_dark", "RuinRound", Vector3(0.0, 0.02, 0.0), Vector3(hole, 0.03, hole), Palette.SOOT.lerp(Palette.ROCK, 0.15).lerp(spoil, age * 0.5))
+	if not bool(piece.get("windlass", false)):
+		return
+	# The windlass: two A-frame legs either side of the hole, the roller across them with its
+	# crank, the rope hanging down the shaft.
+	for s in [-1.0, 1.0]:
+		for d in [-1.0, 1.0]:
+			_put(out, r, o, rot, "windlass_leg", "RuinWood", Vector3(s * 1.05, 0.55, d * 0.28), Vector3(0.09, 1.2, 0.09), OLD_TIMBER, Basis(Vector3.RIGHT, d * 0.25))
+	_put(out, r, o, rot, "windlass_roller", "RuinRound", Vector3(0.0, 1.1, 0.0), Vector3(0.18, 2.3, 0.18), OLD_TIMBER.darkened(0.05), Basis(Vector3.FORWARD, PI * 0.5))
+	_put(out, r, o, rot, "windlass_crank", "RuinWood", Vector3(1.25, 0.95, 0.0), Vector3(0.05, 0.35, 0.05), OLD_TIMBER)
+	_put(out, r, o, rot, "windlass_rope", "RuinWood", Vector3(0.1, 0.5, 0.0), Vector3(0.04, 1.2, 0.04), ROPE.darkened(0.1))
+	_put(out, r, o, rot, "pit_basket", "RuinRound", Vector3(R + 0.5, 0.2, rng.randf_range(-0.6, 0.6)), Vector3(0.5, 0.4, 0.5), OLD_PLANK.lerp(Palette.SCRUB_DRY, 0.35))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
