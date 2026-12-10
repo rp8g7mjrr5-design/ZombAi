@@ -1,0 +1,1 @@
+- **Smoother sieges.** When a crowd of Zombai is hammering on a camp, the server no longer sends everyone the whole camp after every single blow. Blows are now gathered up and sent a few times a second, so a big night at a big camp stays smooth for everyone online. Breaks still show the instant they happen.
