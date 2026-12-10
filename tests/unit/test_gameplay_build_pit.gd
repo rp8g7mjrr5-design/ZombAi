@@ -87,3 +87,31 @@ func test_a_walker_falls_in() -> void:
 	check(mine.size() == 1 and bool(mine[0].down), "dies on the stakes")
 	check(Gloam.get_by_id(g, int(worn.id)).is_empty(), "and is gone")
 	_clear()
+
+
+## The client hears and sees it: a walker that goes over on your stakes crunches and throws
+## splinters out of the pit; one that goes over anywhere else (a haymaker, a stumble) doesn't.
+func test_the_stakes_crunch_when_one_goes_in() -> void:
+	var d := _dug()
+	var st: Dictionary = d[0]
+	var pit: Dictionary = d[1]
+	if pit.is_empty():
+		_clear()
+		return
+	var listed := BuildPieces.list(st)
+	var bp := BuiltPieces.new()
+	bp.sync(listed)
+	var at: Vector2 = pit.at
+	var y := float(listed.filter(func(p): return str(p.kind) == "pit")[0].pos.y)
+	check(BuildPieces.over_pit(at, float(pit.rot), at + Vector2(0.5, -0.5)), "its middle is over it")
+	check(not BuildPieces.over_pit(at, float(pit.rot), at + Vector2(1.2, 0.0)), "a step beside it isn't")
+	check(not bp.pit_sprung(Vector3(at.x + 3.0, y, at.y)), "over three metres off: no crunch")
+	check_eq(bp.flying(), 0, "and no splinters")
+	check(bp.pit_sprung(Vector3(at.x + 0.3, y, at.y - 0.2)), "over the pit: the stakes take it")
+	check_eq(bp.pits_sprung, 1, "heard once")
+	check_eq(bp.flying(), BuiltPieces.PIT_SPLINTERS, "splinters fly out of it")
+	bp._process(1.0)
+	check_eq(bp.flying(), 0, "down and gone within a second")
+	check(not bp.pit_sprung(Vector3(at.x, y + 4.0, at.y)), "a walker on a floor above it isn't in it")
+	bp.free()
+	_clear()

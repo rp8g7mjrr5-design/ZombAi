@@ -1271,7 +1271,11 @@ func _on_zombai(entries: PackedFloat32Array) -> void:
 	if not logged_in:
 		return
 	var now := _now()
-	zombai_figures.play_events(zombai.feed(entries, now), zombai, now)
+	var events := zombai.feed(entries, now)
+	zombai_figures.play_events(events, zombai, now)
+	for e in events:
+		if str(e.event) == "trip" and built_pieces != null:
+			built_pieces.pit_sprung(zombai.walkers[int(e.id)].to) # where the server has it: over your stakes?
 
 
 ## s2c_gloam_hits: a blow landed on walkers. Each one struck jerks (a heavy blow rocks it
