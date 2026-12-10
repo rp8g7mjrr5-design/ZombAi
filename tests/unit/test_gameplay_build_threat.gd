@@ -115,6 +115,16 @@ func test_a_wave_comes_to_your_walls() -> void:
 		var w := Gloam.get_by_id(srv.gloam, int(id))
 		var off := (Vector2(w.pos.x, w.pos.z) - (stone.at as Vector2)).normalized()
 		check(off.dot(side) > cos(srv.TOLLING_SPREAD) - 0.01, "from the side the bell tolled from")
+	# A minute before dark the bell sounds again, nearer: once.
+	var dusk_end := (WorldClock.NIGHT_START - WorldClock.START_FRACTION) * WorldClock.DAY_SECONDS
+	srv._tolled_day = WorldClock.day_number(dusk_end - 30.0) # tonight's roll is done
+	var soon := func() -> int: return srv.test_outbox.filter(func(m): return m[0] == 1 and m[1] == "s2c_system" and str(m[2][0]).begins_with("The bell again")).size()
+	srv._tolling_check(dusk_end - srv.TOLLING_SOON - 30.0)
+	check_eq(soon.call(), 0, "not yet")
+	srv._tolling_check(dusk_end - 30.0)
+	check_eq(soon.call(), 1, "a minute off: the bell again")
+	srv._tolling_check(dusk_end - 20.0)
+	check_eq(soon.call(), 1, "once")
 	# Dawn clears it.
 	srv._tolling_check(0.0) # world second 0 is sunrise
 	check(srv._tolling.is_empty(), "gone by dawn")

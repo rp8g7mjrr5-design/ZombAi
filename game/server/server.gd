@@ -1068,19 +1068,42 @@ func _tolling_check(ws: float) -> void:
 		_tolling.clear()
 		return
 	var day := WorldClock.day_number(ws)
-	if phase != "dusk" or day == _tolled_day:
+	if phase != "dusk":
 		return
-	_tolled_day = day
-	var lit := lit_braziers()
+	if day != _tolled_day:
+		_tolled_day = day
+		var lit := lit_braziers()
+		for id in sessions:
+			var s: Dictionary = sessions[id]
+			if not s.logged_in:
+				continue
+			var name := str(s.character.name)
+			if _at_home(id).is_empty():
+				continue
+			if BuildPieces.tolls(BuildPieces.threat(pieces, name, lit, now_seconds()), loot_rng.randf()):
+				toll_for(id)
+	if WorldClock.seconds_until_next_phase(ws) <= TOLLING_SOON:
+		_tolling_soon()
+
+
+## The Tolling announced a minute ahead (the roadmap's "announced a minute ahead"): once dark is
+## TOLLING_SOON seconds off on a night the bell tolled, each of those owners online hears it
+## again, nearer. Once a night.
+const TOLLING_SOON := 60.0
+const TOLLING_SOON_TEXT := "The bell again, nearer. The dead from the %s are a minute off."
+
+
+func _tolling_soon() -> void:
 	for id in sessions:
 		var s: Dictionary = sessions[id]
 		if not s.logged_in:
 			continue
-		var name := str(s.character.name)
-		if _at_home(id).is_empty():
+		var toll: Dictionary = _tolling.get(str(s.character.name).to_lower(), {})
+		if toll.is_empty() or bool(toll.get("warned", false)):
 			continue
-		if BuildPieces.tolls(BuildPieces.threat(pieces, name, lit, now_seconds()), loot_rng.randf()):
-			toll_for(id)
+		toll.warned = true
+		_send(id, "s2c_system", [TOLLING_SOON_TEXT % str(toll.side)])
+		print("[gloam] the bell again for %s's camp: a minute off" % s.character.name)
 
 
 ## Player `id`'s boundary stone if they stand within THREAT_HOME of it, else {}.
