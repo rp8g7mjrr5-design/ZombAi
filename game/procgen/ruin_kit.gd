@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "pit_liquor", "bank_floor", "pan_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "pit_liquor", "bank_floor", "pan_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -164,6 +164,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
 			"ford_stones": _ford_stones(out, r, piece)
+			"saw_pit": _saw_pit(out, r, piece)
+			"plank_stack": _plank_stack(out, r, piece)
 			"salt_pan": _salt_pan(out, r, piece)
 			"salt_heap": _salt_heap(out, r, piece)
 			"trodden_earth": _trodden_earth(out, r, piece)
@@ -2506,6 +2508,59 @@ static func _trodden_earth(out: Array, r: Dictionary, piece: Dictionary) -> void
 	for k in rng.randi_range(2, 4):
 		_put(out, r, o, rot, "trodden_earth", "RuinStone", Vector3(rng.randf_range(-half.x, half.x) * 0.7, 0.025, rng.randf_range(-half.y, half.y) * 0.7),
 			Vector3(rng.randf_range(0.8, 1.6), 0.02, rng.randf_range(0.6, 1.2)), earth.darkened(rng.randf_range(0.12, 0.22)), Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A sawpit: a dark pit lined with boards along its long sides, spoil banked beyond them, two
+## cross-beams over it carrying a squared log along x; part of the log already sawn into boards
+## that lie on top, the long pit saw standing upright in the cut.
+static func _saw_pit(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var sz := RuinLayout.SAW_PIT
+	_put(out, r, o, rot, "sawpit_floor", "RuinStone", Vector3(0.0, 0.02, 0.0), Vector3(sz.x, 0.04, sz.y), Palette.SOOT.lerp(Palette.BARE_EARTH, 0.35))
+	for s in [-1.0, 1.0]:
+		_put(out, r, o, rot, "pit_lining", "RuinWood", Vector3(0.0, 0.12, s * (sz.y * 0.5 + 0.04)), Vector3(sz.x + 0.2, 0.24, 0.08), OLD_PLANK.darkened(0.12))
+		for k in 3: # spoil banked along the side
+			_put(out, r, o, rot, "pit_spoil", "RuinRound", Vector3(-sz.x * 0.33 + float(k) * sz.x * 0.33, 0.15, s * (sz.y * 0.5 + 0.7)),
+				Vector3(1.8, 0.3, 0.9), Palette.BARE_EARTH.darkened(rng.randf_range(0.04, 0.14)))
+	for x in [-1.7, 1.7]:
+		_put(out, r, o, rot, "pit_beam", "RuinWood", Vector3(x, 0.32, 0.0), Vector3(0.18, 0.18, sz.y + 1.0), OLD_TIMBER)
+	var log_c := Palette.TRUNK.darkened(0.05)
+	var cut := FRESH_CUT.darkened(0.2)
+	var length := sz.x - 0.2
+	var sawn: float = piece.get("sawn", 0.5)
+	_put(out, r, o, rot, "saw_log", "RuinWood", Vector3(0.0, 0.66, 0.0), Vector3(length, 0.48, 0.48), log_c)
+	_put(out, r, o, rot, "saw_log_end", "RuinWood", Vector3(length * 0.5 + 0.01, 0.66, 0.0), Vector3(0.02, 0.46, 0.46), cut)
+	# Boards already sawn off the near end, laid back on top of the log.
+	var bl := length * sawn
+	for k in 2:
+		_put(out, r, o, rot, "sawn_board", "RuinWood", Vector3(-length * 0.5 + bl * 0.5, 0.92 + float(k) * 0.05, rng.randf_range(-0.06, 0.06)),
+			Vector3(bl, 0.04, 0.42), cut.darkened(0.05 * k), Basis(Vector3.UP, rng.randf_range(-0.03, 0.03)))
+	# The pit saw standing in the cut where they stopped.
+	var sx := -length * 0.5 + bl
+	_put(out, r, o, rot, "pit_saw", "RuinWood", Vector3(sx, 0.75, 0.0), Vector3(0.03, 1.9, 0.22), IRON)
+	_put(out, r, o, rot, "pit_saw_handle", "RuinWood", Vector3(sx, 1.72, 0.0), Vector3(0.06, 0.06, 0.5), OLD_TIMBER)
+
+
+## A stack of sawn boards drying: courses of boards along x with cross-sticks between them so
+## the air gets through, the top course a little askew.
+static func _plank_stack(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var rows: int = piece.get("rows", 5)
+	var board := FRESH_CUT.darkened(0.25).lerp(OLD_PLANK, 0.4)
+	var y := 0.0
+	for k in rows:
+		_put(out, r, o, rot, "stack_stick", "RuinWood", Vector3(-1.1, y + 0.03, 0.0), Vector3(0.06, 0.06, 1.2), OLD_TIMBER)
+		_put(out, r, o, rot, "stack_stick", "RuinWood", Vector3(1.1, y + 0.03, 0.0), Vector3(0.06, 0.06, 1.2), OLD_TIMBER)
+		y += 0.06
+		var skew := rng.randf_range(-0.08, 0.08) if k == rows - 1 else rng.randf_range(-0.015, 0.015)
+		for b in 4:
+			_put(out, r, o, rot, "stack_board", "RuinWood", Vector3(rng.randf_range(-0.05, 0.05), y + 0.025, -0.45 + float(b) * 0.3),
+				Vector3(3.0, 0.05, 0.26), board.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.UP, skew))
+		y += 0.05
 
 
 ## Stepping stones: big flat-topped stones every FORD_STEP along +z across the river, each

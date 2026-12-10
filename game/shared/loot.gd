@@ -124,6 +124,7 @@ const PLACES := {
 	"tannery": [["hide", 1, 3, 14], ["cloth", 1, 2, 8], ["plant_fibre", 2, 4, 8], ["waterskin", 1, 1, 6], ["stone_axe", 1, 1, 3]],
 	"peat_cutting": [["torch", 1, 2, 12], ["plant_fibre", 2, 4, 10], ["cooked_meat", 1, 2, 8], ["waterskin", 1, 1, 6], ["cloth", 1, 1, 5]],
 	"salt_pans": [["cooked_meat", 2, 4, 14], ["cloth", 1, 2, 8], ["waterskin", 1, 1, 8], ["plant_fibre", 1, 3, 6], ["torch", 1, 1, 4]],
+	"sawpit": [["stone_axe", 1, 1, 8], ["plant_fibre", 2, 4, 10], ["wooden_spear", 1, 1, 6], ["cloth", 1, 2, 6], ["torch", 1, 2, 6]],
 	"ford": [["cooked_meat", 1, 3, 10], ["cloth", 1, 2, 8], ["waterskin", 1, 1, 8], ["wooden_spear", 1, 1, 6], ["bandage", 1, 2, 6]],
 	"apiary": [["berries", 2, 4, 12], ["apples", 1, 3, 10], ["cloth", 1, 2, 8], ["plant_fibre", 2, 3, 8], ["torch", 1, 2, 6]],
 	"mountain_refuge": [["cloth", 1, 3, 12], ["torch", 1, 2, 10], ["hide", 1, 2, 8], ["waterskin", 1, 1, 8], ["bandage", 1, 2, 6], ["stone_pickaxe", 1, 1, 4]],
