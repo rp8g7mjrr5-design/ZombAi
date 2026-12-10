@@ -205,6 +205,15 @@ const PAIR_GAP := 1.1 ## "/gloam pair": the second rises this far straight behin
 ## next. Not a brute (steady) or a hound (its pack is cowed instead), nor one already mid-blow.
 const FALTER_RADIUS := 5.0
 const FALTER_SECONDS := 0.6
+## Clawed (2026-12-10): a walker that overreaches (a grab dodged late) lunges on through where you
+## were; the nearest other of the dead within CLAW_EXTRA past its reach, inside CLAW_ARC of its
+## lunge, takes the claws and stumbles (a grab of its own is off). Slip out from between two and
+## they maul each other. Not a brute (steady) or a hound or crawler (low and quick).
+const CLAW_EXTRA := 0.6
+## In the last GRAB_COMMIT of a windup (the close call's window, Dodge.CLOSE_CALL) a grab no
+## longer turns after you: it lunges where you were, so a late dodge leaves it reaching at air.
+const GRAB_COMMIT := 0.35
+const CLAW_ARC := 0.9 ## rad either side of its facing
 ## They come round you (2026-12-10): of the dead hunting one player, the nearest comes straight
 ## on; each of the others heads for a point turned FLANK_ANGLE (more for the third on) off its
 ## line round the prey, alternating sides, FLANK_SHRINK of the way in, so they spiral out to your
@@ -764,8 +773,8 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				return
 			var prey := _player(cands, int(w.prey))
 			if now < float(w.grab_at):
-				if not prey.is_empty():
-					w.yaw = _yaw_to(w.pos, prey.pos)
+				if not prey.is_empty() and float(w.grab_at) - now > GRAB_COMMIT:
+					w.yaw = _yaw_to(w.pos, prey.pos) # (in its last GRAB_COMMIT it's committed: it lunges where you were)
 				return
 			w.state = "recover"
 			w.until = now + blow_recover(str(w.kind))
@@ -1145,7 +1154,35 @@ static func overreach(state: Dictionary, id: int, now: float) -> bool:
 	w.until = now + blow_recover(str(w.kind))
 	w.overreached = int(w.get("overreached", 0)) + 1
 	state.overreaches = int(state.get("overreaches", 0)) + 1
+	_claw(state, w, now)
 	return true
+
+
+## Clawed: walker `w` just overreached; the nearest other within its reach plus CLAW_EXTRA, inside
+## CLAW_ARC of its facing, stumbles (see CLAW_EXTRA). Returns that one's id, or -1.
+static func _claw(state: Dictionary, w: Dictionary, now: float) -> int:
+	var best: Dictionary = {}
+	var best_d := blow_reach(str(w.kind)) + CLAW_EXTRA
+	var facing := Vector2(sin(float(w.yaw)), cos(float(w.yaw)))
+	for o in state.walkers:
+		if o == w or steady(str(o.kind)) or str(o.kind) in ["hound", "crawler"]:
+			continue
+		if not str(o.state) in ["hunt", "drawn", "wander", "grab", "stagger", "recover"]:
+			continue
+		var off := _flat(o.pos) - _flat(w.pos)
+		if off.length() > best_d or off.length() < 0.01 or absf(facing.angle_to(off)) > CLAW_ARC:
+			continue
+		best = o
+		best_d = off.length()
+	if best.is_empty():
+		return -1
+	best.state = "stumble"
+	best.tripped_at = now
+	best.until = now + STUMBLE_SECONDS
+	best.bash = -1
+	w.clawed = int(best.id)
+	state.claws = int(state.get("claws", 0)) + 1
+	return int(best.id)
 
 
 ## The hidden "/gloam trip": walker `id` trips now if it is on its feet and walking. Returns
