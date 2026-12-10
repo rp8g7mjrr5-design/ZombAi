@@ -62,6 +62,13 @@ var _figs := {}
 var drawn := 0 ## walkers and bodies drawn last sync (tests and the F3 panel)
 var poses := {} ## id -> the pose last drawn (tests)
 var ground := Callable(Terrain, "height") ## the turf under a foot (tests may clear it)
+var eyes: Array = [] ## where the travellers stand (Vector3 at the feet), set by the client each frame: what a hunting walker stares at
+## A Zombai that is after someone turns its head to them and keeps it there (stare): the neck
+## takes most of it, the chest a little, the shoulders keep their own way.
+const STARE_RANGE := 14.0 ## m: further than this it's only shambling towards a sound
+const STARE_MAX := 1.15 ## rad its head turns off its facing, at most; past that it lets go
+const STARE_RATE := 3.5 ## 1/s: it finds you a little late, then holds
+const STARE_STATES := ["hunt", "drawn", "grab", "recover", "wary"]
 
 
 ## Builds the walker bodies and the sounds. Call once.
@@ -190,6 +197,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		node.position = pos
 		node.rotation = Vector3(0.0, view.facing(id, now), 0.0)
 		var drawn_pose := _with_gear(f, st, pos, node.rotation.y, view.since_flinch(id, now), delta)
+		_stare(f, drawn_pose, stare_at(pos, node.rotation.y, eyes) if st in STARE_STATES else {}, delta)
 		AvatarAnimator.apply_pose(f.sk, _on_ground(f, drawn_pose, st, pos, node.rotation.y, node.scale.y, delta))
 		if st != str(f.get("st", st)):
 			f.thudded = false # a new fall gets its own thud
@@ -209,6 +217,40 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 	for id in _figs.keys():
 		if not live.has(id):
 			_drop(id)
+
+
+## Where a Zombai at `pos` facing `yaw` would look among `targets` (travellers' feet): the
+## nearest within STARE_RANGE that it can turn its head to, as {yaw, pitch} off its facing
+## (yaw + to its left, as the travellers' own look), or {} for none.
+static func stare_at(pos: Vector3, yaw: float, targets: Array) -> Dictionary:
+	var best := STARE_RANGE * STARE_RANGE
+	var out := {}
+	for t in targets:
+		var d := Vector2((t as Vector3).x - pos.x, (t as Vector3).z - pos.z)
+		var d2 := d.length_squared()
+		if d2 >= best or d2 < 0.09:
+			continue
+		var rel := wrapf(atan2(d.x, d.y) - yaw, -PI, PI)
+		if absf(rel) > STARE_MAX:
+			continue
+		best = d2
+		# its eyes sit about where a traveller's do, so the pitch is the height between feet over the reach
+		out = {"yaw": rel, "pitch": clampf(-((t as Vector3).y - pos.y) / maxf(sqrt(d2), 0.5), -0.4, 0.4)}
+	return out
+
+
+## Eases f's stare towards `want` ({} lets it go) and lays it on `p`'s neck and head.
+func _stare(f: Dictionary, p: Dictionary, want: Dictionary, delta: float) -> void:
+	var k := 1.0 - exp(-STARE_RATE * delta)
+	var sy := lerpf(float(f.get("stare_yaw", 0.0)), float(want.get("yaw", 0.0)), k)
+	var sp := lerpf(float(f.get("stare_pitch", 0.0)), float(want.get("pitch", 0.0)), k)
+	f.stare_yaw = sy
+	f.stare_pitch = sp
+	if absf(sy) < 0.001 and absf(sp) < 0.001:
+		return
+	p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) + Vector3(0.0, sy * 0.15, 0.0)
+	p["Neck"] = (p.get("Neck", Vector3.ZERO) as Vector3) + Vector3(sp * 0.4, sy * 0.4, 0.0)
+	p["Head"] = (p.get("Head", Vector3.ZERO) as Vector3) + Vector3(sp * 0.6, sy * 0.45, 0.0)
 
 
 ## A hound (Gloam's pack) has no skeleton: HoundBody poses its few nodes. Its sounds: a

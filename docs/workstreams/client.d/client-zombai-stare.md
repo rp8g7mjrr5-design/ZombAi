@@ -1,0 +1,1 @@
+Done: a hunting Zombai turns its head to the nearest traveller and holds it (claude/project-thread-hu76gr). Follow-up: the server could send each walker's prey so it stares at the right one in a crowd.
