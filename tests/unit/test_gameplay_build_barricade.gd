@@ -125,3 +125,28 @@ func test_you_hear_the_stakes_bite_back() -> void:
 	check(bp._bite_stream() != null, "the smack is made")
 	bp.free()
 	BuildPieces.publish([])
+
+
+## Each end of the log stands on a post driven into the ground under it, so two barricades that
+## meet at a corner meet on posts, not on two log ends in the air.
+func test_its_log_rests_on_end_posts() -> void:
+	var at := Vector3(12.0, 0.0, -7.0)
+	at.y = Terrain.height(at.x, at.z)
+	var p := {"id": 1, "kind": "barricade", "pos": at, "turn": 0.3, "legs": 0.0}
+	var parts := BuildPieceProps.parts(p)
+	check(parts.size() <= BuildPieceProps.MAX_PARTS, "in budget (%d boxes)" % parts.size())
+	var ends := []
+	for e in [-1.0, 1.0]:
+		var local := Vector3(e * (BuildPieces.BARRICADE_HALF.x - BuildPieceProps.BARRICADE_POST * 0.5), 0, 0)
+		ends.append(at + Basis(Vector3.UP, 0.3) * local)
+	for end in ends:
+		var posts: Array = parts.filter(func(q):
+			var x: Transform3D = q.xform
+			return Vector2(x.origin.x - end.x, x.origin.z - end.z).length() < 0.02 and x.basis.get_scale().y > 0.5)
+		check_eq(posts.size(), 1, "a post under each end")
+		if posts.size() == 1:
+			var x: Transform3D = posts[0].xform
+			var bottom := x.origin.y - x.basis.get_scale().y * 0.5
+			var top := x.origin.y + x.basis.get_scale().y * 0.5
+			check(bottom < Terrain.height(end.x, end.z), "driven into the ground")
+			check(top > at.y + 0.55, "up past the log")

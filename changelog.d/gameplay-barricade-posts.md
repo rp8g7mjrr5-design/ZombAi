@@ -1,0 +1,1 @@
+- **Barricades stand on posts.** Each end of a spiked barricade's log now rests on a stout post driven into the ground, so a line of them meets on posts and a corner looks built, not two logs floating end to end.
