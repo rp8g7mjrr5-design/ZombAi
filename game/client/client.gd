@@ -704,6 +704,8 @@ func _process(delta: float) -> void:
 		zombai_figures.eyes.append(ap)
 		if (avatars[aid].anim as AvatarAnimator).speed > HoundBody.PRICK_SPEED:
 			zombai_figures.loud.append(ap)
+	zombai_figures.ear_pos = prediction.position if logged_in and prediction.has_position else Vector3.INF
+	zombai_figures.ear_forward = -camera.global_transform.basis.z if camera.is_inside_tree() else Vector3.ZERO
 	zombai_figures.sync(zombai, _now(), delta)
 	if logged_in and night_rounds_cue.step(delta, TimeDial.current_seconds()):
 		sfx_rising.play()
