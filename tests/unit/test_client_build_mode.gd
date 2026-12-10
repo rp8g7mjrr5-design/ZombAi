@@ -97,3 +97,29 @@ func test_your_own_pieces_make_your_grid() -> void:
 	check(not base.is_empty() and (base.origin as Vector2).distance_to(p) < 0.01, "your base, from the wire")
 	check(BuildPieces.mine_state(BuildPieces.from_wire(BuildPieces.to_wire(st, "ash"))).pieces.is_empty(), "nobody else's")
 	WorldGen.reset()
+
+
+## A door or gate that opens or shuts in a new list creaks there (Sfx.door_swing): short,
+## quiet, faded; the list remembers which stood open.
+func test_a_door_creaks_when_it_swings() -> void:
+	for opening in [true, false]:
+		var w := Sfx.door_swing(opening)
+		var n := w.data.size() / 2
+		check(float(n) / Sfx.RATE <= Sfx.DOOR_LENGTH + 0.01, "short (opening %s)" % opening)
+		var peak := 0
+		for i in n:
+			peak = maxi(peak, absi(w.data.decode_s16(i * 2)))
+		check(peak > 1500 and peak <= int(0.4 * 32767.0), "heard, but soft (opening %s, peak %d)" % [opening, peak])
+		check(absi(w.data.decode_s16((n - 1) * 2)) < 200, "faded at the end")
+	var node := BuiltPieces.new()
+	node.setup()
+	var door := {"id": 3, "kind": "door", "pos": Vector3(0, 1, 1.5), "turn": 0.0, "legs": 0.0, "mine": true, "open": false}
+	node.sync([door])
+	check_eq(node.doors_heard(), 1, "the door is heard")
+	var open := door.duplicate()
+	open.open = true
+	node.sync([open]) # out of the tree: nothing plays, nothing breaks
+	node.sync([])
+	check_eq(node.doors_heard(), 0, "gone with the list")
+	node.free()
+	BuildPieces.publish([])

@@ -1531,8 +1531,10 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 		if ok:
 			sfx_craft.play() # the knock of the hammer, and the piece standing there, are the answer
 			return
-	if item in ["door", "feed"] and ok:
-		sfx_craft.play() # the door swinging, or the brazier catching, is the answer
+	if item == "door" and ok:
+		return # the door swinging, and its creak (BuiltPieces), are the answer
+	if item == "feed" and ok:
+		sfx_craft.play() # the brazier catching is the answer
 		return
 	if item in ["repair", "upgrade"] and ok:
 		sfx_craft.play() # the knocks of the hammer, and the piece whole again, are the answer
