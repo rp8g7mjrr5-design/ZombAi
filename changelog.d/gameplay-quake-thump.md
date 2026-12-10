@@ -1,0 +1,1 @@
+- **You hear the ground go.** When a brute's slam throws the dead down around it, it lands with a deeper, heavier thump than a plain slam.
