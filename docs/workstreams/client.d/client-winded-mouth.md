@@ -1,0 +1,1 @@
+Done: the face half of the winded follow-up ("the face could breathe through an open mouth when winded"; claude/project-thread-hu76gr). `AvatarAnimator.pant` and `RealBody.set_pant`. Still open for sound: a soft procedural panting for your own traveller.
