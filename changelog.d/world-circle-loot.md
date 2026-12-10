@@ -1,1 +1,0 @@
-- **Offerings at the stones.** Stone circles now turn up the torches and cloth of those who came by night, berries left as offerings and now and then a stone maul.

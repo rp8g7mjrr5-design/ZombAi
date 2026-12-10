@@ -1,1 +1,0 @@
-- **The rag tree by the holy wells** now spreads like a real old thorn: its twigs fork out and up from every limb instead of standing straight up like candles.

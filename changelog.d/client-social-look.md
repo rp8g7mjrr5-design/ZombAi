@@ -1,1 +1,0 @@
-- **Travellers notice each other.** When no Zombai are about, people standing around now glance at whoever is near them, you included, hold the look a few seconds and look away again, so a camp feels like people together instead of statues.

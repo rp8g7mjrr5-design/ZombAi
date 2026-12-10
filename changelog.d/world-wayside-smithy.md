@@ -1,1 +1,0 @@
-- **Wayside smithies (from the 7 January wipe).** Along the roads, the forges that shod the kingdom's horses stand open to the passing traffic: a stone hearth with its tall stack, the anvil still with the hammer on it, bellows, a trough of black water, and the smith's cottage behind. His chest is still inside. It's on the map.

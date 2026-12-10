@@ -1,8 +1,0 @@
-### Basics 3: NodeProps.build 40% faster (2026-12-09)
-
-Measured on seed 5 at 1500 m (1,019 nodes, this box, the layout already cached): `NodeProps.build()` took 194 ms. Now it takes about 116 ms (part index 19 ms, chunks 96 ms, `_show` 0, NodeFx 1 ms).
-
-- `_chunked` used to walk every slot of every node once per layer to find each part's node position. That cost about 9 ms a layer, 80 ms for the nine layers. Now `part_index(lay)` does it once for all layers, and in the same pass marks which parts start hidden (every node starts live, so its depleted look is hidden).
-- Each chunk's MultiMesh is written with one `buffer` assignment (`_put`, Godot's 3x4 row-major transform plus a linear colour) instead of a `set_instance_transform` and a `set_instance_color` call for every part. The depleted parts go in collapsed (`HIDDEN` basis) with the chunk's `shown` count and the root's `hidden` keys exactly as `_show` left them, so build() no longer runs a `_show` pass (26 ms).
-- Checked: the 108 tests that touch NodeProps pass. A new test checks the buffer layout float by float, that exactly the depleted parts start hidden, that chunks draw only with something to show, and that a node still swaps looks. Under software GL, the spawn shot shows the same trees and stones in the same places and colours as main. The headless renderer keeps no MultiMesh data, so only a GL run can check the buffer.
-- Left: the part index (19 ms) and the per-part loop in `_chunked` are plain GDScript, about 3 µs a part. Storing each part's node in the layout (a WorldCache FORMAT bump) would remove the index pass.

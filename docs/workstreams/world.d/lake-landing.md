@@ -1,1 +1,0 @@
-- [x] Lake landing: a fisher's boathouse and jetty on lake shores (generator v4).

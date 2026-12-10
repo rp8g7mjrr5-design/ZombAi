@@ -1,1 +1,0 @@
-- **Stone circles.** On a rise out on the moor or the hills stands a ring of old stones, older than the kingdom. Some are fallen, two tall ones mark the way in and an altar stone lies in the middle. Someone came to the altar and never left. They show on the map.

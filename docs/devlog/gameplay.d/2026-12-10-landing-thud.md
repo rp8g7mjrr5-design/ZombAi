@@ -1,2 +1,0 @@
-## Landing thud and the gate's creak (2026-12-10)
-Client-only polish on top of the loose drop and the door creak. `BuiltPieces._rest` keeps each chest's, bedroll's and brazier's height from the last list; one that comes back more than LAND_DROP lower fell with its floor and gets `Sfx.board_thud` at its new spot. That is the same stream as a blow, which reads right: boards hitting boards. Gates now creak with the resonator at 0.62 of the door's pitch, a bigger hinge. Test: `test_a_dropped_chest_lands_and_a_gate_creaks_low`.

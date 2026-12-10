@@ -1,1 +1,0 @@
-- **They're looking at you.** A Zombai that's after you turns its head to follow you and keeps it there as you circle it, a little late, then fixed. One that's only wandering doesn't notice.

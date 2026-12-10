@@ -1,1 +1,0 @@
-- **Make them overreach.** Dodge a Zombai's grab at the very last instant and its arms close on air. It lunges after you and staggers off balance, and one heavy swing, even bare-handed, puts it on the ground for the finish. Dodge early and it just recovers. Brutes and hounds keep their feet.

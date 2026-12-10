@@ -1,2 +1,0 @@
-Done: **The look of held items: a torch that lights** (claude/project-thread-hu76gr)
-`HeldItems.light_torch`: your own held torch carries one unshadowed, flickering OmniLight3D. Follow-up: check on a real GPU at the meadow's lantern ring (8 lanterns + your torch), where an object can be reached by more lights than the Compatibility renderer draws per object; if lights drop out there, fade the torch near the ring.

@@ -1,1 +1,0 @@
-- **The gallows' dead keep their rags.** Bodies at an old gallows turn up cut rope (plant fibre) and cloth more often, and once in a while a watchman's club.

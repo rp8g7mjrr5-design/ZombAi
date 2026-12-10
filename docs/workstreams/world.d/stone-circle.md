@@ -1,1 +1,0 @@
-- [ ] Stone circle loot in `Loot.PLACES` (torch, cloth, a stone maul; follow-up from the stone circle PR).

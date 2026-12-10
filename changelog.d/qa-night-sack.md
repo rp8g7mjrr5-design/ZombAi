@@ -1,1 +1,0 @@
-- **The walk back, tested at night.** Every test run now has one traveller go down to the Zombai in the dark, wait out the wave, walk back to where they fell and take their things back out of the sack, so the trip back for your gear keeps working where it really happens.

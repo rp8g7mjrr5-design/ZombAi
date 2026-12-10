@@ -1,1 +1,0 @@
-- [x] A thud where a dropped chest lands (follow-up from the loose drop): `BuiltPieces.sync` remembers each LOOSE piece's height and plays the board thud there when a new list has it more than LAND_DROP (0.3 m) lower. And the palisade gate's heavier creak (follow-up from the door creak): `Sfx.door_swing(opening, heavy)` at DOOR_HEAVY_PITCH (0.62) for gates.

@@ -1,1 +1,0 @@
-- **Small touches.** The tannery's pit yard is now worn bare, dark earth, and the apiary's straw skeps taper to a rounded top. The camera no longer bumps on flat floors like the tanning pits and the peat cut.

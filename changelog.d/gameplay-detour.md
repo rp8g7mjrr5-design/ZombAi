@@ -1,1 +1,0 @@
-- **No hiding behind the workbench.** The Zombai used to walk straight into a workbench (or a stone wall, or a chest) and stand pressed against it forever while you stood safe on the other side. Now they step round it and come for you.

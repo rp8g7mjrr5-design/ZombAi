@@ -1,1 +1,0 @@
-- **Gasping for air.** A traveller who has run themselves out now stands with their mouth hanging open, closing it as their breath comes back. Up close you can see who has just sprinted in.
