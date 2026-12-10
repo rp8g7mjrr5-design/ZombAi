@@ -89,6 +89,7 @@ var eyes: Array = [] ## where the travellers stand (Vector3 at the feet), set by
 const STARE_RANGE := 14.0 ## m: further than this it's only shambling towards a sound
 const STARE_MAX := 1.15 ## rad its head turns off its facing, at most; past that it lets go
 const STARE_RATE := 3.5 ## 1/s: it finds you a little late, then holds
+const TWITCHERS := ["walker", "brute"] ## kinds whose dead nerves twitch while unaware (ZombaiBody.twitch)
 const STARE_STATES := ["hunt", "drawn", "grab", "recover", "wary"]
 
 
@@ -222,6 +223,8 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		var drawn_pose := _with_gear(f, st, pos, node.rotation.y, view.since_flinch(id, now), delta)
 		_stare(f, drawn_pose, stare_at(pos, node.rotation.y, eyes) if st in STARE_STATES else {}, delta)
 		ZombaiBody.spot(drawn_pose, now - float(f.get("spotted_at", -INF)), sd)
+		if st in Gloam.UNAWARE and f.kind in TWITCHERS:
+			ZombaiBody.twitch(drawn_pose, float(f.t), id, sd) # a dead nerve firing, now and then
 		AvatarAnimator.apply_pose(f.sk, _on_ground(f, drawn_pose, st, pos, node.rotation.y, node.scale.y, delta))
 		if falters(str(f.get("st", st)), st, view.since_flinch(id, now)) and f.kind != "brute":
 			_say(f, _groans[posmod(id + 2, _groans.size())], FALTER_GRUNT_PITCH * (1.25 if f.kind == "sprinter" else 1.0), -5.0)

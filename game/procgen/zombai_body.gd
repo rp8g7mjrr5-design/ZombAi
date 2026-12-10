@@ -36,6 +36,9 @@ const LUMBER_SWING := 0.3 ## rad its hanging arms swing with the step
 const HEAVE_RATE := 1.8 ## rad/s: a standing brute's deep breath, one every 3.5 s or so
 const HEAVE := 0.09 ## rad its chest swells and straightens on each, at most
 const SPOT := 0.8 ## seconds a Zombai's jolt lasts when it first sees you (spot)
+const TWITCH := 0.35 ## seconds a dead nerve's twitch lasts (twitch)
+const TWITCH_EVERY := 3.5 ## seconds in each window that may hold one twitch
+const TWITCH_CHANCE := 6 ## in 10: the share of windows that do
 const STAGGER := 0.7 ## seconds a stagger plays (Gloam.STAGGER_SECONDS)
 const FALL := AvatarClips.KNOCKDOWN ## seconds to go over
 
@@ -198,6 +201,46 @@ static func spot(p: Dictionary, s: float, sd: float = 1.0) -> void:
 		var a := AvatarClips.side(arm)
 		p[arm + "UpperArm"] = (p.get(arm + "UpperArm", Vector3.ZERO) as Vector3) + Vector3(-0.4 * k, 0.0, a * 0.18 * k)
 		p[arm + "LowerArm"] = (p.get(arm + "LowerArm", Vector3.ZERO) as Vector3) + Vector3(-0.3 * k, 0.0, 0.0)
+
+
+## A dead nerve firing (`t` seconds alive, `id` the walker): now and then an unaware Zombai's
+## head jerks round or a shoulder hitches up, sharp in and gone in TWITCH. Each TWITCH_EVERY
+## window holds one twitch or none (TWITCH_CHANCE in 10), at a moment and on a side the walker's
+## id and the window pick, so no two walkers twitch together. Laid over whatever it was doing.
+static func twitch(p: Dictionary, t: float, id: int, sd: float = 1.0) -> void:
+	var k := twitch_k(t, id)
+	if k <= 0.0:
+		return
+	var h := _twitch_hash(id, floori(t / TWITCH_EVERY))
+	var dir := 1.0 if (h >> 14) & 1 == 1 else -1.0
+	if (h >> 15) & 1 == 1:
+		# the head jerks round and down to one side, the neck with it
+		p["Neck"] = (p.get("Neck", Vector3.ZERO) as Vector3) + Vector3(0.08 * k, 0.22 * dir * k, 0.0)
+		p["Head"] = (p.get("Head", Vector3.ZERO) as Vector3) + Vector3(0.18 * k, 0.45 * dir * k, 0.3 * dir * k)
+	else:
+		# a shoulder hitches up, the arm on that side jerking out, the head ducking from it
+		var arm := "Left" if dir > 0.0 else "Right"
+		p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) + Vector3(0.0, 0.0, 0.15 * dir * k)
+		p[arm + "UpperArm"] = (p.get(arm + "UpperArm", Vector3.ZERO) as Vector3) + Vector3(-0.2 * k, 0.0, AvatarClips.side(arm) * 0.45 * k)
+		p[arm + "LowerArm"] = (p.get(arm + "LowerArm", Vector3.ZERO) as Vector3) + Vector3(-0.3 * k, 0.0, 0.0)
+		p["Head"] = (p.get("Head", Vector3.ZERO) as Vector3) + Vector3(0.0, 0.0, -0.2 * dir * k)
+
+
+## How far into a twitch walker `id` is at `t`: 0 with none, up to 1 at its sharpest.
+static func twitch_k(t: float, id: int) -> float:
+	var n := floori(t / TWITCH_EVERY)
+	var h := _twitch_hash(id, n)
+	if h % 10 >= TWITCH_CHANCE:
+		return 0.0
+	var at := float(n) * TWITCH_EVERY + float((h >> 4) % 1000) / 1000.0 * (TWITCH_EVERY - TWITCH)
+	var s := t - at
+	if s < 0.0 or s >= TWITCH:
+		return 0.0
+	return smoothstep(0.0, 0.04, s) * (1.0 - smoothstep(0.08, TWITCH, s))
+
+
+static func _twitch_hash(id: int, n: int) -> int:
+	return absi(hash(id * 7919 + n * 104729 + 17))
 
 
 ## The grab's windup, `k` 0..1 (0: it just started, 1: the grab closes). Both arms rise to
