@@ -1,0 +1,1 @@
+- **Peat cuttings.** Out on the moor you'll find long dark banks where the turf was cut, ricks of turves left stacked to dry, a spade still stuck in the bank and the cutter's tent nearby. The cutter didn't make it home; their torches, fibre and food are still there.
