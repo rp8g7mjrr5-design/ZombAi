@@ -1,0 +1,1 @@
+- **Check, then punish.** After you jab a sprinter off its swipe, your next blow catches it off balance and lands as a riposte. Jab, haymaker: a sprinter goes down even with bare hands.
