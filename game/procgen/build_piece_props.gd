@@ -21,6 +21,7 @@ const POST := 0.22
 const PALISADE_STAKES := 10
 ## The most boxes one piece is drawn with (the ghost's MultiMesh holds this many).
 const MAX_PARTS := 24
+const BARRICADE_POST := 0.15 ## a barricade's end posts, thicker than its stakes
 
 
 static func parts(p: Dictionary) -> Array:
@@ -127,9 +128,19 @@ static func parts(p: Dictionary) -> Array:
 			# A spiked barricade: a pine log along local x on three crosses of stakes, each
 			# pair crossed through it to point out front and back, their sharpened ends showing
 			# the pale wood. It sits on the highest ground under it.
+			# Each end of the log rests on a stout post driven into the ground right under it,
+			# its sawn top pale, so a run of them meets on posts and a corner where two meet at
+			# an angle stands on a pair of them instead of two log ends in the air.
 			var hx := BuildPieces.BARRICADE_HALF.x
 			var mid := float(p.get("legs", 0.0)) + 0.55
 			put.call(Vector3(0, mid, 0), Vector3(hx * 2.0, 0.16, 0.16), BEAM.darkened(0.12))
+			for e in [-1.0, 1.0]:
+				var x: float = e * (hx - BARRICADE_POST * 0.5)
+				var g := origin + turn * Vector3(x, 0, 0)
+				var foot := Terrain.height(g.x, g.z) - origin.y - 0.3
+				var top := mid + 0.2
+				put.call(Vector3(x, (top + foot) * 0.5, 0), Vector3(BARRICADE_POST, top - foot, BARRICADE_POST), BEAM.darkened(0.2))
+				put.call(Vector3(x, top + 0.01, 0), Vector3(BARRICADE_POST - 0.03, 0.02, BARRICADE_POST - 0.03), BOARD)
 			for x in [-hx + 0.25, 0.0, hx - 0.25]:
 				for a in [-0.7, 0.7]:
 					var tilt := Basis(Vector3.RIGHT, a)

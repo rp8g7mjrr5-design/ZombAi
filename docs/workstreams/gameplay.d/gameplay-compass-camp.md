@@ -1,0 +1,1 @@
+- [x] Your camp on the compass strip: a hollow ember square toward your own boundary stone while you're off your land (`CompassStrip.camp_mark`, `my_stone`). Follow-ups: maybe hide the meadow diamond once you have a stone (wait for playtest).
