@@ -92,3 +92,48 @@ func test_a_walker_at_the_line_beats_it() -> void:
 		peak = maxi(peak, absi(w.data.decode_s16(i * 2)))
 	check(peak > 4000 and peak <= int(0.6 * 32767.0), "loud enough to carry, never harsh (peak %d)" % peak)
 	_clear()
+
+
+## E by your drum beats it by hand (calling your friends home): it sounds for everyone near,
+## not again while it sounds or under DRUM_HAND_GAP after; nobody else's drum, and not from afar.
+func test_you_beat_it_by_hand() -> void:
+	var p := {"kind": "drum", "open": false}
+	check(BuildPieces.beat_drum(p, 10.0) and bool(p.open), "it sounds")
+	check(not BuildPieces.beat_drum(p, 10.5), "not while it sounds")
+	p.open = false
+	check(not BuildPieces.beat_drum(p, 10.0 + BuildPieces.DRUM_HAND_GAP - 0.1), "nor straight after")
+	check(BuildPieces.beat_drum(p, 10.0 + BuildPieces.DRUM_HAND_GAP + 0.1), "then again")
+	check_eq(BuildMode.drum_text({}), "", "no drum, no prompt")
+	check_eq(BuildMode.drum_text({"kind": "drum"}, "E"), "[E] Beat the drum", "the prompt")
+	# On the server, through c2s_place("beat").
+	WorldGen.reset()
+	var Bash := load("res://tests/unit/test_gameplay_build_bash.gd")
+	var Doors := load("res://tests/unit/test_gameplay_build_doors.gd")
+	var b: TestCase = Bash.new()
+	var d: TestCase = Doors.new()
+	var store := JsonStore.new()
+	store.path = "user://test_build_drum_%d/players.json" % Time.get_ticks_usec()
+	store.open()
+	var srv: Node = b._server(store)
+	var ch: Dictionary = d._login(srv, 1, "Fern")
+	var at: Vector2 = d._open()
+	ch.x = at.x
+	ch.z = at.y
+	ch.y = Terrain.height(ch.x, ch.z)
+	check_eq(srv.beat_request(1).reason, "nothing", "no drum of yours here")
+	BuildPieces.restore(srv.pieces, "Fern", "claim", Vector3(at.x + 4.0, Terrain.height(at.x + 4.0, at.y), at.y), 0.0)
+	var drum := BuildPieces.restore(srv.pieces, "Fern", "drum", Vector3(at.x + 1.2, ch.y, at.y), 0.0)
+	check(not drum.is_empty(), "a drum by you")
+	srv._pieces_changed()
+	var lists: int = srv.test_outbox.filter(func(m): return m[1] == "s2c_pieces").size()
+	var r: Dictionary = srv.beat_request(1)
+	check(r.ok, "beaten: %s" % r.text)
+	check(bool(drum.open), "sounding")
+	check_eq(srv.test_outbox.filter(func(m): return m[1] == "s2c_pieces").size(), lists + 1, "everyone gets the list that beats it")
+	check_eq(srv.beat_request(1).reason, "sounding", "not again while it sounds")
+	ch.x = at.x - 10.0
+	drum.open = false
+	drum.hand_at = -INF
+	check_eq(srv.beat_request(1).reason, "nothing", "not from afar")
+	srv.free()
+	_clear()
