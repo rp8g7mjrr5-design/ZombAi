@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "ford", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -139,6 +139,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return peat_cutting(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"salt_pans":
 			return salt_pans(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"ford":
+			return ford(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
 			return refuge(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"holy_well":
@@ -2357,6 +2359,26 @@ static func salt_pans(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 	# The pans' floor and walks are bare clay.
 	var c := Vector2(0.0, 2.2 + step.y * 0.5).rotated(-grid_rot)
 	return {"pieces": pieces, "loot": loot, "bare": [{"pos": c, "rot": grid_rot, "half": Vector2(step.x * 1.5 + 0.3, step.y + 0.3)}]}
+
+
+## A ford (grade 1, v4): stepping stones across a river where no bridge was built, from this
+## bank (+z toward the water) to the far one; a waymark cairn where the crossing starts, a cart
+## that stuck going over, abandoned on the bank. Loot: one who didn't make it across on the bank,
+## the carter's sack by the wheel, a crate on the cart.
+static func ford(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	pieces.append({"piece": "ford_stones", "pos": Vector2.ZERO, "rot": 0.0, "seed": rng.randi()})
+	pieces.append({"piece": "cairn", "pos": Vector2(side * 1.6, 6.0), "rot": rng.randf() * TAU, "height": rng.randf_range(1.3, 1.7), "seed": rng.randi()})
+	var cart := Vector2(-side * rng.randf_range(3.6, 4.4), rng.randf_range(-2.0, 0.5))
+	var cart_rot := rng.randf_range(-0.5, 0.5)
+	pieces.append({"piece": "cart", "pos": cart, "rot": cart_rot, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": cart + Vector2(0.0, 0.2), "rot": cart_rot})
+	loot.append({"kind": "sack", "pos": cart + Vector2(side * 1.6, rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
+	loot.append({"kind": "body", "pos": Vector2(side * rng.randf_range(2.6, 3.4), rng.randf_range(6.4, 7.4)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot}
 
 
 ## A stone circle (grade 1, v4): a ring of standing stones raised before the kingdom, on a rise.
