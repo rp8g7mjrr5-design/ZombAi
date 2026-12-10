@@ -3438,6 +3438,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if bool(r.get("kicked", false)):
 			s.kicks = int(s.get("kicks", 0)) + 1
 			print("[gloam] %s kicked crawler %d back" % [s.character.name, int(wid)])
+		if bool(r.get("checked", false)):
+			s.checks = int(s.get("checks", 0)) + 1
+			print("[gloam] %s checked sprinter %d off its swipe" % [s.character.name, int(wid)])
 		if bool(r.get("swatted", false)):
 			s.swats = int(s.get("swats", 0)) + 1
 			print("[gloam] %s swatted hound %d away" % [s.character.name, int(wid)])
@@ -3689,7 +3692,7 @@ func gloam_command(id: int, arg: String) -> String:
 			return "No walker of yours is standing. Ashore: %d s of quiet left." % ceili(left)
 		return "No walker of yours is standing."
 	var word := arg.strip_edges().to_lower()
-	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word == "buried" else "walker"))
+	var kind := word if word in ["sprinter", "brute", "hound"] else ("hound" if word == "swat" else ("brute" if word == "buried" else ("sprinter" if word == "check" else "walker")))
 	# "/gloam far": one rises Gloam.SUMMON_FAR off, past its sight and not bound to you, so it
 	# wanders unaware (Gloam.UNAWARE) until it sees someone: the ambush test. "/gloam behind"
 	# (the sneak): by day one rises Gloam.SUMMON_BEHIND off with its back to you, ambling away,
@@ -3699,7 +3702,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word in ["rescue", "swat", "reel", "buried"]:
+	if word in ["rescue", "swat", "reel", "buried", "check"]:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
@@ -3751,6 +3754,13 @@ func gloam_command(id: int, arg: String) -> String:
 		w.state = "hunt"
 		w.prey = id
 		return "A crawler rises %.1f m in front of you, at your feet (walker %d)." % [dist, int(w.id)]
+	if word == "check":
+		# "/gloam check" (bots, dev servers): a sprinter rises in reach with its swipe on you
+		# already winding up (SWAT_RIG_WINDUP), so a bot's light jab can check it (Gloam.strike).
+		w.state = "grab"
+		w.prey = id
+		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
+		return "A sprinter rises %.1f m in front of you, its swipe winding up (walker %d)." % [dist, int(w.id)]
 	if word == "swat":
 		# "/gloam swat" (bots, dev servers): a hound rises in reach with its bite on you already
 		# winding up (SWAT_RIG_WINDUP), so a bot's light jab can turn it away (Gloam.strike's swat).
