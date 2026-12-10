@@ -196,6 +196,12 @@ static func _follows_through(c: Dictionary, at: float) -> bool:
 	return at - float(c.get("stagger_at", -INF)) <= Gloam.FOLLOW_UP
 
 
+## Whether a haymaker landing on walker `id` at `now` would put it over (Gloam.FOLLOW_UP), as
+## struck() will show it: asked first, so your swing can catch a beat longer (HitFeel "over").
+func follows_through(id: int, now: float) -> bool:
+	return walkers.has(id) and _follows_through(walkers[id], now)
+
+
 ## Drops bodies that have finished sinking. Returns the ids dropped.
 func expire(now: float) -> Array:
 	var gone: Array = []
