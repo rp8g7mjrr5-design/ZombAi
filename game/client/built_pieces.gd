@@ -230,6 +230,27 @@ static func splinters(at: Vector3, colour: Color, seed: int, n: int = SPLINTERS)
 	return out
 
 
+## A walker went over at `at` (s2c_gloam's trip): if that is over a stake pit, the stakes take it
+## with a crunch of splitting wood and a spray of splinters out of the pit, so a trap you dug
+## says it worked from across the yard. Returns whether it was a pit.
+const PIT_SPLINTERS := 9
+var pits_sprung := 0 ## walkers seen fall on stakes (tests)
+
+
+func pit_sprung(at: Vector3) -> bool:
+	var pit := BuildPieces.pit_under(BuildPieces.placed, at)
+	if pit.is_empty():
+		return false
+	var id := int(pit.id)
+	var foot: Vector3 = pit.pos
+	pits_sprung += 1
+	_sound(_snap_stream(), foot + Vector3(0.0, 0.3, 0.0))
+	_blows += 1
+	var tint: Color = _tint.get(id, Color(0.45, 0.36, 0.26))
+	_fly(splinters(foot, tint, id * 7919 + _blows * 104729, PIT_SPLINTERS))
+	return true
+
+
 ## Whether the ring of pegs is showing (build mode, or your land just grew).
 func claims_shown() -> bool:
 	return _rings.any(func(r): return r.visible)
