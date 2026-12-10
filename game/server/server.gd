@@ -108,6 +108,8 @@ const SWAT_RIG_WINDUP := 1.5
 ## "/gloam kick" (bots, dev servers): a crawler rises this close, in bare hands' reach (1.4 m
 ## plus its 0.45 m) and 0.4 s of crawling short of starting its lunge (1.3 m).
 const KICK_RIG_DISTANCE := 1.7
+const CROSSED_RIG_WINDUP := 2.0 ## "/gloam crossed": the grab's windup, slow enough for a bot's late dodge over the wire
+const CROSSED_RIG_BEHIND := 0.9 ## ... and the second stands this far behind you
 const FALTER_RIG_GAP := 2.2 ## "/gloam falter": the second rises this far behind the first, hunting you
 const FLANK_RIG_GAP := 2.5 ## "/gloam flank": the second walker rises this far behind the first
 ## "/gloam reel" (bots, dev servers): how long the rigged walker reels, the bot's haymaker
@@ -1676,8 +1678,11 @@ func _tick_gloam(now: float) -> Dictionary:
 		_save_piece_hp()
 		_hp_saved_at = now
 	for wid in r.missed:
+		var claws_before := int(gloam.get("claws", 0))
 		if _close_call(int(wid), now) and Gloam.overreach(gloam, int(wid), now):
 			print("[gloam] walker %d overreached and %s" % [int(wid), "buries its fists" if Gloam.steady(_walker_kind(int(wid))) else "stumbles"])
+			if int(gloam.get("claws", 0)) > claws_before:
+				print("[gloam] walker %d clawed walker %d on its lunge" % [int(wid), int(Gloam.get_by_id(gloam, int(wid)).get("clawed", -1))])
 	for g in r.grabs:
 		var pid := int(g.player)
 		if not sessions.has(pid) or not sessions[pid].logged_in:
@@ -3726,7 +3731,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word in ["rescue", "swat", "reel", "buried", "check", "falter"]:
+	if word in ["rescue", "swat", "reel", "buried", "check", "falter", "crossed"]:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
@@ -3792,6 +3797,20 @@ func gloam_command(id: int, arg: String) -> String:
 		w.prey = id
 		w.grab_at = now_seconds() + SWAT_RIG_WINDUP
 		return "A hound rises %.1f m in front of you, its bite winding up (walker %d)." % [dist, int(w.id)]
+	if word == "crossed":
+		# "/gloam crossed" (bots, dev servers): a walker rises in reach with its grab on you winding
+		# up (CROSSED_RIG_WINDUP), and a second stands reeling CROSSED_RIG_BEHIND behind you, on its
+		# line: dodge the grab late and its lunge claws the one behind you (Gloam.CLAW_EXTRA).
+		w.state = "grab"
+		w.prey = id
+		w.grab_at = now_seconds() + CROSSED_RIG_WINDUP
+		w.yaw = Gloam._yaw_to(w.pos, pos)
+		var behind := Gloam.summon(gloam, id, pos, yaw, now_seconds(), "walker", -CROSSED_RIG_BEHIND)
+		behind.state = "stagger"
+		behind.until = now_seconds() + CROSSED_RIG_WINDUP + 2.0
+		behind.prey = id
+		s.gloam_partner = int(behind.id)
+		return "A Zombai rises %.1f m in front of you reaching for you, another just behind you (walker %d, walker %d)." % [dist, int(w.id), int(behind.id)]
 	if word == "falter":
 		# "/gloam falter" (bots, dev servers): a walker rises in reach on its last legs (1 health),
 		# standing reeling (REEL_RIG_SECONDS), and a second, bound to you, comes on FALTER_RIG_GAP
