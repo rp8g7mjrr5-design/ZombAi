@@ -1,0 +1,1 @@
+- **Wading.** Walk into water past your knees and your traveller lifts their arms out of it, hands skimming the surface, and twists into each stride to shove through. Waist-deep, the arms go higher.
