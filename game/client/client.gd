@@ -723,6 +723,7 @@ func _process(delta: float) -> void:
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
 		RealBody.set_wince(a.skel, anim.wince()) # straining, hurt: on the near face only
+		RealBody.set_pant(a.skel, anim.pant()) # winded: gasping through an open mouth
 		grime.step(id, n.position, delta)
 		RealBody.set_wear(a.skel, grime.mud(id), grime.blood(id), grime.wet(id)) # mud, blood, wet
 		_update_hand(id, a)
@@ -1267,14 +1268,18 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		return
 	# Your own blow holds the walker for the same hit-stop as your swing (HitFeel), so both
 	# ends of the blow catch together; someone else's lands at once.
-	var hold := HitFeel.stop_seconds(kind) if peer_id == my_id else 0.0
+	# A haymaker that puts a reeling one over (Gloam.FOLLOW_UP) is the combo's payoff: it
+	# catches a beat longer, dips the camera a touch deeper and smacks deeper (HitFeel "over").
+	var over := kind == "heavy" and walker_ids.any(func(w): return zombai.follows_through(int(w), _now()))
+	var feel := "over" if over else kind
+	var hold := HitFeel.stop_seconds(feel) if peer_id == my_id else 0.0
 	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack.
 	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
 	# So does an ambush (Gloam.AMBUSH): a blow on one that hadn't seen anyone yet.
 	var ambush := walker_ids.any(func(w): return zombai.has(int(w)) and zombai.state(int(w)) in Gloam.UNAWARE)
 	if ambush:
 		ambushes_seen += 1
-	finish = finish or ambush
+	finish = finish or ambush or over
 	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
 	if zombai_figures != null:
 		zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)
@@ -1285,7 +1290,7 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		grime.struck(peer_id) # a little of it on them (not from an arrow, at range)
 	if peer_id == my_id and not events.is_empty():
 		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
-		_feel_blow(kind)
+		_feel_blow(feel)
 	elif peer_id != my_id and not events.is_empty():
 		_play_hit_at(peer_id, Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 

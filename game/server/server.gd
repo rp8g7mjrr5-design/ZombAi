@@ -1471,6 +1471,7 @@ func _save_chest(c: Dictionary) -> void:
 ## BuildPieces.placed follows the state, and everyone online gets the whole list.
 func _pieces_changed() -> void:
 	BuildPieces.publish(BuildPieces.list(pieces))
+	_settle_loose()
 	_pieces_tick = tick
 	_pieces_owed = false
 	_pieces_sent_at = now_seconds()
@@ -1485,6 +1486,27 @@ func _pieces_changed() -> void:
 	for pid in sessions:
 		if sessions[pid].logged_in:
 			_send(pid, "s2c_pieces", [BuildPieces.to_wire(pieces, str(sessions[pid].character.name))])
+
+
+## A chest, bedroll or brazier whose floor broke or came down drops to what is under it now
+## (BuildPieces.settle_loose), its stack and its fire with it; a world loaded from rows saved
+## before it dropped settles the same way.
+func _settle_loose() -> void:
+	var dropped := BuildPieces.settle_loose(pieces)
+	if dropped.is_empty():
+		return
+	BuildPieces.publish(BuildPieces.list(pieces))
+	var moved := false
+	for p in dropped:
+		print("[build] %s's %s (piece %d) dropped to %.1f" % [p.owner, p.kind, int(p.id), float(p.y)])
+		if str(p.kind) != "brazier":
+			continue
+		var fire := brazier_fire_of(int(p.id))
+		if not fire.is_empty():
+			fire.pos = BuildPieces.brazier_fire(p)
+			moved = true
+	if moved:
+		_broadcast_campfires()
 
 
 ## What the placer is told when a fire catches.

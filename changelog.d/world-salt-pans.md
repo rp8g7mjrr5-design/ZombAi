@@ -1,0 +1,1 @@
+- **Salt pans.** Just back from some beaches, a grid of shallow clay pans, some still grey with brine and some dried to a white crust, with the salter's boiling hut and a heap of salt beside it. Salted meat and water are still in the stores.
