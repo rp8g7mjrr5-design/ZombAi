@@ -2414,6 +2414,8 @@ static func _skep_bench(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		_put(out, r, o, rot, "skep_door", "RuinStone", Vector3(x, 0.56, 0.24), Vector3(0.12, 0.07, 0.04), Palette.SOOT.lerp(straw, 0.3))
 
 
+const PEAT_BACK_RUN := 1.1 ## how far the bank's turfed back slopes down behind it
+
 ## A peat bank: the moor's edge where it was cut, in two-metre spits of uneven height; the dark
 ## face of the cut toward +z, its top still heather, and the wet black floor in front with a few
 ## turves left lying where they were thrown.
@@ -2431,6 +2433,10 @@ static func _peat_bank(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var h := rng.randf_range(0.5, 0.8)
 		_put(out, r, o, rot, "bank_turf", "RuinThatch", Vector3(x, h * 0.5, -0.8), Vector3(length / float(spits) + 0.04, h, 1.6), turf.darkened(rng.randf_range(0.0, 0.08)))
 		_put(out, r, o, rot, "bank_face", "RuinStone", Vector3(x, h * 0.5, 0.01), Vector3(length / float(spits) + 0.04, h, 0.04), face.darkened(rng.randf_range(0.0, 0.08)))
+		# The back of the bank runs down to the moor in a turfed slope, not a sheer wall.
+		var tilt := atan2(h, PEAT_BACK_RUN)
+		_put(out, r, o, rot, "bank_back", "RuinThatch", Vector3(x, h * 0.5 - 0.12, -1.6 - PEAT_BACK_RUN * 0.5),
+			Vector3(length / float(spits) + 0.04, 0.24, sqrt(h * h + PEAT_BACK_RUN * PEAT_BACK_RUN) + 0.1), turf.darkened(rng.randf_range(0.02, 0.1)), Basis(Vector3.RIGHT, -tilt))
 	_put(out, r, o, rot, "bank_floor", "RuinStone", Vector3(0.0, 0.03, 0.95), Vector3(length, 0.05, 1.8), wet)
 	for k in rng.randi_range(3, 5):
 		_put(out, r, o, rot, "loose_turf", "RuinStone", Vector3(rng.randf_range(-length * 0.45, length * 0.45), 0.1, rng.randf_range(0.4, 1.6)),
