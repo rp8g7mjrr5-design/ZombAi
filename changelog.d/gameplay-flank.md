@@ -1,0 +1,1 @@
+- **They come round you.** When a few of the dead come for you, they no longer queue up in a neat line to be knocked down one at a time. The nearest comes straight on and the rest fan out round your flanks, so you have to turn, step and pick your fights.

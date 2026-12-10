@@ -61,6 +61,7 @@ const LABELS := {
 	"ford": "Ford",
 	"sawpit": "Sawpit",
 	"tar_kiln": "Tar kiln",
+	"ice_house": "Ice house",
 	"smugglers_cache": "Smugglers' cache",
 	"potters_yard": "Potter's yard",
 	"salt_pans": "Salt Pans",
