@@ -169,3 +169,30 @@ func test_a_drum_that_beat_shows_on_the_strip() -> void:
 	check_eq(strip._drum_marks.size(), 1, "the strip reads the beats the map keeps")
 	strip.free()
 	MapWindow.drum_beats.clear()
+
+
+## Your camp on the strip: a square toward your own boundary stone while you're off your land,
+## none on it, none behind you, none with no stone, none for someone else's.
+func test_your_camp_shows_on_the_strip() -> void:
+	var w := CompassStrip.WIDTH
+	var stone := Vector3(200, 3, 0)
+	var me := Vector3(100, 2, 0)
+	var ahead := CompassStrip.camp_mark(_yaw_for(PI / 2.0), me, stone, 30.0, w)
+	check_near(float(ahead.x), w * 0.5, 0.01, "looking east: your camp dead ahead")
+	check_near(float(ahead.distance), 100.0, 0.01, "100 m off")
+	check(CompassStrip.camp_mark(_yaw_for(PI * 1.5), me, stone, 30.0, w).is_empty(), "behind you: no mark (turn and it comes in)")
+	check(CompassStrip.camp_mark(_yaw_for(PI / 2.0), Vector3(180, 2, 0), stone, 30.0, w).is_empty(), "on your own land: none")
+	check(CompassStrip.camp_mark(_yaw_for(PI / 2.0), me, Vector3(NAN, NAN, NAN), 0.0, w).is_empty(), "no stone: none")
+	# Fed from the pieces list: your own stone only.
+	var theirs := {"id": 1, "kind": "claim", "pos": Vector3(0, 0, -100), "turn": 0.0, "legs": 0.0, "mine": false}
+	var mine := {"id": 2, "kind": "claim", "pos": Vector3(0, 0, -200), "turn": 0.0, "legs": 2.0, "mine": true}
+	BuildPieces.publish([theirs])
+	var strip := CompassStrip.new()
+	strip.feed(0.0, Vector3.ZERO, [])
+	check(strip._camp.is_empty(), "someone else's stone: no mark")
+	BuildPieces.publish([theirs, mine])
+	check_near(float(CompassStrip.my_stone(BuildPieces.placed)[1]), BuildPieces.CLAIM_RADIUS + 2.0, 0.01, "its claim as grown")
+	strip.feed(0.0, Vector3.ZERO, [])
+	check(not strip._camp.is_empty(), "yours: a mark")
+	strip.free()
+	BuildPieces.publish([])
