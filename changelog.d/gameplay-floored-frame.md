@@ -1,0 +1,1 @@
+- **Floored, on the frame.** When your second haymaker floors a buried brute, it now crashes down the instant the blow lands, with the heavier hit and the deeper smack of a follow-through.
