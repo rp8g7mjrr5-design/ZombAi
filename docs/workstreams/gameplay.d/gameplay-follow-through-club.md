@@ -1,0 +1,1 @@
+- [x] Fix: the follow-through window fits the club's and maul's swing (follow-up from the follow-through).
