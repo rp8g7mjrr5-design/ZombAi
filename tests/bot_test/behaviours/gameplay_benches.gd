@@ -141,8 +141,8 @@ func _on_system(text: String) -> void:
 				_check_seen()
 				_release(Step.DONE)
 				return
-			for key in ["water", "edge", "crowded", "node", "fire"]:
-				if text == Benches.refusal_text(key):
+			for key in ["water", "edge", "crowded", "node", "fire", "claimed"]:
+				if text == (BuildPieces.refusal_text(key) if key == "claimed" else Benches.refusal_text(key)): # claimed: a builder bot's land
 					spot_refusals += 1
 					_sent_at = -1.0
 					if _tries >= MAX_TRIES:

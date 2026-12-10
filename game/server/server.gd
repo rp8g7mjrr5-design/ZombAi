@@ -905,6 +905,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += -ax1 * 5.4 + BuildPieces.axes(float(base.turn))[0] * 3.2
 		elif k == "brazier": # on the ground beside the boundary stone, towards you
 			ahead += ax1 * 3.4 - BuildPieces.axes(float(base.turn))[0] * 1.6
+		elif k == "drum": # beyond the brazier, clear of the stone
+			ahead += ax1 * 3.4 - BuildPieces.axes(float(base.turn))[0] * 4.6
 	if k == "gate": # on from the end of your newest run nearer you, the way that run goes
 		var run := {}
 		for pid in pieces.pieces:
@@ -1196,6 +1198,20 @@ func bash_piece(pid: int, amount: float, by: String, soon: bool = false) -> Dict
 			return r
 	_pieces_changed()
 	return r
+
+
+## Ticks between looks at the alarm drums' triplines (BuildPieces.beat_drums).
+const DRUM_EVERY := 10
+
+
+## Alarm drums a walker blundered into sound for everyone near (the "open" flag in s2c_pieces:
+## the client beats it), and fall quiet again after DRUM_RING.
+func _beat_drums(now: float) -> void:
+	var r := BuildPieces.beat_drums(pieces, gloam, now)
+	for p in r[0]:
+		print("[gloam] %s's alarm drum (piece %d) is beating: the dead are at the line" % [p.owner, int(p.id)])
+	if not (r[0] as Array).is_empty() or not (r[1] as Array).is_empty():
+		_pieces_changed()
 
 
 ## Send the pieces list a walker's blow owed (bash_piece's `soon`) once PIECE_SEND_GAP is up.
@@ -1601,6 +1617,8 @@ func _tick_gloam(now: float) -> Dictionary:
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
 	_send_owed_pieces(now_seconds())
+	if tick % DRUM_EVERY == 0:
+		_beat_drums(now)
 	for sp in BuildPieces.spring_pits(pieces, gloam, now, _pit_busy):
 		print("[gloam] walker %d fell into a stake pit%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else ""])
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:

@@ -77,7 +77,7 @@ const WIRE_STRIDE := 10 ## floats per piece in s2c_pieces (protocol v26: hp join
 const BASH_REACH := 0.15 ## metres past a walker's side that it beats on what stands there
 ## Ids on the wire are indexes here, so new kinds only ever go on the end (an older client
 ## skips a kind it doesn't know).
-const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier", "bedroll", "barricade", "pit"]
+const KINDS := ["foundation", "wall", "doorway", "floor", "roof", "door", "chest", "claim", "palisade", "gate", "brazier", "bedroll", "barricade", "pit", "drum"]
 const COST := {
 	"foundation": {"pine_wood": 4, "stone": 2},
 	"wall": {"pine_wood": 4},
@@ -93,8 +93,9 @@ const COST := {
 	"bedroll": {"hide": 2, "plant_fibre": 3},
 	"barricade": {"pine_wood": 3, "plant_fibre": 1},
 	"pit": {"pine_wood": 2, "stone": 2},
+	"drum": {"ash_wood": 3, "pine_wood": 2, "plant_fibre": 2},
 }
-const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier", "bedroll": "bedroll", "barricade": "spiked barricade", "pit": "stake pit"}
+const LABELS := {"foundation": "foundation", "wall": "wall", "doorway": "doorway", "floor": "floor", "roof": "roof", "door": "door", "chest": "chest", "claim": "boundary stone", "palisade": "palisade", "gate": "palisade gate", "brazier": "brazier", "bedroll": "bedroll", "barricade": "spiked barricade", "pit": "stake pit", "drum": "alarm drum"}
 ## Claimed land (milestone 2, "Stake your land"; vision "Claimed land"): a boundary stone you set
 ## down near your workbench claims the ground within CLAIM_RADIUS of it. You build anywhere on
 ## it (not only within BUILD_RANGE of your bench), and nobody else may build, set a chest or a
@@ -144,6 +145,15 @@ const PIT_DAMAGE := 10.0
 const PIT_SPREAD := 0.4 ## the most the ground may fall across a pit (it's dug on the level)
 const BRAZIER_HALF := Vector2(0.8, 0.8)
 const BRAZIER_H := 1.0 ## the basin's top, where the fire sits
+## The alarm drum (the roadmap's warning bell; there is no metal yet): a hollowed ash log hung
+## in a pine frame on your land, with a tripline strung out round it. A walker that blunders
+## into the line within DRUM_RANGE beats it for DRUM_RING seconds, and everyone in earshot hears
+## the dead are at your camp; then it hangs quiet for DRUM_GAP while the line settles.
+const DRUM_HALF := Vector2(0.6, 0.45)
+const DRUM_H := 1.9
+const DRUM_RANGE := 18.0
+const DRUM_RING := 2.5
+const DRUM_GAP := 12.0
 const BRAZIER_DECK_ABOVE := 0.1 ## boards this far over the ground under the aim carry a brazier
 const BRAZIER_FEED := {"pine_wood": 2}
 const BRAZIER_BURN := 600.0
@@ -246,7 +256,7 @@ static func is_lid(kind: String) -> bool:
 
 ## Set down freely, off the grid (a chest, a boundary stone, a palisade).
 static func is_free(kind: String) -> bool:
-	return kind in ["chest", "claim", "brazier", "bedroll", "barricade", "pit"] or is_run(kind)
+	return kind in ["chest", "claim", "brazier", "bedroll", "barricade", "pit", "drum"] or is_run(kind)
 
 
 ## A palisade run or a gate: laid and joined end to end on your land.
@@ -355,8 +365,8 @@ static func plan(state: Dictionary, owner: String, kind: String, aim: Vector2, y
 		return _plan_claim(state, who, aim, yaw, own_bench, benches)
 	if is_run(kind):
 		return _plan_palisade(state, who, aim, yaw, kind)
-	if kind == "brazier":
-		return _plan_brazier(state, who, aim, yaw, feet_y)
+	if kind == "brazier" or kind == "drum":
+		return _plan_brazier(state, who, aim, yaw, feet_y, kind)
 	if kind == "bedroll":
 		return _plan_bedroll(state, who, aim, yaw, own_bench, feet_y)
 	if kind == "barricade" or kind == "pit":
@@ -567,8 +577,10 @@ static func _plan_palisade(state: Dictionary, who: String, aim: Vector2, yaw: fl
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
 
 
-## A brazier at `aim`: on the ground of your own land, clear of everything.
-static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: float, feet_y: float = NAN) -> Dictionary:
+## A brazier (or an alarm drum, `kind`) at `aim`: on the ground of your own land, clear of
+## everything.
+static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: float, feet_y: float = NAN, kind: String = "brazier") -> Dictionary:
+	var size := DRUM_HALF if kind == "drum" else BRAZIER_HALF
 	var mine := claim_of(state, who)
 	if mine.is_empty():
 		return _no("no_claim")
@@ -577,7 +589,7 @@ static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: flo
 	if count_of(state, who) >= MAX_PIECES:
 		return _no("full")
 	var ax := Vector2(cos(yaw), -sin(yaw))
-	var corners := [aim, aim + ax * BRAZIER_HALF.x, aim - ax * BRAZIER_HALF.x, aim + Vector2(-ax.y, ax.x) * BRAZIER_HALF.y, aim - Vector2(-ax.y, ax.x) * BRAZIER_HALF.y]
+	var corners := [aim, aim + ax * size.x, aim - ax * size.x, aim + Vector2(-ax.y, ax.x) * size.y, aim - Vector2(-ax.y, ax.x) * size.y]
 	var lo := INF
 	var hi := -INF
 	# On a foundation or floor your feet reach (a raised deck by the gate, a fire on the walk):
@@ -603,14 +615,14 @@ static func _plan_brazier(state: Dictionary, who: String, aim: Vector2, yaw: flo
 	for r in Ruins.all():
 		if aim.distance_to(_flat(r.pos)) < float(r.radius) + 1.0:
 			return _no("ruin")
-	if not ResourceNodes.near(Vector3(aim.x, lo, aim.y), BRAZIER_HALF.x + 0.8).is_empty():
+	if not ResourceNodes.near(Vector3(aim.x, lo, aim.y), size.x + 0.8).is_empty():
 		return _no("node")
 	var feet := Vector3(aim.x, lo + 0.3, aim.y)
-	if MoveSolids.push_out(feet, BRAZIER_HALF.x).distance_to(feet) > 0.01:
+	if MoveSolids.push_out(feet, size.x).distance_to(feet) > 0.01:
 		return _no("taken")
 	if MoveSolids.floor_at(Vector3(aim.x, hi + 6.0, aim.y), hi + 6.0) > hi + 0.05:
 		return _no("taken")
-	var piece := {"owner": who, "kind": "brazier", "cell": Vector2i.ZERO, "side": 0, "y": lo, "legs": 0.0,
+	var piece := {"owner": who, "kind": kind, "cell": Vector2i.ZERO, "side": 0, "y": lo, "legs": 0.0,
 		"at": aim, "rot": wrapf(yaw, -PI, PI), "items": {}}
 	return {"ok": true, "reason": "", "piece": piece, "base": {}}
 
@@ -927,6 +939,35 @@ static func barricade_end_near(state: Dictionary, who: String, aim: Vector2) -> 
 	return best
 
 
+## The alarm drums a walker in `gloam` has blundered into the tripline of at `now`: each within
+## DRUM_RANGE of a walker and quiet (DRUM_GAP since it last sounded) starts sounding ("open")
+## for DRUM_RING. Drums whose time is up fall quiet. Returns [sounded, fell quiet] pieces.
+static func beat_drums(state: Dictionary, gloam: Dictionary, now: float) -> Array:
+	var sounded: Array = []
+	var quiet: Array = []
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.kind) != "drum":
+			continue
+		if bool(p.get("open", false)):
+			if now >= float(p.get("ring_until", 0.0)):
+				p.open = false
+				quiet.append(p)
+			continue
+		if now < float(p.get("quiet_until", -INF)):
+			continue
+		var at: Vector2 = p.at
+		for w in gloam.get("walkers", []):
+			var wp: Vector3 = w.pos
+			if Vector2(wp.x, wp.z).distance_to(at) <= DRUM_RANGE:
+				p.open = true
+				p.ring_until = now + DRUM_RING
+				p.quiet_until = now + DRUM_GAP
+				sounded.append(p)
+				break
+	return [sounded, quiet]
+
+
 ## Sets down what `plan` said yes to. Returns the piece (with its id).
 static func add(state: Dictionary, planned: Dictionary) -> Dictionary:
 	var piece: Dictionary = planned.piece.duplicate()
@@ -1003,6 +1044,8 @@ static func middle(state: Dictionary, p: Dictionary) -> Vector3:
 			y += (float(p.legs) + PALISADE_H) * 0.5
 		"brazier":
 			y += BRAZIER_H * 0.5
+		"drum":
+			y += DRUM_H * 0.5
 		"bedroll":
 			y += BEDROLL_H * 0.5
 		"barricade":
@@ -1242,7 +1285,7 @@ static func damage(state: Dictionary, id: int, amount: float) -> Dictionary:
 
 ## The pieces that stand on boards rather than in the ground: when the floor under one goes,
 ## it drops to whatever is under it now (`settle_loose`).
-const LOOSE := ["chest", "bedroll", "brazier"]
+const LOOSE := ["chest", "bedroll", "brazier", "drum"]
 
 
 ## Drop every LOOSE piece near `near` (flat points; [] for all) to what is under it now, the
@@ -1443,8 +1486,8 @@ static func to_wire(state: Dictionary, viewer: String = "") -> PackedFloat32Arra
 	for p in list(state):
 		var pos: Vector3 = p.pos
 		var legs := (1.0 if bool(p.open) else 0.0) if str(p.kind) == "door" else float(p.legs)
-		if str(p.kind) == "gate" and bool(p.open):
-			legs += GATE_OPEN
+		if str(p.kind) in ["gate", "drum"] and bool(p.open):
+			legs += GATE_OPEN # a drum's "open": it is sounding
 		out.append_array([float(p.id), float(KINDS.find(p.kind)), pos.x, pos.y, pos.z, float(p.turn), legs,
 			1.0 if who != "" and str(p.owner) == who else 0.0, float(p.hp), float(p.tier)])
 	return out
@@ -1459,7 +1502,7 @@ static func from_wire(data: PackedFloat32Array) -> Array:
 		if k < 0 or k >= KINDS.size():
 			continue
 		var door: bool = KINDS[k] == "door"
-		var gate_open: bool = KINDS[k] == "gate" and data[i + 6] >= GATE_OPEN * 0.5
+		var gate_open: bool = KINDS[k] in ["gate", "drum"] and data[i + 6] >= GATE_OPEN * 0.5
 		out.append({"id": int(data[i]), "kind": KINDS[k], "pos": Vector3(data[i + 2], data[i + 3], data[i + 4]),
 			"turn": data[i + 5], "legs": 0.0 if door else data[i + 6] - (GATE_OPEN if gate_open else 0.0), "mine": data[i + 7] > 0.5,
 			"open": (door and data[i + 6] > 0.5) or gate_open, "hp": clampf(data[i + 8], 0.0, 1.0), "tier": clampi(int(data[i + 9]), 0, 1)})
@@ -1558,6 +1601,8 @@ static func boxes(p: Dictionary) -> Array:
 			return [_box(c, ax, PALISADE_HALF, y - 0.3, y + float(p.legs) + PALISADE_H, false)]
 		"brazier":
 			return [_box(c, ax, BRAZIER_HALF, y - 0.2, y + BRAZIER_H, true)]
+		"drum":
+			return [_box(c, ax, DRUM_HALF, y - 0.2, y + DRUM_H, false)]
 		"bedroll":
 			return [_box(c, ax, BEDROLL_HALF, y, y + BEDROLL_H, true)]
 		"barricade":
