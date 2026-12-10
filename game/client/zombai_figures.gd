@@ -177,6 +177,8 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			drawn += 1
 			continue
 		var st := view.state(id)
+		if st == "hunt" and str(f.get("st", "")) in Gloam.UNAWARE:
+			f.spotted_at = now # it has just seen someone (ZombaiBody.spot)
 		var moved := Vector2(pos.x - f.last.x, pos.z - f.last.z).length()
 		if moved > ZombaiView.SNAP_DIST:
 			moved = 0.0
@@ -210,6 +212,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		node.rotation = Vector3(0.0, view.facing(id, now), 0.0)
 		var drawn_pose := _with_gear(f, st, pos, node.rotation.y, view.since_flinch(id, now), delta)
 		_stare(f, drawn_pose, stare_at(pos, node.rotation.y, eyes) if st in STARE_STATES else {}, delta)
+		ZombaiBody.spot(drawn_pose, now - float(f.get("spotted_at", -INF)), sd)
 		AvatarAnimator.apply_pose(f.sk, _on_ground(f, drawn_pose, st, pos, node.rotation.y, node.scale.y, delta))
 		if st != str(f.get("st", st)):
 			f.thudded = false # a new fall gets its own thud
