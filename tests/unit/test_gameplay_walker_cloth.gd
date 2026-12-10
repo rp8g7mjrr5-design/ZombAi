@@ -168,4 +168,9 @@ func test_cloth_never_lands_out_of_reach() -> void:
 	var near := by + Vector3(0.0, 0.0, 0.8)
 	var spot2: Vector3 = srv.cloth_spot(by, near)
 	check(Vector2(spot2.x - near.x, spot2.z - near.z).length() < 0.01, "a close one stays where it fell")
+	# An arrow's kill: the scrap lies where the walker dropped, however far off.
+	var shot := Vector3(by.x + 14.0, Terrain.height(by.x + 14.0, by.z), by.z)
+	var spot3: Vector3 = srv.cloth_spot(by, shot, INF)
+	check(Vector2(spot3.x - shot.x, spot3.z - shot.z).length() < 0.01, "an arrow's kill: at its feet, 14 m off")
+	check_near(spot3.y, shot.y, 0.05, "on the ground out there, not at the archer's height")
 	srv.free()

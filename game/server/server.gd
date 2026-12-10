@@ -3446,7 +3446,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
 		if bool(r.get("down", false)):
 			downed.append(int(wid))
-			var spoils := _walker_spoils(id, pos, fell_at)
+			var spoils := _walker_spoils(id, pos, fell_at, INF if bow else CLOTH_FALL)
 			s.gloam_downs = int(s.get("gloam_downs", 0)) + 1
 			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), ", its cloth falls" if spoils > 0 else ""])
 	if not all_hits.is_empty():
@@ -3520,30 +3520,34 @@ func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight:
 ## leave a scrap of cloth (Gloam.drops_cloth: always the first in a login, then a chance with
 ## a short run of bad luck at most). It goes straight into the pack with the hunt's toast
 ## (s2c_gather_result, on Net/Play since v3; no new RPC). Returns how much cloth went in.
-func _walker_spoils(id: int, by: Vector3, fell_at: Vector3) -> int:
+func _walker_spoils(id: int, by: Vector3, fell_at: Vector3, fall: float = CLOTH_FALL) -> int:
 	var s: Dictionary = sessions[id]
 	var dry := int(s.get("cloth_dry", 0))
 	if not Gloam.drops_cloth(int(s.get("gloam_downs", 0)), dry, loot_rng.randf()):
 		s.cloth_dry = dry + 1
 		return 0
 	s.cloth_dry = 0
-	if GroundDrops.add(drops, Gloam.CLOTH_ITEM, 1, cloth_spot(by, fell_at), now_seconds()) < 0:
+	if GroundDrops.add(drops, Gloam.CLOTH_ITEM, 1, cloth_spot(by, fell_at, fall), now_seconds()) < 0:
 		return 0
 	_drops_changed()
 	return 1
 
 
 ## Where a put-down walker's cloth lands (follow-up from #276): at its feet, where the fight
-## was, but never further than CLOTH_FALL from the one who struck it, so one step and E picks it
-## up (GroundDrops.REACH). On the ground under that spot, or at the striker's height on a floor.
-func cloth_spot(by: Vector3, fell_at: Vector3) -> Vector3:
+## was. After a blow it is never further than `fall` (CLOTH_FALL) from the one who struck it, so
+## one step and E picks it up (GroundDrops.REACH); an arrow's kill passes INF, so the archer walks
+## out to where it dropped. On the ground under that spot, or at the height of the feet it is
+## laid by (the walker's, or the striker's when pulled in) on a floor.
+func cloth_spot(by: Vector3, fell_at: Vector3, fall: float = CLOTH_FALL) -> Vector3:
 	var flat := Vector2(fell_at.x - by.x, fell_at.z - by.z)
-	if flat.length() > CLOTH_FALL:
-		flat = flat.normalized() * CLOTH_FALL
-	var at := Terrain.clamp_to_world(Vector3(by.x + flat.x, by.y, by.z + flat.y))
+	var ref_y := fell_at.y # where it fell: its own feet's height
+	if flat.length() > fall:
+		flat = flat.normalized() * fall
+		ref_y = by.y # pulled in beside the striker: their feet's height
+	var at := Terrain.clamp_to_world(Vector3(by.x + flat.x, ref_y, by.z + flat.y))
 	var y := Terrain.height(at.x, at.z)
-	if not is_finite(y) or absf(y - by.y) > 0.6:
-		y = by.y
+	if not is_finite(y) or absf(y - ref_y) > 0.6:
+		y = ref_y
 	return Vector3(at.x, y, at.z)
 
 
