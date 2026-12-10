@@ -17,7 +17,10 @@ class_name Sacks
 ## - Where you come to (come_to_spot): on an island, the nearest beach landing if it is a short
 ##   walk away (COME_TO_LANDING), otherwise COME_TO_DISTANCE from where you fell on dry ground
 ##   outside any ruin: far enough that the walker that put you down has lost you
-##   (Gloam.LOSE_RADIUS), near enough to walk back in well under a minute. Ashgrove keeps its
+##   (Gloam.LOSE_RADIUS), near enough to walk back in well under a minute. Fall deep in a big
+##   ruin (a market town is 70 m across the middle, a castle 60) and that ring is all ruin, so
+##   wider rings are tried, COME_TO_STEP further each, out to COME_TO_FARTHEST: you wake just
+##   outside its walls, never back on the spawn beach half the island away. Ashgrove keeps its
 ##   meadow (the server's unstuck_spot).
 ## - A wipe empties it with the pack (WorldWipe): it lay on the old island.
 ##
@@ -40,6 +43,12 @@ const COME_TO_LANDING := 220.0
 const COME_TO_DISTANCE := 60.0
 ## How many directions come_to_spot tries round the fall.
 const COME_TO_TRIES := 16
+## When nothing fits at COME_TO_DISTANCE (deep in a market town or a castle), the next ring is
+## this much further out (m)...
+const COME_TO_STEP := 30.0
+## ...out to this far (m): past the biggest ruin's edge from its middle (Ruins: a market town's
+## radius is 70), and still under half a minute's walk back.
+const COME_TO_FARTHEST := 150.0
 
 
 ## Whether `item` can be dropped in a sack: never a tool, a weapon or a workbench.
@@ -153,7 +162,8 @@ static func from_wire(entries: PackedFloat32Array) -> Dictionary:
 ## empty on Ashgrove), `ok` a Callable(Vector3) -> bool for a spot fit to wake on (dry,
 ## inside the world, outside any ruin), `height` a Callable(x, z) -> float. The nearest landing
 ## within COME_TO_LANDING wins; otherwise the first good spot COME_TO_DISTANCE away, trying
-## first toward the nearest landing (the coast is where you'd crawl to). Returns Vector3.INF
+## first toward the nearest landing (the coast is where you'd crawl to), then the same on rings
+## COME_TO_STEP further out, up to COME_TO_FARTHEST. Returns Vector3.INF
 ## when nothing fits, and the caller falls back to the world's spawn.
 static func come_to_spot(fall: Vector3, landings: Array, ok: Callable, height: Callable) -> Vector3:
 	var flat := Vector2(fall.x, fall.z)
@@ -169,12 +179,15 @@ static func come_to_spot(fall: Vector3, landings: Array, ok: Callable, height: C
 	var base := 0.0
 	if near != Vector2.INF and near != flat:
 		base = (near - flat).angle()
-	for i in COME_TO_TRIES:
-		# 0, +1, -1, +2, -2 ... steps round the circle, starting toward the coast.
-		var step := ceili(i / 2.0) * (1 if i % 2 == 1 else -1)
-		var a := base + TAU * float(step) / COME_TO_TRIES
-		var p := flat + Vector2(cos(a), sin(a)) * COME_TO_DISTANCE
-		var at := Vector3(p.x, float(height.call(p.x, p.y)), p.y)
-		if ok.call(at):
-			return at
+	var r := COME_TO_DISTANCE
+	while r <= COME_TO_FARTHEST + 0.001:
+		for i in COME_TO_TRIES:
+			# 0, +1, -1, +2, -2 ... steps round the circle, starting toward the coast.
+			var step := ceili(i / 2.0) * (1 if i % 2 == 1 else -1)
+			var a := base + TAU * float(step) / COME_TO_TRIES
+			var p := flat + Vector2(cos(a), sin(a)) * r
+			var at := Vector3(p.x, float(height.call(p.x, p.y)), p.y)
+			if ok.call(at):
+				return at
+		r += COME_TO_STEP
 	return Vector3.INF

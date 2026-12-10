@@ -100,6 +100,23 @@ func test_come_to_spot_prefers_a_near_landing_then_a_short_walk() -> void:
 	check_eq(Sacks.come_to_spot(fall, [], never, flat), Vector3.INF, "nothing fits: the caller uses spawn")
 
 
+func test_deep_in_a_big_ruin_you_wake_just_outside_it() -> void:
+	# A ruin 70 m across its middle (a market town): the 60 m ring is all ruin, so the next
+	# ring out is where you come to, never the spawn beach.
+	var flat := func(_x: float, _z: float) -> float: return 1.0
+	var fall := Vector3(100, 0, 100)
+	var outside := func(p: Vector3) -> bool: return Vector2(p.x - fall.x, p.z - fall.z).length() > 70.0
+	var at := Sacks.come_to_spot(fall, [Vector2(900, 100)], outside, flat)
+	check(at != Vector3.INF, "a wider ring fits")
+	var d := Vector2(at.x - fall.x, at.z - fall.z).length()
+	check_near(d, Sacks.COME_TO_DISTANCE + Sacks.COME_TO_STEP, 0.01, "the first ring past the ruin's edge")
+	check(at.x > fall.x, "still toward the coast first")
+	check(Sacks.COME_TO_FARTHEST >= 70.0 + Sacks.COME_TO_STEP, "the rings reach past the biggest ruin")
+	check(Sacks.COME_TO_FARTHEST / GameConfig.WALK_SPEED < 30.0, "and stay under half a minute's walk back")
+	var beyond := func(p: Vector3) -> bool: return Vector2(p.x - fall.x, p.z - fall.z).length() > Sacks.COME_TO_FARTHEST + 1.0
+	check_eq(Sacks.come_to_spot(fall, [], beyond, flat), Vector3.INF, "past the farthest ring: the caller uses spawn")
+
+
 func test_a_knock_down_drops_a_sack_only_you_see() -> void:
 	var srv := _server({1: "Ash", 2: "Bryn"})
 	srv.give_item(1, "ash_wood", 7)
