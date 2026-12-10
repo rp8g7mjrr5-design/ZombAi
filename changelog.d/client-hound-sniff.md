@@ -1,0 +1,1 @@
+- **Hounds work the ground.** A pack that hasn't found you yet stands with noses down, casting side to side and snuffling, and every few seconds a head snaps up to listen. Creep past while their noses are down. Once a hound is hunting, it keeps its head up and on you.
