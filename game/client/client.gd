@@ -720,6 +720,8 @@ func _process(delta: float) -> void:
 		var gathering: Dictionary = ResourceNodes.get_by_id(int(gather_watch.running[id])) if gather_watch.running.has(id) else {}
 		var ctx := {"pos": n.position, "yaw": n.rotation.y, "gather": gathering, "ground": _ground_fn}
 		_look_for(id, n, anim, ctx)
+		anim.cold = cold_of(grime.wet(id), Lamps.night_glow(DayNight.now_fraction()))
+		anim.wounded = wound_of(vitals_bar.hp, vitals_bar.max_hp) if id == my_id and vitals_bar.known else 0.0
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
 		RealBody.set_wince(a.skel, anim.wince()) # straining, hurt: on the near face only
@@ -1530,8 +1532,10 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 		if ok:
 			sfx_craft.play() # the knock of the hammer, and the piece standing there, are the answer
 			return
-	if item in ["door", "feed"] and ok:
-		sfx_craft.play() # the door swinging, or the brazier catching, is the answer
+	if item == "door" and ok:
+		return # the door swinging, and its creak (BuiltPieces), are the answer
+	if item == "feed" and ok:
+		sfx_craft.play() # the brazier catching is the answer
 		return
 	if item in ["repair", "upgrade"] and ok:
 		sfx_craft.play() # the knocks of the hammer, and the piece whole again, are the answer
@@ -2692,6 +2696,23 @@ func _on_swing_begun(peer_id: int, weapon: String, kind: String, seconds: float)
 		if swing_prediction.on_swing(weapon, kind, _now()) == "confirm":
 			return # already on screen since the press
 	_show_swing(peer_id, weapon, kind, seconds)
+
+
+## How badly hurt you are, 0..1, for your own traveller's wounded stance (AvatarClips.wounded):
+## nothing above WOUND_FROM of your health, all of it by WOUND_FULL. Only your own health
+## reaches the client, so only you carry your wounds.
+const WOUND_FROM := 0.45
+const WOUND_FULL := 0.15
+static func wound_of(hp: int, max_hp: int) -> float:
+	if max_hp <= 0 or hp <= 0:
+		return 0.0
+	return 1.0 - smoothstep(WOUND_FULL, WOUND_FROM, float(hp) / float(max_hp))
+
+
+## How chilled a traveller is (AvatarAnimator.cold, 0..1): soaked through and out after dark.
+## Wet by day, the sun keeps you warm; dry at night, your clothes do.
+static func cold_of(wet: float, night: float) -> float:
+	return smoothstep(0.25, 0.8, wet) * smoothstep(0.3, 0.9, night)
 
 
 ## Your own click, the frame it goes out: unless the server is sure to refuse it (winded, short

@@ -169,7 +169,7 @@ static func gait(phase: float, speed: float) -> Dictionary:
 ## Standing still, at ease: slow breathing, the weight on one leg with the hips and shoulders
 ## tilted against each other, soft elbows, the head turned a little, and every eight seconds or so
 ## the weight shifts to the other leg (`idle_weight`). Never a soldier at attention.
-static func idle(t: float, winded := 0.0) -> Dictionary:
+static func idle(t: float, winded := 0.0, cold := 0.0) -> Dictionary:
 	var p := rest()
 	var breath := sin(t * 1.9) * (1.0 - 0.6 * winded)
 	var w := idle_weight(t) # +1: the weight on the right leg, -1: on the left
@@ -200,8 +200,67 @@ static func idle(t: float, winded := 0.0) -> Dictionary:
 		p[s + "Foot"] = Vector3(ft.x, 0.1 * sg, -sg * 0.05 + roll)
 	if winded > 0.0:
 		_winded(p, t, winded)
-	_fidget(p, t, 1.0 - smoothstep(0.0, 0.3, winded))
+	if cold > 0.0:
+		_cold(p, t, cold * (1.0 - smoothstep(0.2, 0.7, winded))) # a hard-blown body is warm enough
+	_fidget(p, t, (1.0 - smoothstep(0.0, 0.3, winded)) * (1.0 - smoothstep(0.0, 0.4, cold)))
 	return p
+
+
+## Cold (0..1): soaked through on a night out (AvatarAnimator.cold), a traveller standing about
+## hugs themselves: shoulders up, arms crossed over the chest, head down, and a shiver runs
+## through the upper body in bursts. Two fast waves beat against each other, so the shiver
+## comes and goes and never ticks like a clock.
+const SHIVER := 0.022 ## rad of shiver at full cold
+static func _cold(p: Dictionary, t: float, c: float) -> void:
+	var burst := clampf(0.5 + 0.8 * sin(t * 0.9) * sin(t * 1.7 + 1.0), 0.0, 1.0)
+	var sh := (sin(t * 41.0) * 0.6 + sin(t * 57.0) * 0.4) * SHIVER * burst * c
+	_add(p, "Spine", Vector3(0.08 * c + sh * 0.5, 0.0, sh * 0.4))
+	_add(p, "Chest", Vector3(0.05 * c, sh, 0.0))
+	_add(p, "Neck", Vector3(0.06 * c, 0.0, 0.0))
+	_add(p, "Head", Vector3(0.1 * c, 0.0, sh * 0.5))
+	for s in SIDES:
+		var sg := side(s)
+		# arms across the chest: upper arm forward and in, the forearm folded over, hands tucked
+		var ua: Vector3 = p[s + "UpperArm"]
+		var la: Vector3 = p[s + "LowerArm"]
+		var hd: Vector3 = p[s + "Hand"]
+		# the upper arm hangs close and turns in, so the bent forearm lies across the chest
+		p[s + "UpperArm"] = ua.lerp(Vector3(-0.35, -sg * (0.95 if s == "Left" else 0.85), sg * 0.1), c) + Vector3(sh, 0.0, sg * 0.04 * c) # shoulders up
+		p[s + "LowerArm"] = la.lerp(Vector3(-1.75 if s == "Left" else -1.65, 0.0, 0.0), c)
+		p[s + "Hand"] = hd.lerp(Vector3(0.15, 0.0, 0.0), c)
+
+
+## Badly hurt (0..1, AvatarAnimator.wounded): the traveller hunches over the wound and
+## holds their right side with the right hand, and on the move favours the right leg, dipping
+## and leaning away from it each time it takes the weight. Laid over the move pose (walk,
+## run or standing), so an action (a swing, a block) still takes the arms back.
+const WOUND_HUNCH := 0.22 ## rad the back curls over the wound, at most
+const WOUND_DIP := 0.035 ## m the body drops as the hurt leg takes the weight
+const WOUND_LEAN := 0.07 ## rad the shoulders lean off the hurt leg as it does
+static func wounded(p: Dictionary, phase: float, speed: float, w: float) -> void:
+	if w <= 0.0:
+		return
+	var go := clampf(speed / 1.2, 0.0, 1.0)
+	var run := run_amount(speed)
+	# the right foot strikes at phase 0.5: its weight-bearing peaks just after
+	var bear := maxf(-cos(TAU * (phase - 0.08)), 0.0) * go * w
+	var rp: Vector3 = p.get("root_pos", Vector3.ZERO)
+	p.root_pos = rp + Vector3(0.0, -WOUND_DIP * bear, 0.0)
+	_add(p, "Spine", Vector3(WOUND_HUNCH * w, 0.0, -WOUND_LEAN * bear))
+	_add(p, "Chest", Vector3(0.05 * w, -0.08 * w, -WOUND_LEAN * 0.5 * bear))
+	_add(p, "Neck", Vector3(-0.1 * w, 0.0, WOUND_LEAN * 0.6 * bear)) # the eyes stay up and level
+	_add(p, "Head", Vector3(0.04 * w, 0.0, 0.0))
+	# the right hand on the right side, under the ribs: held tight walking, looser running
+	var h := w * (1.0 - 0.5 * run)
+	var ua: Vector3 = p.RightUpperArm
+	var la: Vector3 = p.RightLowerArm
+	var hd: Vector3 = p.RightHand
+	p.RightUpperArm = ua.lerp(Vector3(0.35, 0.32, -0.2), h)
+	p.RightLowerArm = la.lerp(Vector3(-1.85, 0.0, 0.0), h)
+	p.RightHand = hd.lerp(Vector3(0.0, 0.0, 0.5), h)
+	# the free arm swings short and held out a little, for balance
+	var lu: Vector3 = p.LeftUpperArm
+	p.LeftUpperArm = Vector3(lu.x * (1.0 - 0.4 * w), lu.y, lu.z + 0.08 * w)
 
 
 ## Out of breath (0..1): after a long run or a fight a traveller stands hunched a little, arms

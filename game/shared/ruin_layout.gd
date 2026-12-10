@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "sawpit", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -139,6 +139,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return peat_cutting(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"salt_pans":
 			return salt_pans(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"sawpit":
+			return sawpit(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"lime_kiln":
 			return lime_kiln(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
@@ -719,6 +721,7 @@ const PEAT_BANK := 13.0 ## metres: the cut bank's length along x
 const PEAT_FLOOR := 1.8 ## metres: the wet floor in front of the bank, where the cutters stood
 const SALT_PAN := Vector2(2.6, 2.0) ## metres: one pan's outer size (x along the row, z toward the sea)
 const SALT_PAN_GAP := 0.5 ## metres of clay walk between two pans
+const SAW_PIT := Vector2(5.0, 1.4) ## metres: the sawpit's length and width
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
 
@@ -2359,6 +2362,46 @@ static func salt_pans(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dic
 	# The pans' floor and walks are bare clay.
 	var c := Vector2(0.0, 2.2 + step.y * 0.5).rotated(-grid_rot)
 	return {"pieces": pieces, "loot": loot, "bare": [{"pos": c, "rot": grid_rot, "half": Vector2(step.x * 1.5 + 0.3, step.y + 0.3)}]}
+
+
+## A sawpit (grade 1, v4): where planks were sawn by hand in a woodland clearing. A plank-lined
+## pit with a log on cross-beams over it, the long saw still standing in the cut; a stack of
+## sawn boards on one side, a pile of logs waiting on the other, stumps round the clearing and
+## one felled trunk. Loot: the top sawyer by the pit, a sack by the boards, a crate by the logs.
+static func sawpit(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var pit_rot := rng.randf_range(-0.15, 0.15)
+	pieces.append({"piece": "saw_pit", "pos": Vector2.ZERO, "rot": pit_rot, "sawn": rng.randf_range(0.3, 0.7), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-1.5, 1.5), side * 1.8).rotated(-pit_rot), "rot": rng.randf() * TAU})
+	var boards := Vector2(rng.randf_range(-1.0, 1.0), -side * rng.randf_range(3.4, 4.0)).rotated(-pit_rot)
+	pieces.append({"piece": "plank_stack", "pos": boards, "rot": pit_rot + rng.randf_range(-0.15, 0.15), "rows": rng.randi_range(4, 6), "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": boards + Vector2(side * 2.2, 0.0).rotated(-pit_rot), "rot": rng.randf() * TAU})
+	var pile := Vector2(rng.randf_range(-1.0, 1.0), side * rng.randf_range(4.0, 4.6)).rotated(-pit_rot)
+	pieces.append({"piece": "logpile", "pos": pile, "rot": pit_rot, "length": rng.randf_range(3.0, 3.6), "rows": rng.randi_range(3, 4), "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": pile + Vector2(-2.6, 0.0).rotated(-pit_rot), "rot": rng.randf() * TAU})
+	# The clearing: stumps round the edge, kept off the pit, the stacks and the loot.
+	var keep := [Vector2.ZERO, boards, pile]
+	for l in loot:
+		keep.append(l.pos)
+	var stumps: Array = []
+	for i in rng.randi_range(4, 6):
+		for _try in 10:
+			var p := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(6.0, 9.0)
+			var ok := true
+			for c in keep:
+				ok = ok and p.distance_to(c) > 2.6
+			if ok:
+				stumps.append({"pos": p, "size": rng.randf_range(0.45, 0.7), "h": rng.randf_range(0.3, 0.55), "rot": rng.randf() * TAU})
+				keep.append(p)
+				break
+	var a_log := rng.randf() * TAU
+	pieces.append({"piece": "stumps", "pos": Vector2.ZERO, "rot": 0.0, "stumps": stumps,
+		"felled": {"pos": Vector2.from_angle(a_log) * rng.randf_range(7.0, 8.0), "rot": -a_log + PI * 0.5 + rng.randf_range(-0.3, 0.3), "length": rng.randf_range(3.4, 4.2)},
+		"seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot, "bare": [{"pos": Vector2.ZERO, "rot": pit_rot, "half": SAW_PIT * 0.5 + Vector2(1.0, 1.0)}]}
 
 
 ## A lime kiln (grade 1, v4): a squat round kiln of dry stone, its draw arch toward +z, the

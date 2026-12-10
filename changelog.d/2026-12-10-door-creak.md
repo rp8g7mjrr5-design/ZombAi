@@ -1,0 +1,1 @@
+- **Doors creak.** Doors and palisade gates now give a dry hinge creak when they swing open, and a solid clack of the latch when they shut. Anyone nearby hears them, so you'll know when someone comes into your camp.
