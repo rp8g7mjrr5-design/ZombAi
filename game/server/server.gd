@@ -1660,7 +1660,7 @@ func _tick_gloam(now: float) -> Dictionary:
 		var dealt := BuildPieces.bash_damage(_walker_kind(int(b.walker)), struck)
 		var hit := bash_piece(int(b.piece), dealt, "walker %d" % int(b.walker), true)
 		if str(struck.get("kind", "")) == "barricade" and dealt > 0.0 and BuildPieces.spike(gloam, int(b.walker), now):
-			print("[gloam] walker %d died on a spiked barricade" % int(b.walker))
+			print("[gloam] walker %d died on a spiked barricade%s" % [int(b.walker), ", its cloth falls" if _stake_spoils() else ""])
 			continue
 		if bool(hit.get("broken", false)):
 			_siege_through(int(b.walker))
@@ -1668,7 +1668,8 @@ func _tick_gloam(now: float) -> Dictionary:
 	if tick % DRUM_EVERY == 0:
 		_beat_drums(now)
 	for sp in BuildPieces.spring_pits(pieces, gloam, now, _pit_busy):
-		print("[gloam] walker %d fell into a stake pit%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else ""])
+		var paid := bool(sp.down) and _stake_spoils()
+		print("[gloam] walker %d fell into a stake pit%s%s" % [int(sp.walker), " and died on the stakes" if bool(sp.down) else "", ", its cloth falls" if paid else ""])
 	if now - _hp_saved_at >= HP_SAVE_SECONDS:
 		_save_piece_hp()
 		_hp_saved_at = now
@@ -3534,6 +3535,24 @@ func _walker_spoils(id: int, by: Vector3, fell_at: Vector3, fall: float = CLOTH_
 		return 0
 	_drops_changed()
 	return 1
+
+
+## A walker that just died on your stakes (a pit or a spiked barricade, BuildPieces.spike) pays
+## like one you put down by hand, CLOTH_CHANCE, but with no pity count (that is a person's run
+## of bad luck, and stakes have none): the scrap lies where it died, the last of Gloam's bodies,
+## for whoever comes out in the morning. True when one fell.
+func _stake_spoils() -> bool:
+	var bodies: Array = gloam.get("bodies", [])
+	if bodies.is_empty() or loot_rng.randf() >= Gloam.CLOTH_CHANCE:
+		return false
+	var at: Vector3 = bodies[bodies.size() - 1].pos
+	var y := Terrain.height(at.x, at.z)
+	if not is_finite(y) or absf(y - at.y) > 0.6:
+		y = at.y
+	if GroundDrops.add(drops, Gloam.CLOTH_ITEM, 1, Vector3(at.x, y, at.z), now_seconds()) < 0:
+		return false
+	_drops_changed()
+	return true
 
 
 ## Where a put-down walker's cloth lands (follow-up from #276): at its feet, where the fight

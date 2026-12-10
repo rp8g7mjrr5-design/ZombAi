@@ -174,3 +174,23 @@ func test_cloth_never_lands_out_of_reach() -> void:
 	check(Vector2(spot3.x - shot.x, spot3.z - shot.z).length() < 0.01, "an arrow's kill: at its feet, 14 m off")
 	check_near(spot3.y, shot.y, 0.05, "on the ground out there, not at the archer's height")
 	srv.free()
+
+
+func test_the_stakes_pay_too() -> void:
+	var at := _field()
+	var srv := _server(at)
+	check(not srv._stake_spoils(), "no body, no cloth")
+	var body := at + Vector3(4.0, 0.0, 1.0)
+	srv.gloam.bodies = [{"pos": body, "at": 100.0}]
+	var paid := 0
+	for i in 200:
+		srv.test_outbox.clear()
+		if srv._stake_spoils():
+			paid += 1
+			check(not _sent(srv, 1, "s2c_drops").is_empty(), "everyone is told")
+	check(paid > 200 * Gloam.CLOTH_CHANCE * 0.7 and paid < 200 * Gloam.CLOTH_CHANCE * 1.3, "about CLOTH_CHANCE of them pay (%d of 200)" % paid)
+	var d: Dictionary = GroundDrops.list(srv.drops)[0]
+	check_eq(str(d.item), Gloam.CLOTH_ITEM)
+	check(Vector2(d.pos.x - body.x, d.pos.z - body.z).length() < 0.01, "where it died")
+	check_eq(Inventory.count(srv.sessions[1].character.inventory, "cloth"), 0, "nobody's pack: it lies out there")
+	srv.free()

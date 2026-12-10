@@ -1,0 +1,1 @@
+- [x] Cloth from walkers killed on your stakes (follow-up from the cloth falling at a walker's feet): a pit or spiked-barricade death pays CLOTH_CHANCE, no pity, lying where it died (`Server._stake_spoils`). Follow-ups: none planned; fire still pays nothing (a burnt rag is no rag).
