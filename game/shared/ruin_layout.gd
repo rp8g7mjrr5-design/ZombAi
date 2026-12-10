@@ -2229,6 +2229,7 @@ static func tannery(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dicti
 	# The pit yard is trodden bare: no grass hides the pits.
 	var yard := Vector2(-side * 1.2, 1.0 + TAN_PIT_GAP * 0.5).rotated(-yard_rot)
 	var half := TAN_PIT_GAP * 0.5 + 1.3
+	pieces.append({"piece": "trodden_earth", "pos": yard, "rot": yard_rot, "half": Vector2(half, half) - Vector2(0.2, 0.2), "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot, "bare": [{"pos": yard, "rot": yard_rot, "half": Vector2(half, half)}]}
 
 

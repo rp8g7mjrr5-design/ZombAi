@@ -310,8 +310,10 @@ const HOUND_SWAT := 0.5
 ## Followed through (2026-12-10): a second heavy blow on a walker or sprinter within FOLLOW_UP
 ## seconds of the heavy that staggered it puts it over (a trip: down for the finish, GROUND_HEAVY).
 ## Two haymakers in rhythm and the third lands on the ground. Not a brute (steady), a crawler
-## (already down) or a hound (sure-footed).
-const FOLLOW_UP := 1.3
+## (already down) or a hound (sure-footed). The window fits the slowest haymaker swung straight
+## again (the stone maul's 1.73 s, the club's 1.51 s; Weapons.swing_seconds) with a little slack:
+## at 1.3 s only bare hands and spears could ever follow through (fixed 2026-12-10).
+const FOLLOW_UP := 2.0
 ## Kicked (2026-12-09): a light blow on a crawler at your feet (not once its claw is winding up)
 ## knocks it back CRAWLER_KICK and holds it reeling CRAWLER_KICK_SECONDS: jab, step, finish.
 const CRAWLER_KICK := 0.7
