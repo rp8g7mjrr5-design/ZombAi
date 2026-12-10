@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "ford", "sawpit", "salt_pans", "peat_cutting", "potters_yard"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "ford", "sawpit", "salt_pans", "peat_cutting", "smugglers_cache", "potters_yard"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -147,6 +147,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return lime_kiln(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"potters_yard":
 			return potters_yard(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"smugglers_cache":
+			return smugglers_cache(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
 			return refuge(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"holy_well":
@@ -2483,6 +2485,29 @@ static func potters_yard(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> 
 		{"pos": pit, "rot": pit_rot, "half": CLAY_PIT * 0.5 + Vector2(0.6, 0.6)},
 		{"pos": kiln, "rot": 0.0, "half": Vector2(2.2, 2.6)},
 		{"pos": heap, "rot": 0.0, "half": Vector2(1.6, 1.6)}]}
+
+
+## A smugglers' cache (grade 2, v4): a hidden landing at the back of a beach, the sea at +z.
+## A boat drawn up and turned over, kegs stacked under a weighted tarp, a cold fire, and a
+## post for the signal lantern facing the water. Loot: a chest under the tarp, the lookout by
+## the boat, a sack by the fire.
+static func smugglers_cache(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var boat := Vector2(side * rng.randf_range(2.8, 3.6), rng.randf_range(3.2, 4.4))
+	pieces.append({"piece": "boat", "pos": boat, "rot": PI * 0.5 + rng.randf_range(-0.35, 0.35), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": boat + Vector2(-side * 2.0, rng.randf_range(-0.6, 0.6)), "rot": rng.randf() * TAU})
+	var kegs := Vector2(-side * rng.randf_range(2.2, 3.0), rng.randf_range(-3.2, -2.2))
+	var kegs_rot := rng.randf_range(-0.3, 0.3)
+	pieces.append({"piece": "contraband", "pos": kegs, "rot": kegs_rot, "kegs": rng.randi_range(5, 7), "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": kegs + Vector2(side * 1.9, 0.4).rotated(-kegs_rot), "rot": kegs_rot})
+	var fire := Vector2(side * rng.randf_range(1.6, 2.6), rng.randf_range(-3.6, -2.6))
+	pieces.append({"piece": "firering", "pos": fire, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": fire + Vector2(side * 1.6, -0.6), "rot": rng.randf() * TAU})
+	pieces.append({"piece": "lantern_post", "pos": Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(6.0, 7.0)), "rot": rng.randf_range(-0.2, 0.2), "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot, "bare": [{"pos": kegs, "rot": kegs_rot, "half": Vector2(2.0, 1.4)}]}
 
 
 ## A stone circle (grade 1, v4): a ring of standing stones raised before the kingdom, on a rise.
