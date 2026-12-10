@@ -167,6 +167,10 @@ const LEATHER_DARK := Color(0.22, 0.17, 0.14) ## belts, straps, boots: old, dark
 ## a madder-stained red-brown, and a tawny, oil-tanned hide. All stay earthy and muted.
 const LEATHER_TINTS := [Color(1, 1, 1), Color(1.5, 1.35, 1.12), Color(0.45, 0.42, 0.4), Color(1.2, 0.78, 0.66), Color(1.3, 1.08, 0.78)]
 const MANTLE_WOOL := Color(0.3, 0.27, 0.23) ## a traveller's mantle: a dark, oiled wool that reads apart from the linen tunic
+## A hood's wool (Carved.hood_dye): index 0 is the old undyed grey (WOOL.darkened(0.18)),
+## then walnut-brown, moss and slate. All dull: a hood reads by its shape, the shade only
+## tells two hooded travellers apart.
+const HOOD_WOOLS := [Color(0.385, 0.353, 0.303), Color(0.33, 0.28, 0.23), Color(0.3, 0.31, 0.27), Color(0.29, 0.295, 0.31)]
 ## A neckerchief's dyes (Carved.scarf_of): madder rust, woad grey-blue, weld ochre. Old,
 ## sun-faded cloth: a note of colour at the throat, never bright.
 const SCARF_DYES := [Color(0.44, 0.25, 0.2), Color(0.29, 0.33, 0.37), Color(0.49, 0.42, 0.26)]

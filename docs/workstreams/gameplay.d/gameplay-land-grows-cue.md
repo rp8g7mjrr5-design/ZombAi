@@ -1,0 +1,1 @@
+- [x] A quiet cue when your claim grows (follow-up from the claim growing): the ring of pegs for GROW_SHOW (4 s) and `Sfx.land_grows`. Follow-ups: none planned.
