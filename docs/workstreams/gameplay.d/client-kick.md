@@ -1,0 +1,1 @@
+- [x] The kick reads on the frame on the client (follow-up from the kick, 2026-12-09).

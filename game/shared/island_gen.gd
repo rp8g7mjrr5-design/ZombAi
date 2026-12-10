@@ -178,6 +178,8 @@ const TITHE_BARN := {"kind": "tithe_barn", "grade": 2, "radius": 20.0, "band": [
 const TANNERY := {"kind": "tannery", "grade": 1, "radius": 11.0, "band": [0.12, 0.8], "count": 1.0}
 const TANNERY_RIVER := 48.0 ## metres: at most this far from the river's middle to the site's centre (the pits want water)
 const TANNERY_SPACING := 0.6 ## of SPACING: a tannery is small, and the riverbanks are where everyone built
+const APIARY := {"kind": "apiary", "grade": 1, "radius": 9.0, "band": [0.08, 0.7], "count": 1.5}
+const APIARY_SPACING := 0.6 ## of SPACING: a few hives and a hut, small enough to sit near a neighbour
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -186,6 +188,10 @@ const REFUGE_LOOK := 24 ## good spots weighed; the highest wins, the last shelte
 const ROADBLOCK := {"kind": "roadblock", "grade": 2, "radius": 12.0, "band": [0.15, 0.85], "count": 1.5}
 const ROADBLOCK_GAP := 90.0 ## metres to any other pad's edge: roads run between the places, so the full SPACING leaves no stretch free
 const ROADBLOCK_BEND := 0.35 ## radians: the road may turn at most this much across the barricade (a straight stretch)
+const LANDING := {"kind": "lake_landing", "grade": 1, "radius": 9.0, "count": 1.0}
+const LANDING_LOOK := 12 ## tries per landing round the lakes' shores
+const LANDING_SPACING := 0.5 ## of SPACING: a landing is small, and a lake's shore draws its neighbours close
+const LANDING_SHORE := 6.0 ## metres from the landing's pad edge to the water; its blend stops 2 m short
 const GALLOWS := {"kind": "old_gallows", "grade": 1, "radius": 10.0, "band": [0.08, 0.85], "count": 2.0}
 const GALLOWS_ROAD := 7.5 ## metres from the gallows site's centre to the road it stands beside (its +z)
 ## Version 4: a fishing village, a huddle of fishers' huts and a cottage or two on the shore,
@@ -273,6 +279,8 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_holy_wells(L, seed, size)
 		_place_roadblocks(L, seed, size)
 		_place_tanneries(L, seed, size)
+		_place_landings_v4(L, seed, size)
+		_place_apiaries(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -743,7 +751,9 @@ static func _site_ok(L: Dictionary, p: Vector2, r: float, grade: int, near: Stri
 	if not ground.is_empty() and not ground.has(biome_for(L, p.x, p.y, h)):
 		return false
 	var gap := WorldGen._water_gap(p)
-	if near == "river":
+	if near == "lake":
+		pass # the caller measured the real shore (_place_landings_v4)
+	elif near == "river":
 		if gap < r + 4.0 or WorldGen._sample(L.river_d, p.x, p.y) > r + 45.0:
 			return false
 	elif gap < r + 8.0:
@@ -1336,6 +1346,48 @@ static func _place_roadblocks(L: Dictionary, seed: int, size: float) -> void:
 		placed += 1
 
 
+## Lake landings: a fisher's boathouse on a lake's shore, its jetty (the pad's +z) running out
+## over the water. A spot is found by walking out from a lake's heart to where the land comes
+## up out of the water, then LANDING_SHORE metres on past the pad's edge; the jetty points back
+## along that line, so it always reaches the water. The pad's blend stops short of the shore.
+static func _place_landings_v4(L: Dictionary, seed: int, size: float) -> void:
+	if L.lakes.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5653 + 181
+	var want := mini(L.lakes.size(), maxi(1, int(round(float(LANDING.count) * size * size / REF_AREA))))
+	var r: float = LANDING.radius
+	var spacing := LANDING_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var water := WorldGen.water_level()
+	var placed := 0
+	for attempt in LANDING_LOOK * 8:
+		if placed >= want:
+			break
+		var lake: Dictionary = L.lakes[rng.randi() % L.lakes.size()]
+		var out := Vector2.from_angle(rng.randf() * TAU)
+		var c: Vector2 = lake.center
+		var shore := -1.0
+		var d := float(lake.radius) * 0.4
+		while d < float(lake.radius) * LAKE_REACH + 6.0:
+			if land(L, c.x + out.x * d, c.y + out.y * d) > water + 0.2:
+				shore = d
+				break
+			d += 1.0
+		if shore < 0.0:
+			continue
+		var p := c + out * (shore + r + LANDING_SHORE)
+		if p.distance_to(L.spawn) < 150.0 or WorldGen._sample(L.road_d, p.x, p.y) < r + 4.0:
+			continue
+		if WorldGen._sample(L.river_d, p.x, p.y) < r + 20.0:
+			continue
+		if not _site_ok(L, p, r, 1, "lake", [], spacing):
+			continue
+		_add_site(L, {"id": L.ruins.size(), "kind": LANDING.kind, "grade": int(LANDING.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - (-out).angle()})
+		(L.pads[-1] as Dictionary).blend = LANDING_SHORE - 2.0
+		placed += 1
+
+
 static func _place_gallows(L: Dictionary, seed: int, size: float) -> void:
 	if L.roads.is_empty():
 		return
@@ -1675,6 +1727,31 @@ static func _place_tanneries(L: Dictionary, seed: int, size: float) -> void:
 		_add_site(L, {"id": L.ruins.size(), "kind": TANNERY.kind, "grade": int(TANNERY.grade), "pos": p, "radius": r,
 			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - toward})
 		placed += 1
+## Apiaries: a beekeeper's hut and benches of straw skeps in the fields, the farmland first, then
+## any open ground in the band.
+static func _place_apiaries(L: Dictionary, seed: int, size: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 5779 + 193
+	var want := maxi(1, int(round(float(APIARY.count) * size * size / REF_AREA)))
+	var r: float = APIARY.radius
+	var band: Array = APIARY.band
+	var spacing := APIARY_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for ground in [["farmland"], ["farmland", "forest", "moor"]]:
+		for attempt in want * 1500:
+			if placed >= want:
+				return
+			var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(APIARY.grade), "", ground, spacing):
+				continue
+			_add_site(L, {"id": L.ruins.size(), "kind": APIARY.kind, "grade": int(APIARY.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			placed += 1
 
 
 static func _place_tithe_barns(L: Dictionary, seed: int, size: float) -> void:

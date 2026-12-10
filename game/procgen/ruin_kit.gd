@@ -27,6 +27,8 @@ const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's f
 const CHAPEL_WALL_HEIGHT := 4.2 ## metres: the chapel's nave walls where they still stand full
 const HUT_LOG := 0.26 ## metres: the hut's wall logs (diameter); a course is a little less, they sit notched
 const RAG_TWIG_UP := Vector2(0.35, 0.6) ## how much a rag tree's twigs climb as they reach out (0 flat, 1 straight up)
+const JETTY_LIFT := 0.35 ## metres: the jetty's deck over the ground where it starts on the shore
+const JETTY_FREEBOARD := 0.5 ## metres: its deck over the water past the shore
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
 # Colours: muted naturals from palette.gd (art bible section 2), all under 0.45 saturation.
@@ -93,6 +95,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"house": _house(out, r, piece)
 			"barn": _barn(out, r, piece)
 			"well": _well(out, r, piece)
+			"jetty": _jetty(out, r, piece)
 			"cart": _cart(out, r, piece)
 			"fence": _fence(out, r, piece)
 			"rubble": _rubble(out, r, piece)
@@ -160,6 +163,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"rag_tree": _rag_tree(out, r, piece)
 			"tan_pit": _tan_pit(out, r, piece)
 			"hide_frame": _hide_frame(out, r, piece)
+			"skep_bench": _skep_bench(out, r, piece)
 			"great_barn": _great_barn(out, r, piece)
 			"wreck_hull": _wreck_hull(out, r, piece)
 			"wreck_mast": _wreck_mast(out, r, piece)
@@ -504,6 +508,40 @@ static func _well(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	put.call("bucket", "RuinRound", Vector3(1.05, 0.17, 0.55), Vector3(0.34, 0.34, 0.34), OLD_PLANK.darkened(0.1),
 		Basis(Vector3.FORWARD, 1.4))
 	put.call("bucket_hoop", "RuinRound", Vector3(1.05, 0.17, 0.55), Vector3(0.36, 0.05, 0.36), IRON, Basis(Vector3.FORWARD, 1.4))
+
+
+## A fisher's jetty from its foot on the shore along +z, out over the water: grey planks laid
+## crosswise on two stringers, a pair of posts every few metres down into the water or the
+## ground. The deck stays just over the ground on land and just over the water past the shore,
+## whatever the bank does (heights from the world, since it reaches past the pad). A few planks
+## gone near the end.
+static func _jetty(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.get("length", 20.0)
+	var water := WorldGen.water_level()
+	var deck_at := func(z: float) -> float: # the deck's height above the ground under z
+		var g := RuinLayout.to_world(r, o + Vector2(0.0, z).rotated(-rot)).y
+		return maxf(g + JETTY_LIFT, water + JETTY_FREEBOARD) - g
+	var step := 0.47
+	var z := 0.3
+	while z < length:
+		var lift: float = deck_at.call(z)
+		var gone := z > length * 0.7 and rng.randf() < 0.18
+		if not gone:
+			_put(out, r, o, rot, "jetty_plank", "RuinWood", Vector3(rng.randf_range(-0.04, 0.04), lift, z), Vector3(1.8, 0.07, 0.42),
+				OLD_PLANK.darkened(rng.randf_range(0.0, 0.14)), Basis(Vector3.UP, rng.randf_range(-0.04, 0.04)))
+		z += step
+	var p := 0.6
+	while p < length:
+		var lift: float = deck_at.call(p)
+		for sx in [-0.8, 0.8]:
+			var h := lift + 0.6 # from just over the deck down to the ground or the lake bed
+			_put(out, r, o, rot, "jetty_post", "RuinWood", Vector3(sx, lift + 0.3 - h * 0.5, p), Vector3(0.16, h, 0.16), OLD_TIMBER.darkened(0.05))
+		for sx in [-0.55, 0.55]:
+			_put(out, r, o, rot, "jetty_stringer", "RuinWood", Vector3(sx, lift - 0.08, p + 1.6), Vector3(0.12, 0.12, 3.3), OLD_TIMBER)
+		p += 3.2
 
 
 ## The cart wreck: a tilted bed missing a wheel, the wheel lying beside it, the shafts down.
@@ -2334,6 +2372,36 @@ static func _hide_frame(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	if not piece.get("bare", false):
 		var hide := Palette.HIDE_FLESH.lerp(Palette.LEATHER, rng.randf_range(0.3, 0.6)).darkened(rng.randf_range(0.0, 0.12))
 		_put(out, r, o, rot, "frame_hide", "RuinThatch", lean * Vector3(0.0, 1.15, 0.0), Vector3(1.5, 1.2, 0.04), hide, lean)
+## A bench of straw skeps: a plank on two stone legs, a row of coiled straw domes on it (three
+## stacked rounds, each narrower), each with its dark entrance at the foot. If fallen, the last
+## skep lies on its side in the grass in front.
+static func _skep_bench(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length := 2.6
+	for x in [-1.0, 1.0]:
+		_put(out, r, o, rot, "bench_leg", "RuinStone", Vector3(x, 0.22, 0.0), Vector3(0.36, 0.44, 0.42), STONE.darkened(rng.randf_range(0.0, 0.1)))
+	_put(out, r, o, rot, "bench_plank", "RuinWood", Vector3(0.0, 0.48, 0.0), Vector3(length, 0.08, 0.52), OLD_PLANK.darkened(rng.randf_range(0.0, 0.1)),
+		Basis(Vector3.UP, rng.randf_range(-0.02, 0.02)))
+	var n: int = piece.get("skeps", 3)
+	var fallen: bool = piece.get("fallen", false)
+	var straw := Palette.SCRUB_DRY.darkened(0.08)
+	for i in n:
+		var x := (float(i) - float(n - 1) * 0.5) * (length - 0.5) / maxf(1.0, float(n - 1))
+		var c := straw.darkened(rng.randf_range(0.0, 0.14))
+		if fallen and i == n - 1:
+			# Knocked off: on its side in front of the bench, mouth to the grass.
+			var at := Vector3(x + rng.randf_range(-0.3, 0.3), 0.24, 0.85)
+			_put(out, r, o, rot, "skep", "RuinRound", at, Vector3(0.5, 0.52, 0.5), c, Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, PI * 0.5))
+			continue
+		var y := 0.52
+		for k in 3:
+			var w: float = [0.5, 0.42, 0.26][k]
+			var h: float = [0.2, 0.18, 0.14][k]
+			_put(out, r, o, rot, "skep", "RuinRound", Vector3(x, y + h * 0.5, 0.0), Vector3(w, h, w), c.darkened(0.03 * k))
+			y += h
+		_put(out, r, o, rot, "skep_door", "RuinStone", Vector3(x, 0.56, 0.24), Vector3(0.12, 0.07, 0.04), Palette.SOOT.lerp(straw, 0.3))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

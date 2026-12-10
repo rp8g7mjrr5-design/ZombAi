@@ -38,6 +38,7 @@ var updates := 0
 var windups := 0 ## raised grabs seen since the last clear()
 var downs := 0 ## walkers seen put down since the last clear()
 var bolts := 0 ## hounds seen turn tail, the last of a broken pack (Gloam.HOUND_BOLT_DOWNS)
+var kicks := 0 ## crawlers seen kicked back by a jab (Gloam.CRAWLER_KICK)
 var swats := 0 ## hounds seen swatted off their bite (Gloam.HOUND_SWAT)
 
 
@@ -149,6 +150,14 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			c.swat_at = after
 			swats += 1
 			events.append({"id": id, "event": "swatted"})
+			continue
+		# Kicked (Gloam.CRAWLER_KICK): a jab knocks a crawler back on the frame, unless its claw
+		# is already up (or it is already reeling or recovering).
+		if kind != "heavy" and str(c.get("kind", "")) == "crawler" and not str(c.state) in ["grab", "recover", "stagger"]:
+			c.state = "stagger"
+			c.stagger_at = after
+			kicks += 1
+			events.append({"id": id, "event": "struck"})
 			continue
 		# (The server says when one goes over; a brute never rocks back: Gloam.steady.)
 		if kind == "heavy" and (bite or not str(c.state) in ["grab", "stumble", "trip"]) and not Gloam.steady(str(c.get("kind", "walker"))):
