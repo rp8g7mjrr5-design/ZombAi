@@ -7,6 +7,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   2. from the wire's windup_left, a sideways dodge timed to land inside Dodge.CLOSE_CALL;
 ##   3. if the wire then shows the brute in "recover" (the slam met earth), it must show the
 ##      walker go down ("trip") before its fists come up (it lies buried, KINDS.brute.recover + BRUTE_BURIED): the ground threw it (Gloam.QUAKE_AT);
+##      and the client's read of it (ZombaiFigures.quake_threw, from the brute's wire spot and
+##      facing) must place the throw under its fists: the quake's thump plays;
 ##   4. "/gloam rest".
 ## A dodge the wire put out of the window (no overreach), or a login too short, is counted, not failed.
 
@@ -37,6 +39,8 @@ var summoned := 0
 var dodges := 0
 var slammed := 0
 var thrown := 0
+var heard := 0 ## the client would play the quake's thump for this throw
+var _slam := {} ## the brute's spot and facing on the wire as its slam came down
 var off_window := 0 ## the slam never showed (or never closed) (the dodge missed the window over the wire): counted
 var rested := 0
 var skipped := 0
@@ -149,6 +153,7 @@ func _on_system(text: String) -> void:
 		_dodged = false
 		_lunged_at = -1.0
 		_buried_for = -1.0
+		_slam = {}
 		_step = Step.WATCH
 	elif _step == Step.REST:
 		if text.contains("crumbles") or text.begins_with("Your walker") or text.begins_with("No walker"):
@@ -166,11 +171,16 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 				_dodge_at = bot.elapsed + maxf(float(w.windup_left) - AIM_LEFT, 0.0)
 			elif str(w.state) == "recover" and _lunged_at < 0.0 and _dodged:
 				_lunged_at = bot.elapsed
+				_slam = {"pos": Vector3(float(w.x), 0.0, float(w.z)), "yaw": float(w.yaw)}
 				slammed += 1
 			elif str(w.state) != "recover" and _lunged_at >= 0.0 and _buried_for < 0.0:
 				_buried_for = bot.elapsed - _lunged_at
 		elif wid == _second and str(w.state) == "trip" and _dodged:
 			thrown += 1
+			if not _slam.is_empty() and ZombaiFigures.quake_threw(_slam.pos, float(_slam.yaw), Vector3(float(w.x), 0.0, float(w.z))):
+				heard += 1
+			elif not _slam.is_empty():
+				fail("walker %d went down %s, which the client doesn't place under brute %d's fists (%s)" % [_second, Vector2(float(w.x), float(w.z)), _first, _slam])
 			_rest()
 			return
 
@@ -180,6 +190,7 @@ func on_finish() -> void:
 	stat("dodges", dodges)
 	stat("slammed", slammed)
 	stat("thrown", thrown)
+	stat("heard", heard)
 	stat("off_window", off_window)
 	stat("rested", rested)
 	stat("skipped", skipped)
