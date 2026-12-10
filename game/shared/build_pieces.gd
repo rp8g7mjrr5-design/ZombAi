@@ -652,6 +652,17 @@ static func _plan_barricade(state: Dictionary, who: String, aim: Vector2, yaw: f
 		return _no("full")
 	var half := PIT_HALF if kind == "pit" else BARRICADE_HALF
 	var rot := wrapf(yaw, -PI, PI)
+	if kind == "barricade": # on from the end of one of yours near the aim, as a palisade runs
+		var end := barricade_end_near(state, who, aim)
+		if not is_nan(end.x):
+			var dir := aim - end
+			if dir.length() < 0.3:
+				dir = Vector2(cos(rot), -sin(rot))
+			dir = dir.normalized()
+			aim = end + dir * half.x
+			rot = atan2(-dir.y, dir.x)
+			if aim.distance_to(mine.at as Vector2) > CLAIM_RADIUS:
+				return _no("far")
 	var ax := Vector2(cos(rot), -sin(rot))
 	var lo := INF
 	var hi := -INF
@@ -878,6 +889,37 @@ static func palisade_end_near(state: Dictionary, who: String, aim: Vector2) -> V
 				shared += 1
 		if shared > 1:
 			continue # two runs meet here already
+		var d := (e as Vector2).distance_to(aim)
+		if d <= best_d:
+			best_d = d
+			best = e
+	return best
+
+
+## Within this of the aim, a new barricade carries on from the free end of one of yours.
+const BARRICADE_SNAP := 1.6
+
+
+## The two ends of barricade `p` (flat points).
+static func barricade_ends(p: Dictionary) -> Array:
+	var rot := float(p.rot)
+	var ax := Vector2(cos(rot), -sin(rot)) * BARRICADE_HALF.x
+	return [(p.at as Vector2) + ax, (p.at as Vector2) - ax]
+
+
+## The free end of one of `who`'s barricades nearest `aim` within BARRICADE_SNAP (an end two
+## barricades already share is not free), or (NAN, NAN).
+static func barricade_end_near(state: Dictionary, who: String, aim: Vector2) -> Vector2:
+	var ends: Array = []
+	for id in state.pieces:
+		var p: Dictionary = state.pieces[id]
+		if str(p.owner) == who and str(p.kind) == "barricade":
+			ends.append_array(barricade_ends(p))
+	var best := Vector2(NAN, NAN)
+	var best_d := BARRICADE_SNAP
+	for e in ends:
+		if ends.filter(func(o): return (o as Vector2).distance_to(e) < 0.05).size() > 1:
+			continue
 		var d := (e as Vector2).distance_to(aim)
 		if d <= best_d:
 			best_d = d

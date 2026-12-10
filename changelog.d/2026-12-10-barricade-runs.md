@@ -1,0 +1,1 @@
+- **Barricades line up.** Aim near the end of one of your spiked barricades and the next one snaps on end to end, the way you're aiming, just like palisade runs. A wall of stakes across the approach to your gate is now a few quick clicks.
