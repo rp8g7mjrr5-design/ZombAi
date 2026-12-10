@@ -30,9 +30,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## s2c_gloam_hits naming it, the one that puts it down lists it as downed, and it drops out
 ## of s2c_gloam after that.
 ## Fighting pays (2026-11-30): this is the first walker the bot puts down in this login, so it
-## always leaves a scrap of cloth (Gloam.drops_cloth): s2c_gather_result("cloth", 1) comes
-## within CLOTH_WITHIN of the put-down and the next s2c_inventory holds one more cloth. A pack
-## with no room for it is counted, not failed.
+## always leaves a scrap of cloth (Gloam.drops_cloth). Since 2026-12-10 it falls at the
+## walker's feet, a step from us (Server.cloth_spot), so once /gloam status says it is down the
+## bot presses E, c2s_place("pickup"): s2c_gather_result("cloth", 1) comes within CLOTH_WITHIN
+## of the put-down and the next s2c_inventory holds one more cloth. A pack with no room for it
+## is counted, not failed.
 ## The clumsy dead (2026-12-07): as soon as our walker shows on the wire, the bot types
 ## "/gloam trip". If the answer is "Zombai N trips." s2c_gloam must show it "trip" with its
 ## seconds left (no more than Gloam.TRIP_SECONDS), then on its feet again, and only then the
@@ -116,6 +118,7 @@ var trip_up := false ## ... and later back on its feet
 var trip_grabbed_down := false
 var _cloth_before := -1 ## cloth in the pack when our walker went down; -1 = not watching
 var cloth_toasts := 0
+var cloth_pickups := 0
 var cloth_in_pack := false
 var cloth_no_room := 0
 
@@ -303,6 +306,9 @@ func _on_system(text: String) -> void:
 			if _cloth_before < 0 and cloth_toasts == 0:
 				_cloth_before = Inventory.count(_inv, Gloam.CLOTH_ITEM)
 			_down_at = bot.elapsed
+			if cloth_toasts == 0:
+				bot.send_play("c2s_place", ["pickup"]) # its cloth lies a step away
+				cloth_pickups += 1
 			_release(Step.DONE)
 		elif text.begins_with("Zombai %d:" % _walker):
 			_sent_at = -1.0
@@ -488,10 +494,10 @@ func _on_gloam_struck(peer: int, _kind: String, ids: Array, downed: Array) -> vo
 		wire_downed = true
 
 
-## The cloth arrives as soon as the blow lands: before s2c_gloam_hits names the put-down and
-## before /gloam status answers, and the pack (s2c_inventory) follows at the end of that tick.
+## The cloth comes with E: the pickup's haul toast, after /gloam status says the walker is
+## down, and the pack (s2c_inventory) follows at the end of that tick.
 func _on_gather_result(item: String, count: int) -> void:
-	if item != Gloam.CLOTH_ITEM or _walker < 0 or not (_step in [Step.FIGHT, Step.STATUS] or wire_downed):
+	if item != Gloam.CLOTH_ITEM or _walker < 0 or not (_step in [Step.FIGHT, Step.STATUS] or wire_downed or _down_at >= 0.0):
 		return
 	if count != 1:
 		fail("a walker left %d cloth, not 1" % count)
@@ -515,6 +521,7 @@ func on_finish() -> void:
 	stat("trip_refused", trip_refused)
 	stat("trip_wire", trip_wire)
 	stat("trip_up", trip_up)
+	stat("cloth_pickups", cloth_pickups)
 	stat("cloth_toasts", cloth_toasts)
 	stat("cloth_in_pack", cloth_in_pack)
 	stat("cloth_no_room", cloth_no_room)

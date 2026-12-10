@@ -192,6 +192,8 @@ const FORD_SPAN := 60.0 ## metres: the most a ford's stones may run from the sit
 const FORD_BRIDGE := 90.0 ## metres: no ford this near a bridge (who would wade?)
 const LIME_KILN := {"kind": "lime_kiln", "grade": 1, "radius": 11.0, "band": [0.25, 0.9], "count": 1.5}
 const LIME_KILN_SPACING := 0.6 ## of SPACING: a kiln and its stacks, small beside a quarry
+const POTTERY := {"kind": "potters_yard", "grade": 1, "radius": 11.0, "band": [0.1, 0.8], "count": 1.5}
+const POTTERY_SPACING := 0.6 ## of SPACING: a potter's yard is a workplace, not a settlement
 const FISH_WEIR := {"kind": "fish_weir", "grade": 1, "radius": 10.0, "band": [0.1, 0.8], "count": 1.0}
 const WEIR_BANK := Vector2(14.0, 26.0) ## metres from a weir's site out to the water's edge: past the pad's blend, not too far back
 const WEIR_LOW_BANK := 7.0 ## metres: the most a weir's camp may stand above the river
@@ -303,6 +305,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_fords(L, seed, size)
 		_place_lime_kilns(L, seed, size)
 		_place_weirs(L, seed, size)
+		_place_potteries(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1964,6 +1967,42 @@ static func _place_lime_kilns(L: Dictionary, seed: int, size: float) -> void:
 				continue
 			_add_site(L, {"id": L.ruins.size(), "kind": LIME_KILN.kind, "grade": int(LIME_KILN.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
+			placed += 1
+
+
+## Potter's yards: by a river, where the clay is, in the fields or the woods first, then any
+## open ground. Turned so the clay pit (local +z) faces the water.
+static func _place_potteries(L: Dictionary, seed: int, size: float) -> void:
+	if L.rivers.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6121 + 229
+	var want := maxi(1, int(round(float(POTTERY.count) * size * size / REF_AREA)))
+	var r: float = POTTERY.radius
+	var band: Array = POTTERY.band
+	var spacing := POTTERY_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var placed := 0
+	for ground in [["farmland", "forest"], []]:
+		for attempt in want * 1500:
+			if placed >= want:
+				return
+			var line: PackedVector2Array = L.rivers[rng.randi() % L.rivers.size()]
+			if line.size() < 3:
+				continue
+			var k := rng.randi_range(1, line.size() - 2)
+			var along := line[k + 1] - line[k]
+			var off := Vector2(-along.y, along.x).normalized() * (r + rng.randf_range(8.0, 20.0)) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var p := line[k] + off
+			var inl := inland(L, p.x, p.y)
+			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+				continue
+			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+				continue
+			if not _site_ok(L, p, r, int(POTTERY.grade), "river", ground, spacing):
+				continue
+			var to_water := -off.normalized()
+			_add_site(L, {"id": L.ruins.size(), "kind": POTTERY.kind, "grade": int(POTTERY.grade), "pos": p, "radius": r,
+				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - to_water.angle()})
 			placed += 1
 
 
