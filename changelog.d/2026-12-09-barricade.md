@@ -1,1 +1,0 @@
-- **Spiked barricades.** Set a spiked barricade (3 pine wood, 1 plant fibre) anywhere on your claimed land: a log on crossed, sharpened stakes. The Zombai still beat on it, but every blow tears them on the spikes, and a lone walker usually drops dead on it before it gives. Brutes go through it, so don't lean on it alone.

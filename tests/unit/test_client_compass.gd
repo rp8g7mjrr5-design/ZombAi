@@ -142,3 +142,30 @@ func test_client_feeds_the_herd_to_the_strip() -> void:
 	check_eq(strip._herd_marks.size(), 1, "two grazers side by side are one herd mark")
 	strip.free()
 	c.free()
+
+
+## Drums on the strip (follow-up from the drum on the map): a ring toward each drum that beat
+## lately, ember for yours; a chevron when it is behind you; none when you stand at it or it
+## is far off; fading as the beat ages.
+func test_a_drum_that_beat_shows_on_the_strip() -> void:
+	var me := Vector3(0, 0, 0)
+	var ahead := {"pos": Vector3(0, 0, -50), "age": 1.0, "mine": true} # north, and we face north
+	var behind := {"pos": Vector3(0, 0, 60), "age": 1.0, "mine": false}
+	var here := {"pos": Vector3(3, 0, 0), "age": 1.0, "mine": true}
+	var far := {"pos": Vector3(0, 0, -(CompassStrip.DRUM_FAR + 10.0)), "age": 1.0, "mine": true}
+	var marks := CompassStrip.drum_marks(0.0, me, [ahead, behind, here, far])
+	check_eq(marks.size(), 2, "ahead and behind; not the one you stand at, nor the far one")
+	check(not bool(marks[0].edge) and absf(float(marks[0].x) - CompassStrip.WIDTH * 0.5) < 1.0, "dead ahead, mid-strip")
+	check(bool(marks[0].mine), "yours")
+	check(bool(marks[1].edge), "behind you: a chevron at the edge")
+	var old := CompassStrip.drum_marks(0.0, me, [{"pos": ahead.pos, "age": MapWindow.DRUM_HOLD - 1.0, "mine": true}])
+	check(float(old[0].alpha) < float(marks[0].alpha), "an old beat is fainter")
+	check(float(old[0].alpha) >= 0.35, "but still seen while held")
+	# Fed from what BuiltPieces heard (MapWindow.drum_beats).
+	MapWindow.drum_beats.clear()
+	MapWindow.heard_drum(7, Vector3(0, 0, -50), true, MapWindow.clock())
+	var strip := CompassStrip.new()
+	strip.feed(0.0, me, [])
+	check_eq(strip._drum_marks.size(), 1, "the strip reads the beats the map keeps")
+	strip.free()
+	MapWindow.drum_beats.clear()

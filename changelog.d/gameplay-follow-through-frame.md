@@ -1,1 +1,0 @@
-- **Followed through, on the frame.** When your second haymaker puts a reeling Zombai over, you now see it go down and hear its grunt the instant the blow lands, not a beat later.

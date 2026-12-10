@@ -1,1 +1,0 @@
-- **Lake landings.** Walk the shore of a lake and you may find a fisher's log boathouse with a long jetty running out over the water, a boat upturned on its trestles and a net rack. The fisher never left the jetty's foot; their stores and a sack of salt fish are still there.

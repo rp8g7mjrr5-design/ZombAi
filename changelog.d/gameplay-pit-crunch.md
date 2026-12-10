@@ -1,0 +1,1 @@
+- **You hear your stake pit work.** When a Zombai goes over into one of your stake pits, the stakes take it with a loud crunch of splitting wood and a spray of splinters out of the pit. You know your trap sprang from across the yard, even in the dark, without looking.

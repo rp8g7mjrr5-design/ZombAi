@@ -1,1 +1,0 @@
-- **Farmland you can read over the grass.** More dead trees, haycocks and wayside crosses out in the old fields, fewer low skeps and ploughs lost in the grass.

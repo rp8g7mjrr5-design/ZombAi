@@ -1,1 +1,0 @@
-- **The inn's larder (from the 7 January wipe).** Coaching inns now hold what a traveller needs: cooked food, a waterskin, torches for the road, and something heavy from the smithy.

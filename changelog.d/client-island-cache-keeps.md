@@ -1,1 +1,0 @@
-- **Updates keep your island ready.** Your machine remembers the island you play on so you wash ashore in about a second. Until now almost any update (new ruins, a lighting tweak, a new sound) made it forget and rebuild everything; now only changes to how the island itself is laid out do.

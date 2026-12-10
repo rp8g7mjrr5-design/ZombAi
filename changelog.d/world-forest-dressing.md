@@ -1,1 +1,0 @@
-- **Signs in the woods (from the 7 January wipe).** Among the trees you'll find lean-to shelters someone built on the run, with a bracken bed and a long-cold fire ring. You'll also find the places where the dead fed: a deer's ribs sticking up out of trampled grass, and the bones dragged off. When you see one, look around.

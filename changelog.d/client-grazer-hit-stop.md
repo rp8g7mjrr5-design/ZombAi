@@ -1,1 +1,0 @@
-- **Blows on game land on both ends.** When your spear or club connects with a grazer, the animal now catches for the same split second your swing does before it bolts, so the hit feels solid instead of sliding through.

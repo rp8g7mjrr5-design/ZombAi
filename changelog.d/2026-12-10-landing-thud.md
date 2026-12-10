@@ -1,1 +1,0 @@
-- **Heard, not just seen.** A chest, bedroll or brazier that comes down with a broken floor now lands with a heavy thud, so you hear the Zombai getting into your stores. Palisade gates also have their own deeper, heavier creak, different from a hut door's.

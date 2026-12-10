@@ -1,1 +1,0 @@
-- **The dead hear you hammering.** Every wall you raise, every mend and every stone upgrade makes noise, and for two minutes after, that din counts toward how much your camp draws the dead. Hammering away at dusk means a few more Zombai at your walls when the wave comes, so finish the big build in daylight.

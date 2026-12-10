@@ -1,1 +1,0 @@
-- [x] The rescue: a heavy blow pulls a walker off a friend, bare hands too (2026-12-09).

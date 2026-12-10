@@ -1,1 +1,0 @@
-- **Riposte!** Parry a Zombai's grab and your next blow, while it reels, hits half again as hard. A parry and a bare-handed haymaker take it more than halfway down.

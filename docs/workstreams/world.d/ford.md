@@ -1,1 +1,0 @@
-- [x] Ford: stepping stones across a river with a cairn and a stuck cart (generator v4).

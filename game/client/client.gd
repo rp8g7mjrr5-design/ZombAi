@@ -731,6 +731,8 @@ func _process(delta: float) -> void:
 		_look_for(id, n, anim, ctx)
 		anim.cold = cold_of(grime.wet(id), Lamps.night_glow(DayNight.now_fraction()))
 		anim.warm = warm_of(fires, n.position, n.rotation.y + anim.turn)
+		var wl := Terrain.water_level()
+		anim.wade = clampf(wl - n.position.y, 0.0, 2.0) if is_finite(wl) else 0.0
 		anim.wounded = wound_of(vitals_bar.hp, vitals_bar.max_hp) if id == my_id and vitals_bar.known else 0.0
 		anim.step(delta, ctx)
 		anim.apply(a.skel)
@@ -1269,7 +1271,11 @@ func _on_zombai(entries: PackedFloat32Array) -> void:
 	if not logged_in:
 		return
 	var now := _now()
-	zombai_figures.play_events(zombai.feed(entries, now), zombai, now)
+	var events := zombai.feed(entries, now)
+	zombai_figures.play_events(events, zombai, now)
+	for e in events:
+		if str(e.event) == "trip" and built_pieces != null:
+			built_pieces.pit_sprung(zombai.walkers[int(e.id)].to) # where the server has it: over your stakes?
 
 
 ## s2c_gloam_hits: a blow landed on walkers. Each one struck jerks (a heavy blow rocks it

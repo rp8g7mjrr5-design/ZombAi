@@ -1,1 +1,0 @@
-- **Wrecks have something in the hold.** A ship run aground now gives up torn sailcloth, old rope you can pick apart for fibre, a sailor's waterskin, a torch, and now and then a ship's maul.

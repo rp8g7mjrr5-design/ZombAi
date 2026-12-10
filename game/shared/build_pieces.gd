@@ -747,6 +747,24 @@ static func spike(gloam: Dictionary, walker: int, now: float, damage: float = SP
 	return true
 
 
+## Whether ground spot `spot` is over a stake pit dug at `at`, turned `rot` (PIT_HALF each way).
+static func over_pit(at: Vector2, rot: float, spot: Vector2) -> bool:
+	var ax := Vector2(cos(rot), -sin(rot))
+	var rel := spot - at
+	return absf(rel.dot(ax)) <= PIT_HALF.x and absf(rel.dot(Vector2(-ax.y, ax.x))) <= PIT_HALF.y
+
+
+## The stake pit in a list (`pieces`, list()'s shape) under world spot `at`, or {} (the client:
+## a walker that went over there fell on the stakes).
+static func pit_under(pieces: Array, at: Vector3) -> Dictionary:
+	for p in pieces:
+		if str(p.get("kind", "")) == "pit":
+			var c: Vector3 = p.pos
+			if over_pit(Vector2(c.x, c.z), float(p.turn), Vector2(at.x, at.z)) and absf(at.y - c.y) < 1.5:
+				return p
+	return {}
+
+
 ## The stake pits spring: each pit of `state` (not one whose owner is asleep) with no walker
 ## lying in it since `busy` (pit id -> when it is free again) takes the first walker on its feet
 ## whose feet are over it: it goes over (Gloam.stumble) and the stakes take PIT_DAMAGE.
@@ -757,10 +775,8 @@ static func spring_pits(state: Dictionary, gloam: Dictionary, now: float, busy: 
 		var p: Dictionary = state.pieces[id]
 		if str(p.kind) != "pit" or now < float(busy.get(int(id), -INF)) or asleep(str(p.owner)):
 			continue
-		var ax := Vector2(cos(float(p.rot)), -sin(float(p.rot)))
 		for w in gloam.walkers.duplicate():
-			var rel: Vector2 = Vector2(w.pos.x, w.pos.z) - (p.at as Vector2)
-			if absf(rel.dot(ax)) > PIT_HALF.x or absf(rel.dot(Vector2(-ax.y, ax.x))) > PIT_HALF.y:
+			if not over_pit(p.at as Vector2, float(p.rot), Vector2(w.pos.x, w.pos.z)):
 				continue
 			if not Gloam.stumble(gloam, w, now, true):
 				continue

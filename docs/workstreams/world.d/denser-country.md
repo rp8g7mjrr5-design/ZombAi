@@ -1,2 +1,0 @@
-- [x] Twice the countryside dressing between the places (`CountryDressing.CELL` 95 → 66 m).
-- [ ] Weigh taller dressing kinds up on open farmland, where the tall grass hides the low ones.
