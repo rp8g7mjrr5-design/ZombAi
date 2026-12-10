@@ -32,6 +32,8 @@ const JETTY_FREEBOARD := 0.5 ## metres: its deck over the water past the shore
 const FORD_STEP := 0.85 ## metres between a ford's stepping stones, a comfortable stride
 const FORD_FREEBOARD := 0.22 ## metres a stepping stone's top stands over the water
 const KILN_RADIUS := 1.9 ## metres: the lime kiln's outer radius at its foot; each course steps in a little
+const WEIR_ARM := 4.2 ## metres: how far each arm of a fish weir runs along the bank, either side of its point
+const WEIR_REACH := 3.4 ## metres: how far the weir's point stands out past the water's edge
 const KILN_COURSE := 0.55 ## metres: one course of the kiln's dry stone
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
@@ -165,6 +167,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"weir": _weir(out, r, piece)
+			"trap_pile": _trap_pile(out, r, piece)
 			"lime_kiln": _lime_kiln(out, r, piece)
 			"ford_stones": _ford_stones(out, r, piece)
 			"saw_pit": _saw_pit(out, r, piece)
@@ -2643,6 +2647,69 @@ static func _lime_kiln(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		var a := rng.randf() * TAU
 		_put(out, r, o, rot, "kiln_fallen", "RuinStone", Vector3(cos(a), 0.0, sin(a)) * (KILN_RADIUS + rng.randf_range(0.5, 1.4)) + Vector3(0.0, 0.18, 0.0),
 			Vector3(0.6, 0.36, 0.42), STONE.darkened(rng.randf_range(0.04, 0.16)), Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A fish weir: from the water's edge (found by walking out along +z) two lines of stakes run
+## out into the river and meet in a point downstream of the bank, wattle woven between them at the
+## water line, and two wicker traps lashed at the point. Stakes on dry ground are left out.
+static func _weir(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var water := WorldGen.water_level()
+	var z_in := -1.0
+	var w := 0.0
+	while w < IslandGen.WEIR_BANK.y + 2.0:
+		if RuinLayout.to_world(r, o + Vector2(0.0, w).rotated(-rot)).y < water:
+			z_in = w
+			break
+		w += 0.25
+	if z_in < 0.0:
+		return
+	var tip := Vector2(0.0, z_in + WEIR_REACH)
+	var wattle := OLD_PLANK.lerp(Palette.SCRUB_DRY, 0.35).darkened(0.08)
+	for s in [-1.0, 1.0]:
+		var start := Vector2(s * WEIR_ARM, z_in - 0.3)
+		var arm := tip - start
+		var n := int(ceil(arm.length() / 0.55))
+		var prev := Vector3.INF
+		for k in n + 1:
+			var at := start + arm * float(k) / float(n)
+			var g := RuinLayout.to_world(r, o + at.rotated(-rot)).y
+			if g > water + 0.15:
+				continue
+			var top := water + rng.randf_range(0.45, 0.7) - g
+			_put(out, r, o, rot, "weir_stake", "RuinWood", Vector3(at.x, top * 0.5 - 0.2, at.y), Vector3(0.09, top + 0.4, 0.09), OLD_TIMBER.darkened(rng.randf_range(0.0, 0.1)),
+				Basis(Vector3.RIGHT, rng.randf_range(-0.06, 0.06)))
+			var here := Vector3(at.x, water - g + 0.12, at.y)
+			if prev != Vector3.INF:
+				var mid := (prev + here) * 0.5
+				var span := Vector2(here.x - prev.x, here.z - prev.z)
+				_put(out, r, o, rot, "weir_wattle", "RuinWood", Vector3(mid.x, here.y, mid.z), Vector3(0.06, 0.34, span.length() + 0.04), wattle.darkened(rng.randf_range(0.0, 0.08)),
+					Basis(Vector3.UP, atan2(span.x, span.y)))
+			prev = here
+	# The traps at the point, long wicker cones lying in the stream, mouths to the weir.
+	for k in 2:
+		var at := tip + Vector2((float(k) - 0.5) * 0.5, 0.9)
+		var g := RuinLayout.to_world(r, o + at.rotated(-rot)).y
+		_put(out, r, o, rot, "weir_trap", "RuinRound", Vector3(at.x, water - g + 0.05, at.y), Vector3(0.42, 1.3, 0.42), wattle.lightened(0.04),
+			Basis(Vector3.RIGHT, PI * 0.5) * Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## Spare fish traps piled on the bank: long wicker cones lying every which way, one stood on end.
+static func _trap_pile(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var wattle := OLD_PLANK.lerp(Palette.SCRUB_DRY, 0.35).darkened(0.04)
+	var n: int = piece.get("traps", 3)
+	for k in n:
+		var c := wattle.darkened(rng.randf_range(0.0, 0.1))
+		if k == n - 1:
+			_put(out, r, o, rot, "spare_trap", "RuinRound", Vector3(0.8, 0.6, 0.4), Vector3(0.4, 1.2, 0.4), c)
+		else:
+			_put(out, r, o, rot, "spare_trap", "RuinRound", Vector3(rng.randf_range(-0.5, 0.3), 0.2 + 0.3 * float(k >> 1), float(k) * 0.42 - 0.4), Vector3(0.4, 1.2, 0.4), c,
+				Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis(Vector3.FORWARD, PI * 0.5))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.

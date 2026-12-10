@@ -1,0 +1,1 @@
+- **Fish weirs on the rivers.** Along low river banks, lines of stakes and woven wattle run out into the stream to a point where wicker traps still lie in the water. Up on the bank there's a drying rack, spare traps by a cold fire, and some food left behind.

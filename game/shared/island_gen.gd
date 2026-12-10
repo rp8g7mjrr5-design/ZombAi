@@ -192,6 +192,10 @@ const FORD_SPAN := 60.0 ## metres: the most a ford's stones may run from the sit
 const FORD_BRIDGE := 90.0 ## metres: no ford this near a bridge (who would wade?)
 const LIME_KILN := {"kind": "lime_kiln", "grade": 1, "radius": 11.0, "band": [0.25, 0.9], "count": 1.5}
 const LIME_KILN_SPACING := 0.6 ## of SPACING: a kiln and its stacks, small beside a quarry
+const FISH_WEIR := {"kind": "fish_weir", "grade": 1, "radius": 10.0, "band": [0.1, 0.8], "count": 1.0}
+const WEIR_BANK := Vector2(14.0, 26.0) ## metres from a weir's site out to the water's edge: past the pad's blend, not too far back
+const WEIR_LOW_BANK := 7.0 ## metres: the most a weir's camp may stand above the river
+const WEIR_WATER := 6.0 ## metres of open water past the edge, at least, so the weir stands in the river
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
@@ -298,6 +302,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_sawpits(L, seed, size)
 		_place_fords(L, seed, size)
 		_place_lime_kilns(L, seed, size)
+		_place_weirs(L, seed, size)
 		_place_finds(L, seed, size)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
@@ -1960,6 +1965,71 @@ static func _place_lime_kilns(L: Dictionary, seed: int, size: float) -> void:
 			_add_site(L, {"id": L.ruins.size(), "kind": LIME_KILN.kind, "grade": int(LIME_KILN.grade), "pos": p, "radius": r,
 				"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": rng.randf() * TAU})
 			placed += 1
+
+
+## Fish weirs: a V of stakes and wattle out into a river from its bank, away from the bridges.
+## The site stands on the bank and faces the water (local +z).
+static func _place_weirs(L: Dictionary, seed: int, size: float) -> void:
+	if L.rivers.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6173 + 239
+	var want := maxi(1, int(round(float(FISH_WEIR.count) * size * size / REF_AREA)))
+	var r: float = FISH_WEIR.radius
+	var band: Array = FISH_WEIR.band
+	var spacing := 0.6 * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
+	var water := WorldGen.water_level()
+	var placed := 0
+	for attempt in want * 40000:
+		if placed >= want:
+			break
+		var p: Vector2 = (L.center as Vector2) + Vector2.from_angle(rng.randf() * TAU) * float(L.radius) * sqrt(rng.randf())
+		if WorldGen._sample(L.river_d, p.x, p.y) > 30.0:
+			continue
+		var inl := inland(L, p.x, p.y)
+		if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
+			continue
+		if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
+			continue
+		var near_bridge := false
+		for b in (L.get("bridges", []) as Array):
+			if p.distance_to(((b.a as Vector2) + (b.b as Vector2)) * 0.5) < FORD_BRIDGE:
+				near_bridge = true
+		if near_bridge:
+			continue
+		if land(L, p.x, p.y) > water + WEIR_LOW_BANK:
+			continue # a weir wants a low bank you can wade off, not a bluff over the river
+		if not _site_ok(L, p, r, int(FISH_WEIR.grade), "river", [], spacing):
+			continue
+		var e := 2.0
+		var g := Vector2(WorldGen._sample(L.river_d, p.x + e, p.y) - WorldGen._sample(L.river_d, p.x - e, p.y),
+			WorldGen._sample(L.river_d, p.x, p.y + e) - WorldGen._sample(L.river_d, p.x, p.y - e))
+		if g.length() < 0.001:
+			continue
+		var dir := -g.normalized()
+		var z_in := -1.0
+		var z := 0.0
+		while z < WEIR_BANK.y + 0.5:
+			var q := p + dir * z
+			if land(L, q.x, q.y) < water:
+				z_in = z
+				break
+			z += 0.5
+		if z_in < WEIR_BANK.x or z_in > WEIR_BANK.y:
+			continue
+		var open := true
+		var w := z_in
+		while w < z_in + WEIR_WATER:
+			var q := p + dir * w
+			if land(L, q.x, q.y) >= water:
+				open = false
+				break
+			w += 0.5
+		if not open:
+			continue
+		_add_site(L, {"id": L.ruins.size(), "kind": FISH_WEIR.kind, "grade": int(FISH_WEIR.grade), "pos": p, "radius": r,
+			"layout_seed": rng.randi() & 0x7FFFFFFF, "rot": PI * 0.5 - dir.angle()})
+		placed += 1
 
 
 static func _place_tithe_barns(L: Dictionary, seed: int, size: float) -> void:
