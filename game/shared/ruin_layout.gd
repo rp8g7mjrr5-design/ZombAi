@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "peat_cutting"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "salt_pans", "peat_cutting"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -137,6 +137,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return apiary(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"peat_cutting":
 			return peat_cutting(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"salt_pans":
+			return salt_pans(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"mountain_refuge":
 			return refuge(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"holy_well":
@@ -713,6 +715,8 @@ const TAN_PIT_GAP := 2.2 ## metres between the tannery's pits, centre to centre 
 const JETTY_LENGTH := 32.0 ## metres: the landing's jetty runs this far along +z from its foot on the shore
 const PEAT_BANK := 13.0 ## metres: the cut bank's length along x
 const PEAT_FLOOR := 1.8 ## metres: the wet floor in front of the bank, where the cutters stood
+const SALT_PAN := Vector2(2.6, 2.0) ## metres: one pan's outer size (x along the row, z toward the sea)
+const SALT_PAN_GAP := 0.5 ## metres of clay walk between two pans
 const FLOORED := ["house", "barn", "cottage", "chapel", "hut"]
 const FLOOR_INSET := 0.35 ## metres in from a piece's outer size, so the grass still meets its walls outside
 
@@ -2317,6 +2321,41 @@ static func peat_cutting(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> 
 	# The cut floor is bare, wet peat: no grass grows on it.
 	var floor_c := Vector2(0.0, bank_z + PEAT_FLOOR * 0.5).rotated(-bank_rot)
 	return {"pieces": pieces, "loot": loot, "bare": [{"pos": floor_c, "rot": bank_rot, "half": Vector2(PEAT_BANK * 0.5, PEAT_FLOOR * 0.5 + 0.2)}]}
+
+
+## Salt pans (grade 1, v4): a grid of shallow clay pans toward the sea (+z), some still holding
+## brine, some dried to a white crust, and a boiling hut behind them with a heap of salt by its
+## door. Loot: stores in the hut, the salter on the pans' walk, a sack by the heap.
+static func salt_pans(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var cols := 3
+	var rows := 2
+	var grid_rot := rng.randf_range(-0.06, 0.06)
+	var step := SALT_PAN + Vector2(SALT_PAN_GAP, SALT_PAN_GAP)
+	for a in cols:
+		for b in rows:
+			var at := Vector2((float(a) - float(cols - 1) * 0.5) * step.x, 2.2 + float(b) * step.y)
+			pieces.append({"piece": "salt_pan", "pos": at.rotated(-grid_rot), "rot": grid_rot, "dry": rng.randf() < 0.45, "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": Vector2(side * step.x * 0.5, 2.2 + step.y * 0.5).rotated(-grid_rot), "rot": rng.randf() * TAU})
+	# The boiling hut behind the pans, its chimney on the sea side.
+	var size := Vector2(rng.randf_range(3.8, 4.2), rng.randf_range(3.0, 3.4))
+	var hut := Vector2(-side * rng.randf_range(2.6, 3.4), -rng.randf_range(3.8, 4.6))
+	var hut_rot := rng.randf_range(-0.12, 0.12)
+	var hx := size.x * 0.5
+	var hz := size.y * 0.5
+	var door_x := rng.randf_range(-0.4, 0.4) * (hx - 1.0)
+	pieces.append({"piece": "hut", "pos": hut, "rot": hut_rot, "size": size, "door_x": door_x,
+		"chimney_end": side, "caved": rng.randf() < 0.35, "seed": rng.randi()})
+	loot.append({"kind": "crate", "pos": _hut_at(hut, hut_rot, Vector2(rng.randf_range(-hx + 0.8, hx - 0.8), -hz + 0.6)), "rot": hut_rot + rng.randf_range(-0.2, 0.2)})
+	var heap := Vector2(side * rng.randf_range(3.0, 3.8), -rng.randf_range(2.2, 3.0))
+	pieces.append({"piece": "salt_heap", "pos": heap, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": heap + Vector2(-side * 1.4, rng.randf_range(-0.5, 0.5)), "rot": rng.randf() * TAU})
+	# The pans' floor and walks are bare clay.
+	var c := Vector2(0.0, 2.2 + step.y * 0.5).rotated(-grid_rot)
+	return {"pieces": pieces, "loot": loot, "bare": [{"pos": c, "rot": grid_rot, "half": Vector2(step.x * 1.5 + 0.3, step.y + 0.3)}]}
 
 
 ## A stone circle (grade 1, v4): a ring of standing stones raised before the kingdom, on a rise.
