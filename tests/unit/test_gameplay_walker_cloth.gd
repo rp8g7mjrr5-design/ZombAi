@@ -141,3 +141,32 @@ func test_putting_a_walker_down_leaves_cloth_in_your_pack() -> void:
 	check_eq(int(srv.sessions[1].gloam_downs), 6)
 	check_eq(_sent(srv, 1, "s2c_gather_result").size(), cloth, "one toast per scrap")
 	srv.free()
+
+
+func test_with_a_full_pack_the_cloth_falls_where_the_walker_went_down() -> void:
+	var at := _field()
+	var srv := _server(at)
+	for item in ["stone", "pine_wood", "plant_fibre", "ash_wood", "flint"]:
+		while srv.give_item(1, item, 10) > 0:
+			pass
+	var ch: Dictionary = srv.sessions[1].character
+	check_eq(PackGrid.room_for(ch.inventory, ch.get("pack", []), "cloth"), 0, "no room for a scrap of cloth")
+	srv._on_chat(1, "/gloam")
+	var w: Dictionary = srv.gloam.walkers[0]
+	w.hp = 0.5
+	var yaw := atan2(w.pos.x - at.x, w.pos.z - at.z)
+	w.pos = at + Vector3(sin(yaw), 0.0, cos(yaw)) * 1.2
+	var fell := Vector3(w.pos)
+	srv.vitals_of(1).stamina = 100.0
+	check(srv.attack_request(1, "light", yaw).ok, "swing goes")
+	srv.test_now += Weapons.swing_seconds(Weapons.FISTS, "light") + 0.01
+	srv._tick_swings(srv.test_now)
+	check_eq(Gloam.count(srv.gloam), 0, "down")
+	check_eq(Inventory.count(ch.inventory, "cloth"), 0, "nothing went in the full pack")
+	check_eq(_sent(srv, 1, "s2c_gather_result"), [], "no haul toast")
+	var lying := GroundDrops.list(srv.drops).filter(func(d): return str(d.item) == "cloth")
+	check_eq(lying.size(), 1, "the cloth lies on the ground")
+	if lying.size() == 1:
+		var p: Vector3 = lying[0].pos
+		check(Vector2(p.x - fell.x, p.z - fell.z).length() < 0.5, "where the walker went down")
+	srv.free()

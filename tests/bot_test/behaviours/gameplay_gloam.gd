@@ -118,6 +118,8 @@ var _cloth_before := -1 ## cloth in the pack when our walker went down; -1 = not
 var cloth_toasts := 0
 var cloth_in_pack := false
 var cloth_no_room := 0
+var cloth_fell := 0 ## no room: the cloth lay on the ground where the walker went down instead
+var _drops: Array = [] ## the last s2c_drops (GroundDrops.from_wire)
 
 
 func setup(net: Node) -> void:
@@ -131,6 +133,7 @@ func setup(net: Node) -> void:
 	net.block_changed.connect(_on_block)
 	net.gather_result.connect(_on_gather_result)
 	net.inventory_changed.connect(_on_inventory)
+	net.drops_changed.connect(func(entries: PackedFloat32Array): _drops = GroundDrops.from_wire(entries))
 
 
 func on_login(reconnect: bool, _character: Dictionary) -> void:
@@ -180,6 +183,11 @@ func on_play(_delta: float) -> void:
 	if _cloth_before >= 0 and _down_at >= 0.0 and bot.elapsed - _down_at > CLOTH_WITHIN:
 		if cloth_toasts == 0 and PackGrid.room_for(_inv, [], Gloam.CLOTH_ITEM) <= 0:
 			cloth_no_room += 1
+			# A full pack: the cloth falls where the walker went down (Server._walker_spoils).
+			if _drops.any(func(d): return str(d.item) == Gloam.CLOTH_ITEM and Vector2(d.pos.x, d.pos.z).distance_to(_seen_at) < 2.5):
+				cloth_fell += 1
+			else:
+				fail("our pack was full and walker %d's cloth didn't fall where it went down" % _walker)
 		elif cloth_toasts == 0:
 			fail("walker %d went down and left no cloth (the first in a login always does)" % _walker)
 		elif not cloth_in_pack:
@@ -518,6 +526,7 @@ func on_finish() -> void:
 	stat("cloth_toasts", cloth_toasts)
 	stat("cloth_in_pack", cloth_in_pack)
 	stat("cloth_no_room", cloth_no_room)
+	stat("cloth_fell", cloth_fell)
 	stat("summoned", summoned)
 	stat("grabs", grabs)
 	stat("swings", swings)

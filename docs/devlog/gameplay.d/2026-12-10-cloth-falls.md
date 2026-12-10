@@ -1,0 +1,4 @@
+## A walker's cloth falls at its feet when your pack is full (2026-12-10)
+- **What:** `Server._walker_spoils(id, at)` takes where the walker stood before the blow (`gloam_walker_pos`, read before `Gloam.strike` erases it). When `give_item` finds no room, the scrap goes to `GroundDrops.add` there (clamped to the world, on the ground) with `_drops_changed()` and a log line, instead of being lost. With room it still goes straight into the pack with the haul toast.
+- **Why not always on the ground** (the backlog's wording): straight into the pack is the shorter loop (fun first: no dead time), and the pickup already exists for the overflow. Kept the backlog item open for the integrator to judge.
+- **Tests:** `test_with_a_full_pack_the_cloth_falls_where_the_walker_went_down`; the `gameplay_gloam` bot now listens to `s2c_drops` and, when its pack had no room, fails unless a cloth drop lies within 2.5 m of where its walker was last seen (`cloth_fell`).

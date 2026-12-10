@@ -1,0 +1,1 @@
+- **No more lost cloth.** If your pack is full when you put a walker down, its scrap of cloth now falls where it dropped instead of vanishing. Make room and pick it up.

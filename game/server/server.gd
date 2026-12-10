@@ -3414,6 +3414,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var downed: Array = []
 	for wid in walkers:
 		var bolts_before := int(gloam.get("bolts", 0))
+		var fell_at := gloam_walker_pos(int(wid)) # where its cloth falls if your pack is full
 		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
 		if int(gloam.get("bolts", 0)) > bolts_before:
 			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
@@ -3444,7 +3445,7 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 			print("[gloam] %s ambushed walker %d (x%.0f)" % [s.character.name, int(wid), Gloam.AMBUSH])
 		if bool(r.get("down", false)):
 			downed.append(int(wid))
-			var spoils := _walker_spoils(id)
+			var spoils := _walker_spoils(id, fell_at)
 			s.gloam_downs = int(s.get("gloam_downs", 0)) + 1
 			print("[gloam] %s put walker %d down%s" % [s.character.name, int(wid), " (+%d cloth)" % spoils if spoils > 0 else ""])
 	if not all_hits.is_empty():
@@ -3517,8 +3518,10 @@ func arrow_rest(pos: Vector3, yaw: float, kind: String, hit_keys: Array, flight:
 ## Fighting pays into crafting (2026-11-30): player `id` just put a walker down, and it may
 ## leave a scrap of cloth (Gloam.drops_cloth: always the first in a login, then a chance with
 ## a short run of bad luck at most). It goes straight into the pack with the hunt's toast
-## (s2c_gather_result, on Net/Play since v3; no new RPC). Returns how much cloth went in.
-func _walker_spoils(id: int) -> int:
+## (s2c_gather_result, on Net/Play since v3; no new RPC). With no room in the pack it falls where
+## the walker went down (`at`, GroundDrops) instead of being lost (2026-12-10), to pick up when
+## you've made room. Returns how much cloth went in (0 when it fell).
+func _walker_spoils(id: int, at: Vector3 = Vector3(INF, 0.0, INF)) -> int:
 	var s: Dictionary = sessions[id]
 	var dry := int(s.get("cloth_dry", 0))
 	if not Gloam.drops_cloth(int(s.get("gloam_downs", 0)), dry, loot_rng.randf()):
@@ -3528,6 +3531,12 @@ func _walker_spoils(id: int) -> int:
 	var added := give_item(id, Gloam.CLOTH_ITEM, 1)
 	if added > 0:
 		_send(id, "s2c_gather_result", [Gloam.CLOTH_ITEM, added])
+	elif is_finite(at.x):
+		var spot := Terrain.clamp_to_world(at)
+		var drop_id := GroundDrops.add(drops, Gloam.CLOTH_ITEM, 1, Vector3(spot.x, Terrain.height(spot.x, spot.z), spot.z), now_seconds())
+		if drop_id >= 0:
+			print("[gloam] %s's pack is full: the walker's cloth fell where it went down (drop %d)" % [s.character.name, drop_id])
+			_drops_changed()
 	return added
 
 
