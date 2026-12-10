@@ -11,6 +11,14 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## land silently (Footsteps.pick_land, the scuff as the feet catch). A login too short to
 ## finish is counted, not failed.
 ##
+## The settled check reads only a snapshot the server sent after its dash had ended: one at
+## least `shown_by_tick` ticks past the last snapshot we had when s2c_dodge answered. A stalled
+## server (an autosave to Postgres on a loaded runner) can go quiet past SETTLE, and the last
+## snapshot then still shows it part way along the dash: on main (CI run 48481385835) a light
+## dash of 4.2 m read "1.79 m off the server" that way, the share of the dash still unseen. A
+## late snapshot is waited for (stat "waited_for_snapshot"); none within ANSWER_TIMEOUT of the
+## answer fails.
+##
 ## The stamina bar on the press (VitalsBar.spend, kind "dodge"): each predicted dash holds
 ## VitalsBar.dodge_points off the bar, and the server's answering s2c_vitals must land
 ## within SPEND_SLACK points of what the bar drew, so the bar neither jumps back up nor dips
@@ -30,6 +38,9 @@ const ANSWER_TIMEOUT := 4.0
 const SPEND_SLACK := 2 ## whole points: a regen tick, or a grab's block drain, in between
 const MAX_SPEND_OFF_SHARE := 0.25
 const MAX_KIND_MISMATCH := 2
+## Ticks past the dash's own, before a snapshot surely shows its end: the press can land a tick
+## after the last snapshot we had, and the tick that finishes the dash may be the one after.
+const SHOWN_SLACK_TICKS := 2
 
 var _pred: Prediction
 var _server := Vector3.INF
@@ -37,6 +48,12 @@ var _pressed_at := -1.0
 var _press_from := Vector3.INF
 var _first_frame_checked := true
 var _answered_at := -1.0
+var _shown_tick := -1 ## the first snapshot tick that surely shows the answered dash's end
+var _server_tick := -1 ## the tick of the snapshot `_server` came from
+var waited_for_snapshot := 0 ## settles that waited past SETTLE for a snapshot showing the dash's end
+var _waiting := false
+var _snap_at := -1.0 ## bot.elapsed when the last snapshot naming us came
+var max_snapshot_gap := 0.0 ## longest quiet between two of them: shows a stalled server in the log
 var _snaps_at_press := 0
 var predicted := 0
 var answered := 0
@@ -75,6 +92,10 @@ func on_login(_reconnect: bool, character: Dictionary) -> void:
 	_answered_at = -1.0
 	_first_frame_checked = true
 	_server = Vector3.INF
+	_server_tick = -1
+	_snap_at = -1.0
+	_shown_tick = -1
+	_waiting = false
 	_known = false
 	_held = 0
 	_pred.reset()
@@ -129,6 +150,16 @@ func _on_dodged(peer: int, _yaw: float, seconds: float, reason: String) -> void:
 		kind_mismatch += 1 # a pack that changed on the same tick can race; many can't
 	_pred.confirm_dash()
 	_answered_at = bot.elapsed
+	_shown_tick = shown_by_tick(_server_tick, seconds)
+	_waiting = false
+
+
+## The first snapshot tick that surely shows a dash of `dash_seconds` ended, when the last
+## snapshot before its answer was `answer_tick`. Ticks, not seconds: a server that stalls
+## sends nothing meanwhile, and one that falls behind drops time rather than ticks, so a later
+## tick never comes from before the dash ended.
+static func shown_by_tick(answer_tick: int, dash_seconds: float) -> int:
+	return answer_tick + ceili(dash_seconds / GameConfig.TICK_DT - 0.001) + SHOWN_SLACK_TICKS
 
 
 func on_play(delta: float) -> void:
@@ -154,6 +185,15 @@ func _walk_sent(delta: float) -> void:
 	elif _answered_at < 0.0 and bot.elapsed - _pressed_at > ANSWER_TIMEOUT:
 		fail("s2c_dodge never answered a dodge (%.1f s)" % ANSWER_TIMEOUT)
 		_pressed_at = -1.0
+	elif _answered_at >= 0.0 and bot.elapsed - _answered_at >= SETTLE and _server_tick < _shown_tick:
+		# The server has gone quiet since: its last snapshot may show us part way along.
+		if not _waiting:
+			_waiting = true
+			waited_for_snapshot += 1
+		if bot.elapsed - _answered_at > ANSWER_TIMEOUT:
+			fail("no snapshot showed a dodge's end within %.1f s of its answer (last tick %d, wanted %d)"
+				% [ANSWER_TIMEOUT, _server_tick, _shown_tick])
+			_pressed_at = -1.0
 	elif _answered_at >= 0.0 and bot.elapsed - _answered_at >= SETTLE and _server.is_finite():
 		var err := _pred.position.distance_to(_pred.replay(_server))
 		settled += 1
@@ -170,11 +210,15 @@ func _walk_sent(delta: float) -> void:
 		_pressed_at = -1.0
 
 
-func on_snapshot(_tick: int, entries: Array) -> void:
+func on_snapshot(tick: int, entries: Array) -> void:
 	var i := 0
 	while i + 4 < entries.size():
 		if int(entries[i]) == bot.my_id:
 			_server = Vector3(entries[i + 1], entries[i + 2], entries[i + 3])
+			_server_tick = tick
+			if _snap_at >= 0.0:
+				max_snapshot_gap = maxf(max_snapshot_gap, bot.elapsed - _snap_at)
+			_snap_at = bot.elapsed
 			_pred.reconcile(_server, int(bot.net.last_ack_seq))
 			return
 		i += 5
@@ -185,6 +229,8 @@ func on_finish() -> void:
 	stat("answered", answered)
 	stat("refused", refused)
 	stat("settled", settled)
+	stat("waited_for_snapshot", waited_for_snapshot)
+	stat("max_snapshot_gap_s", snappedf(max_snapshot_gap, 0.01))
 	stat("cut_short", cut_short)
 	stat("landings_heard", landings_heard)
 	stat("wet_landings", wet_landings)
