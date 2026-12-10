@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "shaft_dark", "ice_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "shaft_dark", "ice_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth", "ford_path"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -31,8 +31,11 @@ const JETTY_LIFT := 0.35 ## metres: the jetty's deck over the ground where it st
 const JETTY_FREEBOARD := 0.5 ## metres: its deck over the water past the shore
 const FORD_STEP := 0.85 ## metres between a ford's stepping stones, a comfortable stride
 const FORD_FREEBOARD := 0.22 ## metres a stepping stone's top stands over the water
+const FORD_PATH_FAR := 5.0 ## metres of worn path up the far bank past the last stone
 const KILN_RADIUS := 1.9 ## metres: the lime kiln's outer radius at its foot; each course steps in a little
 const POT_KILN_RADIUS := 1.35 ## metres: a potter's kiln at its foot; the dome draws in above
+const WEIR_ARM := 4.2 ## metres: how far each arm of a fish weir runs along the bank, either side of its point
+const WEIR_REACH := 3.4 ## metres: how far the weir's point stands out past the water's edge
 const KILN_COURSE := 0.55 ## metres: one course of the kiln's dry stone
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
@@ -167,6 +170,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
 			"bell_pit": _bell_pit(out, r, piece)
+			"weir": _weir(out, r, piece)
+			"trap_pile": _trap_pile(out, r, piece)
 			"ice_mound": _ice_mound(out, r, piece)
 			"straw_bales": _straw_bales(out, r, piece)
 			"contraband": _contraband(out, r, piece)
@@ -2605,6 +2610,20 @@ static func _ford_stones(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		w += 0.5
 	if z_in < 0.0 or z_out < 0.0:
 		return
+	# The path worn down to the water by everyone who crossed here, and up out of it on the far
+	# side: a strip of trodden earth, wandering a little, that stops where the stones begin.
+	var drift := 0.0
+	var pz := -RuinLayout.FORD_PATH_BACK
+	while pz < z_in - 1.6:
+		drift = clampf(drift + rng.randf_range(-0.12, 0.12), -0.4, 0.4)
+		_put(out, r, o, rot, "ford_path", "RuinStone", Vector3(drift, 0.025, pz + 0.5), Vector3(rng.randf_range(1.0, 1.3), 0.03, 1.1), STREET_EARTH.darkened(rng.randf_range(0.0, 0.06)))
+		pz += 1.0
+	pz = z_out + 1.6
+	drift = 0.0
+	while pz < z_out + 1.6 + FORD_PATH_FAR:
+		drift = clampf(drift + rng.randf_range(-0.12, 0.12), -0.4, 0.4)
+		_put(out, r, o, rot, "ford_path", "RuinStone", Vector3(drift, 0.025, pz + 0.5), Vector3(rng.randf_range(1.0, 1.3), 0.03, 1.1), STREET_EARTH.darkened(rng.randf_range(0.0, 0.06)))
+		pz += 1.0
 	var z := z_in - 1.5
 	var to := z_out + 1.5
 	while z <= to:
@@ -2843,6 +2862,69 @@ static func _straw_bales(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		_put(out, r, o, rot, "straw_bale", "RuinThatch", Vector3(x + rng.randf_range(-0.05, 0.05), 0.25 + (0.5 if top else 0.0), rng.randf_range(-0.06, 0.06)), Vector3(0.9, 0.48, 0.55),
 			straw.darkened(rng.randf_range(0.0, 0.1)), Basis(Vector3.UP, rng.randf_range(-0.08, 0.08)))
 	_put(out, r, o, rot, "loose_straw", "RuinThatch", Vector3(rng.randf_range(-0.6, 0.6), 0.05, 0.9), Vector3(1.2, 0.1, 0.8), straw.darkened(0.08), Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A fish weir: from the water's edge (found by walking out along +z) two lines of stakes run
+## out into the river and meet in a point downstream of the bank, wattle woven between them at the
+## water line, and two wicker traps lashed at the point. Stakes on dry ground are left out.
+static func _weir(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var water := WorldGen.water_level()
+	var z_in := -1.0
+	var w := 0.0
+	while w < IslandGen.WEIR_BANK.y + 2.0:
+		if RuinLayout.to_world(r, o + Vector2(0.0, w).rotated(-rot)).y < water:
+			z_in = w
+			break
+		w += 0.25
+	if z_in < 0.0:
+		return
+	var tip := Vector2(0.0, z_in + WEIR_REACH)
+	var wattle := OLD_PLANK.lerp(Palette.SCRUB_DRY, 0.35).darkened(0.08)
+	for s in [-1.0, 1.0]:
+		var start := Vector2(s * WEIR_ARM, z_in - 0.3)
+		var arm := tip - start
+		var n := int(ceil(arm.length() / 0.55))
+		var prev := Vector3.INF
+		for k in n + 1:
+			var at := start + arm * float(k) / float(n)
+			var g := RuinLayout.to_world(r, o + at.rotated(-rot)).y
+			if g > water + 0.15:
+				continue
+			var top := water + rng.randf_range(0.45, 0.7) - g
+			_put(out, r, o, rot, "weir_stake", "RuinWood", Vector3(at.x, top * 0.5 - 0.2, at.y), Vector3(0.09, top + 0.4, 0.09), OLD_TIMBER.darkened(rng.randf_range(0.0, 0.1)),
+				Basis(Vector3.RIGHT, rng.randf_range(-0.06, 0.06)))
+			var here := Vector3(at.x, water - g + 0.12, at.y)
+			if prev != Vector3.INF:
+				var mid := (prev + here) * 0.5
+				var span := Vector2(here.x - prev.x, here.z - prev.z)
+				_put(out, r, o, rot, "weir_wattle", "RuinWood", Vector3(mid.x, here.y, mid.z), Vector3(0.06, 0.34, span.length() + 0.04), wattle.darkened(rng.randf_range(0.0, 0.08)),
+					Basis(Vector3.UP, atan2(span.x, span.y)))
+			prev = here
+	# The traps at the point, long wicker cones lying in the stream, mouths to the weir.
+	for k in 2:
+		var at := tip + Vector2((float(k) - 0.5) * 0.5, 0.9)
+		var g := RuinLayout.to_world(r, o + at.rotated(-rot)).y
+		_put(out, r, o, rot, "weir_trap", "RuinRound", Vector3(at.x, water - g + 0.05, at.y), Vector3(0.42, 1.3, 0.42), wattle.lightened(0.04),
+			Basis(Vector3.RIGHT, PI * 0.5) * Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## Spare fish traps piled on the bank: long wicker cones lying every which way, one stood on end.
+static func _trap_pile(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var wattle := OLD_PLANK.lerp(Palette.SCRUB_DRY, 0.35).darkened(0.04)
+	var n: int = piece.get("traps", 3)
+	for k in n:
+		var c := wattle.darkened(rng.randf_range(0.0, 0.1))
+		if k == n - 1:
+			_put(out, r, o, rot, "spare_trap", "RuinRound", Vector3(0.8, 0.6, 0.4), Vector3(0.4, 1.2, 0.4), c)
+		else:
+			_put(out, r, o, rot, "spare_trap", "RuinRound", Vector3(rng.randf_range(-0.5, 0.3), 0.2 + 0.3 * float(k >> 1), float(k) * 0.42 - 0.4), Vector3(0.4, 1.2, 0.4), c,
+				Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis(Vector3.FORWARD, PI * 0.5))
 
 
 ## A bell pit: a dark shaft in a ring of spoil heaped round it. A fresh one (age 0) has a raw

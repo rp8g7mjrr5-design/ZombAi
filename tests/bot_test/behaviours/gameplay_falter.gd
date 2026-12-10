@@ -8,6 +8,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   2. one bare-handed haymaker: s2c_gloam_hits must name the first as down;
 ##   3. within Gloam.FALTER_SECONDS (plus the wire's slack) the wire must show the second
 ##      reeling ("stagger"): it flinched as the first fell;
+##      and the client's read of the same wire (ZombaiView, ZombaiFigures.falters) must give
+##      it the falter's grunt: it reels with no blow of ours on it;
 ##   4. "/gloam rest" lays the second to rest.
 ## A refused or missed haymaker, or a login too short, is counted, not failed.
 
@@ -30,7 +32,10 @@ var _swing_at := -1.0
 var _down_at := -1.0
 var _held := -1
 var _put_away := -1
+var _view := ZombaiView.new()
+var _was := "" ## the second's state on the last wire, as the client last read it
 var summoned := 0
+var grunts := 0 ## the client would grunt for the second's falter
 var swings := 0
 var downs := 0
 var faltered := 0
@@ -178,13 +183,19 @@ func _on_refused(_kind: String, _reason: String) -> void:
 
 
 func _on_gloam(entries: PackedFloat32Array) -> void:
-	if _step != Step.WATCH:
+	if _second < 0 or not _step in [Step.SWING, Step.WATCH]:
 		return
-	for w in Gloam.from_wire(entries):
-		if int(w.id) == _second and str(w.state) == "stagger":
-			faltered += 1
-			_rest()
-			return
+	_view.feed(entries, bot.elapsed)
+	var st := _view.state(_second)
+	# (The wire can show the reel before s2c_gloam_hits names the down: read it in either step.)
+	if ZombaiFigures.falters(_was, st, _view.since_flinch(_second, bot.elapsed)):
+		grunts += 1
+	_was = st
+	if _step == Step.WATCH and st == "stagger":
+		if grunts == 0:
+			fail("walker %d faltered but the client wouldn't grunt" % _second)
+		faltered += 1
+		_rest()
 
 
 func on_finish() -> void:
@@ -192,6 +203,7 @@ func on_finish() -> void:
 	stat("swings", swings)
 	stat("downs", downs)
 	stat("faltered", faltered)
+	stat("grunts", grunts)
 	stat("missed", missed)
 	stat("refused", refused)
 	stat("rested", rested)
