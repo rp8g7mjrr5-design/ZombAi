@@ -20,7 +20,7 @@ class_name RuinKit
 const NODE_NAME := "Ruins"
 const LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"]
 const FAR_RANGE := 900.0 ## metres: the chimney and gable are seen from across the island
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "ice_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth", "ford_path"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "tar_floor", "ice_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth", "ford_path"] ## parts that lie flat on the ground: no camera solid (WorldSolids)
 const NEAR_RANGE := 220.0 ## metres: walls, timbers, props (art bible section 7, props ~160 m; a ruin is bigger)
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
@@ -169,6 +169,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"tar_pit": _tar_pit(out, r, piece)
+			"tar_barrels": _tar_barrels(out, r, piece)
 			"weir": _weir(out, r, piece)
 			"trap_pile": _trap_pile(out, r, piece)
 			"ice_mound": _ice_mound(out, r, piece)
@@ -2924,6 +2926,62 @@ static func _trap_pile(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		else:
 			_put(out, r, o, rot, "spare_trap", "RuinRound", Vector3(rng.randf_range(-0.5, 0.3), 0.2 + 0.3 * float(k >> 1), float(k) * 0.42 - 0.4), Vector3(0.4, 1.2, 0.4), c,
 				Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis(Vector3.FORWARD, PI * 0.5))
+
+
+## A tar kiln's funnel pit: a ring of stones round a black, tar-soaked hollow, a few split pine
+## stumps still stacked in the middle half burned, and a plank channel leading out of the ring to
+## +z where the tar ran down into a barrel.
+static func _tar_pit(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var R := RuinLayout.TAR_PIT
+	var tar := Palette.SOOT.lerp(Palette.ROCK, 0.15)
+	_put(out, r, o, rot, "tar_floor", "RuinRound", Vector3(0.0, 0.02, 0.0), Vector3(R * 2.0, 0.04, R * 2.0), tar)
+	var n := 14
+	for k in n:
+		var a := TAU * (float(k) + rng.randf_range(-0.15, 0.15)) / float(n)
+		if absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.22:
+			continue # the gap where the channel leaves the ring
+		var sh := rng.randf_range(0.28, 0.5)
+		_put(out, r, o, rot, "tar_ring", "RuinStone", Vector3(cos(a) * R, sh * 0.5, sin(a) * R), Vector3(rng.randf_range(0.45, 0.75), sh, rng.randf_range(0.4, 0.6)), STONE_DARK.darkened(rng.randf_range(0.1, 0.25)),
+			Basis(Vector3.UP, -a + rng.randf_range(-0.2, 0.2)))
+	for k in rng.randi_range(4, 6):
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0.0, R * 0.5)
+		_put(out, r, o, rot, "tar_wood", "RuinWood", Vector3(cos(a) * d, 0.18 + 0.12 * float(k % 2), sin(a) * d), Vector3(0.22, 0.2, 0.9),
+			CHAR_BROWN.darkened(rng.randf_range(0.0, 0.15)), Basis(Vector3.UP, rng.randf() * TAU))
+	# The channel: two planks in a V down to the barrel.
+	var run := 2.6
+	for s in [-1.0, 1.0]:
+		_put(out, r, o, rot, "tar_channel", "RuinWood", Vector3(s * 0.1, 0.12, R + run * 0.5), Vector3(0.04, 0.2, run), OLD_PLANK.darkened(0.2),
+			Basis(Vector3.BACK, s * 0.6))
+	_put(out, r, o, rot, "tar_run", "RuinStone", Vector3(0.0, 0.05, R + run * 0.5), Vector3(0.12, 0.03, run), tar)
+	_put(out, r, o, rot, "tar_catch", "RuinRound", Vector3(0.0, 0.3, R + run + 0.3), Vector3(0.55, 0.6, 0.55), Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.3).darkened(0.15))
+	_put(out, r, o, rot, "tar_catch_top", "RuinRound", Vector3(0.0, 0.61, R + run + 0.3), Vector3(0.5, 0.02, 0.5), tar)
+
+
+## Barrels of tar stood together, hooped, their tops black; one tipped over and leaking.
+static func _tar_barrels(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var stave := Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.3).darkened(0.15)
+	var tar := Palette.SOOT.lerp(Palette.ROCK, 0.3)
+	var n: int = piece.get("barrels", 4)
+	for k in n:
+		var a := TAU * float(k) / float(n)
+		var at := Vector3(cos(a) * 0.45, 0.0, sin(a) * 0.45) if n > 1 else Vector3.ZERO
+		if k == n - 1:
+			at = Vector3(1.4, 0.0, 0.3)
+			var lie := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5)
+			_put(out, r, o, rot, "tar_barrel", "RuinRound", at + Vector3(0.0, 0.3, 0.0), Vector3(0.6, 0.8, 0.6), stave.darkened(rng.randf_range(0.0, 0.08)), lie)
+			_put(out, r, o, rot, "tar_spill", "RuinRound", at + Vector3(0.5, 0.02, 0.2), Vector3(1.0, 0.03, 0.8), tar)
+			continue
+		_put(out, r, o, rot, "tar_barrel", "RuinRound", at + Vector3(0.0, 0.4, 0.0), Vector3(0.6, 0.8, 0.6), stave.darkened(rng.randf_range(0.0, 0.08)))
+		_put(out, r, o, rot, "tar_barrel_top", "RuinRound", at + Vector3(0.0, 0.81, 0.0), Vector3(0.54, 0.02, 0.54), tar)
+		for y in [0.15, 0.65]:
+			_put(out, r, o, rot, "barrel_hoop", "RuinRound", at + Vector3(0.0, y, 0.0), Vector3(0.63, 0.04, 0.63), IRON)
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
