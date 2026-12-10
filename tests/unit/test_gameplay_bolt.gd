@@ -111,3 +111,16 @@ func test_the_client_hears_it_turn_tail() -> void:
 	var x := ZombaiView.new()
 	x.feed(_wire(7, "hound", "wander"), 1.0)
 	check(not x.feed(_wire(7, "hound", "drawn"), 1.2).any(func(e): return str(e.event) == "bolt"), "a wandering hound drawn by a noise doesn't")
+
+
+func test_a_noise_doesnt_call_a_bolter_back() -> void:
+	# CI flake (2026-12-10): another player's swing near us drew the bolter back in on us.
+	var g := Gloam.new_state()
+	var ids := _pack(g)
+	Gloam.strike(g, int(ids[0]), 1, _here(), 1.0, 100.0, false)
+	Gloam.strike(g, int(ids[1]), 1, _here(), 2.0, 100.0, false)
+	var last := Gloam.get_by_id(g, int(ids[2]))
+	var away: Vector3 = last.target
+	var drawn := Gloam.noise(g, _here(), 2.5)
+	check(not drawn.has(int(last.id)), "a bolter hears no noise")
+	check(Vector3(last.target).is_equal_approx(away), "it keeps running the same way")
