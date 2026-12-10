@@ -142,6 +142,13 @@ static func brazier_text(brazier: Dictionary, key: String = "E") -> String:
 	return "[%s] Feed the brazier (%s)" % [key, _cost_text(BuildPieces.BRAZIER_FEED)]
 
 
+## The prompt by one of your alarm drums ("" when none is in reach): E beats it.
+static func drum_text(drum: Dictionary, key: String = "E") -> String:
+	if drum.is_empty():
+		return ""
+	return "[%s] Beat the drum" % key
+
+
 ## The prompt by one of your doors ("" when none is in reach).
 static func door_text(door: Dictionary, key: String = "E") -> String:
 	if door.is_empty():

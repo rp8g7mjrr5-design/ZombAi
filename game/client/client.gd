@@ -842,7 +842,7 @@ func _update_bench(delta: float, my_pos: Vector3) -> void:
 	# taking pieces down.
 	var at_bench := CraftWindow.near_bench(my_pos) and gather_prompt.current_target().is_empty() and building == "" \
 		and BuildPieces.door_near(_my_build, "me", my_pos).is_empty() and BuildPieces.chest_near(_my_build, "me", my_pos).is_empty() \
-		and BuildPieces.brazier_near(_my_build, "me", my_pos).is_empty()
+		and BuildPieces.brazier_near(_my_build, "me", my_pos).is_empty() and BuildPieces.drum_near(_my_build, "me", my_pos).is_empty()
 	var free := not chat_edit.has_focus() and not window_open()
 	gather_prompt.show_hint("[E] Use Workbench" if at_bench and free else "")
 	# The bench glows warm exactly while its prompt shows (a no-op when nothing changes).
@@ -1535,6 +1535,8 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 			return
 	if item == "door" and ok:
 		return # the door swinging, and its creak (BuiltPieces), are the answer
+	if item == "beat" and (ok or reason == "sounding"):
+		return # the drum's own beat (BuiltPieces) is the answer
 	if item == "feed" and ok:
 		sfx_craft.play() # the brazier catching is the answer
 		return
@@ -1879,6 +1881,10 @@ func _update_door(my_pos: Vector3) -> void:
 		d = BuildPieces.brazier_near(_my_build, "me", my_pos)
 		word = "feed"
 		hint = BuildMode.brazier_text(d, NeedsIcon.key_name("interact", "E"))
+	if d.is_empty(): # an alarm drum of yours: E beats it, calling your friends home
+		d = BuildPieces.drum_near(_my_build, "me", my_pos)
+		word = "beat"
+		hint = BuildMode.drum_text(d, NeedsIcon.key_name("interact", "E"))
 	if d.is_empty():
 		return
 	gather_prompt.show_hint(hint)

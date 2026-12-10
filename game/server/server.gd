@@ -563,6 +563,8 @@ func place_request(id: int, item: String) -> Dictionary:
 		return door_request(id)
 	if word == "feed":
 		return feed_request(id)
+	if word == "beat":
+		return beat_request(id)
 	if word == "unbuild":
 		return unbuild_request(id)
 	if word == "repair":
@@ -1221,6 +1223,25 @@ func bash_piece(pid: int, amount: float, by: String, soon: bool = false) -> Dict
 			return r
 	_pieces_changed()
 	return r
+
+
+## Player `id` beats their alarm drum within reach by hand (calling friends home): it sounds
+## for everyone near (BuildPieces.beat_drum). c2s_place("beat").
+const NO_DRUM_TEXT := "No drum of yours to beat here."
+
+
+func beat_request(id: int) -> Dictionary:
+	var s: Dictionary = sessions[id]
+	if Vitals.is_dead(vitals_of(id)):
+		return {"ok": false, "reason": "down", "text": BuildPieces.refusal_text("down"), "fire_id": -1}
+	var d := BuildPieces.drum_near(pieces, str(s.character.name), CharacterData.position(s.character))
+	if d.is_empty():
+		return {"ok": false, "reason": "nothing", "text": NO_DRUM_TEXT, "fire_id": -1}
+	if not BuildPieces.beat_drum(d, now_seconds()):
+		return {"ok": false, "reason": "sounding", "text": "", "fire_id": -1} # it is still sounding: nothing to say
+	print("[build] %s beats their alarm drum (piece %d)" % [s.character.name, int(d.id)])
+	_pieces_changed()
+	return {"ok": true, "reason": "", "text": "", "fire_id": -1}
 
 
 ## Ticks between looks at the alarm drums' triplines (BuildPieces.beat_drums).
@@ -2093,7 +2114,7 @@ func _on_place(id: int, item: String) -> void:
 			word = "drink"
 		elif word in [Benches.ITEM, "bench", "work_bench"]:
 			word = Benches.ITEM
-		elif word in ["door", "unbuild", "repair", "upgrade", "feed"]:
+		elif word in ["door", "unbuild", "repair", "upgrade", "feed", "beat"]:
 			pass
 		elif word != "cook":
 			word = Campfires.ITEM

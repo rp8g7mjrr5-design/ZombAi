@@ -939,6 +939,26 @@ static func barricade_end_near(state: Dictionary, who: String, aim: Vector2) -> 
 	return best
 
 
+## Seconds between two beats of a drum by hand (E): a call home, not a din.
+const DRUM_HAND_GAP := 4.0
+
+
+## `owner`'s alarm drum nearest `pos` within BRAZIER_REACH of its middle, or {}.
+static func drum_near(state: Dictionary, owner: String, pos: Vector3) -> Dictionary:
+	return _near(state, owner, pos, "drum", BRAZIER_REACH)
+
+
+## Beat drum `p` by hand at `now` (calling your friends home): it sounds for DRUM_RING unless
+## it already is or was beaten by hand under DRUM_HAND_GAP ago. True if it sounds.
+static func beat_drum(p: Dictionary, now: float) -> bool:
+	if p.is_empty() or str(p.kind) != "drum" or bool(p.get("open", false)) or now < float(p.get("hand_at", -INF)) + DRUM_HAND_GAP:
+		return false
+	p.open = true
+	p.ring_until = now + DRUM_RING
+	p.hand_at = now
+	return true
+
+
 ## The alarm drums a walker in `gloam` has blundered into the tripline of at `now`: each within
 ## DRUM_RANGE of a walker and quiet (DRUM_GAP since it last sounded) starts sounding ("open")
 ## for DRUM_RING. Drums whose time is up fall quiet. Returns [sounded, fell quiet] pieces.
