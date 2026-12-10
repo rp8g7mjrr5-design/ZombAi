@@ -170,6 +170,8 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"rag_tree": _rag_tree(out, r, piece)
 			"weir": _weir(out, r, piece)
 			"trap_pile": _trap_pile(out, r, piece)
+			"contraband": _contraband(out, r, piece)
+			"lantern_post": _lantern_post(out, r, piece)
 			"clay_pit": _clay_pit(out, r, piece)
 			"pottery_kiln": _pottery_kiln(out, r, piece)
 			"ware_board": _ware_board(out, r, piece)
@@ -2752,6 +2754,52 @@ static func _waster_heap(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		_put(out, r, o, rot, "waster_shard", "RuinStone", Vector3(cos(a) * d, maxf(0.04, up), sin(a) * d * 0.85),
 			Vector3(rng.randf_range(0.14, 0.26), 0.04, rng.randf_range(0.1, 0.18)), CLAY.darkened(rng.randf_range(0.0, 0.2)),
 			Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.5, 0.5)))
+
+
+## Contraband: kegs stood and stacked under an oiled tarp, the tarp pulled down over them and
+## weighted at its edges with beach stones, one corner turned back to show the kegs.
+static func _contraband(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var stave := Palette.WORKED_WOOD.lerp(Palette.ROCK, 0.3).darkened(0.12)
+	var n: int = piece.get("kegs", 6)
+	var low := mini(n, 4)
+	for k in low: # the bottom row, standing
+		var x := -1.05 + 2.1 * (float(k) + 0.5) / float(low)
+		var c := stave.darkened(rng.randf_range(0.0, 0.1))
+		_put(out, r, o, rot, "keg", "RuinRound", Vector3(x, 0.36, rng.randf_range(-0.08, 0.08)), Vector3(0.5, 0.72, 0.5), c)
+		for y in [0.14, 0.58]:
+			_put(out, r, o, rot, "keg_hoop", "RuinRound", Vector3(x, y, 0.0), Vector3(0.53, 0.04, 0.53), IRON)
+	for k in n - low: # the rest lying on top, across the row
+		var x := -0.6 + 1.2 * (float(k) + 0.5) / float(maxi(1, n - low))
+		_put(out, r, o, rot, "keg", "RuinRound", Vector3(x, 0.98, 0.0), Vector3(0.46, 0.66, 0.46), stave.darkened(rng.randf_range(0.0, 0.1)),
+			Basis(Vector3.FORWARD, PI * 0.5) * Basis(Vector3.UP, rng.randf() * TAU))
+	var tarp := Palette.COAT.lerp(Palette.ROCK, 0.25)
+	var top := 1.3 if n > low else 0.78
+	_put(out, r, o, rot, "tarp", "RuinThatch", Vector3(0.0, top, -0.05), Vector3(2.5, 0.04, 1.0), tarp)
+	for s in [-1.0, 1.0]:
+		var drop := Basis(Vector3.RIGHT, s * 1.05)
+		_put(out, r, o, rot, "tarp", "RuinThatch", Vector3(0.0, top * 0.5, s * 0.62) + Vector3(0.0, 0.0, -0.05), Vector3(2.5, 0.04, top * 0.95), tarp.darkened(0.06), drop)
+	for k in rng.randi_range(4, 6):
+		var x := rng.randf_range(-1.2, 1.2)
+		var z := (0.95 if k % 2 == 0 else -1.05) + rng.randf_range(-0.05, 0.05)
+		_put(out, r, o, rot, "tarp_stone", "RuinStone", Vector3(x, 0.1, z), Vector3(0.3, 0.2, 0.26), Palette.ROCK.darkened(rng.randf_range(0.0, 0.15)),
+			Basis(Vector3.UP, rng.randf() * TAU))
+
+
+## A signal post: a pole with a short arm reaching toward the sea (+z), the lantern hanging from
+## it long since dark, a coil of rope at the foot.
+static func _lantern_post(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var lean := Basis(Vector3.RIGHT, rng.randf_range(-0.06, 0.06))
+	_put(out, r, o, rot, "signal_post", "RuinWood", Vector3(0.0, 1.5, 0.0), Vector3(0.14, 3.0, 0.14), OLD_TIMBER, lean)
+	_put(out, r, o, rot, "signal_arm", "RuinWood", Vector3(0.0, 2.85, 0.35), Vector3(0.08, 0.08, 0.8), OLD_TIMBER, lean)
+	_put(out, r, o, rot, "signal_lantern", "RuinWood", Vector3(0.0, 2.5, 0.68), Vector3(0.22, 0.32, 0.22), IRON)
+	_put(out, r, o, rot, "signal_glass", "RuinStone", Vector3(0.0, 2.5, 0.68), Vector3(0.18, 0.2, 0.24), Palette.ROCK.darkened(0.3))
+	_put(out, r, o, rot, "rope_coil", "RuinRound", Vector3(0.35, 0.06, -0.25), Vector3(0.5, 0.1, 0.5), ROPE.darkened(0.1))
 
 
 ## A fish weir: from the water's edge (found by walking out along +z) two lines of stakes run
