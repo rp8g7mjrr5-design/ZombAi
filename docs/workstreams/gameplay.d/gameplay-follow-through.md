@@ -1,0 +1,1 @@
+- [x] Followed through: a second heavy within FOLLOW_UP of the stagger puts a walker or sprinter over (2026-12-10).

@@ -108,6 +108,9 @@ const SWAT_RIG_WINDUP := 1.5
 ## "/gloam kick" (bots, dev servers): a crawler rises this close, in bare hands' reach (1.4 m
 ## plus its 0.45 m) and 0.4 s of crawling short of starting its lunge (1.3 m).
 const KICK_RIG_DISTANCE := 1.7
+## "/gloam reel" (bots, dev servers): how long the rigged walker reels, the bot's haymaker
+## (0.4 s windup) plus the round trip inside it, and inside Gloam.FOLLOW_UP.
+const REEL_RIG_SECONDS := 1.0
 const BOW_NOISE_SHARE := 0.4 ## a bow shot draws the Gloam from this share of a blow's radius
 const GATHER_NOISE := Gloam.NOISE_RADIUS
 
@@ -3311,6 +3314,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 		if bool(r.get("riposte", false)):
 			s.ripostes = int(s.get("ripostes", 0)) + 1
 			print("[gloam] %s's riposte struck walker %d (x%.1f)" % [s.character.name, int(wid), Gloam.RIPOSTE])
+		if bool(r.get("felled", false)):
+			s.follow_throughs = int(s.get("follow_throughs", 0)) + 1
+			print("[gloam] %s followed through: walker %d goes over" % [s.character.name, int(wid)])
 		if bool(r.get("kicked", false)):
 			s.kicks = int(s.get("kicks", 0)) + 1
 			print("[gloam] %s kicked crawler %d back" % [s.character.name, int(wid)])
@@ -3557,7 +3563,7 @@ func gloam_command(id: int, arg: String) -> String:
 	var back := word == "behind" and not WorldClock.is_night(world_seconds())
 	var far := word == "far" or (word == "behind" and not back)
 	var dist := Gloam.SUMMON_BEHIND if back else (Gloam.SUMMON_FAR if far else Gloam.SUMMON_DISTANCE)
-	if word in ["rescue", "swat"]:
+	if word in ["rescue", "swat", "reel"]:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
@@ -3586,6 +3592,14 @@ func gloam_command(id: int, arg: String) -> String:
 		w.prey = RESCUE_RIG_PREY
 		w.grab_at = now_seconds() + RESCUE_RIG_WINDUP
 		return "A Zombai rises %d m in front of you, reaching for someone else (walker %d)." % [roundi(dist), int(w.id)]
+	if word == "reel":
+		# "/gloam reel" (bots, dev servers): a walker rises in reach already reeling from a
+		# haymaker, for a second one to follow through (Gloam.FOLLOW_UP).
+		w.state = "stagger"
+		w.until = now_seconds() + REEL_RIG_SECONDS
+		w.staggered_at = now_seconds()
+		w.prey = id
+		return "A Zombai rises %.1f m in front of you, reeling (walker %d)." % [dist, int(w.id)]
 	if word == "kick":
 		# "/gloam kick" (bots, dev servers): a crawler rises at your feet and comes on, for a
 		# light jab to knock back (Gloam.strike's kick, CRAWLER_KICK).

@@ -1,0 +1,86 @@
+extends TestCase
+## Followed through (Gloam.FOLLOW_UP): a second heavy blow on a walker still reeling from the
+## first (within FOLLOW_UP) puts it over, down for the finish. Not a brute, a hound or a crawler;
+## a heavy after the window only staggers again.
+
+const ServerScript := preload("res://server/server.gd")
+
+
+func _here() -> Vector3:
+	return Vector3(80, Terrain.height(80, 0), 0)
+
+
+func _walker(g: Dictionary, kind: String = "walker") -> Dictionary:
+	var w := Gloam.rise(g, _here(), 0.0, 1, kind)
+	w.state = "hunt"
+	w.prey = 1
+	return w
+
+
+func _heavy(g: Dictionary, w: Dictionary, at: float) -> Dictionary:
+	return Gloam.strike(g, int(w.id), 1, _here() + Vector3(0, 0, -1.2), at, Weapons.damage(Weapons.FISTS, "heavy"), true)
+
+
+func test_two_haymakers_in_rhythm_put_it_over() -> void:
+	var g := Gloam.new_state()
+	var w := _walker(g)
+	check(not bool(_heavy(g, w, 1.0).felled), "the first only staggers")
+	check_eq(str(w.state), "stagger", "reeling")
+	var r := _heavy(g, w, 1.0 + Weapons.swing_seconds(Weapons.FISTS, "heavy"))
+	check(bool(r.felled), "the second, in rhythm, follows through")
+	check_eq(str(w.state), "trip", "down it goes")
+	check(Gloam.is_down(w, 1.0 + Weapons.swing_seconds(Weapons.FISTS, "heavy") + Gloam.TRIP_FALL), "on the ground for the finish")
+	check_eq(int(g.get("follow_throughs", 0)), 1, "counted")
+
+
+func test_bare_hands_drop_a_walker_in_three() -> void:
+	var g := Gloam.new_state()
+	var w := _walker(g)
+	var t := 1.0
+	var gap := Weapons.swing_seconds(Weapons.FISTS, "heavy")
+	_heavy(g, w, t)
+	_heavy(g, w, t + gap)
+	var r := _heavy(g, w, t + gap * 2.0 + Gloam.TRIP_FALL)
+	check(bool(r.down), "the third lands on the ground, twice as hard: 9 + 9 + 18 >= 30")
+
+
+func test_too_slow_only_staggers_again() -> void:
+	var g := Gloam.new_state()
+	var w := _walker(g)
+	_heavy(g, w, 1.0)
+	w.state = "hunt" # it recovered
+	var r := _heavy(g, w, 1.0 + Gloam.FOLLOW_UP + 0.1)
+	check(not bool(r.felled), "out of rhythm")
+	check_eq(str(w.state), "stagger", "it only reels again")
+
+
+func test_not_a_brute_or_a_hound() -> void:
+	var g := Gloam.new_state()
+	var b := _walker(g, "brute")
+	_heavy(g, b, 1.0)
+	check(not bool(_heavy(g, b, 1.9).felled), "a brute keeps its feet")
+	var h := _walker(g, "hound")
+	_heavy(g, h, 1.0)
+	h.hp = 100.0
+	check(not bool(_heavy(g, h, 1.9).felled), "a hound is sure-footed")
+
+
+func test_dev_command_rigs_a_reeling_walker() -> void:
+	var srv: Node = ServerScript.new()
+	srv.test_now = 100.0
+	srv.dev_commands = true
+	var ch := CharacterData.normalize({"name": "p1"})
+	var here := _here()
+	ch.x = here.x
+	ch.y = here.y
+	ch.z = here.z
+	srv.sessions[1] = {"logged_in": true, "character": ch, "move": Vector2.ZERO, "yaw": 0.0, "seq": -1,
+		"last_chat": -1000.0, "last_command": -1000.0, "last_too_fast": -1000.0, "last_gather": -1000.0,
+		"channel": {}, "login_attempts": 0, "inv_dirty": false}
+	var line: String = srv.gloam_command(1, "reel")
+	check(line.begins_with("A Zombai rises"), "the reply says so: %s" % line)
+	var w := Gloam.get_by_id(srv.gloam, int(srv.sessions[1].gloam_summoned))
+	check_eq(str(w.state), "stagger", "reeling")
+	var r := Gloam.strike(srv.gloam, int(w.id), 1, here, 100.5, Weapons.damage(Weapons.FISTS, "heavy"), true)
+	check(bool(r.felled), "a haymaker now follows through")
+	srv.free()
