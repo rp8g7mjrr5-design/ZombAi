@@ -1,1 +1,0 @@
-- [x] The riposte: the first blow on a walker reeling from a parry hits x1.5 (2026-12-09).

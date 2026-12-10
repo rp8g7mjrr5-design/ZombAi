@@ -68,6 +68,7 @@ const GETUP_MIN := 0.45
 const JOLT_EASE := 5.0 ## 1/s: a blow on the guard settles in a fifth of a second
 const SHOVE_SECONDS := 0.32 ## a parry's shove: the forearms thrown out and back to the guard
 const SHOVE_OUT := 0.25 ## the share of it spent throwing them out (fast), the rest easing back
+const RECOIL := 0.4 ## seconds a hit knocks the body back (recoil), in fast and out slow
 const WINCE_HURT := 0.6 ## seconds a face stays screwed up after a hurt, easing off
 const WINCE_HEAVY := 0.7 ## how hard a face strains winding up a heavy blow (1 as it lands)
 const WINCE_LIGHT := 0.35 ## ... and as a light blow lands
@@ -294,6 +295,28 @@ func shove() -> float:
 		return 0.0
 	var u := shove_t / SHOVE_SECONDS
 	return u / SHOVE_OUT if u < SHOVE_OUT else 1.0 - smoothstep(SHOVE_OUT, 1.0, u)
+
+
+## A hit lands on the body (hurt): the chest is knocked back, the shoulders hunch up round the
+## neck and the knees give a little, in 0.06 s and easing out over RECOIL. Over every body state
+## but lying down, so it reads in a run, a swing or a block.
+func recoil() -> float:
+	if hurt_t >= RECOIL or body == "down":
+		return 0.0
+	return smoothstep(0.0, 0.06, hurt_t) * (1.0 - smoothstep(0.1, RECOIL, hurt_t))
+
+
+func _recoil(p: Dictionary) -> void:
+	var k := recoil()
+	if k <= 0.0:
+		return
+	p.root_pos = (p.get("root_pos", Vector3.ZERO) as Vector3) + Vector3(0.0, -0.035 * k, -0.02 * k)
+	p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) + Vector3(-0.16 * k, 0.0, 0.0)
+	p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) + Vector3(-0.1 * k, 0.0, 0.0)
+	p["Head"] = (p.get("Head", Vector3.ZERO) as Vector3) + Vector3(0.12 * k, 0.0, 0.0) # the head lags, chin tucked
+	for s in ["Left", "Right"]:
+		var sg := AvatarClips.side(s)
+		p[s + "UpperArm"] = (p.get(s + "UpperArm", Vector3.ZERO) as Vector3) + Vector3(0.0, 0.0, sg * 0.12 * k)
 
 
 ## This body was hurt (a grab, a blow): the face screws up for WINCE_HURT seconds.
@@ -663,6 +686,7 @@ func _compose() -> Dictionary:
 		p["Hips"] = (p.get("Hips", Vector3.ZERO) as Vector3) + Vector3(0.0, yaw, 0.0)
 		p["Spine"] = (p.get("Spine", Vector3.ZERO) as Vector3) - Vector3(0.0, yaw * CHEST_KEEP * 0.6, 0.0)
 		p["Chest"] = (p.get("Chest", Vector3.ZERO) as Vector3) - Vector3(0.0, yaw * CHEST_KEEP * 0.4, 0.0)
+	_recoil(p)
 	# The momentum lean tilts the whole body about the feet (Root sits on the ground); the neck
 	# takes some of it back so the head stays level, as a runner's does.
 	p["Root"] = Vector3(momentum.x, turn, -momentum.y)

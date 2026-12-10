@@ -1,1 +1,0 @@
-- **Rooms, not hedges.** Grass no longer grows inside the walls of ruined cottages, farmhouses, barns, huts and chapels, so a roofless house reads as a room you can step into.

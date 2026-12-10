@@ -1,1 +1,0 @@
-- [x] Splinters at the blow (follow-up from the breaking look): five chips of the piece's own colour per blow, under a second, and fourteen when a piece breaks, pooled (`BuiltPieces.splinters`). Follow-ups: none planned.

@@ -1,2 +1,0 @@
-- [x] Clawed: a late dodge from between two makes the lunger claw the other.
-- [ ] A hound's lunge could do the same to a packmate (left out for now: they ring, rarely on a line).

@@ -1,2 +1,0 @@
-- [x] The dead come round you: the second and third of a group flank instead of queueing.
-- [ ] A flanker passing behind your shoulder is heard first (a panned groan), so a flank is never unfair.

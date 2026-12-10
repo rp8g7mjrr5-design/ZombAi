@@ -1,1 +1,0 @@
-- **Old mottes.** The kingdom's first castles were earth. Out in the fields you'll now see steep grassy mounds ringed with stakes, a squat stone keep on top. Climb up for the garrison's spears, arrows and stores, if the garrison lets you.

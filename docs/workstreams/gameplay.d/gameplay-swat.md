@@ -1,1 +1,0 @@
-- [x] Swatted: any blow on a hound darting in or winding up its bite turns it away for HOUND_SWAT (2026-12-09).

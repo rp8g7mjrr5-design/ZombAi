@@ -1,1 +1,0 @@
-- [x] Weigh taller dressing kinds up on open farmland (dead trees, haycocks, wayside crosses).

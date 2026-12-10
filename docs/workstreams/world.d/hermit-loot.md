@@ -1,1 +1,0 @@
-- [x] Hermitage loot in `Loot.PLACES`. Done by the hermit-loot PR.

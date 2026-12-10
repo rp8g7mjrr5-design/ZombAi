@@ -1,2 +1,0 @@
-- [x] Old mottes: an earth mound with a staked top and a stone keep (v4).
-- [ ] A bailey beside the motte, or a ditch round its foot.

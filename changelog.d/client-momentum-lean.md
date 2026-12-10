@@ -1,1 +1,0 @@
-- **Running has weight.** Travellers now lean into a bend, drive forward as they break into a sprint and sit back on their heels when they stop hard, with the head kept level like a real runner. Yours and everyone else's.

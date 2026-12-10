@@ -1,1 +1,0 @@
-- [x] The follow-through lands heavy: longer hit-stop, deeper dip and smack (follow-up from the follow-through).

@@ -1,1 +1,0 @@
-- **Pull it off your friend.** When a Zombai raises its arms to grab someone else, any heavy swing breaks the grab, even bare-handed. It reels back off them and turns on you instead, so you and your friend can take turns saving each other. A Zombai reaching for *you* still shrugs off your fists, and brutes shrug off everyone.

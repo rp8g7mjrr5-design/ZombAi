@@ -1,1 +1,0 @@
-- [x] The broken pack on the client: the last hound's turn to a run plays a whine (follow-up from #512, 2026-12-09).

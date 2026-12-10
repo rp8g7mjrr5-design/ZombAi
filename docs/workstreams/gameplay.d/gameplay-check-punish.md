@@ -1,1 +1,0 @@
-- [x] Check and punish: the blow after a check lands as a riposte (follow-up from the check, #560).

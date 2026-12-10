@@ -1,1 +1,0 @@
-- [x] The scree fan points downhill (`CountryDressing._downhill_yaw`), in the hill dressing PR.

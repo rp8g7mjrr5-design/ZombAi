@@ -1,2 +1,0 @@
-- [x] Checked: a jab knocks a sprinter off its swipe (follows the swatted hound).
-- [ ] The first-swing bot check failed once in a 45 s ENet run with no cause found (see the devlog note, 2026-12-10-check).

@@ -1,1 +1,0 @@
-- [x] A beating drum draws the dead (building's call, 2026-12-10): `Gloam.noise` at DRUM_NOISE (40 m) whenever a drum starts beating, by hand or by its tripline. Each beat also counts in its owner's din (base threat), like a hammer blow. Follow-ups: none planned.

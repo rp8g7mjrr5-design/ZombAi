@@ -137,6 +137,11 @@ func sync(pieces: Array) -> int:
 		if _hp.has(id) and share < float(_hp[id]) - 0.0001:
 			_shakes[id] = SHAKE_SECONDS
 			_sound(_thud_stream(), where[id])
+			if str(p.get("kind", "")) == "barricade":
+				# Only the dead beat on it, and each blow tears the one beating on the stakes
+				# (BuildPieces.spike): a wet smack under the boards' thud says it bit back.
+				bites += 1
+				_sound(_bite_stream(), (p.pos as Vector3) + Vector3(0.0, 0.8, 0.0))
 			if not parts.is_empty():
 				_blows += 1
 				_fly(splinters(p.pos as Vector3, parts[0].color as Color, id * 7919 + _blows * 104729))
@@ -230,6 +235,27 @@ static func splinters(at: Vector3, colour: Color, seed: int, n: int = SPLINTERS)
 	return out
 
 
+## A walker went over at `at` (s2c_gloam's trip): if that is over a stake pit, the stakes take it
+## with a crunch of splitting wood and a spray of splinters out of the pit, so a trap you dug
+## says it worked from across the yard. Returns whether it was a pit.
+const PIT_SPLINTERS := 9
+var pits_sprung := 0 ## walkers seen fall on stakes (tests)
+
+
+func pit_sprung(at: Vector3) -> bool:
+	var pit := BuildPieces.pit_under(BuildPieces.placed, at)
+	if pit.is_empty():
+		return false
+	var id := int(pit.id)
+	var foot: Vector3 = pit.pos
+	pits_sprung += 1
+	_sound(_snap_stream(), foot + Vector3(0.0, 0.3, 0.0))
+	_blows += 1
+	var tint: Color = _tint.get(id, Color(0.45, 0.36, 0.26))
+	_fly(splinters(foot, tint, id * 7919 + _blows * 104729, PIT_SPLINTERS))
+	return true
+
+
 ## Whether the ring of pegs is showing (build mode, or your land just grew).
 func claims_shown() -> bool:
 	return _rings.any(func(r): return r.visible)
@@ -286,6 +312,16 @@ func _process(delta: float) -> void:
 			_shakes.erase(id)
 		else:
 			_shakes[id] = left
+
+
+var bites := 0 ## blows heard on a spiked barricade, each one biting the walker back (tests)
+var _bite: AudioStream
+
+
+func _bite_stream() -> AudioStream:
+	if _bite == null:
+		_bite = Sfx.thwack()
+	return _bite
 
 
 func _thud_stream() -> AudioStream:

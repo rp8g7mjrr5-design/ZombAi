@@ -1,1 +1,0 @@
-- **Worn roads.** The king's roads now carry two cart ruts down their length, broken where the grass took them back, so at noon you can follow a road home by eye.

@@ -1,1 +1,0 @@
-- **Warm your hands.** Stand at a lit fire, facing it, and your traveller holds their hands out to the heat, palms to the flames, and every few seconds rubs them together. Come in soaked from the night and the shivering stops.

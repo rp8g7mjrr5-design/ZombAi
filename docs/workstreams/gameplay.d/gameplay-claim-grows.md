@@ -1,1 +1,0 @@
-- [x] The claim grows as you build it up (roadmap Phase 3; follow-up from claimed land): +1 m per 6 pieces standing, up to 35 m, carried on the wire in the stone's legs (`BuildPieces.claim_grow`, `claim_radius`, `claim_radius_in`). Follow-ups: a quiet cue when it grows (the ring of pegs flashing out in build mode); factions share a claim.

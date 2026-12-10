@@ -1,1 +1,0 @@
-- [x] Shelter (base building plan, "Pressure": a roof over you and a fire inside): under a floor or roof the health trickle reaches 80%; with a lit fire beside you, full and twice as fast (`Shelter`, `Vitals.tick` cap and rate); the health bar glows warm at a hearth. Follow-ups: the bot reads HEARTH inside its hut; warmth and rest needs read Shelter when they land.

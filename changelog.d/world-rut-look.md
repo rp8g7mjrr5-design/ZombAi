@@ -1,1 +1,0 @@
-- **Road ruts look like ruts.** The cart ruts down the roads used to look like pale boards lying on the track up close. They're now dark, worn grooves that fade in and out.

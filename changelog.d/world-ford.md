@@ -1,1 +1,0 @@
-- **Fords.** Where no bridge was ever built, a line of big stepping stones now crosses the river from bank to bank, with a waymark cairn on the near side. A cart that stuck on the way over was left on the bank with its load, and someone who didn't make it across lies nearby.

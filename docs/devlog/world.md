@@ -2276,3 +2276,382 @@ is a follow-up if it needs judging by eye.
   - The post, body, roof, shaft and stocks are `far`, so the silhouette shows to 900 m.
 - `test_world_finds` now takes the finds as the v4 additions that are finds, because windmills come first.
 - Shot: `/mnt/project-files/world/windmill/`.
+
+## Apiary (generator v4)
+
+- New grade 1 site `apiary` (`IslandGen._place_apiaries`, `RuinLayout.apiary`, `RuinKit._skep_bench`). About 1.5 per 3 km island, farmland first, then forest or moor in the band; `APIARY_SPACING` 0.6. v3 is unchanged (tested).
+- A skep is three stacked RuinRound cylinders, each narrower, with a dark entrance block at the foot; one skep per apiary lies on its side in front of its bench (tested over ten layouts).
+- Known: up close the stacked rounds read a little like tiered cakes. A fourth, thinner ring or a slight taper per round would help, if the round layer ever gets a cone.
+
+## Arrows in the loot (follow-up from the short bow, #421)
+
+- `Loot.PLACES`: arrows (2 to 5 or 2 to 4) at hunters_blind, watchtower, deserters_camp and old_battlefield.
+- Adding arrows at weight 8 thinned the blind's hide share enough to fail `test_world_loot_by_place` ("far more hides than a farmstead", 34 to 26 on seed 2026), so the blind's hide weight went from 16 to 24. The blind is still mostly hides.
+- `Loot.PLURAL` (just `arrow` for now) so a find reads "4 arrows", not "4 arrow". Other counted items keep their old lines on purpose, because the bot test matches some of them; widen the list one item at a time.
+- Test: `test_world_arrow_loot.gd`.
+
+## 2026-12-09 — beacon-knoll
+
+### Beacon on a knoll (2026-12-09)
+- v4 only. `BEACON.band` moved from 0.86-0.95 to 0.93-0.975, so the tower is 60 to 75 m from the sea rather than 120 to 185 m.
+- The pad is raised `BEACON_LIFT` (7 m) and its blend is up to `BEACON_BLEND` (26 m), held short of rivers and lakes by `_water_gap`, the same rule other pads follow. `_knoll_ok` asks that the knoll's whole foot is on land (land ≥ 0.8 at r+blend+4 all round) and that the sea is within `BEACON_SEA` (70 m) of the foot, seaward.
+- Measured on seeds 1126, 7, 99, 4242 and 31337: the tower stands 9.1 to 9.6 m, 7.5 m over the land 20 m out and about 2 m at 40 m. v3 coasts are only about 1.5 to 3 m high, so before this the tower sat on flat ground.
+- Tried first: loosening the evenness check alone. I didn't ship it, because the coast has no drop to stand over, so the tower would still read as flat.
+- Shots: `/mnt/project-files/world/beacon-knoll/` (from the beach, and over the tower to the sea).
+- Next: a path up the knoll if players find the seaward face steep (about 22° at its steepest).
+- `test_world_dunes` now leaves a beacon's knoll out of its "no dune taller than 2.6 m" check, because the knoll's blend reaches the dune band (+2.95 m on seed 1126). A knoll is a hill, not a dune; the waterline check is unchanged and still passes.
+
+## 2026-12-09 — burning-ground
+
+### Burning ground (generator v4)
+
+- `IslandGen.BURNING` (grade 2, radius 18, inland band 0.2 to 0.85, moor, farmland or forest, 1 on 3 km). `_place_burning_grounds` runs after the fishing village with its own rng (`seed * 4219 + 107`), 220 m or more from the landing.
+- `RuinLayout.burning_ground`:
+  - The pyre in the middle, the lime pit 7.5 m to one side with a spade, the death cart on the other side.
+  - The cleansers' tent at the back, and a fallen second tent.
+  - Loot: a chest and a crate at the standing tent, a sack at the cart, and bodies by the pit and the pyre.
+  - The bare ground covers the pyre and the pit.
+- New RuinKit pieces:
+  - `_pyre`: four crossed courses of logs, scorched brown below and char above, some burned through, logs rolled off, dark heaps on top, ash rings.
+  - `_lime_pit`: a pale lime rim, the dark pit, the spoil heap, a plank across, lime sacks.
+- `ash_ring`, `pit_dark` and `pit_lime` are in `FLAT_PARTS`, so they make no camera solid.
+- What didn't work: the first ash ring was a clean grey octagon and read as a stone plate. It's now burned earth (BARE_EARTH toward SOOT) in two offset rings. The first lime was too white, so it's darker now.
+- I also tried a jetty for the fishing village and dropped it. With the village set back from the wet sand, the beach in front runs 40 m or more at 1 to 2 m above the water on seeds 1126, 7 and 99, so a jetty would be a boardwalk across sand.
+- Shot: `/mnt/project-files/world/burning-ground/`.
+
+## Burning ground loot (follow-up from the burning ground, #410)
+
+- `Loot.PLACES.burning_ground`: torch 1-2 (14), cloth 1-3 (12), bandage 1-2 (8), waterskin 1 (4). The cleansers came with fire and shrouds; the tent's chest is where it shows.
+- Test: `test_world_burning_loot.gd`.
+- Next: the tithe barn's loot once #437 lands (plant fibre, apples, cloth sacks).
+
+## Stone circle loot (follow-up from the stone circle, #465)
+
+- `Loot.PLACES.stone_circle`: torch 1-2 (12), cloth 1-2 (10), stone maul 1 (6), berries 1-3 (6).
+- Test: `test_world_circle_loot.gd`.
+
+## 2026-12-09 — denser-country
+
+### Denser countryside (2026-12-09)
+- The owner's first note today was "running around in a field of nothing". On v4, `CountryDressing` had 208 to 243 spots per 3 km island, about one per 22,000 m² of land, roughly every 150 m.
+- `CELL` went from 95 to 66 m (2.1 times the cells). Spots: 1126 → 458, 7 → 464. Parts: about 4,100, up from 2,100.
+- With draw ranges of 180 to 280 m (unchanged), you see about twice as many things at once.
+- `_ok` now tests the cheapest clearances first (sites, walls, roads and rivers, then the ground and the nodes). The outcome is the same and the spots are identical. Building the spots after the island takes 2.3 to 2.8 s, up from 2.1 to 2.2 s.
+- Every draw happens per cell whether kept or not, so the new grid reshuffles every spot. That's v4 only and looks only, so nothing is saved.
+- A shot from the fields near the motte barely changed: tall grass hides the small pieces at that spot. Shots: `/mnt/project-files/world/denser-country/`.
+- Next: taller kinds (dead trees, standing stones) could weigh more on open farmland, where grass hides the low ones.
+
+## 2026-12-09 — farm-tall
+
+### Farmland's tall dressing (2026-12-09)
+- On open farmland the tall grass hides anything under about 1.5 m. Rough heights: skeps 1.1, scarecrow 1.3, plough and broken fence 1.6, wayside cross 2.2, haycocks 3.0, dead tree 5.7 m.
+- New `BY_BIOME.farmland` weights: plough 1.5 → 1.0, skeps 1.0 → 0.6, broken_fence 2.0 → 1.5, wayside_cross 0.7 → 1.2, dead_tree 0.6 → 1.4. The tall share went from 45% to 56%.
+- New test `test_world_farm_tall` keeps the tall share at or above half.
+
+## Bare floors inside walled pieces (backlog: "Clear grass inside the village's cottages")
+
+- `RuinLayout.floors(plan)` turns every house, barn, cottage, chapel and hut piece into a bare footprint, inset 0.35 m from its outer size. `is_bare` reads it next to a plan's own `bare` list, so every kind that uses those pieces is covered without touching its layout (no rng drawn, no loot index moved).
+- Looks only (grass), so it holds on v3 as well. The town's `taken` footprints already covered its houses; the overlap costs a rect test or two.
+- Before and after shots: most floors are half under fallen roof, so the change is small on screen. It shows most on the doorway side.
+- Test: `test_world_floor_grass.gd`.
+
+## Forest dressing (v4)
+
+- `CountryDressing` gains `lean_to` (forest 1.2, pine hills 0.8) and `feeding_ground` (forest 1.0).
+- Lean-to: forked posts, a ridge, seven branches with dead bracken behind them, a bed, and a cold fire ring. The first bracken colour was bright straw; it is now 55% earth and darker.
+- Feeding ground: three overlapping trampled scuffs (a single flat patch read as a brown tile), a spine, six ribs, a skull, and 3-5 long bones dragged off. The bone is grey, never white.
+- Spots can sit right under a tree, because flora is not a clearance (only nodes are). That is fine for these.
+
+## Old gallows loot
+
+- `Loot.PLACES.old_gallows`: plant_fibre 12 (the cut rope), cloth 8, wooden_club 4, on top of grade 1. Test `test_world_gallows_loot.gd`.
+
+## Plague hamlet loot
+
+- `Loot.PLACES.plague_hamlet`: bandage 16, cloth_bandage 12, cloth 10, cooked_meat 6, on top of grade 3. Test `test_world_hamlet_loot.gd`.
+
+## Hermitage loot (follow-up from the hermitage, #456)
+
+- `Loot.PLACES.hermitage`: berries 2-4 (12), plant fibre 2-3 (10), bandage 1-2 (8), cloth 1 (6). A grade-1 place, so it's food and cures, not arms.
+- Test: `test_world_hermit_loot.gd`.
+
+## Hermitage (v4)
+
+- `IslandGen.HERMITAGE` (grade 1, radius 11, band 0.4-0.95, pine_hills or moor, count 1.5) and `_place_hermitages` (seed*5153+149), placed after the burning grounds. The first pass wants the road raster at least `HERMITAGE_ROAD` (30 m) away; the second pass drops that for small islands.
+- `RuinLayout.hermitage`: a small cottage (the cell), a shrine as the cross, facing away from the cell toward whoever comes, a bench, a full graves row, a run of fence posts for the garden, and rubble. It is built entirely from existing kit pieces, so it needs no RuinKit changes.
+- Loot: a chest in the cell (a crate if the roof is gone), the hermit before the cross, and a sack by the garden. A `Loot.PLACES.hermitage` entry can follow (bandages, berries, cloth).
+- Test: `test_world_hermitage.gd`. Shot: the landmark_shots `hermitage` view.
+
+## Hill dressing (v4 country dressing)
+
+- `CountryDressing`: "rock_shelter" (stone_hills 2.0, pine_hills 0.6) and "scree" (stone_hills 1.5). Both are client only, with nothing to loot. The stony hills had only boulders, standing stones and dead trees before.
+- Scree is 14-20 stones in a fan plus two bigger blocks at its foot. The first try had blocks of 0.7-1.0 m that read as stacked cubes up the slope; they are now 0.5-0.7 m, tilted and sunk. The fan points downhill: `_downhill_yaw` takes the height gradient over 4 m, with the random yaw kept for flat ground.
+- The rock shelter's scuffed floor first read orange; it is now grey-brown.
+- Test: `test_world_hill_dressing.gd`.
+
+## 2026-12-09 — holy-well
+
+### Holy well (2026-12-09)
+- v4 only. `IslandGen._place_holy_wells` runs after the wrecks with its own rng (`seed * 5381 + 163`). `HOLY_WELL` is grade 1, radius 9, inland 0.15-0.75, on farmland, forest or moor, count 1.5.
+- Pass 0 wants `road_d` between r+3 and `HOLY_WELL_ROAD` (24 m). Pass 1 takes anywhere in the band. The roof's open side (+z) faces down the road raster's slope, toward the road (`_downhill_to_road`).
+- Spacing: `HOLY_WELL_GAP` (70 m, like `FIND_GAP`) rather than `SPACING` (150 m). With 150 m, no spot near a road was free on seeds 1126 and 7, because roads run between the other sites. With 70 m, the wells stand 13 to 19 m off the road.
+- `RuinLayout.holy_well` lays out: a wellhead (roof whole, slumped or gone), a rag tree, a shrine (reused), a bench, rubble, and loot (body, crate, sack). The apron (`HOLY_WELL_APRON`, half 2.1 m) is a `bare` rect.
+- New kit pieces:
+  - `_wellhead`: two rings of flags (`well_flag`, flat, no camera solid), 11 dressed stones with moss, dark water, 4 posts and a gable roof. A slumped roof pivots about the standing posts' tops onto the -x stumps. A gone roof leaves boards in the grass.
+  - `_rag_tree`: a dead thorn (5 low limbs, upright twigs) with 12 to 18 rags hanging from the limbs. They are `Palette.CLOTH` faded toward linen, with saturation capped at 0.4.
+- Tried first: a live crown of one faceted leaf block. It read as a cube stuck on a stick, so the thorn is dead and the rags carry it.
+- Loot: `holy_well` gives a waterskin (w14), bandages, cloth, a cloth bandage and a torch.
+- Shots: `/mnt/project-files/world/holy-well/`.
+- Next: the upright twig tips read a little stiff; bend them outward.
+
+## 2026-12-09 — inn-loot
+
+### Loot by place: the coaching inn
+
+- New `Loot.PLACES.coaching_inn`: cooked meat, waterskin, torch, and a stone maul from the smithy.
+
+## Lake landing (generator v4)
+
+- New grade 1 site `lake_landing` (`IslandGen._place_landings_v4`, `RuinLayout.lake_landing`, `RuinKit._jetty`). One per lake on a 3 km island, behind `ISLAND_FINDS`; v3 is unchanged (tested).
+- Placement walks out from a lake's centre to the first point where the land rises out of the water (`land > water + 0.2`), then puts the pad `LANDING_SHORE` (6 m) past its edge, facing back down that line. The jetty (32 m) always reaches the water: tested on seeds 1126, 7 and 99.
+- What didn't work: the first try placed off the nominal lake radius (1.15 R + 6) through `_site_ok`'s water gap rule. The real waterline sits well inside that (the lake bed lerp reaches 0 m around 0.78 R), so the jetty ended on land. Also, the usual 150 m spacing rejected every lakeshore spot on seeds 1126 and 99 (lakes are crowded), so landings use `LANDING_SPACING` 0.5, like smithies.
+- `_site_ok` has a new `near == "lake"` mode that skips the gap rule; the caller measures the real shore. The pad blend is set to `LANDING_SHORE - 2` so it stops short of the water.
+- Jetty deck: max(ground + 0.35, water + 0.5), planks every 0.47 m, posts every 3.2 m down into the bed, a few planks missing near the end.
+- Next: the planks on the land half read a little sparse from far away; a far LOD strip might help.
+
+## Marsh dressing (v4)
+
+- `CountryDressing` gains `peat_cuttings` (marsh 2.5, moor 1.0) and `sunk_cart` (marsh 1.0). The marsh table used to be only dead trees and logs.
+- Peat cuttings: a dark cut bank, 3-5 stooks of four turves, and sometimes the slane (peat spade) stuck in. My first peat colour read as red-brown wood, so it now sits 60% toward char, plus a little moss.
+- Sunk cart: a tipped bed and sides, one wheel with an iron hub above the bog, the shafts in the mud, and a flat of bog water.
+- Adding kinds to a biome's table changes which kind a marsh or moor cell picks, but not where it stands (the draws are unchanged). This is v4 only, so nothing live moves.
+
+## 2026-12-09 — motte
+
+### Old motte (2026-12-09)
+- v4 only. `IslandGen._place_mottes` runs after the holy wells and roadblocks (it's last before the finds) with its own rng (`seed * 5501 + 173`). `MOTTE` is grade 2, radius 13, inland 0.2-0.75, on farmland, moor or forest, count 1.0.
+- Like the beacon's knoll (#484), the pad is the mound: `pad.h` is lifted `MOTTE_LIFT` (6 m) and `pad.blend` is `MOTTE_BLEND` (16 m).
+  - The placer keeps the whole foot dry (`_water_gap` ≥ r + blend + 4).
+  - It keeps roads off the mound (`road_d` ≥ r + blend + 2).
+- `RuinLayout.motte` lays out:
+  - the deserters' palisade ring (`MOTTE_RING` 11 m, gate to +z)
+  - the watchtower piece as a squat keep (size 5.2, height 7.5-9)
+  - a fire ring by the gate
+  - loot: the keep's chest, a body inside the gate, a crate and a sack against the stakes
+- `Loot.PLACES.old_motte` leans to spears and arrows.
+- On sloping ground the uphill foot is higher (seed 7: 3.3 to 3.7 m on that side), so the test checks the average rise (> 4.5 m) and the least (> 2.5 m).
+- Shots: `/mnt/project-files/world/motte/`.
+- Next: a ditch round the foot, or a bailey (a lower staked yard) beside it.
+
+## Plague hamlet (v4, grade 3)
+
+- `IslandGen.PLAGUE` (grade 3, radius 26, one per 3 km island), `_place_plague_hamlets` (seed*4919+137, after the gallows). It goes in farmland or forest first, then any ground, at least 400 m from spawn, with no road within the radius. As a grade 3 it keeps the SPACING_HIGH gap from other grade 3/4 sites.
+- `RuinLayout.plague_hamlet`: the cordon (PLAGUE_CORDON 15.5 m), a barricade in the gate gap (the market town's piece), a warning post outside, three graves by two opened outside, the well and the dead cart in the middle, and 3-4 cottages round it facing in. Doors are boarded where the cottage still stands. Every cottage with a whole roof holds a chest; the others hold a body.
+- `RuinKit._cordon`: a ring of stakes leaning outward about every 1.6 m, 12% of them down, with rope between neighbouring standing stakes and a gap at the gate. `_warning_post`: a post, a blank board and a rag. There are no words in the world, per the art bible. `_door_boards`: three planks across the door.
+- `angle_difference` (Godot 4.3 global) finds the gate gap.
+
+## Rag tree twigs (holy well)
+
+- `RuinKit._rag_tree`: each limb tip now forks into two twigs, ±0.3 to 0.6 rad round the limb's heading, climbing by `RAG_TWIG_UP` (0.35 to 0.6) as they reach out. Before, one twig per limb stood nearly upright with a random roll, which read as candles on a stand.
+- Test: `test_world_rag_tree` checks every twig leans (0.3 < up.y < 0.95), points away from the trunk, and that there are ten.
+- Only v4 has holy wells, so v3 is untouched.
+
+## 2026-12-09 — refuge
+
+### Mountain refuge (2026-12-09)
+- v4 only. `IslandGen._place_refuges` runs just before the finds with its own rng (`seed * 5591 + 179`). `REFUGE` is grade 1, radius 8, on stone or pine hills, count 1.0, at least 300 m from spawn, and off the roads (road_d ≥ r + 10).
+- Of `REFUGE_LOOK` (24) good spots, the highest wins. `_site_ok` already keeps every pad 10 m under `WorldGen.SNOW_LINE` (38), so on seed 1126 the refuge stands at 27.6 m, on a shoulder below the peaks.
+- The door (+z) faces down the slope (`_downhill`, from the land before the pads), toward the way up.
+- `RuinLayout.refuge` reuses the cottage piece (stone hut, roof whole or half), plus a cairn, a bench and rubble. Loot: stores inside (chest or crate), the climber by the bench, and a pack by the door.
+- `Loot.PLACES.mountain_refuge`: cloth, torches, hides, a waterskin, bandages, now and then a pickaxe.
+- From below, the hut is small and sits behind the shoulder: a find for whoever climbs, not a landmark across the island.
+- Shots: `/mnt/project-files/world/refuge/`.
+- Next: a cold, windswept sound or snow on its roof when the weather work lands. Maybe a marker pole so it shows from the valley.
+
+## Road ruts (backlog: "Make the roads read better at noon", #382)
+
+- `RoadRuts`: two thin strips 0.75 m either side of each road's centre line, laid 2.5 m at a time along `WorldGen.roads()`.
+  - Each strip is tilted to the ground. Where the ground bows more than 6 cm under one, it splits in half, up to twice; past that it is dropped.
+  - 65% of strips are kept, and 85% of each kept strip's two ruts, with a ragged start, so they read worn rather than painted.
+  - Ruts stay off bridges (6 m round their ends) and water.
+- Its own layer, `RoadRuts`: 140 m range, 64 m chunks, no shadow. On island 1126 that is about 3,000 instances.
+- It only changes looks, so it covers every island with roads, v3 included. Ashgrove has none.
+- First pass: 0.32 m wide, darker brown and continuous. It read as wooden planks laid on the road, so it is now narrower, closer to the track colour and broken. The edges still read a touch crisp up close; a softer material would help if one comes along.
+- Test: `test_world_road_ruts.gd`.
+
+## 2026-12-09 — roadblock
+
+### Roadblock (2026-12-09)
+- v4 only. `IslandGen._place_roadblocks` runs after the tithe barns with its own rng (`seed * 5443 + 167`).
+  - It picks a road vertex where the road turns less than `ROADBLOCK_BEND` (0.35 rad) at that vertex and across two segments. The pad's centre is the vertex, and local +x runs along the road.
+  - Grade 2, radius 12, inland 0.15-0.85, at least 250 m from spawn, count 1.5.
+- Spacing is `ROADBLOCK_GAP` (90 m), not `SPACING` (150 m). Roads run between the places, so with 150 m seeds 7 and 99 had no free stretch. With 90 m every seed tested gets one or two.
+- The pad sits 1.6 to 2 m off `road_distance`'s centre line, inside the 3.5 m half width: the road polyline and the raster don't agree to the metre.
+- `RuinLayout.roadblock` lays out a barricade turned across the road (reused town piece; its stakes face -x), two carts behind it, and the guards' camp on the -z verge (tent, fire ring, spear rack). Loot: a body at the barricade, a body out front, the guards' chest (a crate if the tent fell) and a food sack.
+- `Loot.PLACES.roadblock`: spears, arrows, bandages, torches, food.
+- Shots: `/mnt/project-files/world/roadblock/`.
+- Seen in the along-the-road shot: up close at noon, the road ruts (#481) read as pale planks lying on the road. Next PR: make them darker than the track and flatter.
+- `test_world_site_ids`: v4 ids are unique and no non-find kind exceeds 8 per island. Added because a conflict merge dropped `_place_mottes`'s `id += 1 / placed += 1` (git matched it as the shared tail of the roadblock placer). The guard fails with 17 problems on that bug, and no other test caught it.
+
+## 2026-12-09 — rut-look
+
+### Road ruts: grooves, not boards (2026-12-09)
+- At noon and up close, the ruts from #481 read as pale planks lying on the road. Two causes:
+  - The lit top of a flat strip shows lighter than the terrain's own shading, so "a little darker" came out lighter.
+  - The baked `RuinStone` box drew a rim round each strip.
+- Darker alone (tried first, shot `ruts-along_the_road-noon`) gave dark boards: the hard rectangle still read as wood.
+- The fix:
+  - `RoadRuts.mesh()` is a flat, up-facing hexagon: full width from -`TAPER` to +`TAPER` (0.3) of its length, pointed at each end, built with SurfaceTool and baked with no AO.
+  - The colour goes `RUT_MUD` (0.65) toward `Palette.MUD` and is darkened 0.14-0.24.
+  - `WIDTH` is down from 0.26 to 0.22.
+- First build drew nothing: the triangles were wound facing down and culled. Wound (0, i, i+1) faces up.
+- New test: a rut's value is under 0.8 of `ROAD_TRACK`'s.
+- Shots: `/mnt/project-files/world/rut-look/` (before is the roadblock's along-the-road shot).
+
+## Shipwreck (v4)
+
+- `IslandGen.WRECK` (grade 2, radius 16, count 1.5) and `_place_wrecks` (seed*5227+151), placed after the burning grounds.
+  - Like the fishing village it faces the sea (local +z toward the wet sand), but it picks the spot nearest the wet sand that still leaves `WRECK_WET` (4 m) past the pad, so it lies on the beach.
+  - The first pass wants `shore` ground; the second takes any ground by the sea, for islands with narrow beaches. Seed 1126 takes the second pass: both its wrecks lie on the farmland just behind the beach.
+- `RuinKit._wreck_hull` builds the hull in its own frame and then rolls and sinks it.
+  - Pieces: a keel, stem and sternpost, and ribs every 1.05 m (a floor plus a futtock, some broken short).
+  - Strakes over two ribs to a run: the sea side keeps 85% of its planking; the land side's upper strakes keep only 35%, so the ribs read from inland.
+  - Also deck beams and a mast stump. About 120 to 160 parts; the test caps it at 220.
+  - `_wreck_mast` is the fallen spar, its splinters, the yard and the rigging. The sail reuses `fallen_sail`.
+- The plan has `bare` rects under the hull and in its lee. `Grass.growth`'s shore branch returned marram before checking `is_bare`, so it now checks first. That looks-only change applies on every generator, but no v3 plan has bare on a shore.
+- Tried and dropped: the fishing village's "furthest back from the wet sand" put the first wreck in the forest.
+- Test: `test_world_shipwreck.gd`.
+- Next: `Loot.PLACES.shipwreck` (cloth, rope as plant fibre, waterskin, a stone maul).
+
+## Small places' loot
+
+- `Loot.PLACES` for the five set-piece kinds that had none: roadside_shrine, wrecked_cart, old_meadow, lone_grave and cairn_cache (stone_circle's is #467). Every kind in `RuinLayout.KINDS` now adds something of its own; `test_world_small_places_loot.gd` holds that.
+- wrecked_cart, roadside_shrine and old_meadow exist on v3 too. Loot is drawn at search time, so the live world's carts and shrines get it with no world change and no save change.
+
+## Wayside smithy loot
+
+- `Loot.PLACES.wayside_smithy`: stone_pickaxe 10, stone_axe 10, stone_maul 6, stone_spear 6, torch 6, on top of grade 2. Test `test_world_smithy_loot.gd`.
+
+## Stone circle (v4)
+
+- `IslandGen.CIRCLE` (grade 1, radius 13, band 0.3-0.9, moor, farmland or pine_hills, count 1) and `_place_stone_circles` (seed*5303+157), placed just before the finds. Of `CIRCLE_LOOK` (10) good spots it takes the highest, and keeps at least r+6 m off the road raster.
+- `RuinLayout.stone_circle`: one `stone_ring` piece holding 11-14 stones (two portal stones on +z, about a quarter of the rest fallen) and an `altar_stone`. Loot: a body behind the altar, a crate in the lee of a fallen stone, a sack by the entrance.
+- `RuinKit._stone_ring` draws each standing stone as a body, a narrower top and a lichen skirt; the first two are far. A fallen stone is one slab lying radially, half sunk. `_altar_stone` is a slab on two feet.
+- The lichen skirt reads a touch blocky close up. If it bothers, try a thinner, darker band.
+- Test: `test_world_stone_circle.gd`. Shot: the landmark_shots `stone_circle` view.
+
+## Tannery (generator v4)
+
+- New grade 1 site `tannery` (`IslandGen._place_tanneries`, `RuinLayout.tannery`, `RuinKit._tan_pit` and `_hide_frame`). One per 3 km island, within `TANNERY_RIVER` (48 m) of a river's middle, its yard (+z) facing down the river distance's gradient so the pits are nearest the water. v3 is unchanged (tested).
+- What didn't work: within 26 m of the river, `_site_ok`'s river rule (gap at least r + 4 past the bank) left almost no room, and 3000 random tries found no spot on any test seed. Random points rarely land near a river (about 3%), so the placer now takes up to 40000 tries (cheap: most stop at one raster sample) and uses `TANNERY_SPACING` 0.6, like the landing and the smithy.
+- Pits: a 1.5 m liquor slab under four 0.24 m rim boards, a hide draped on one or more. The first build turned the side boards the wrong way (a # grid); fixed. The pit yard is a `bare` rect so no grass grows through the pits (tested).
+- Next: a darker bare-earth patch under the yard would sell the trodden ground; the frames' hides could sag a little.
+
+## Tithe barn (v4)
+
+- `IslandGen.TITHE_BARN` (grade 2, radius 20, 1.5 per 3 km island), `_place_tithe_barns` (seed*5051+139, after the plague hamlets). It goes in farmland first, then farmland, moor or forest, at least 160 m from spawn and not on a road.
+- `RuinLayout.tithe_barn`: one `great_barn` piece (20-23 m by 9 m) and a wagon outside a side door. Loot: two grain sacks at the ends, a crate, the steward's chest in a corner, and a body by the wagon.
+- `RuinKit._great_barn`: five bays of buttressed wall (some bays broken lower), a cart door in the middle bay of each side, gable ends in 12 courses up to a 4.2 m peak, trusses, thatch over the standing share (40-65%), a cobbled threshing floor (a FLAT_PART), tithe heaps and fallen rafters. Walls and gables are far parts.
+- With 5 courses the gables read as a ziggurat; 12 courses read as a slope.
+
+## Wayside smithy (v4)
+
+- `IslandGen.SMITHY` (grade 2, radius 14, two per 3 km island), `_place_smithies` (seed*4783+131, after the drowned chapels). It is the same roadside placement as the gallows (PR 418): the site's local +x runs along the road, +z faces it, and the centre stands `SMITHY_ROAD` (10.5 m) back. It is kept only if the road passes the front and runs no nearer the centre than 9 m.
+- `RuinLayout.smithy`: the forge open to the road, the smith's cottage behind on one side (the existing cottage piece, door to the road), and a logpile on the other. Loot: a chest in the cottage, a crate by the anvil, a body in front of the forge, and a sack by the woodpile.
+- `RuinKit._forge`: a sooty floor, a lean-to on four posts (40% have one front post down and the roof dropped to that corner), the hearth with coals, hood and stack (the far landmark, about 5 m), bellows, an anvil on a stump with hammer and tongs, a quench trough of black water, and a wheel rim. `forge_floor` and `trough_water` are FLAT_PARTS.
+- Two roadside placers now share the same 20 lines. If a third comes, fold them into one `_place_roadside(L, def, back, seed_mul)`.
+
+## 2026-12-09 — wreck-loot
+
+### Shipwreck loot (2026-12-09)
+- Added `Loot.PLACES.shipwreck`: cloth 1-3 (w12), plant_fibre 2-4 (w10), waterskin (w8), torch (w6), stone_maul (w4).
+- Why now: PR 460 put `shipwreck` in `RuinLayout.KINDS`, and `test_world_small_places_loot::test_every_set_piece_kind_has_loot_of_its_own` (PR 474) then failed on main, because the two merged in parallel. This fixes main's suite.
+- Next: the tithe barn (PR 437) must add `Loot.PLACES.tithe_barn` in the same PR for the same reason.
+
+## 2026-12-10 — fish-weir
+
+### Fish weir (generator v4)
+- `IslandGen._place_weirs` (seed*6173+239): near a river, away from bridges (`FORD_BRIDGE`), with `_site_ok` "river". It walks down the river_d gradient to the water's edge, which must be `WEIR_BANK` 14 to 26 m out (past the pad's blend; `_site_ok` "river" already keeps r+4 m between the pad and the water), with at least `WEIR_WATER` 6 m of open water beyond. The bank must be low: no more than `WEIR_LOW_BANK` 7 m over the water.
+- First try: a 4 to 11 m bank. No site could pass, because `_site_ok` keeps the river r+4 m off. Second try: a 3 m, then 5 m low-bank limit; seed 1126 found none, since the rivers sit in valleys. 7 m works on every test seed. The first shot, with no height limit, put the camp 18 m up a bluff over the water.
+- Kit `_weir`: walks +z to the water like `_ford_stones`, then lays two arms of stakes from ±`WEIR_ARM` along the bank to a point `WEIR_REACH` out, skipping stakes on dry ground, with wattle panels between them at the water line and two wicker traps at the point. `_trap_pile` is new; the rack and fire ring are reused.
+- Next: one arm often comes out longer than the other, because the bank isn't square to the site's axis. It reads fine, but each arm could start at its own waterline instead.
+
+## 2026-12-10 — ford-path
+
+### Ford: worn path (polish)
+- `RuinKit._ford_stones` lays `ford_path` strips (flat parts, STREET_EARTH) from `RuinLayout.FORD_PATH_BACK` (8 m) behind the site to 1.6 m short of the first stone, and `FORD_PATH_FAR` (5 m) up the far bank past the last one. Each strip drifts up to 0.4 m sideways so the path wanders.
+- The layout keeps the back 8 m bare. The kit finds the water itself, so the stretch between the site and the bank isn't known to the layout; grass can grow over that part. If that reads badly, store the crossing distance from the placer (but `Ruins.all()` drops extra site keys, so it would need adding to that dict too).
+- `test_world_ford` checks for path on both banks, all on dry ground, and no grass behind the site.
+
+## Ford (generator v4)
+
+- New grade 1 site `ford` (`IslandGen._place_fords`, `RuinLayout.ford`, `RuinKit._ford_stones`). One per 3 km island, on a bank within 40 m of a river's middle (`near == "river"`) and at least `FORD_BRIDGE` (90 m) from any bridge. The site faces down the river distance's gradient, and the placer only keeps spots where, walking out along +z, the land drops under the water and comes up the far side within `FORD_SPAN` (60 m) and a 30 m crossing. v3 is unchanged (tested).
+- What didn't work: I first stored the crossing's start and end on the site dict (ford_from, ford_to), but `Ruins.all()` rebuilds each site with a fixed set of keys, so the layout never saw them and fell back to defaults. The stones now walk the same line in the kit, using the world's heights (as the lake landing's jetty does), so nothing extra rides on the site.
+- Stones every `FORD_STEP` (0.85 m), tops at max(ground + 0.18, water + `FORD_FREEBOARD` 0.22), standing from the bed; wet ones are darker. Tested: every top stands over the water, at least three stand in the river, and both ends are on dry ground on seeds 1126, 7 and 99.
+- Next: the cairn sits about 20 m back from the first stone; a short worn path from the cairn to the water would tie them together.
+
+## 2026-12-10 — ice-house
+
+### Ice house (generator v4)
+- `IslandGen._place_ice_houses` (seed*6211+251): forest first, then forest or farmland, kept off the roads. It's the sawpit placer again.
+- `RuinLayout.ice_house`, grade 2: the `ice_mound` at (0, -2), a chest in its passage mouth (kept bare), `straw_bales` on one side, the keeper's body on the other (`door_side` tells the kit which side the torn door falls, so it misses the bales).
+- Kit: `_ice_mound` is four RuinRound courses drawing in (seen far off), two stone passage walls, a slab lintel over the inner half, a dark doorway, a flat `ice_floor` and the fallen door. `_straw_bales` is new.
+- First shot: the door landed under the bales, which is why `door_side` exists.
+- Next: the mound's courses read as steps from close up. A fifth, thinner course or a slight random offset per course would soften it.
+
+## Lime kiln (generator v4)
+
+- New grade 1 site `lime_kiln` (`IslandGen._place_lime_kilns`, `RuinLayout.lime_kiln`, `RuinKit._lime_kiln`). About 1.5 per 3 km island: stone hills first, then pine hills or moor; `LIME_KILN_SPACING` 0.6. v3 is unchanged (tested).
+- The kiln is 4 to 6 courses of 12 dry stones (`KILN_RADIUS` 1.9 m, each course 0.09 m in, alternate courses turned half a stone). The front stones of the two lower courses are left out for the draw arch, with a lintel and a dark eye behind it (tested: no stone stands in the arch). The top course loses about a quarter of its stones, and a few lie fallen round the foot.
+- It reuses lime_pit, block_stack, logpile and stone_sledge.
+- Next: a faint lime-white streak down the outer face would sell "burned here" from afar.
+
+## Peat cutting (generator v4)
+
+- New grade 1 site `peat_cutting` (`IslandGen._place_peat_cuttings`, `RuinLayout.peat_cutting`, `RuinKit._peat_bank` and `_turf_stack`). About 1.5 per 3 km island: moor first, then marsh or pine hills, `PEAT_SPACING` 0.6. v3 is unchanged (tested).
+- The bank is `PEAT_BANK` (13 m) of two-metre spits of uneven height: a heather-topped turf block, a dark face toward +z, the wet floor in front (a `bare` rect, so no grass grows through it) with a few loose turves. Reuses the spade and tent pieces.
+- Ricks started at 2 to 3 courses and read as low rubble in the shots; now 4 to 5 courses (3x3, 3x3, 2x2, 2x2, 1), about 0.8 m tall.
+- Next: the bank is box spits; a sloped back to the turf would read more like cut ground than a wall.
+
+## 2026-12-10 — peat-slope
+
+### Peat bank: sloped back (polish)
+- `RuinKit._peat_bank` adds a `bank_back` slab behind each spit, tilted by `atan2(h, PEAT_BACK_RUN)` (run 1.1 m), its top edge meeting the spit's back top and its foot sinking into the moor. Same RuinThatch turf colour, a little darker.
+- `test_world_peat_cutting` checks one tilted back per spit; the existing pad check covers it (name starts with `bank_`).
+- Next: the back is a solid slab, so the camera treats it as a solid. Fine at this size; if it ever snags the camera, add it to `FLAT_PARTS`.
+
+## Polish: tannery yard, skeps, flat floors
+
+- New piece `trodden_earth` (a flat earth slab with two to four darker stains), laid under the tannery's pit grid. The tannery test now counts it.
+- Skeps are four rounds (0.52, 0.46, 0.37, 0.22 m wide), so the dome tapers instead of stepping like a cake.
+- `RuinKit.FLAT_PARTS` gains pit_liquor, bank_floor, pan_floor (salt pans, still in review) and trodden_earth. Before this, the camera treated the tanning liquor and the peat floor as solids. Tested in `test_world_tannery`.
+
+## 2026-12-10 — potters-yard
+
+### Potter's yard (generator v4)
+- `IslandGen._place_potteries` (seed*6121+229): picks a point 8-20 m beyond the site radius off a random river segment, farmland or forest first, then any ground, `_site_ok` "river". The site's rot turns local +z toward the water, so the clay pit is always on the river side (tested).
+- `RuinLayout.potters_yard`: clay pit (+z) with a spade, kiln at the back, a drying board, a kick wheel near the middle, the waster heap to one side. Bare rects over the pit, kiln and heap.
+- Kit: `_clay_pit` (`clay_floor` is a flat part), `_pottery_kiln` (five RuinRound courses drawing in, far-seen), `_ware_board`, `_potters_wheel`, `_waster_heap`.
+- Tried: the dovecote first, but the manor already has one (`_dovecote`), so I dropped it. The shepherd's fold and watermill exist too; check KINDS before picking a new site.
+- Next: the shards are small and hide in the tall grass; if the heap reads too plain, add a few larger rims.
+
+## Salt pans (generator v4)
+
+- New grade 1 site `salt_pans` (`IslandGen._place_salt_pans`, `RuinLayout.salt_pans`, `RuinKit._salt_pan` and `_salt_heap`). One per 3 km island, in the fishing band, `near == "shore"`. Of `SALT_LOOK` spots it keeps the one nearest the wet sand that is still past r + 8 (so the pad's blend stops short of the beach), and faces +z to the sea like the fishing village. `SALT_SPACING` 0.6. v3 is unchanged (tested).
+- Six pans (3 x 2), each a clay rim round a floor of grey brine or a raked white crust (about 45% dry), a `bare` rect over the grid, the boiling hut behind, and a salt heap with a rake.
+- Palette.STILL_WATER is an instance colour for the sea shader (white, alpha 0.2), not a paint; the brine is ROCK toward LAKEBED, darkened.
+- Next: the pans could take a faint sheen, if the stone layer ever gets a wet variant.
+
+## Sawpit (generator v4)
+
+- New grade 1 site `sawpit` (`IslandGen._place_sawpits`, `RuinLayout.sawpit`, `RuinKit._saw_pit` and `_plank_stack`). About 1.5 per 3 km island, broadleaf forest first, then the pine hills; `SAWPIT_SPACING` 0.6. v3 is unchanged (tested).
+- The pit (`SAW_PIT` 5 x 1.4 m) is a flat dark floor (`sawpit_floor`, a flat part) with board lining, spoil banks, two cross-beams and a squared log. Part of the log is already sawn into boards laid on top, and the pit saw stands where they stopped. The boards dry in courses on cross-sticks. The logpile and the woodcutter's stumps (with one felled trunk) are reused, with the stumps kept 2.6 m off every piece and every loot spot.
+- Next: two sawyers' trestle stools would help the scale read, if a stool piece ever exists.
+
+## 2026-12-10 — smugglers-cache
+
+### Smugglers' cache (generator v4)
+- `IslandGen._place_smugglers` (seed*6151+233): the same sea-beach search as the salt pans (SALT_LOOK spots near the wet sand, past the pad's blend), but the spot farthest from any road wins, and it must be at least r+20 m off one. It faces the sea (local +z), like the pans.
+- `RuinLayout.smugglers_cache`, grade 2: boat (reused), `contraband` (new: kegs with iron hoops under a three-panel oiled tarp, weighted with stones), firering (reused), `lantern_post` (new: unlit, no glow). Loot is a chest under the tarp, a body by the boat and a sack by the fire.
+- My first keg colour (WORKED_WOOD lerp TRUNK) failed the muted check (saturation over 0.45); greyed it toward ROCK.
+- Next: the tarp's ends are open. A gable end panel would close it, but the kegs showing through reads as intended for now.

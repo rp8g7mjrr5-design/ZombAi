@@ -210,6 +210,9 @@ const FALTER_SECONDS := 0.6
 ## lunge, takes the claws and stumbles (a grab of its own is off). Slip out from between two and
 ## they maul each other. Not a brute (steady) or a hound or crawler (low and quick).
 const CLAW_EXTRA := 0.6
+## Legged (2026-12-10): a snap shot from a bow (a light draw) that strikes a sprinter on the run
+## at you (hunting, not mid-swipe) takes its legs: it goes down (trip), open to the finish. The
+## answer to the fast one from range. A full draw just hits harder (it usually kills one outright).
 ## The quake (2026-12-10): a brute's slam that meets only earth (dodged late, Gloam.overreach)
 ## shakes the ground where its fists land, QUAKE_AT along its facing: any other of the dead on
 ## its feet within QUAKE_RADIUS of that spot is thrown down (trip), open to the finish. Bait the
@@ -1162,6 +1165,20 @@ static func overreach(state: Dictionary, id: int, now: float) -> bool:
 	w.overreached = int(w.get("overreached", 0)) + 1
 	state.overreaches = int(state.get("overreaches", 0)) + 1
 	_claw(state, w, now)
+	return true
+
+
+## Legged: an arrow from a snap shot just struck walker `id` (still standing). A sprinter on
+## the run at someone goes down (Legged, above QUAKE_AT). Returns whether it did.
+static func legged(state: Dictionary, id: int, now: float) -> bool:
+	var w := get_by_id(state, id)
+	if w.is_empty() or str(w.kind) != "sprinter" or str(w.state) != "hunt":
+		return false
+	w.state = "trip"
+	w.tripped_at = now
+	w.until = now + TRIP_SECONDS
+	w.darting = false
+	state.legged = int(state.get("legged", 0)) + 1
 	return true
 
 
