@@ -9,7 +9,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   3. after the second, the wire must show it over ("trip"), down for the finish, and the
 ##      client's ZombaiView (fed the same wire and hits, told it was buried as the client is
 ##      after a close call) must have floored it on the second blow's frame;
-##   4. "/gloam rest".
+##   4. a third haymaker once the second swing is over, on it lying there: the finish, which the
+##      client's view must call grounded, so it lands with HitFeel's "over" feel (feel_for);
+##   5. "/gloam rest".
 ## A refused swing, a whiff, or a login too short, is counted, not failed.
 
 const MY_SUFFIX := "_1"
@@ -18,7 +20,7 @@ const QUIET_BEFORE := 25.0
 const ANSWER_TIMEOUT := 4.0
 const WATCH := 1.2 ## seconds from the second blow for the wire to show it over
 
-enum Step { WAIT, SUMMON, SWING, WATCH, REST, DONE }
+enum Step { WAIT, SUMMON, SWING, WATCH, FINISH, REST, DONE }
 
 var _me := false
 var _view := ZombaiView.new() ## the client's read of it
@@ -29,6 +31,7 @@ var _sent_at := -1.0
 var _walker := -1
 var _face := 0.0
 var _swing_at := -1.0
+var _last_swing := -1.0 ## when we sent our last haymaker
 var _mark := false ## mark it buried in the view once the view has it
 var _swing_due := 0.0 ## the second waits for the first swing to finish (the server says "busy" before)
 var _hits := 0 ## our haymakers on it so far
@@ -39,6 +42,8 @@ var summoned := 0
 var swings := 0
 var struck := 0
 var floored := 0
+var finishes := 0 ## finishing blows that landed with the "over" feel
+var finish_missed := 0 ## a finish refused, whiffed or unanswered: counted
 var shown := 0 ## the client view floored it on the frame too
 var unseen := 0 ## the view didn't have it yet at the first blow: counted
 var whiffs := 0
@@ -122,10 +127,21 @@ func on_play(_delta: float) -> void:
 				if bot.elapsed < _swing_due:
 					return
 				_swing_at = bot.elapsed
+				_last_swing = _swing_at
 				swings += 1
 				bot.send_play("c2s_attack", ["heavy", _face])
 			elif bot.elapsed - _swing_at > 2.5:
 				whiffs += 1 # no answer we could read: counted
+				_rest()
+		Step.FINISH:
+			if _swing_at < 0.0:
+				if bot.elapsed < _swing_due:
+					return
+				_swing_at = bot.elapsed
+				swings += 1
+				bot.send_play("c2s_attack", ["heavy", _face])
+			elif bot.elapsed - _swing_at > 2.5:
+				finish_missed += 1
 				_rest()
 		Step.WATCH:
 			if bot.elapsed - _struck_at > WATCH:
@@ -179,6 +195,16 @@ func _on_landed(peer: int, kind: String, _ids: Array) -> void:
 
 
 func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> void:
+	if peer == bot.my_id and _step == Step.FINISH and kind == "heavy" and walker_ids.has(_walker):
+		var lying: float = bot.elapsed - _struck_at
+		if HitFeel.feel_for(kind, _view.grounded(_walker, bot.elapsed)) == "over":
+			finishes += 1
+		elif lying >= Gloam.TRIP_FALL * 0.6 + 0.1 and lying < Gloam.TRIP_FALL + Gloam.TRIP_LIE:
+			fail("our finish on floored brute %d, %.2f s after it went over, didn't land with the heavy feel" % [_walker, lying])
+		else:
+			finish_missed += 1
+		_rest()
+		return
 	if peer != bot.my_id or _step != Step.SWING or kind != "heavy" or not walker_ids.has(_walker):
 		return
 	struck += 1
@@ -202,6 +228,10 @@ func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> vo
 
 
 func _on_refused(_kind: String, _reason: String) -> void:
+	if _step == Step.FINISH:
+		finish_missed += 1
+		_rest()
+		return
 	if _step != Step.SWING:
 		return
 	refused += 1 # winded, tired, or the second sent while the first was still swinging: counted
@@ -222,7 +252,10 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 				shown += 1
 			elif unseen == 0:
 				fail("brute %d was floored but the client's view didn't show it on the blow" % _walker)
-			_rest()
+			# The finish: once the second swing is over (the server says "busy" before).
+			_step = Step.FINISH
+			_swing_at = -1.0
+			_swing_due = _last_swing + Weapons.swing_seconds(Weapons.FISTS, "heavy") + 0.15
 			return
 
 
@@ -231,6 +264,8 @@ func on_finish() -> void:
 	stat("swings", swings)
 	stat("struck", struck)
 	stat("floored", floored)
+	stat("finishes", finishes)
+	stat("finish_missed", finish_missed)
 	stat("shown", shown)
 	stat("unseen", unseen)
 	stat("whiffs", whiffs)

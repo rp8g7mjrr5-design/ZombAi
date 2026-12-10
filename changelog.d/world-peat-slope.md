@@ -1,0 +1,1 @@
+- **Peat banks look dug, not dropped.** The back of a peat cutting now slopes down into the moor under its turf, so you can walk up onto it instead of facing a block.
