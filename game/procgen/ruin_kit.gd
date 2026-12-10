@@ -31,6 +31,8 @@ const JETTY_LIFT := 0.35 ## metres: the jetty's deck over the ground where it st
 const JETTY_FREEBOARD := 0.5 ## metres: its deck over the water past the shore
 const FORD_STEP := 0.85 ## metres between a ford's stepping stones, a comfortable stride
 const FORD_FREEBOARD := 0.22 ## metres a stepping stone's top stands over the water
+const KILN_RADIUS := 1.9 ## metres: the lime kiln's outer radius at its foot; each course steps in a little
+const KILN_COURSE := 0.55 ## metres: one course of the kiln's dry stone
 const SHRINE_PILLAR_BASE := 0.65 ## metres: where the shrine's pillar stands on its plinth (it leans from here)
 
 # Colours: muted naturals from palette.gd (art bible section 2), all under 0.45 saturation.
@@ -163,6 +165,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"door_boards": _door_boards(out, r, piece)
 			"wellhead": _wellhead(out, r, piece)
 			"rag_tree": _rag_tree(out, r, piece)
+			"lime_kiln": _lime_kiln(out, r, piece)
 			"ford_stones": _ford_stones(out, r, piece)
 			"saw_pit": _saw_pit(out, r, piece)
 			"plank_stack": _plank_stack(out, r, piece)
@@ -2604,6 +2607,42 @@ static func _ford_stones(out: Array, r: Dictionary, piece: Dictionary) -> void:
 		_put(out, r, o, rot, "ford_stone", "RuinStone", Vector3(local.x, top - h * 0.5, local.y), Vector3(sw, h, sw * rng.randf_range(0.75, 0.95)), c,
 			Basis(Vector3.UP, rng.randf() * TAU))
 		z += FORD_STEP
+
+
+## A lime kiln: courses of dry stone in a ring, each stepped in a little, a draw arch through
+## the lower courses toward +z with the dark eye of the kiln inside, the pot at the top black
+## with old burning; a few stones fallen from the rim.
+static func _lime_kiln(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var courses: int = piece.get("courses", 5)
+	var n := 12
+	for c in courses:
+		var rad := KILN_RADIUS - 0.09 * float(c)
+		var y := KILN_COURSE * (float(c) + 0.5)
+		var twist := (PI / float(n)) * float(c % 2)
+		for k in n:
+			var a := TAU * float(k) / float(n) + twist
+			# The draw arch: the front stones of the lower courses are left out.
+			if c < 2 and absf(wrapf(a - PI * 0.5, -PI, PI)) < 0.4:
+				continue
+			if c == courses - 1 and rng.randf() < 0.25:
+				continue # gaps in the rim where stones have fallen
+			var at := Vector3(cos(a) * rad, y, sin(a) * rad)
+			var tone := STONE.darkened(rng.randf_range(0.02, 0.14)) if c > 0 else STONE_DARK
+			_put(out, r, o, rot, "kiln_stone", "RuinStone", at, Vector3(0.62, KILN_COURSE - 0.04, rad * TAU / float(n) + 0.06), tone,
+				Basis(Vector3.UP, -a))
+	# The lintel over the arch, and the dark eye of the kiln behind it.
+	_put(out, r, o, rot, "kiln_lintel", "RuinStone", Vector3(0.0, KILN_COURSE * 2.0 + 0.12, KILN_RADIUS - 0.1), Vector3(1.4, 0.24, 0.6), STONE_DARK)
+	_put(out, r, o, rot, "kiln_eye", "RuinStone", Vector3(0.0, KILN_COURSE, KILN_RADIUS - 0.75), Vector3(0.9, KILN_COURSE * 2.0, 0.08), Palette.SOOT.lerp(STONE_SOOT, 0.4))
+	# The pot: the burned top, black and pale with lime.
+	var top := KILN_COURSE * float(courses)
+	_put(out, r, o, rot, "kiln_pot", "RuinRound", Vector3(0.0, top - 0.1, 0.0), Vector3((KILN_RADIUS - 0.09 * float(courses)) * 1.4, 0.08, (KILN_RADIUS - 0.09 * float(courses)) * 1.4), STONE_SOOT)
+	for k in rng.randi_range(2, 4):
+		var a := rng.randf() * TAU
+		_put(out, r, o, rot, "kiln_fallen", "RuinStone", Vector3(cos(a), 0.0, sin(a)) * (KILN_RADIUS + rng.randf_range(0.5, 1.4)) + Vector3(0.0, 0.18, 0.0),
+			Vector3(0.6, 0.36, 0.42), STONE.darkened(rng.randf_range(0.04, 0.16)), Basis(Vector3.UP, rng.randf() * TAU))
 
 
 ## A bedroll: a blanket rolled out flat and the roll of it at the head end.
