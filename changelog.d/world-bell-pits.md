@@ -1,1 +1,0 @@
-- **Bell pits on the moor.** Old mine shafts are scattered over the moor, each a dark hole in a ring of spoil. Most have slumped and grassed over, but the newest still has its windlass with the rope down the shaft. The miner didn't leave, and a pickaxe and torches turn up here.

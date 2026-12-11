@@ -1,1 +1,0 @@
-- [x] A stake pit that springs crunches and throws splinters (building, 2026-12-10): `BuiltPieces.pit_sprung` on each s2c_gloam trip over a listed pit; the shared `BuildPieces.over_pit`. Follow-up idea: show a pit as sprung (stakes broken) while its walker lies in it (needs the pit's busy time on the wire).

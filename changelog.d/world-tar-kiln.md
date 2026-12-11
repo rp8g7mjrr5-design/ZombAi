@@ -1,1 +1,0 @@
-- **Tar kilns in the pinewoods.** Where pine stumps were burned down for tar, a black pit ringed with stones still smells of it. A plank channel runs out to a barrel, more barrels stand nearby (one tipped and leaking), and stumps wait in a pile. It's a good place to find torches.

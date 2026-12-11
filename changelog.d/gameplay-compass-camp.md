@@ -1,1 +1,0 @@
-- **Find your way home.** Once you've set a boundary stone, a small ember square on the compass strip points back to your camp whenever you're off your land. Wander as far as you like after that last deer; one glance says which way your fire is.

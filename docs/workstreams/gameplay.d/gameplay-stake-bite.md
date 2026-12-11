@@ -1,1 +1,0 @@
-- [x] The stakes bite back on the client (the barricade's "hit spark on the stakes" follow-up, done as a sound): a smack (`Sfx.thwack`) at a spiked barricade whenever its hit points drop between lists, on top of the thud and splinters (`BuiltPieces.bites`). Follow-ups: none planned.

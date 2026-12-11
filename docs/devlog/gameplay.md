@@ -3941,3 +3941,186 @@ Follow-up from the cloth falling at a walker's feet. `Server._stake_spoils()` ru
 
 ## The Tolling a minute ahead (2026-12-10)
 `_tolling_check` used to return early on any dusk tick after the roll. Now it rolls once per dusk as before, then, while dusk lasts, checks `WorldClock.seconds_until_next_phase` against TOLLING_SOON and calls `_tolling_soon`, which marks each toll "warned" and sends the second line to its owner if online. The first night wave starts at night_elapsed 0, so this lands a minute before it. No bot-test step: it's on the world clock, and the bot test's tolling step already proves the toll itself. Tested in `test_a_wave_comes_to_your_walls` (not before the minute, then once).
+
+## 2026-12-10 — barricade-posts
+
+## Barricade end posts (building lane, 2026-12-10)
+
+Barricades join end to end (BARRICADE_SNAP), but where two met, at a corner especially, the two logs just ended in the air beside each other. `BuildPieceProps.parts` now gives each barricade a post under each end of its log (BARRICADE_POST 0.15 m, down to 0.3 m under the ground right under it, up 0.2 m past the log, with a pale sawn top): 4 more boxes, 17 a barricade, under MAX_PARTS 24.
+
+- I didn't make it a real "corner post" that knows its neighbour: `parts(p)` sees one piece, and passing the neighbours in would change every caller. With a post at every end, a joint stands on a pair of posts side by side, which reads fine.
+- First try at 0.18 m looked chunky beside the 0.1 m stakes; 0.15 is better. The box mesh tapers a little to the foot, so the pair at a straight joint reads as one stump. That's fine for a grounded look.
+- Screenshot: `building/barricade-corner.png` (an L corner and a straight run).
+- No collision change: the posts sit inside BARRICADE_HALF.
+
+## 2026-12-10 — compass-camp
+
+## Your camp on the compass (building lane, 2026-12-10)
+
+The strip showed the Spawn Meadow (ember diamond) and, since #591, drums that beat lately, but not the camp you built. Now `CompassStrip.camp_mark` puts a small hollow ember square toward your own boundary stone (`my_stone`: the "claim" piece in `BuildPieces.placed` with `mine`) while you stand outside its claim (`BuildPieces.claim_radius_in`, so it follows the claim's growth).
+
+- No chevron when it's behind you, on purpose: the meadow already uses an ember chevron at the edge, and two of the same colour would be read wrong. Turn and it comes into view.
+- A hollow square, not a filled one, so it never reads as the meadow's diamond at a glance.
+- Screenshot: `building/compass-camp.png`.
+
+Next: if players find the camp more useful than the meadow, the meadow diamond could hide once you have a stone. Wait for playtest notes before changing that.
+
+## 2026-12-10 — legged
+
+## Legged (2026-12-10)
+- **What:** `Gloam.legged(state, id, now)` puts a sprinter in "hunt" (on the run at someone) to "trip" for `TRIP_SECONDS`, so it is `is_down` and open to `GROUND_HEAVY`. It counts `legged`. `Server._land_swing` calls it after `strike` for a bow's light draw (a snap shot) that struck without killing. It doesn't fire on a sprinter mid-swipe (the check, #560, answers that), on walkers or brutes, or on a full draw (which hits harder and usually kills a sprinter outright, 22 against 14).
+- **Why:** a sprinter closes fast and the only answers were melee: the check and the parry. This gives the bow a skill shot against it. The light draw is the quick one, so you trade damage for control.
+- **Rig:** `/gloam legs` raises a bound sprinter 15 m off, hunting you.
+- **Tests:** `tests/unit/test_gameplay_legged.gd` (3, including `_land_swing` with a loaned bow, light vs heavy). Bot `gameplay_legged` (bot _7): `/archery`, `/gloam legs`, a snap shot once it is within 9 m, and the wire must show it trip. Local run: legged=1.
+- **Tried first:** loosing as soon as the wire showed it, at 15 m. That missed (misses=1). I didn't keep the logs, but a long shot over uneven ground likely met a crest (`ArrowPath.AIM_RISE`). Waiting until 9 m fixed it.
+
+## 2026-12-10 — pit-crunch
+
+## Stake pit crunch (building lane, 2026-12-10)
+
+A pit that sprang was silent: the walker just went over. Now the client checks every "trip" that s2c_gloam brings (ZombaiView.feed) against the pits in `BuildPieces.placed`. If the walker's server position is over one, `BuiltPieces.pit_sprung` plays the snap (splitting wood, the sound a breaking piece makes) at the pit and throws PIT_SPLINTERS (9) chips in the pit's own colour.
+
+- The pit test moved out of `spring_pits` into `BuildPieces.over_pit(at, rot, spot)`, so the server and the client agree on what counts as over it. `pit_under(pieces, at)` adds a 1.5 m height check, so a walker on a floor above a pit doesn't count.
+- It uses the walker's `to` position (where the server has it), not the drawn one, which lags by up to a fifth of a second and could fall short of a 0.8 m half-width.
+- A trip from a follow-through haymaker comes through `struck`, not `feed`, so it never crunches. That is right: it wasn't the stakes.
+- No bot-test behaviour: the Python bots don't run the client. The server side (`spring_pits`) is unchanged apart from the shared helper and is still covered by test_a_walker_falls_in.
+
+Next: a pit could look sprung (stakes dark and broken) while its walker lies in it. That needs the busy time on the wire.
+
+## 2026-12-10 — quake-thump
+
+## The quake's thump (2026-12-10)
+- **What:** `ZombaiFigures` records each brute slam (grab to recover) with its spot and facing, and each figure that goes down ("trip") in the frame. After the sync, `_shake` plays the thud once per slam at `QUAKE_PITCH` (0.3) and +6 dB if a figure went down within `QUAKE_HEAR` (0.5 s) of the slam and `ZombaiFigures.quake_threw` places it under the fists (`Gloam.QUAKE_RADIUS` plus 0.5 m of slack). `quakes` counts them for tests.
+- **Known edge:** if the trip shows a frame before the slam (it shouldn't, because both come from the same server tick), the thump is missed. It's sound only, so nothing breaks.
+- **Tests:** `tests/unit/test_client_zombai_quake.gd` (2). The `gameplay_quake` bot checks that `quake_threw` places the thrown walker under the brute's wire spot and facing. Local run: heard=1.
+
+## 2026-12-10 — quake
+
+## The quake (2026-12-10)
+- **What:** when `Gloam.overreach` buries a brute's fists (its slam dodged late), `_quake` takes the spot `QUAKE_AT` (2.0 m) along its facing. Every other non-steady walker or sprinter on its feet within `QUAKE_RADIUS` (1.5 m) of that spot goes to "trip" (`TRIP_SECONDS`), so it is `is_down` and open to `GROUND_HEAVY`. Grabs and bashes are cancelled. Hounds, crawlers and other brutes are left out. The ids go on `w.quaked` for the server's log line, and the server clears them after logging.
+- **Why:** a brute is a wall you dodge around. This makes it a tool: bait its slam into the pack. It pairs with the claw (#586), both on the same rule that a late dodge makes them hurt each other. With the grab commit from #586, the slam lands where you were.
+- **Rig:** `/gloam quake` raises a brute in reach with a 2 s slam on you, and a walker reeling 0.9 m behind you, where the fists land.
+- **Tests:** `tests/unit/test_gameplay_quake.gd` (4). Bot `gameplay_quake` (bot _5): a sideways dodge timed off windup_left. If the walker trips, it passes. If the brute's recovery reads as buried with no throw, it fails. A plain recovery means the dodge missed the window, which is counted. Local run: thrown=1.
+- **Tried first:** a fixed 0.8 s watch after the brute showed "recover". It couldn't tell a buried slam from a dodge that was off the window, because both show "recover". It now waits for the recovery to end and reads its length.
+
+## 2026-12-10 — sack-town-edge
+
+# The walk back to your sack, on the real island (ws/builder/sack-town-edge)
+
+Item: gameplay "Basics 2: the sack on the island in the bot test" (check `Sacks.come_to_spot`
+on `--world=1126:2:3000`). I did the island half as a unit test on the real ground instead of a
+bot, because the island phase's servers run `--dev-commands=0 --gloam=0`: an island bot has no
+way to be knocked down there.
+
+**Found a real bug.** A probe over the live island (v2), v3 and v4 at a 60 m grid (about 1,430
+falls each) found every fall woke you on dry ground outside a ruin within 220 m, except falls
+deep in a market town (radius 70 m): the one 60 m ring was all town, `Sacks.come_to_spot`
+returned INF and the server fell back to `unstuck_spot`, the island's spawn beach: 613 m from
+the sack on the live island, 1000 m on v3. That is where the guards are, so it was the likeliest
+fall on the island to cost a long walk.
+
+**Fix:** if the 60 m ring is all ruin or water, try rings `COME_TO_STEP` (30 m) further out, up
+to `COME_TO_FARTHEST` (150 m, 25 s on foot). Falls that fitted at 60 m are unchanged (same
+order of tries), so nothing moves for anyone the old rule already served. Ashgrove is untouched
+(it uses the meadow arc). No protocol or save change. Not v3-frozen ground: it changes where
+you wake, not the land.
+
+**Tests:** `test_gameplay_sacks::test_deep_in_a_big_ruin_you_wake_just_outside_it` (pure);
+`test_gameplay_sack_island.gd` falls at the middle of every ruin and on a 150 m grid on v2 and
+v3 through the real `Server.come_to_spot` (dry, outside any ruin, short, walk back under 45 s
+with wading), and walks a knocked-down player back from the live market town tick by tick and
+opens the sack. With `COME_TO_FARTHEST` set back to 60 both new island tests fail with the 613 m
+and 1000 m wakes; with the fix they pass (about 7 s together).
+
+Not run locally: the bot test (no Ashgrove path changed; CI runs it).
+
+Notes for next time:
+- About 2% of falls wake you across a lake or river from your sack (the straight line back
+  crosses water). Water doesn't block feet, so it is only slower; leave it unless playtest says
+  it feels wrong.
+- The bot half of the item (an island night bot that dies, walks back and opens its sack)
+  still needs a way to fall on an island server: a seeded guard fight at a grade 1 ruin (qa's
+  island part 2) is the natural place.
+
+## 2026-12-10 — stake-bite
+
+## The stakes bite back (building lane, 2026-12-10)
+
+The barricade's spike (`BuildPieces.spike`, SPIKE_DAMAGE a blow) was invisible on the client: a blow on a barricade sounded the same as a blow on a wall. Now `BuiltPieces.sync` plays `Sfx.thwack` (the dull smack of a blow landing) a little above the stakes whenever a barricade's hit points drop, on top of the board thud and the splinters. Only walkers beat on pieces and every walker blow on a barricade spikes the walker, so the hp drop is enough: no wire change.
+
+- Counted in `bites` for the test (test_gameplay_build_barricade::test_you_hear_the_stakes_bite_back).
+- Tried reading BuildPieces.restore's pieces with `float(p.hp)` in the test: a fresh piece has no hp key (whole). Set it outright, as the bash test does.
+
+Next: closes the "hit spark on the stakes" follow-up with a sound instead of a spark (section 10: the chips already fly; a spark would be one effect too many).
+
+## 2026-12-11 — blows-land
+
+# Your blows land when they land, and a jab knocks a walker back a step (claude/project-thread-l3cbq9)
+
+Owner's thread, 2026-12-11: "We need the combat to be better. It's not really fun."
+
+**Diagnosis (read the code, measured the timeline):**
+1. Every "that hit" cue came a full round trip late. The swing is predicted on the press
+   (SwingPrediction, #297) and the whoosh comes at the blow, but the smack, the hit-stop
+   (HitFeel), the camera dip and the walker's jerk all waited for `s2c_gloam_hits`, which the
+   server sends when *its* copy of the swing lands (half a round trip after yours started) and
+   which reaches you half a round trip later. On the live world (WebSocket through Railway)
+   that is 80 to 200 ms after the weapon had already passed through the walker on screen: the
+   blow reads as a miss, then a late smack plays on the follow-through, and the hit-stop
+   freezes the arms in the recovery instead of at the impact. That is the "swinging at air"
+   feeling. Local play (ENet on localhost) hides it, which is why it slipped past.
+2. A light blow on a walker did nothing physical. `Gloam.strike` with `stagger = false` only
+   took health and set it hunting: it kept walking straight into you. The heavy blow's shove (2026-12-09),
+   the crawler kick, the sprinter check and the hound swat all exist, but the plain walker,
+   the one you fight most, ate jabs like a sponge.
+
+**What changed:**
+- `ImpactPrediction` (client, new): on the frame your own predicted swing reaches its blow, it
+  checks the walkers you see against the server's swing, made stricter (`REACH_MARGIN` 0.25 m
+  shorter, `ARC_SHARE` 0.8 of the arc), and if one is surely in it plays the smack, the hit-stop
+  (`HitFeel.blow_landed`), the dip and the jerk (`ZombaiView.pre_struck`) right then.
+  `s2c_gloam_hits` for your blow then calls `impact.confirm()`: no second smack or hit-stop,
+  and `ZombaiView.struck(..., jerked)` keeps the jerk already played but still applies the reel,
+  the fall or the kill. Unit test proves every "sure" hit is also a server hit for every melee
+  weapon and attack (no smack on a walker that took nothing, given the same positions). Bows
+  are left to the server (the arrow flies). Grazers are left to the server too (fights with
+  the dead were the complaint; grazers can follow the same pattern if hunting feels soft).
+- `Gloam.JAB_HITCH`: a light blow on a plain walker in hunt, drawn, wander or wary knocks it back
+  `JAB_SHOVE` 0.3 m and holds it `JAB_HITCH` 0.4 s, at most once per `JAB_EVERY` 1.2 s. Never in
+  a grab windup (poise still guards it: a jab never saves you from a grab you didn't read),
+  not the brute, sprinter, crawler or hound (they have their own answers), it doesn't knock
+  the one behind it (`nudge` flag skips `_knock_into`), and it doesn't set `staggered_at`, so it
+  sets up no follow-through. The client mirrors it in `ZombaiView.struck` (`hitch_at`, and
+  `_follows_through` ignores a stagger that was a hitch).
+- `/gloam hitch` rig and `gameplay_jab_hitch` bot behaviour.
+
+**Left alone on purpose:** the HitFeel numbers (the owner set about 60 ms for a heavy, tests pin
+it). They were never too small; they were late.
+
+**Known gaps / next:**
+- The kill itself (the walker going over) still waits for the server: the client doesn't know
+  a walker's health. If kills feel late, send walker health in the wire (protocol bump) and
+  predict the down too.
+- If the server's rate limit and the client's mirror disagree (someone else jabbed it), the
+  client may show a hitch the server didn't do for STAGGER_HOLD at most.
+- Not played on a real connection by me (no display here): worth a session on the live world
+  with someone at 100+ ms.
+
+## 2026-12-11 — ruin-walls
+
+## Ruin walls are solid (owner's thread, 2026-12-11)
+
+Owner, playing the island: "i can walk through this little town i walked up on." Nothing in a ruin blocked movement: `MoveSolids` only held workbenches and built pieces, and `WorldSolids` (every ruin part) is the camera's alone, in game/procgen where the server may not look (art-free lint).
+
+- **`RuinParts` (game/shared).** RuinKit's whole parts generator (every piece function, `parts`, `bridge_parts`, the cache) moved to shared code unchanged, so the server lays out exactly the parts the client draws. Colours: the kit's own (STONE, CHAR, ...) are static vars and the palette's are `RuinParts.Pal.*`, all grey until `RuinKit._sync()` hands over the real ones (`use_colours`, which also drops the parts cache). Geometry never reads a colour, and the rng calls inside colour expressions still run, so the sequence is the same. Checked: `var_to_str(RuinKit.parts(r))` md5 for every ruin, every bridge and `RuinKit.layout` on islands 1126/5/77/4242 (gen 4) was identical before and after the move. RuinKit keeps the drawing (build, build_ruin, layout, spin_layout, meshes), its colours, and forwards the consts and `_along`, `_roll_parts`, `_wellhead` that other dressing and tests call.
+- **`MoveSolids.ruin_solids()`.** One box per ruin part that stands in the way: not FLAT_PARTS, not spinning sails, not the plague cottages' door boards (RUIN_GIVES), one of its axes within 24 degrees of upright (a slumped roof or a fallen beam is drawn sloping and its box would be an invisible wall), its middle's top at least RUIN_MIN_TALL 0.65 m over the ground there, not a rope (half width under 5 cm), and not all overhead (roofs, upper floors). The box stands along the part's most upright axis, so a cask on its side is as wide as drawn. Bridges' parapets too.
+- Filed once a world in its own grid (`_ruin_grid`, RUIN_CELL 4 m, as a town's walls stand close), so placing a bench or a piece doesn't re-file thousands of walls. `push_out` reads its 8 m cell and its 4 m ruin cell. `along()` gives the cells a flight crosses: `ArrowPath.stop` used to loop `all()`, which on an island is now about 6,700 boxes. `near()` for bots and tests.
+- Cost, island 1126 at gen 4: 6,719 ruin solids; RuinParts rolls in about 1.1 s and the boxes in 0.26 s, so the server builds them in `use_world` and the client right after `RuinKit.build()` behind the shore cover. `settle` in the busiest 4 m cell (52 solids) is 50 to 110 us; a body nowhere near a ruin reads an empty cell.
+- First try used the box's top (y1) for "knee high": the chapel's fallen rafters (one end on the floor, the other on a pew) walled the altar chest in. Judging the top at the part's middle let them be stepped over. Then 2 bodies in 1,978 loot spots on 5 islands were still shut in: plague cottages are boarded from outside. The boards now give (RUIN_GIVES); kicking them in would be better (follow-up).
+- Loot reach: a flood fill from outside each ruin on a 0.25 m grid, `push_out` as the free test, found every one of 1,978 loot spots within 2.2 m of somewhere you can walk to, on 1126 v3 and v4, 77, 4242 and 5 (v4). The unit test runs it for the town, the villages and the plague hamlets of 1126 v4 (about 8 s).
+- Tried filing the ruins inside `_refresh`: every bot calls `MoveSolids.off_ground` on every position (bot.gd), so each of the island phase's bots rolled the whole island's ruins at once on 4 cores, froze past the beach answer's 4 s and was dropped (4 of 8 on v3). Now `_refresh_ruins` runs only for what can meet a wall (push_out, along, near, all); floor_at and off_ground read the tops alone. And `gameplay_ruin_walls` works out one ruin's solids the first time someone stands on its pad.
+- Bot test: island bots run `gameplay_ruin_walls` (nobody in a ruin wall for more than 2 snapshots, checked on ruin pads); `gameplay_move_solids` checks only its grid cells now (`MoveSolids.near`), not all() per snapshot.
+
+Known: trees, rocks and the beach landmarks (wreck hulls, the shack) are still walk-through: WorldSolids has them for the camera only. Low parts (under 0.65 m at their middle) are walked through, not stood on.
+
+Next: boarded doors you kick in; trees and boulders solid (the scatter's trunks are simple columns); beach landmarks through the same path once BeachProps' parts are shared.

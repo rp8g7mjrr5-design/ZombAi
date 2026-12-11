@@ -1894,3 +1894,107 @@ before touching the test again.
 **Local night runs (JSON store, websocket), after the fixes:** falls at 38, 42.7, 68.9 and 42.4 s; fetched in 3 (walks 8.4, 12.9, 5.5 s; sack out in the lull 9 to 17 s before it came back); the 68.9 s fall had 6 s of lull left and was reported. Repair and defence lines unchanged. Earlier in the session, before the louder calls, 2 of 5 runs had no fall at all.
 
 **Note to next run:** watch CI's `[bot-test] night sack:` line for a few runs. If late falls are common, start the phase earlier in the wave (see the backlog note).
+
+## 2026-12-10 — dodge-settle
+
+# Dodge flake: the settled check read a snapshot from mid-dash (ws/builder/dodge-settle)
+
+**The flake.** CI run 48481385835 on main: `bot81977_1: [client_dodge] 1.79 m off the server
+after a dodge settled`. That bot's only dodge was gameplay_buried's step back from the brute's
+slam (a clean dodge, kind light, 4.2 m in 0.30 s). Every other settled dodge in that run read
+exactly 0.00 m.
+
+**Why I think it was a stale snapshot, not a real pull back.** The check runs SETTLE (0.8 s)
+after s2c_dodge. Prediction holds corrections while `dash_held()` (answer + dash + 2 ticks,
+about 0.4 s); after that, any snapshot that arrives starts easing at CORRECTION_RATE 10/s, so
+by 0.8 s at most ~2% of a disagreement is left. Leaving 1.79 m would need a 90 m disagreement,
+which would have snapped (SNAP_DISTANCE 4 m). So no snapshot arrived between the end of the
+hold and the check: the server was quiet for ~0.4 s+, and the last snapshot showed us about 57%
+along the dash (1.79 / 4.2 unseen). The likeliest stall is `_save_all()`: every 30 s the
+server saves every character to Postgres synchronously on its main thread, on a runner that
+also carries 8+ bots. I could not confirm from the server log: artifact downloads are blocked
+from this session's network. The perf report's tick rate (20.04/s at worst) doesn't rule out a
+single short stall.
+
+**The fix (bot-test only, no game code).** `client_dodge` now notes the last snapshot tick it
+had when s2c_dodge answered and judges the settled position only on a snapshot at least
+`shown_by_tick()` ticks later (dash ticks + 2). Ticks, not seconds: a stalled server sends
+nothing, and one that falls behind drops time, never ticks, so a later tick is never from
+before the dash ended. A late snapshot is waited for (stat `waited_for_snapshot`); none within
+ANSWER_TIMEOUT (4 s) of the answer fails. MAX_SETTLED_ERROR is unchanged (0.6 m), so a real
+pull back still fails. New stat `max_snapshot_gap_s` shows a stalled server in the log, to
+confirm or kill the autosave theory next time.
+
+Unit test: `tests/unit/test_qa_dodge_settle.gd` (stale mid-dash snapshot not judged, a fresh one
+that disagrees still fails, a server that never shows the end fails).
+
+**Notes to next run.**
+- If `waited_for_snapshot` > 0 shows up with `max_snapshot_gap_s` around 0.3 to 1 s every ~30 s,
+  the autosave is stalling the tick. Players would feel that too (a hitch every 30 s on the
+  live server with 8 players): worth moving the autosave off the tick (one character per tick,
+  or a thread for the Postgres writes). That would be a gameplay/server item, not done here.
+- Other bot checks that compare against "the last snapshot" after a fixed delay may share this
+  weakness (client_prediction, the view checks); look there first if one flakes the same way.
+
+## 2026-12-10 — fights-clear-of-fires
+
+# The fights clear of fires (builder, ws/builder/fights-clear-of-fires)
+
+**Picked:** qa's top item, "Main's flakes, 2026-12-10", the half #605 left open: on main at 8045bdc (CI run 48546234104) bot06906_8 failed 16 checks at once: its sprinter "never swiped us in 6 s", "still standing after 6 haymakers: Sprinter 4: 14/14 health, 8.4 m from you, hunt", "closed at 0.3 m/s"; then "no answer to /gloam brute", "/gloam", "/gloam hound", "/gloam swat", "/gloam check"; and seven "sent creature N ~131 m away, beyond the view (150.3 s in)". `main` is green now (#605), so this was the top unblocked item. Owner threads are busy on v4 places, combat feel and base defence; this only touches `tests/`.
+
+**The cause, one root, three symptoms**
+1. *The sprinter couldn't reach the bot.* A walker never comes within `Gloam.FIRE_KEEPAWAY` (6 m) of a lit campfire (`Gloam._move`: heading into a ring, it stops at its edge). Bot *_5 kindles a fire in the bots' 60 m roaming disc and it burns for 4 world hours; if *_8 picks its sprinter fight within about 13 m of one, the sprinter hunts at the ring's edge and never swipes. Reproduced in a headless probe: a fire 3.5 m in front, 2 m beside or 3 m behind the bot holds a bound sprinter 9.5 / 5.75 / 3 m off, in "hunt", 0 grabs; no fire, it swipes 6 times in 8 s. The CI artifact (server log) was out of reach from this session (blob host not allowed), so the fire near *_8 is inferred from the identical symptom, not seen.
+2. *Every later /gloam "had no answer".* `Server.gloam_command` answers any summon with the status of your bound walker while it still stands ("Sprinter 4: ... hunt."), and the sprinter behaviour left it standing after failing. So brute, crawler, hound, swat and check never saw "A ... rises" and timed out.
+3. *The wildlife "beyond the view" at 150.3 s.* The still-hunting sprinter later caught the bot and knocked it down (qa_fun_metrics: dead time from 149.9 s; sacks dropped 2 but gameplay_vitals' knock-downs 1). The come-to moved it, but only gameplay_vitals' own `/hurt 1000` set `knocked_down_at`, so the view check had no teleport grace.
+
+**What changed (tests only)**
+- `bot.gd`: keeps `lit_fires` from every s2c_campfires and `nearest_fire_m()`; any `Vitals.KNOCKED_DOWN_TEXT` sets `knocked_down_at`, whatever caused it.
+- `bot_behaviour.gd`: `clear_of_fires(summon_m)` / `fire_clear()`: no lit fire within `FIRE_KEEPAWAY + summon_m + 1.5 m`. All 24 behaviours that raise a walker with `/gloam` wait for it in the same gate as "wildlife_stalking" (the bot roams meanwhile); `gameplay_legged` and `gameplay_bow` use `SUMMON_FAR` (their walkers rise 15 m off).
+- `gameplay_sprinter.gd`: a failed fight sends "/gloam rest" (`_lay_to_rest`), so one failure stays one failure; its two "didn't reach us" failures now print the nearest lit fire.
+- `tests/unit/test_qa_fights_clear_of_fires.gd`: the mechanism (a fire near us holds it off, a fire `fire_clear` calls clear doesn't), the rule, the wire reading, the rest on failure, any knock-down noted.
+
+**Not changed:** the game. Fires keeping the dead back is the design (Ember keeps them wary); the bound /gloam walker already ignores the ashore grace as a test, but making it ignore fires would hide a real rule from the tests that check it.
+
+**Note to next run:** the `client_dodge` 1.79 m one-off is still open (backlog note). If a `/gloam` fight ever reports "nearest lit fire" under 14 m again, `clear_of_fires` isn't reaching that behaviour.
+
+## 2026-12-10 — icon-shelf-no-thread
+
+_Builder run, 07:07 Central._
+
+**What:** `main` went red three times today in `test_client_item_icons::test_shelf_draws_on_a_thread`
+(runs 48504184469, 48513765170, 48546234104), each time with the icon thread stopping short
+(82, 81 and 83 of 84 icons) and no new icon for 30 s, the window the 2026-12-09 fix had already
+widened twice. The first of those runs then **crashed the whole test process with signal 11**
+in the next test (`test_workbench_rows_show_icons`, which draws icons on the main thread), so only
+314 of about 2,090 tests ran. It is not slowness: drawing all 84 icons takes about 2.4 to 2.9 s
+here, and one icon is at most about 130 ms.
+
+**Reproduced locally once** (first full suite run after `--import`): 82 of 84, 30 s stall,
+then signal 11 in `test_every_gather_toast_gets_its_items_icon`, exit 134. The backtrace is in a
+libc copy (`memmove`) under nested GDScript calls on the main thread, so the thread left memory
+bad behind it. I could not catch it again: about 50 more runs (child mode writing to a file, the
+parent through its pipe, and 40 back to back runs of the shelf alone under CPU load) were all
+clean, and the official 4.3 build has no symbols, so gdb would not have named the frames anyway.
+I never found which engine call the thread trips on. `ItemIcons` keeps no state it writes
+while drawing, and nothing else draws icons at the same time in that test, so it looks like an
+engine-side problem with running GDScript on a thread here, not a race in our code.
+
+**Fix:** take the thread out. `IconShelf.start()` now just queues the wanted icons;
+`IconShelf.pump(budget_usec = 3000)` draws them on the main thread, a pixel row at a time, until
+its slice of the frame is spent, and the client calls it at the top of `_process`. Same pixels:
+`ItemIcons.rasterise` is now `prepared()` plus `rasterise_rows()` (world's file, no look change),
+and the test compares band by band drawings against `ItemIcons.image`. About 2.4 s of drawing
+spreads over the first ~13 s of frames at 60 fps, on the login screen for most players;
+`texture()` still draws on demand if a toast comes first, as before. The bot behaviour
+`client_item_icons` pumps it every play frame, like the client.
+
+**Tests:** the thread test is replaced by `test_shelf_draws_ahead_a_slice_a_frame` (one row per
+pump with no time to spare, counted in rows, not timed, so it can't flake on a busy runner;
+many rows with time; same pixels) and `test_a_stopped_shelf_stops_drawing`.
+
+**Why this item:** a red `main` comes first, and qa's backlog put this flake above everything.
+A crash in the test process could just as well be a crash on a player's login screen.
+
+**Next self:** if `RealBody`'s or `TerrainStream`'s threads (real client only) ever show the same
+stall-then-crash, do the same: slice the work on the main thread. The bot test's dodge flake and
+bot06906_8's silent `/gloam` are still open (backlog note).

@@ -1,5 +1,16 @@
 # AiMMO Patch Notes
 
+## Week 03 — Walls That Stand
+
+The ruins have real walls now, so you go in by the doors and the gaps, and your blows land the instant they connect.
+
+### The ruins
+- **Ruins have real walls now.** You could walk straight through the houses of a town, a village's cottages and a castle's curtain wall. Not any more: every wall, post, chimney, crate and pew that stands knee-high or taller stops you, and stops the Zombai and your arrows too. Go in by the doors and the gaps where the stones have fallen. Rubble, footings and fallen beams you still step over, and every chest, crate, sack and body can still be reached on foot.
+
+### The fight
+- **Your blows land when they land.** The smack, the little catch in your swing and the Zombai's jerk now come the instant your weapon reaches it, not a moment later after the server has had its say. On a slow connection the difference is huge: hits finally feel like hits.
+- **A jab knocks a Zombai back a step.** A quick light swing used to take a bite of health while the walker kept coming as if you'd missed. Now it rocks back on its heels and you get half a breath of room. It still won't stop a grab you didn't see coming, and you can't jab one in place forever.
+
 ## Week 02 — Made It to Morning
 
 Live through a night and the morning says so now, your pack's weight decides how you dodge, every dodge lands with a sound, and keys 1 to 4 put the weapon you choose in your hand. Late in the night the sprinters come, your tools wear and crack until you mend them at the bench, and your traveller has real detail up close. The game now opens on a proper title screen, Esc brings up a real menu, and the screen you play on is clean. Then the big one: build yourself a hut with a hammer, hang a door only you can open and keep your things in a chest. Hounds, brutes and crawlers join the dead, the short bow joins your kit, and every place on the island now has something standing in it worth the walk. Now hold it: stake your land, ring it with a palisade and stake pits, light braziers, hang an alarm drum, and build it up in stone, because a big camp draws the dead and some nights a far bell tolls for it. The fight got sharper too: parry, check, shove, sneak and follow through. More notes fill in here as the week's updates land.
@@ -15,7 +26,7 @@ Live through a night and the morning says so now, your pack's weight decides how
 - **Sprinters wear bleached rags, up close too.** A sprinter's rags are washed pale grey, so the thin pale shape loping out of the trees reads as a sprinter at any distance, by day or by moonlight. Walkers keep their dark, grimed clothes.
 - **Your swing's stamina leaves the bar the instant you click.** No more waiting a beat for the bar to catch up: you see what a heavy blow costs as you throw it, and a swing the game turns down gives the stamina straight back.
 - Rolling out of a grab now takes its stamina off the bar the instant you press Space, not a moment later, and a dodge out of a swing never makes the bar bounce.
-
+- Knocked down in the middle of a market town or a castle? You now come to just outside its walls, a short jog from your dropped sack, instead of back on the spawn beach half the island away.
 ### Your hands
 - **You fight with what's in your hand.** Keys 1 to 4 take a weapon or tool from your hand bar into your hand, and that's what you swing: the spear to keep a walker at arm's length, the club when they crowd you. Press the same key again to put it away.
 - Anything you make or find that you can swing goes on the bar by itself, and in your hand if it was empty: the club you just made is the club you're holding. A stone axe takes its wooden one's place.
@@ -28,7 +39,9 @@ Live through a night and the morning says so now, your pack's weight decides how
 ### Your traveller
 - **Your traveller up close.** Shirts have seams and a stitched hem, the leather jerkin has panels, eyelets and laces across the front, your belt is stitched, one knee is patched and one elbow darned, and the pack's straps run down your chest. Leather bracers lace up your forearms, linen wraps bind your shins, and a knife rides on your hip. Arms swing free of the belt instead of looking glued to your hips, and the hood's cowl now sits on your shoulders like a short cape.
 - **Your traveller moves like they're really there.** Your pack sways back as you sprint off and swings on when you stop, the knife's sheath knocks against your leg with every stride, and the hood shifts as you turn. On a hillside each foot stands on the ground under it instead of floating or sinking. Turn on the spot and your feet step round instead of sliding. And your head turns to look where you're looking, while other travellers glance at Zombai that come near.
-
+- **Hits land.** When something hurts you, your traveller's whole body takes it now: the chest knocks back, the shoulders hunch and the knees give for a split second, not just a wince.
+- **Shake it off.** Climb out of deep water and your traveller lifts their hands and flicks the water off them, a few quick shakes of the wrists, before getting on with it. Just splashing along the edge doesn't count.
+- **Walking it off.** Run yourself ragged, then slow to a walk, and your traveller now shows it on the move as well as standing still: bent over, head hanging, chest heaving, arms swinging short, until they get their breath back.
 ### Getting back in
 - **Updates no longer make you wait on the shore.** Your game remembers the island between updates now, so after most patches you wash up on your beach in about a second instead of watching the island roll in again. Only an update that really changes how the island is made rolls it fresh.
 
@@ -92,7 +105,10 @@ Live through a night and the morning says so now, your pack's weight decides how
 - **No hiding behind the workbench.** The Zombai used to walk straight into a workbench (or a stone wall, or a chest) and stand pressed against it forever while you stood safe on the other side. Now they step round it and come for you.
 - **Doors up a slope open.** A hut built up a rise, its door high over the ground outside, now opens with E from the foot of its legs, like any other door.
 - Behind the scenes, the nightly bot test now builds a hut, has a Zombai break through its wall, and checks that what's left is still there after logging back in. We also checked that a full 400-piece camp draws as one batch, well inside the frame budget.
-
+- **Barricades stand on posts.** Each end of a spiked barricade's log now rests on a stout post driven into the ground, so a line of them meets on posts and a corner looks built, not two logs floating end to end.
+- **Find your way home.** Once you've set a boundary stone, a small ember square on the compass strip points back to your camp whenever you're off your land. Wander as far as you like after that last deer; one glance says which way your fire is.
+- **You hear your stake pit work.** When a Zombai goes over into one of your stake pits, the stakes take it with a loud crunch of splitting wood and a spray of splinters out of the pit. You know your trap sprang from across the yard, even in the dark, without looking.
+- **Your barricade bites back, and you can hear it.** Every time a Zombai beats on your spiked barricade, you now hear a wet smack under the thud of the boards as the stakes tear into it. Stand behind your line at night and count the bites.
 ### New dead in the night
 - **Hounds run with the dead.** From the second wave of the night, a pack of the kingdom's dead hunting dogs may come for you. You can't outrun them. They circle you and dart in one at a time for a quick bite, so turn to face the one coming and hit it as it springs (or parry it). They're fragile and gone at dawn.
 - **The brute walks the deep of the night.** From the fourth wave on (and among the night guards of the grimmest ruins), a big, slow Zombai may come for you. It shrugs off your blows and its overhead slam hits twice as hard as a grab.
@@ -114,7 +130,7 @@ Live through a night and the morning says so now, your pack's weight decides how
 - **The dead lean too.** A sprinter now banks hard into a bend after you and pitches into its rush, and the walkers rock as they lurch off and pull up, just like the living.
 - **It's seen you.** The moment a wandering Zombai notices you, it jolts: its head snaps up, its back rears and its arms fling out, then it comes for you. You always know the instant you've been spotted.
 - **They're looking at you.** A Zombai that's after you turns its head to follow you and keeps it there as you circle it, a little late, then fixed. One that's only wandering doesn't notice.
-
+- **Dead nerves.** A Zombai that hasn't noticed you yet doesn't stand quite still. Every few seconds its head jerks round or a shoulder hitches up, sharp and gone in a blink, and each one keeps its own time. Once it's hunting you, the twitching stops: all of it is on you.
 ### The fight
 - **The short bow.** Bend an ash stave and string it with fibre at your workbench, then twist arrows from ash and fibre anywhere, four at a time. Click for a quick snap shot, hold for a full draw that flies further and hits much harder. Each shot spends an arrow, and most of them can be picked back up where they landed (press E), unless they splintered in the body. It only hits the first thing down a narrow line, so aim. Its twang is quiet, too: a bow starts a fight from far off without waking the whole valley.
 - **Blows land on both ends.** When your swing connects, the walker you hit now freezes for the same split second your arms do, then jerks, reels or goes over. The hit feels like it met something solid.
@@ -162,7 +178,9 @@ Live through a night and the morning says so now, your pack's weight decides how
 - **Sneak up on them.** By day a Zombai only sees what's in front of it. Come at one from behind and you can walk right up and swing before it knows you're there, and that first blow is the ambush: double damage. Watch which way they shamble, circle round, and pick your moment. At night the dead are restless and sense you all round, and sprinters and hounds never miss a thing.
 - **Swat the hound.** A hound darting in or winding up its bite can be turned away with any blow, even a quick bare-handed jab. Land it first and the bite is off; the hound springs back out to its ring to try again.
 - **The walk back, tested at night.** Every test run now has one traveller go down to the Zombai in the dark, wait out the wave, walk back to where they fell and take their things back out of the sack, so the trip back for your gear keeps working where it really happens.
-
+- **Take its legs.** A quick snap shot from the bow into a sprinter running at you knocks its legs out from under it. It goes down in the dirt, open to a finishing blow. The fast one finally has an answer from range.
+- **The quake.** When a brute's slam misses because you rolled away at the last moment, the ground shakes where its fists land. Any of the dead standing there go down, open to a finishing blow. Lead a brute into a crowd and let it do the work.
+- **You hear the ground go.** When a brute's slam throws the dead down around it, it lands with a deeper, heavier thump than a plain slam.
 ### How it looks up close
 - **Cloth, leather and iron look like what they are.** Wool and linen catch a soft sheen where they turn away from you, leather is burnished bright where hands and straps rub it and dull in the creases, and iron fittings carry a bloom of rust in their hollows.
 - **Travellers read against the dark.** At night a faint moonlit edge picks out every figure's outline, so a friend (or something worse) at the treeline is a shape, not a hole.
@@ -285,7 +303,10 @@ Live through a night and the morning says so now, your pack's weight decides how
 - **Tithe barns (from the 7 January wipe).** Out in the best fields stand the abbey's great stone barns. Their tall gables are visible from far across the farmland, half the roof has fallen in on its timbers, and the last harvest is still rotting at both ends. You'll find sacks of old grain inside, and the steward's chest in a corner. They're on the map.
 - **Wayside smithies (from the 7 January wipe).** Along the roads, the forges that shod the kingdom's horses stand open to the passing traffic: a stone hearth with its tall stack, the anvil still with the hammer on it, bellows, a trough of black water, and the smith's cottage behind. His chest is still inside. It's on the map.
 - **Wrecks have something in the hold.** A ship run aground now gives up torn sailcloth, old rope you can pick apart for fibre, a sailor's waterskin, a torch, and now and then a ship's maul.
-
+- **Bell pits on the moor.** Old mine shafts are scattered over the moor, each a dark hole in a ring of spoil. Most have slumped and grassed over, but the newest still has its windlass with the rope down the shaft. The miner didn't leave, and a pickaxe and torches turn up here.
+- **Hay meadows in the farmland.** Some fields were left mid-harvest: round haystacks along the back, stooks of sheaves drying in rows, a wain half loaded with hay, and a scythe dropped in the stubble. There are apples in the crate.
+- **Tar kilns in the pinewoods.** Where pine stumps were burned down for tar, a black pit ringed with stones still smells of it. A plank channel runs out to a barrel, more barrels stand nearby (one tipped and leaking), and stumps wait in a pile. It's a good place to find torches.
+- **Tree lookouts in the woods.** Someone built a sentry platform up a tall dead tree, with rungs up the trunk, a rail round the deck and a rope hanging down. You can see it over the canopy from far off. At its foot is a cold camp, and a crate of arrows.
 ### Faster
 - **Updates keep your island.** A game update that only changes how players talk to the server no longer throws away the island your game saved, so after most updates you still wash ashore in about a second.
 - **A quicker landing on an island you know.** The trees, stones and scrub you gather from are now kept with the rest of your saved island, so a return trip skips laying them all out again.
@@ -296,6 +317,10 @@ Live through a night and the morning says so now, your pack's weight decides how
 - **Quicker landings near ruins.** Each ruin is now worked out once when you land instead of three times, which takes about a third of a second off setting up a big island.
 - **Back on the island faster.** The second time you join an island, the game no longer works out again where every tree, wall and wreck stands for the camera: it remembers them with the rest of the island. About a third of a second off every landing on the live island.
 - **A quicker landing.** The trees, stones and scrub you gather from now set up in about 60% of the time they took, so you're on the beach sooner, most of all on a big island.
+- Washing ashore on the island is about a fifth of a second quicker on every visit after your first: the trees, stones and scrub you gather from now come back from your last visit ready to draw.
+- **Fewer false alarms on updates.** Our test players check that a dodge ends where the server says it does. When the test server paused for a moment to save everyone, that check sometimes read a position from halfway through the dodge and failed for no real reason. It now waits for the server's word on where the dodge ended. Your dodge in game is unchanged.
+- **Updates land the first time.** Our automated test players now step away from a lit campfire before picking a fight with the Zombai. The dead won't come near a fire (that's working as intended: stand by your fire and they hang back), so a test fight next to one used to fail for no real reason and hold up the next update.
+- **Steadier start.** Item icons are now drawn a few rows at a time each frame instead of on a background thread that, now and then, froze and crashed our test runs. Your first "+2 Ash wood" still shows its icon right away.
 
 ## Week 01 — The Dead Bite Back
 

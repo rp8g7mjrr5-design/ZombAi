@@ -1,1 +1,0 @@
-- **Hits land.** When something hurts you, your traveller's whole body takes it now: the chest knocks back, the shoulders hunch and the knees give for a split second, not just a wince.

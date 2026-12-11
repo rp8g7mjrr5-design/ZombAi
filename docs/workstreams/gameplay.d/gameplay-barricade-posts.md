@@ -1,1 +1,0 @@
-- [x] A post where barricades meet (the barricade's "corner post" follow-up): each end of the log stands on a driven post (`BuildPieceProps.BARRICADE_POST`), so joints and corners meet on posts. Follow-ups: none planned.

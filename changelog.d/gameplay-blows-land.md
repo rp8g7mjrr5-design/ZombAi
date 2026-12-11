@@ -1,2 +1,0 @@
-- **Your blows land when they land.** The smack, the little catch in your swing and the Zombai's jerk now come the instant your weapon reaches it, not a moment later after the server has had its say. On a slow connection the difference is huge: hits finally feel like hits.
-- **A jab knocks a Zombai back a step.** A quick light swing used to take a bite of health while the walker kept coming as if you'd missed. Now it rocks back on its heels and you get half a breath of room. It still won't stop a grab you didn't see coming, and you can't jab one in place forever.

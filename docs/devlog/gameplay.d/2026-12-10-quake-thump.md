@@ -1,4 +1,0 @@
-## The quake's thump (2026-12-10)
-- **What:** `ZombaiFigures` records each brute slam (grab to recover) with its spot and facing, and each figure that goes down ("trip") in the frame. After the sync, `_shake` plays the thud once per slam at `QUAKE_PITCH` (0.3) and +6 dB if a figure went down within `QUAKE_HEAR` (0.5 s) of the slam and `ZombaiFigures.quake_threw` places it under the fists (`Gloam.QUAKE_RADIUS` plus 0.5 m of slack). `quakes` counts them for tests.
-- **Known edge:** if the trip shows a frame before the slam (it shouldn't, because both come from the same server tick), the thump is missed. It's sound only, so nothing breaks.
-- **Tests:** `tests/unit/test_client_zombai_quake.gd` (2). The `gameplay_quake` bot checks that `quake_threw` places the thrown walker under the brute's wire spot and facing. Local run: heard=1.
