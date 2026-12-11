@@ -53,19 +53,28 @@ static var _for := {} ## and the WorldGen config (the spawn bench moves with the
 static var _ruins: Array = [] ## ruin_solids(), for the world in `_ruins_for`
 static var _ruins_for := {}
 static var _ruins_filed_for := {} ## the world _ruin_grid was filed for
+static var _all_with_ruins: Array = [] ## all(): _all, then ruin_solids()
+static var _all_from: Array = [] ## the _all it was made from (by identity)
+static var _all_ruins_for := {}
 
 
 ## Every solid in the world now: rebuilt only when the bench list or the world changes.
 static func all() -> Array:
 	_refresh()
-	return _all
+	_refresh_ruins()
+	if _all_ruins_for != _ruins_filed_for or not is_same(_all_from, _all):
+		_all_from = _all
+		_all_ruins_for = _ruins_filed_for
+		_all_with_ruins = _all + ruin_solids()
+	return _all_with_ruins
 
 
 ## `p` moved out of every solid it stands in, for a body `radius` round. Unchanged (and cheap:
 ## one grid cell's lookup) away from them.
 static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 	_refresh()
-	if _all.is_empty() or not p.is_finite():
+	_refresh_ruins()
+	if not p.is_finite():
 		return p
 	var near: Array = _grid.get(_cell(p.x, p.z), [])
 	var walls: Array = _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
@@ -92,6 +101,7 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 ## all() on an island, whose ruins stand thousands of walls.
 static func near(p: Vector3) -> Array:
 	_refresh()
+	_refresh_ruins()
 	return _grid.get(_cell(p.x, p.z), []) + _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
 
 
@@ -139,6 +149,7 @@ static func off_ground(p: Vector3) -> float:
 ## cells, not every wall on the island. A solid can come more than once.
 static func along(from: Vector2, dir: Vector2, length: float) -> Array:
 	_refresh()
+	_refresh_ruins()
 	var out: Array = []
 	var seen := {}
 	var steps := maxi(1, ceili(length / (RUIN_CELL * 0.5)))
@@ -295,16 +306,22 @@ static func _refresh() -> void:
 		_all.append(bench_box(b.pos, float(b.get("rot", 0.0))))
 	for p in BuildPieces.placed:
 		_all.append_array(BuildPieces.boxes(p))
-	_all.append_array(ruin_solids())
 	_grid = {}
 	for s in _all:
 		if not s.has("ruin"):
 			_file(_grid, s, CELL)
-	if _ruins_filed_for != _for:
-		_ruins_filed_for = _for
-		_ruin_grid = {}
-		for s in ruin_solids():
-			_file(_ruin_grid, s, RUIN_CELL)
+
+
+## Files the ruins' solids for the world in force, once a world. Only what can meet a ruin wall
+## asks (push_out, along, near, all): floor_at and off_ground, which every bot runs on every
+## position, read the tops alone and never wait for an island's thousands of walls.
+static func _refresh_ruins() -> void:
+	if _ruins_filed_for == WorldGen.config():
+		return
+	_ruins_filed_for = WorldGen.config()
+	_ruin_grid = {}
+	for s in ruin_solids():
+		_file(_ruin_grid, s, RUIN_CELL)
 
 
 ## Files solid `s` in `grid` (cells `size` metres) under every cell the box, grown by the widest body, reaches: a body

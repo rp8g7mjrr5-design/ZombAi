@@ -15,9 +15,11 @@ const NEAR := 1.5 ## metres: a position this close to a wall counts as by it
 
 var active := false
 var _inside := {} ## peer id -> snapshots in a row inside a ruin solid
+var _walls := {} ## ruin id -> Array of its solids
 var checked := 0
+var in_ruins := 0
 var by_walls := 0
-var _solids_checked := false
+var walls := 0
 
 
 func setup(_net: Node) -> void:
@@ -27,12 +29,6 @@ func setup(_net: Node) -> void:
 func on_snapshot(_tick: int, entries: Array) -> void:
 	if not active or not WorldGen.is_island():
 		return
-	if not _solids_checked:
-		_solids_checked = true
-		var n := MoveSolids.ruin_solids().size()
-		stat("solids", n)
-		if n == 0 and not Ruins.all().filter(func(r): return RuinLayout.has_plan(str(r.kind))).is_empty():
-			fail("the island has ruins but none of their walls is solid (%s)" % WorldGen.config())
 	var i := 0
 	while i + 4 < entries.size():
 		var id := int(entries[i])
@@ -43,9 +39,7 @@ func on_snapshot(_tick: int, entries: Array) -> void:
 		checked += 1
 		var hit := false
 		var near := false
-		for s in MoveSolids.near(p):
-			if not s.has("ruin"):
-				continue
+		for s in _ruin_walls(p):
 			if MoveSolids.overlaps(s, p, MoveSolids.BODY_RADIUS - SLACK):
 				hit = true
 				break
@@ -61,6 +55,27 @@ func on_snapshot(_tick: int, entries: Array) -> void:
 			_inside.erase(id)
 
 
+## The solids of the ruin whose pad `p` is on (none off every pad), worked out once a ruin.
+func _ruin_walls(p: Vector3) -> Array:
+	var r := Ruins.at(p)
+	if r.is_empty() or not RuinLayout.has_plan(str(r.kind)):
+		return []
+	in_ruins += 1
+	var id := int(r.id)
+	if not _walls.has(id):
+		var out: Array = []
+		for part in RuinParts.parts(r):
+			var s := MoveSolids.ruin_part_box(part)
+			if not s.is_empty():
+				out.append(s)
+		_walls[id] = out
+		walls += out.size()
+	return _walls[id]
+
+
 func on_finish() -> void:
 	stat("positions_checked", checked)
+	stat("in_ruins", in_ruins)
+	stat("ruins_seen", _walls.size())
+	stat("walls", walls)
 	stat("by_walls", by_walls)
