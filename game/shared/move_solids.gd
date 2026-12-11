@@ -8,7 +8,9 @@ class_name MoveSolids
 ## floor; from lower down (a foundation's high side on a slope) it is a wall. And the ruins:
 ## every wall, post, crate and chimney of every ruin set piece and bridge parapet stands in the
 ## way (`ruin_solids`), worked out from the very parts the client draws (`RuinParts`), so a town
-## you walk into has walls and you go in by its doors and gaps.
+## you walk into has walls and you go in by its doors and gaps. And the forest: every ash, pine
+## and drowned snag of the scatter forest (`ForestScatter`) has a trunk that stops you, a walker
+## and an arrow (`tree_solids`), so a tree is cover, not scenery you ghost through.
 ##
 ## Shared and pure: the server runs it in every `Movement.step` and dodge, and so does the
 ## client's prediction, over the same list (Benches.placed is the server's state there and the
@@ -43,6 +45,15 @@ const RUIN_MIN_HALF := 0.05 ## metres: half its width, the wider way across
 ## Ruin parts you get past although they are drawn: the plague hamlet's door boards are rotten
 ## and give as you shoulder in (a boarded cottage is the only way to the body inside).
 const RUIN_GIVES := ["door_board"]
+## The scatter forest's trunks (WorldBuilder.scatter_parts draws them: a six-sided cylinder 2.4 m
+## tall, 0.36 m round at its foot, scaled by the tree's scale; a snag's is 0.6 as thick and 1.5 as
+## tall). A trunk's box is a little inside its six sides, so you brush the bark, never stop short
+## of it. The scatter's rocks are knee-high or less (under RUIN_MIN_TALL) and stay stepped over.
+const TRUNK_HALF := 0.30 ## metres, times the tree's scale
+const TRUNK_TALL := 2.4 ## metres, times the tree's scale
+const SNAG_THIN := 0.6
+const SNAG_TALL := 1.5
+const TREE_KINDS := ["ash", "pine", "snag"]
 
 static var _all: Array = []
 static var _grid := {} ## Vector2i cell -> Array of solids reaching into it (benches and pieces)
@@ -56,6 +67,8 @@ static var _ruins_filed_for := {} ## the world _ruin_grid was filed for
 static var _all_with_ruins: Array = [] ## all(): _all, then ruin_solids()
 static var _all_from: Array = [] ## the _all it was made from (by identity)
 static var _all_ruins_for := {}
+static var _trees: Array = [] ## tree_solids(), for the world in `_trees_for`
+static var _trees_for := {}
 
 
 ## Every solid in the world now: rebuilt only when the bench list or the world changes.
@@ -65,7 +78,7 @@ static func all() -> Array:
 	if _all_ruins_for != _ruins_filed_for or not is_same(_all_from, _all):
 		_all_from = _all
 		_all_ruins_for = _ruins_filed_for
-		_all_with_ruins = _all + ruin_solids()
+		_all_with_ruins = _all + ruin_solids() + tree_solids()
 	return _all_with_ruins
 
 
@@ -243,6 +256,34 @@ static func ruin_part_box(part: Dictionary) -> Dictionary:
 	return {"c": c, "ax": ax, "half": half, "y0": y0, "y1": y1, "top": false, "ruin": true}
 
 
+## Every tree trunk of the scatter forest, as a solid ({..., "tree": true}), for the world in
+## force: worked out once a world from the same roll the client draws (ForestScatter.scatter).
+static func tree_solids() -> Array:
+	var cfg := WorldGen.config()
+	if cfg != _trees_for:
+		_trees_for = cfg
+		_trees = []
+		for it in ForestScatter.scatter():
+			var s := tree_box(it)
+			if not s.is_empty():
+				_trees.append(s)
+	return _trees
+
+
+## The trunk of one scatter item ({pos, scale, kind, rot}), or {} for a rock (knee-high).
+static func tree_box(it: Dictionary) -> Dictionary:
+	var kind := str(it.kind)
+	if not kind in TREE_KINDS:
+		return {}
+	var sc := float(it.scale)
+	var pos: Vector3 = it.pos
+	var half := TRUNK_HALF * sc * (SNAG_THIN if kind == "snag" else 1.0)
+	var tall := TRUNK_TALL * sc * (SNAG_TALL if kind == "snag" else 1.0)
+	var rot := float(it.rot)
+	return {"c": Vector2(pos.x, pos.z), "ax": Vector2(cos(rot), -sin(rot)), "half": Vector2(half, half),
+		"y0": pos.y - 0.2, "y1": pos.y + tall, "top": false, "tree": true}
+
+
 ## Whether a body `radius` round at `p` overlaps solid `s` (tests and bots).
 static func overlaps(s: Dictionary, p: Vector3, radius: float = BODY_RADIUS) -> bool:
 	return _push(s, Vector2(p.x, p.z), p.y, radius - 0.001) != Vector2.ZERO
@@ -312,7 +353,7 @@ static func _refresh() -> void:
 			_file(_grid, s, CELL)
 
 
-## Files the ruins' solids for the world in force, once a world. Only what can meet a ruin wall
+## Files the ruins' and the trees' solids for the world in force, once a world. Only what can meet a ruin wall
 ## asks (push_out, along, near, all): floor_at and off_ground, which every bot runs on every
 ## position, read the tops alone and never wait for an island's thousands of walls.
 static func _refresh_ruins() -> void:
@@ -321,6 +362,8 @@ static func _refresh_ruins() -> void:
 	_ruins_filed_for = WorldGen.config()
 	_ruin_grid = {}
 	for s in ruin_solids():
+		_file(_ruin_grid, s, RUIN_CELL)
+	for s in tree_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
 
 

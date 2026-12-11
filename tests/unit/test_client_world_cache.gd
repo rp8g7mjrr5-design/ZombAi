@@ -325,7 +325,7 @@ func test_an_exported_build_reads_the_baked_id() -> void:
 func _forget() -> void:
 	BeachGen.reset()
 	ResourceNodes.reset()
-	Props._cache_key = []
+	ForestScatter._cache_key = []
 	FloraParts._built_for = {}
 	CoastDress._built_for = {}
 	NodeParts._world_for = {}
