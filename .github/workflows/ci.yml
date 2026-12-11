@@ -186,7 +186,7 @@ jobs:
 
       - name: Install virtual display for the client smoke test
         if: steps.changes.outputs.code == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri >/dev/null
+        run: bash .github/scripts/install_smoke_display.sh
 
       - name: Client smoke test (screenshots, action camera, render budget)
         if: steps.changes.outputs.code == 'true'
