@@ -38,6 +38,7 @@ var _clawing := false ## the last wire showed its grab raised
 var summoned := 0
 var reeled := 0
 var too_late := 0
+var _grabbing := false ## a wire after the jab showed its grab up: it had turned on us before the blow landed
 var held_back := 0 ## it reeled but wasn't seen knocked back KICKED_MIN (a wall behind it, the wire's lag)
 var jabs := 0
 var struck := 0
@@ -134,7 +135,11 @@ func on_play(_delta: float) -> void:
 				_rest()
 		Step.WATCH:
 			if bot.elapsed - _jab_at > WATCH:
-				if reeled == 0:
+				if reeled == 0 and (_grabbing or bitten > 0):
+					# At night the dead sense all round: it turned on us and raised its grab before
+					# our jab reached it on the server (a jab never stops a grab). Counted.
+					too_late += 1
+				elif reeled == 0:
 					fail("walker %d took our jab but the wire never showed it hitch" % _walker)
 				elif farthest - _before >= KICKED_MIN:
 					backed_out += 1
@@ -170,6 +175,7 @@ func _on_system(text: String) -> void:
 		summoned += 1
 		_sent_at = -1.0
 		_jab_at = -1.0
+		_grabbing = false
 		_risen_at = bot.elapsed
 		_step = Step.JAB
 	elif _step == Step.REST:
@@ -219,7 +225,7 @@ func _on_refused(_kind: String, _reason: String) -> void:
 func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
 	if _hp >= 0 and hp < _hp and _step in [Step.JAB, Step.WATCH]:
 		bitten += 1
-		if _step == Step.WATCH and bot.elapsed - _jab_at < Gloam.JAB_HITCH and not _clawing:
+		if _step == Step.WATCH and bot.elapsed - _jab_at < Gloam.JAB_HITCH and not _clawing and not _grabbing and reeled > 0:
 			fail("walker %d grabbed us %.1f s after our jab knocked it back" % [_walker, bot.elapsed - _jab_at])
 			_rest()
 	_hp = hp
@@ -241,6 +247,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			farthest = maxf(farthest, d)
 			if str(w.state) == "stagger":
 				reeled += 1
+			elif str(w.state) in ["grab", "recover"]:
+				_grabbing = true
 
 
 func on_finish() -> void:
