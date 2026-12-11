@@ -1410,6 +1410,7 @@ func _on_world_config(config: Dictionary) -> void:
 	var old := world
 	world = WorldBuilder.build()
 	world.add_child(RuinKit.build()) # the ruin set pieces (Basics 4); none on Ashgrove
+	MoveSolids.all() # their walls stop you (a quarter second), now under the cover, not on your first step
 	world.set_meta("world_config", WorldGen.config())
 	if old != null:
 		for child in old.get_children():

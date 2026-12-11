@@ -210,6 +210,7 @@ func use_world(cfg: Dictionary) -> void:
 	loot = Loot.new_state()
 	loot_ruins = Ruins.all()
 	loot_spots = RuinLayout.all_loot_spots()
+	MoveSolids.all() # the ruins' walls (about a second on a big island), now, not on the first step
 	loot_rng.randomize()
 
 

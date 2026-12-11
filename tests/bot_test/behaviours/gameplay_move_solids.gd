@@ -1,10 +1,11 @@
 extends "res://tests/bot_test/bot_behaviour.gd"
-## Bot behaviour (gameplay): Building 1, movement solids (MoveSolids). Workbenches are solid for
-## everyone on foot.
+## Bot behaviour (gameplay): Building 1, movement solids (MoveSolids). Workbenches, built pieces
+## and (on an island) the ruins' walls are solid for everyone on foot.
 ##
-## Every bot, on every snapshot: no player the server sends stands inside a workbench (the
-## spawn one or any set down, Benches.placed as the bots keep it from s2c_benches) for more than
-## INSIDE_GRACE snapshots in a row (one bench set down on someone is stepped out of next tick).
+## Every bot, on every snapshot: no player the server sends stands inside a solid (a workbench,
+## the spawn one or any set down, Benches.placed as the bots keep it from s2c_benches, a built
+## piece, or a ruin wall) for more than INSIDE_GRACE snapshots in a row (one bench set down on
+## someone is stepped out of next tick).
 ##
 ## One bot per run (the one named *_3), once, FIRST_DELAY seconds into its first login, borrows
 ## itself (bot meta "wildlife_stalking", as gameplay_benches does) and walks at the spawn bench,
@@ -46,7 +47,6 @@ func on_login(reconnect: bool, _character: Dictionary) -> void:
 
 
 func on_snapshot(_tick: int, entries: Array) -> void:
-	var solids := MoveSolids.all()
 	var i := 0
 	while i + 4 < entries.size():
 		var id := int(entries[i])
@@ -56,14 +56,14 @@ func on_snapshot(_tick: int, entries: Array) -> void:
 			continue
 		checked += 1
 		var hit := false
-		for s in solids:
+		for s in MoveSolids.near(p): # its own grid cells: an island's ruins stand thousands of walls
 			if MoveSolids.overlaps(s, p, MoveSolids.BODY_RADIUS - SLACK):
 				hit = true
 				break
 		if hit:
 			_inside[id] = int(_inside.get(id, 0)) + 1
 			if int(_inside[id]) == INSIDE_GRACE + 1:
-				fail("player %d stood inside a workbench for %d snapshots at %s" % [id, INSIDE_GRACE + 1, str(p)])
+				fail("player %d stood inside a solid (a workbench, a built piece or a ruin wall) for %d snapshots at %s" % [id, INSIDE_GRACE + 1, str(p)])
 		else:
 			_inside.erase(id)
 

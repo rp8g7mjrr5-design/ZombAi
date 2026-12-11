@@ -5,7 +5,10 @@ class_name MoveSolids
 ## one and each one a player set down, Benches.placed) and every piece built (Building 3,
 ## BuildPieces.placed). Foundations, floors and roofs are also tops: a body whose feet are
 ## within STEP_UP of one steps up and stands on it (`settle`), so you walk up onto your hut's
-## floor; from lower down (a foundation's high side on a slope) it is a wall.
+## floor; from lower down (a foundation's high side on a slope) it is a wall. And the ruins:
+## every wall, post, crate and chimney of every ruin set piece and bridge parapet stands in the
+## way (`ruin_solids`), worked out from the very parts the client draws (`RuinParts`), so a town
+## you walk into has walls and you go in by its doors and gaps.
 ##
 ## Shared and pure: the server runs it in every `Movement.step` and dodge, and so does the
 ## client's prediction, over the same list (Benches.placed is the server's state there and the
@@ -27,14 +30,29 @@ const BODY_HEIGHT := 1.8
 const BENCH_HALF := Vector2(0.9, 0.42)
 const BENCH_TOP := 0.92
 const CELL := 8.0 ## grid cell, metres: a query reads its own cell and the eight round it
+const RUIN_CELL := 4.0 ## the ruins' grid cell: smaller, as a town's walls stand close together
 const PASSES := 3 ## push-outs per query: enough for a corner between two boxes
 const STEP_UP := 0.55 ## metres a body steps up onto a top without being stopped
+## Ruin parts (RuinParts) that stand in the way: as tall as a knee or more at their middle over
+## the ground under them (lower rubble, footings, a fallen door, a body under a cloak you step over),
+## standing within RUIN_MAX_TILT of upright or lying square (a slumped roof or a fallen beam is
+## drawn sloping, and a box round it would be an invisible wall), and thicker than a rope.
+const RUIN_MIN_TALL := 0.65 ## metres over the ground under the part's middle
+const RUIN_MAX_TILT := 0.42 ## radians (about 24 degrees) off upright, for one of the part's axes
+const RUIN_MIN_HALF := 0.05 ## metres: half its width, the wider way across
+## Ruin parts you get past although they are drawn: the plague hamlet's door boards are rotten
+## and give as you shoulder in (a boarded cottage is the only way to the body inside).
+const RUIN_GIVES := ["door_board"]
 
 static var _all: Array = []
-static var _grid := {} ## Vector2i cell -> Array of solids reaching into it
+static var _grid := {} ## Vector2i cell -> Array of solids reaching into it (benches and pieces)
+static var _ruin_grid := {} ## the same for ruin_solids(), filed once a world
 static var _from: Array = [] ## the Benches.placed list `_all` was built from (by identity)
 static var _pieces_from: Array = [] ## and the BuildPieces.placed list
 static var _for := {} ## and the WorldGen config (the spawn bench moves with the world)
+static var _ruins: Array = [] ## ruin_solids(), for the world in `_ruins_for`
+static var _ruins_for := {}
+static var _ruins_filed_for := {} ## the world _ruin_grid was filed for
 
 
 ## Every solid in the world now: rebuilt only when the bench list or the world changes.
@@ -50,6 +68,11 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 	if _all.is_empty() or not p.is_finite():
 		return p
 	var near: Array = _grid.get(_cell(p.x, p.z), [])
+	var walls: Array = _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
+	if near.is_empty():
+		near = walls
+	elif not walls.is_empty():
+		near = near + walls
 	if near.is_empty():
 		return p
 	var q := Vector2(p.x, p.z)
@@ -63,6 +86,13 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 		if not moved:
 			break
 	return Vector3(q.x, p.y, q.y)
+
+
+## The solids a body at `p` could touch (its grid cells; tests and bots): far cheaper than
+## all() on an island, whose ruins stand thousands of walls.
+static func near(p: Vector3) -> Array:
+	_refresh()
+	return _grid.get(_cell(p.x, p.z), []) + _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
 
 
 ## A body's next place: `p` pushed out of every solid (judged at the height its feet were,
@@ -102,6 +132,104 @@ static func off_ground(p: Vector3) -> float:
 	if top > -INF and absf(p.y - top) < absf(off):
 		return p.y - top
 	return off
+
+
+## Solids whose box could meet a segment from `from` running `length` metres along the flat
+## unit `dir` (an arrow's flight, ArrowPath): the grid cells it crosses, so a shot reads a few
+## cells, not every wall on the island. A solid can come more than once.
+static func along(from: Vector2, dir: Vector2, length: float) -> Array:
+	_refresh()
+	var out: Array = []
+	var seen := {}
+	var steps := maxi(1, ceili(length / (RUIN_CELL * 0.5)))
+	for i in steps + 1:
+		var at := from + dir * (length * float(i) / float(steps))
+		for size in [CELL, RUIN_CELL]:
+			var k := _cell(at.x, at.y, size)
+			for dx in [-1, 0, 1]:
+				for dz in [-1, 0, 1]:
+					var kk := [size, k + Vector2i(dx, dz)]
+					if seen.has(kk):
+						continue
+					seen[kk] = true
+					out.append_array((_grid if size == CELL else _ruin_grid).get(kk[1], []))
+	return out
+
+
+## Every ruin part that stands in the way, as a solid (see RUIN_MIN_TALL), for the world in
+## force: none on Ashgrove. Built once a world from RuinParts (the same parts RuinKit draws).
+static func ruin_solids() -> Array:
+	var cfg := WorldGen.config()
+	if cfg != _ruins_for:
+		_ruins_for = cfg
+		_ruins = []
+		for r in Ruins.all():
+			if not RuinLayout.has_plan(str(r.kind)):
+				continue
+			for part in RuinParts.parts(r):
+				var s := ruin_part_box(part)
+				if not s.is_empty():
+					_ruins.append(s)
+		for b in WorldGen.bridges():
+			for part in RuinParts.bridge_parts(b):
+				var s := ruin_part_box(part)
+				if not s.is_empty():
+					_ruins.append(s)
+	return _ruins
+
+
+## The solid of one ruin part ({name, layer, xform}: a unit box or cylinder centred on its
+## origin), or {} for one that doesn't stand in the way (see RUIN_MIN_TALL). The box stands
+## along whichever of the part's axes is nearest upright, so a post, a wall block and a cask
+## on its side are all boxes as wide as what is drawn.
+static func ruin_part_box(part: Dictionary) -> Dictionary:
+	if str(part.name) in RuinParts.FLAT_PARTS or str(part.name) in RUIN_GIVES or part.has("spin"):
+		return {} # lying flat on the ground, a windmill's turning sails, rotten boards
+	var xf: Transform3D = part.xform
+	var axes := [xf.basis.x, xf.basis.y, xf.basis.z]
+	var up := -1
+	var best := 0.0
+	for i in 3:
+		var a: Vector3 = axes[i]
+		if a.length() > 0.000001 and absf(a.y) / a.length() > best:
+			best = absf(a.y) / a.length()
+			up = i
+	if up < 0 or best < cos(RUIN_MAX_TILT):
+		return {} # sloping: a slumped roof, a fallen beam, a leaning slab
+	var h: Vector3 = axes[(up + 1) % 3]
+	var ax := Vector2(h.x, h.z)
+	if ax.length() < 0.000001:
+		h = axes[(up + 2) % 3]
+		ax = Vector2(h.x, h.z)
+	if ax.length() < 0.000001:
+		return {}
+	ax = ax.normalized()
+	var across := Vector2(-ax.y, ax.x)
+	var o := Vector2(xf.origin.x, xf.origin.z)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	var y0 := INF
+	var y1 := -INF
+	for i in 8:
+		var w := xf * Vector3(float(i & 1) - 0.5, float((i >> 1) & 1) - 0.5, float((i >> 2) & 1) - 0.5)
+		var rel := Vector2(w.x, w.z) - o
+		var l := Vector2(rel.dot(ax), rel.dot(across))
+		lo = Vector2(minf(lo.x, l.x), minf(lo.y, l.y))
+		hi = Vector2(maxf(hi.x, l.x), maxf(hi.y, l.y))
+		y0 = minf(y0, w.y)
+		y1 = maxf(y1, w.y)
+	var half := (hi - lo) * 0.5
+	if maxf(half.x, half.y) < RUIN_MIN_HALF:
+		return {} # a rope, a ladder's rail: you slip past
+	var mid := (lo + hi) * 0.5
+	var c := o + ax * mid.x + across * mid.y
+	var ground := Terrain.height(c.x, c.y)
+	var up_axis: Vector3 = axes[up]
+	if xf.origin.y + absf(up_axis.y) * 0.5 - ground < RUIN_MIN_TALL:
+		return {} # knee-high or less at its middle (a beam fallen with one end on a wall): stepped over
+	if y0 > ground + BODY_HEIGHT + 1.0:
+		return {} # high overhead (a roof, an upper floor): nothing a body on the ground meets
+	return {"c": c, "ax": ax, "half": half, "y0": y0, "y1": y1, "top": false, "ruin": true}
 
 
 ## Whether a body `radius` round at `p` overlaps solid `s` (tests and bots).
@@ -152,8 +280,8 @@ static func _push(s: Dictionary, q: Vector2, y: float, radius: float) -> Vector2
 	return ax * push.x + across * push.y
 
 
-static func _cell(x: float, z: float) -> Vector2i:
-	return Vector2i(floori(x / CELL), floori(z / CELL))
+static func _cell(x: float, z: float, size: float = CELL) -> Vector2i:
+	return Vector2i(floori(x / size), floori(z / size))
 
 
 static func _refresh() -> void:
@@ -167,17 +295,28 @@ static func _refresh() -> void:
 		_all.append(bench_box(b.pos, float(b.get("rot", 0.0))))
 	for p in BuildPieces.placed:
 		_all.append_array(BuildPieces.boxes(p))
+	_all.append_array(ruin_solids())
 	_grid = {}
 	for s in _all:
-		# Every cell the box, grown by the widest body, reaches: a body touching it stands in
-		# one of them, so a query only reads its own cell.
-		var reach: float = (s.half as Vector2).length() + maxf(BODY_RADIUS, WALKER_RADIUS) + 0.01
-		var c: Vector2 = s.c
-		var lo := _cell(c.x - reach, c.y - reach)
-		var hi := _cell(c.x + reach, c.y + reach)
-		for cx in range(lo.x, hi.x + 1):
-			for cz in range(lo.y, hi.y + 1):
-				var k := Vector2i(cx, cz)
-				if not _grid.has(k):
-					_grid[k] = []
-				_grid[k].append(s)
+		if not s.has("ruin"):
+			_file(_grid, s, CELL)
+	if _ruins_filed_for != _for:
+		_ruins_filed_for = _for
+		_ruin_grid = {}
+		for s in ruin_solids():
+			_file(_ruin_grid, s, RUIN_CELL)
+
+
+## Files solid `s` in `grid` (cells `size` metres) under every cell the box, grown by the widest body, reaches: a body
+## touching it stands in one of them, so a query only reads its own cell.
+static func _file(grid: Dictionary, s: Dictionary, size: float) -> void:
+	var reach: float = (s.half as Vector2).length() + maxf(BODY_RADIUS, WALKER_RADIUS) + 0.01
+	var c: Vector2 = s.c
+	var lo := _cell(c.x - reach, c.y - reach, size)
+	var hi := _cell(c.x + reach, c.y + reach, size)
+	for cx in range(lo.x, hi.x + 1):
+		for cz in range(lo.y, hi.y + 1):
+			var k := Vector2i(cx, cz)
+			if not grid.has(k):
+				grid[k] = []
+			grid[k].append(s)
