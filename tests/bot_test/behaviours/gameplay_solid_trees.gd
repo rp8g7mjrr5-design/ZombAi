@@ -39,7 +39,7 @@ func on_login(reconnect: bool, _character: Dictionary) -> void:
 		skipped += 1
 		_release()
 	if not reconnect:
-		_me = str(bot.bot_name).ends_with(MY_SUFFIX)
+		_me = str(bot.bot_name).ends_with(_my_suffix())
 		_start_at = bot.elapsed + FIRST_DELAY
 
 
@@ -89,6 +89,11 @@ func on_play(_delta: float) -> void:
 		return
 	bot.move = to.normalized()
 	bot.yaw = atan2(bot.move.x, bot.move.y)
+
+
+## Which bot walks (gameplay_solid_boulders overrides this and `_nearest_trunk`).
+func _my_suffix() -> String:
+	return MY_SUFFIX
 
 
 ## The trunk nearest `p` within REACH, or {} (only the scatter's trees: ForestScatter is cached).

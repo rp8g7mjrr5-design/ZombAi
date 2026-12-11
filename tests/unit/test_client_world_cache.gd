@@ -326,7 +326,7 @@ func _forget() -> void:
 	BeachGen.reset()
 	ResourceNodes.reset()
 	ForestScatter._cache_key = []
-	FloraParts._built_for = {}
+	FloraSpots._built_for = {}
 	CoastDress._built_for = {}
 	NodeParts._world_for = {}
 	FloraParts._ranked_for = {}
