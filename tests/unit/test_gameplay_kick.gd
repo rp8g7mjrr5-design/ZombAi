@@ -53,8 +53,8 @@ func test_a_walker_is_not_kicked() -> void:
 	var w := Gloam.rise(g, _here(), 0.0, 1, "walker")
 	w.state = "hunt"
 	var r := Gloam.strike(g, int(w.id), 1, _here() + Vector3(0, 0, -1.2), 1.0, 4.0, false)
-	check(not bool(r.kicked), "a walker shrugs a jab off")
-	check_eq(str(w.state), "hunt", "it keeps coming")
+	check(not bool(r.kicked), "a walker isn't kicked")
+	check_near(float(w.get("shove_m", 0.0)), Gloam.JAB_SHOVE, 0.001, "only the jab's short hitch (Gloam.JAB_HITCH), not the crawler's kick")
 
 
 func test_a_heavy_still_finishes() -> void:
@@ -103,4 +103,4 @@ func test_the_client_shows_the_kick_on_the_frame() -> void:
 	check_eq(v.state(4), "grab", "a raised claw still comes")
 	v.feed(_wire(5, "walker", "hunt"), 1.0)
 	v.struck("light", [5], [], 1.05)
-	check_eq(v.state(5), "hunt", "a walker shrugs it off")
+	check_eq(v.kicks, 1, "a walker isn't kicked (it only hitches, Gloam.JAB_HITCH)")

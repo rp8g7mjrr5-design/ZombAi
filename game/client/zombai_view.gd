@@ -41,6 +41,7 @@ var bolts := 0 ## hounds seen turn tail, the last of a broken pack (Gloam.HOUND_
 var kicks := 0 ## crawlers seen kicked back by a jab (Gloam.CRAWLER_KICK)
 var swats := 0 ## hounds seen swatted off their bite (Gloam.HOUND_SWAT)
 var checks := 0 ## sprinters seen checked off their swipe by a jab (Gloam.SPRINTER_CHECK)
+var hitches := 0 ## walkers seen knocked back a step by a jab (Gloam.JAB_HITCH)
 var follow_throughs := 0 ## walkers seen put over by a second haymaker (Gloam.FOLLOW_UP)
 
 
@@ -132,7 +133,11 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 ## `hold` (your own blow's hit-stop, HitFeel.stop_seconds) freezes each one struck for that long
 ## first, so the walker catches on the same frames as your swing and its jerk, reel or fall
 ## starts after (held).
-func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0.0) -> Array:
+##
+## `jerked`: walkers whose jerk already played when your blow landed on screen (pre_struck,
+## ImpactPrediction): they keep that jerk and hold instead of jerking a second time, and only
+## what the blow did (a reel, a fall, a kill) plays now.
+func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0.0, jerked: Array = []) -> Array:
 	var events: Array = []
 	var after := now + maxf(hold, 0.0)
 	for raw in ids:
@@ -148,8 +153,9 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			events.append({"id": id, "event": "down"})
 			continue
 		var c: Dictionary = walkers[id]
-		c.flinch_at = after
-		c.held_until = after
+		if not (jerked.has(id) and now - float(c.get("flinch_at", -INF)) < FLINCH_SECONDS + ImpactPrediction.CONFIRM_SECONDS):
+			c.flinch_at = after
+			c.held_until = after
 		c.erase("riposte_until") # only the first blow punishes, as on the server (punishes)
 		# Swatted (Gloam.HOUND_SWAT): any blow on a hound winding up its bite turns it away (a
 		# hound has no poise), so it breaks off on the frame: a jab twists it away with a yelp,
@@ -180,6 +186,17 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			checks += 1
 			events.append({"id": id, "event": "checked"})
 			continue
+		# The jab's hitch (Gloam.JAB_HITCH): a jab knocks a walker coming at you back a step on
+		# the frame, at most once in Gloam.JAB_EVERY, as the server has it.
+		if kind != "heavy" and str(c.get("kind", "walker")) == "walker" and str(c.state) in ["hunt", "drawn", "wander", "wary"] \
+				and after >= float(c.get("jab_ok_at", -INF)):
+			c.jab_ok_at = after + Gloam.JAB_EVERY
+			c.state = "stagger"
+			c.stagger_at = after
+			c.hitch_at = after # a hitch, not a reel: no follow-through off it (_follows_through)
+			hitches += 1
+			events.append({"id": id, "event": "struck"})
+			continue
 		# Followed through (Gloam.FOLLOW_UP): a haymaker on a walker still reeling from the last
 		# one puts it over on the frame, with its grunt, instead of a fifth of a second later.
 		if kind == "heavy" and _follows_through(c, after):
@@ -200,6 +217,18 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 			c.stagger_at = after
 		events.append({"id": id, "event": "struck"})
 	return events
+
+
+## Your own blow landed on screen at `now` on `ids` (ImpactPrediction.sure_hits), before the
+## server's word: each one jerks on the frame, held first for your hit-stop `hold`, as struck()
+## would have it. Nothing else changes until s2c_gloam_hits says what the blow did.
+func pre_struck(ids: Array, now: float, hold: float = 0.0) -> void:
+	var after := now + maxf(hold, 0.0)
+	for raw in ids:
+		var id := int(raw)
+		if walkers.has(id):
+			walkers[id].flinch_at = after
+			walkers[id].held_until = after
 
 
 ## Whether brute `c` still has its fists in the dirt at `at` (mark_buried, still recovering).
@@ -227,6 +256,8 @@ static func _follows_through(c: Dictionary, at: float) -> bool:
 		return false
 	if str(c.state) in ["grab", "stumble", "trip"]:
 		return false
+	if float(c.get("hitch_at", -INF)) == float(c.get("stagger_at", -INF)):
+		return false # its last stagger was a jab's hitch (Gloam.JAB_HITCH), not a haymaker's reel
 	return at - float(c.get("stagger_at", -INF)) <= Gloam.FOLLOW_UP
 
 

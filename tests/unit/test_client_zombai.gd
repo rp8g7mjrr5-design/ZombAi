@@ -65,7 +65,8 @@ func test_blows_flinch_stagger_and_put_down() -> void:
 	var ev := v.struck("light", [5], [], 1.0)
 	check_eq(str(ev[0].event), "struck")
 	check_near(v.since_flinch(5, 1.1), 0.1, 0.001, "it jerks")
-	check_eq(v.state(5), "hunt", "a light blow doesn't stagger")
+	check_eq(v.state(5), "stagger", "a light blow hitches it a step back (Gloam.JAB_HITCH)")
+	check(not v.follows_through(5, 1.5), "a hitch is not a reel: no follow-through off it")
 	v.struck("heavy", [6], [], 1.0)
 	check_eq(v.state(6), "stagger", "a heavy blow staggers at once, before the next update")
 	# Arms raised: the blow doesn't say whether it was a weapon (Gloam.BREAK_POISE), so the

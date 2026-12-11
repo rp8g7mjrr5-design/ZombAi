@@ -19,7 +19,7 @@ func test_the_first_blow_on_an_unaware_walker_is_an_ambush() -> void:
 	var r := Gloam.strike(g, int(w.id), 1, _here(), 1.0, 10.0, false)
 	check(bool(r.ambush), "an ambush")
 	check_near(float(w.hp), Gloam.max_hp("walker") - 10.0 * Gloam.AMBUSH, 0.001, "twice as hard")
-	check_eq(str(w.state), "hunt", "now it knows")
+	check(str(w.state) in ["hunt", "stagger"] and int(w.prey) == 1, "now it knows (after the jab's hitch, Gloam.JAB_HITCH)")
 	var r2 := Gloam.strike(g, int(w.id), 1, _here(), 1.5, 5.0, false)
 	check(not bool(r2.ambush), "the second blow isn't")
 	check_near(float(w.hp), Gloam.max_hp("walker") - 10.0 * Gloam.AMBUSH - 5.0, 0.001, "plain damage")

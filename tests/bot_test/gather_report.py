@@ -20,7 +20,10 @@ Tested by tests/bot_test/test_gather_report.py.
 MIN_GATHERERS = 4
 LONG_RUN = 120.0
 # The probe logs in at least this long before its node is due back, to see it empty first.
-PROBE_LEAD = 8.0
+# 8 s was too tight (2026-12-11, PR 610): a fresh bot took 8 to 10 s from launch to its first
+# s2c_nodes on CI and here, so a node due 8 s after launch had come back unseen ("never saw
+# node N empty at login", "never came back") whenever it was the one picked.
+PROBE_LEAD = 15.0
 # Reports of one emptying from different bots land within this many seconds of each other.
 REPORT_SPREAD = 2.0
 # Fresh players the harness sends to one node together (check_pair).

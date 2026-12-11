@@ -1,7 +1,8 @@
 extends TestCase
 ## The shove (Gloam.STAGGER_SHOVE): a heavy blow that staggers a walker drives it back about
-## STAGGER_SHOVE metres, away from whoever struck it, over SHOVE_SECONDS. A light blow doesn't,
-## a brute doesn't rock back at all, and a wall still stops it.
+## STAGGER_SHOVE metres, away from whoever struck it, over SHOVE_SECONDS. A light blow only
+## nudges it a step (Gloam.JAB_SHOVE, test_gameplay_jab_hitch.gd), a brute doesn't rock back at
+## all, and a wall still stops it.
 
 const DT := 0.05
 
@@ -41,12 +42,13 @@ func test_a_heavy_blow_drives_it_back() -> void:
 	check(Vector2(w.pos.x - was.x, w.pos.z - was.z).length() < 0.01, "then it stands rocked for the rest of the stagger")
 
 
-func test_a_light_blow_and_a_brute_dont_move() -> void:
+func test_a_light_blow_only_nudges_and_a_brute_doesnt_move() -> void:
 	var g := Gloam.new_state()
 	var w := _hunting(g)
 	var me := _here() + Vector3(0, 0, -1.5)
 	Gloam.strike(g, int(w.id), 1, me, 0.0, 4.0, false)
-	check(not w.has("shove"), "a light blow: no shove")
+	check_near(float(w.get("shove_m", 0.0)), Gloam.JAB_SHOVE, 0.001, "a light blow: only the jab's step back")
+	check(Gloam.JAB_SHOVE < Gloam.STAGGER_SHOVE * 0.5, "well short of a haymaker's shove")
 	var b := _hunting(g, "brute")
 	Gloam.strike(g, int(b.id), 1, me, 0.0, 12.0, true)
 	check(not b.has("shove") and str(b.state) != "stagger", "a brute doesn't rock back")
