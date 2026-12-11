@@ -39,6 +39,7 @@ var samples: Array = [] ## {what, ms, frames, frame}: frame is the slowest frame
 var frame_ms: Array = [] ## every frame's wall time, for the slack
 var out_path := ""
 var _last_us := 0
+var _press_frame := 0.0 ## how long the frame that handled the last _tap took (ms)
 
 
 func _initialize() -> void:
@@ -156,21 +157,28 @@ func _feet(client: Node) -> Vector3:
 
 ## Presses an action for one frame from the top of a frame (before the client's _process),
 ## so the client sees it as just pressed, the way a key would arrive. Returns the press time.
+## The press frame's own length goes to `_press_frame`: an answer drawn on that very frame
+## (the craft window) waited through it and nothing else, so a hitch there is the runner's.
 func _tap(action: String) -> int:
 	Input.action_press(action)
 	var t := Time.get_ticks_usec()
+	var before := frame_ms.size()
 	await _frame()
 	Input.action_release(action)
+	_press_frame = float(frame_ms[-1]) if frame_ms.size() > before else 0.0
 	return t
 
 
 ## Waits for `seen` to be true, up to GIVE_UP_MS. Returns {ms, frames} since `t0` (usec), ms -1
 ## when it never happened. The first check is the frame the press was handled in. Something
 ## already showing at `t0` counts as 0 ms (the haul toast can beat the client's own bar by
-## a frame, because the bar starts when s2c_gather_begin arrives).
-func _until(t0: int, seen: Callable) -> Dictionary:
+## a frame, because the bar starts when s2c_gather_begin arrives). `first_frame` is the length
+## of a frame already spent since `t0` (the press frame from `_tap`), so it counts as one the
+## sample waited through (main on 2026-12-11: the bench window opened on the press frame, but
+## that one frame took 648 ms against a 262 ms median, and was held to the median).
+func _until(t0: int, seen: Callable, first_frame := 0.0) -> Dictionary:
 	var frames := 0
-	var slowest := 0.0
+	var slowest := first_frame
 	while true:
 		if seen.call():
 			return {"ms": maxf(0.0, (Time.get_ticks_usec() - t0) / 1000.0), "frames": frames, "frame": slowest}
@@ -255,7 +263,7 @@ func _gather_until_axe_parts(client: Node) -> void:
 func _press_gather(client: Node, kind: String) -> void:
 	var gp: GatherPrompt = client.gather_prompt
 	var t0 := await _tap("interact")
-	var r := await _until(t0, func(): return gp.bar.visible or _toast_on(client))
+	var r := await _until(t0, func(): return gp.bar.visible or _toast_on(client), _press_frame)
 	_record("gather press -> bar (%s)" % kind, r)
 	if not gp.gathering():
 		print("[feedback] the press was refused: ", gp.toast_label.text)
@@ -283,7 +291,7 @@ func _craft_axe(client: Node) -> void:
 		return
 	var cw: CraftWindow = client.craft_window
 	var t0 := await _tap("interact")
-	_record("bench press -> window", await _until(t0, func(): return cw.visible))
+	_record("bench press -> window", await _until(t0, func(): return cw.visible, _press_frame))
 	if not cw.visible:
 		return
 	await _wait(0.3)

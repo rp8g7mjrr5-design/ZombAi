@@ -56,6 +56,27 @@ func test_a_slow_frame_on_the_runner_is_not_the_clients_fault() -> void:
 	check(out.size() == 1 and out[0].contains("300 ms"), "a long stall on a fast machine still fails: %s" % [out])
 
 
+func test_a_slow_press_frame_is_the_runners_too() -> void:
+	# main on 2026-12-11 (run 48709165497): the craft window opened on the press frame itself
+	# (0 frames after), but that one frame took 648 ms on a runner whose median was 262 ms.
+	# The press frame now counts as the sample's own frame, so it is held to 1.5 medians.
+	var window := {"what": "bench press -> window", "ms": 648.0, "frames": 0, "frame": 648.0}
+	check_eq(Feedback.verdict([window, _s(NEEDED[0], 491.0), _s(NEEDED[1], 331.0)], 100.0, 262.0, NEEDED).size(), 0,
+		"one slow press frame passes")
+	# The same sample before the fix (press frame not counted) is what failed on main.
+	var uncounted := {"what": "bench press -> window", "ms": 648.0, "frames": 0, "frame": 0.0}
+	check_eq(Feedback.verdict([uncounted, _s(NEEDED[0], 491.0), _s(NEEDED[1], 331.0)], 100.0, 262.0, NEEDED).size(), 1,
+		"held to the median, it failed")
+	# A real slow window still fails: opening it stalls a 60 fps client for 250 ms in one frame.
+	var stall := {"what": "bench press -> window", "ms": 250.0, "frames": 0, "frame": 250.0}
+	var out := Feedback.verdict([stall, _s(NEEDED[0], 20.0), _s(NEEDED[1], 20.0)], 100.0, 16.7, NEEDED)
+	check(out.size() == 1 and out[0].contains("250 ms"), "a window that stalls a fast client still fails: %s" % [out])
+	# And on the slow runner, a window that takes more than 1.5 medians past two frames fails too.
+	var hang := {"what": "bench press -> window", "ms": 1200.0, "frames": 0, "frame": 1200.0}
+	check_eq(Feedback.verdict([hang, _s(NEEDED[0], 491.0), _s(NEEDED[1], 331.0)], 100.0, 262.0, NEEDED).size(), 1,
+		"a 1.2 s window on the runner still fails")
+
+
 func test_report() -> void:
 	var r: Dictionary = Feedback.report([_s(NEEDED[0], 50.0), _s(NEEDED[0], 70.0)], 100.0, 20.0, [])
 	check_eq(r.ok, true, "no problems is ok")
