@@ -1,0 +1,1 @@
+- **Boulders and birches are solid too.** The big mossy boulders in the pine woods and the white birches along the lake shores now stop you, the Zombai and arrows, just like the trees. Put your back to a rock and let them come round it.

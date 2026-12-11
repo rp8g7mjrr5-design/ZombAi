@@ -10,7 +10,9 @@ class_name MoveSolids
 ## way (`ruin_solids`), worked out from the very parts the client draws (`RuinParts`), so a town
 ## you walk into has walls and you go in by its doors and gaps. And the forest: every ash, pine
 ## and drowned snag of the scatter forest (`ForestScatter`) has a trunk that stops you, a walker
-## and an arrow (`tree_solids`), so a tree is cover, not scenery you ghost through.
+## and an arrow (`tree_solids`), so a tree is cover, not scenery you ghost through. And the mossy
+## boulders and lake-shore birches of the flora (`FloraSpots`, `flora_solids`): a boulder is a
+## rock you put your back to.
 ##
 ## Shared and pure: the server runs it in every `Movement.step` and dodge, and so does the
 ## client's prediction, over the same list (Benches.placed is the server's state there and the
@@ -54,6 +56,19 @@ const TRUNK_TALL := 2.4 ## metres, times the tree's scale
 const SNAG_THIN := 0.6
 const SNAG_TALL := 1.5
 const TREE_KINDS := ["ash", "pine", "snag"]
+## The flora's mossy boulder (FloraParts.parts: a squashed sphere 1.9 x 1.2 x 1.6 times its
+## scale, its middle 0.35 x scale up, so its top stands 0.95 x scale over the spot: 0.71 to
+## 1.24 m, every one over RUIN_MIN_TALL). Seen from above it is an ellipse 0.95 by 0.8 half
+## (times scale); its box is BOULDER_FILL of that, between the ellipse's inscribed square
+## (0.71) and the box round it (1.0), so you brush the moss, never stop short of it. Its small
+## companion rock (top 0.45 x scale) is knee-high and stepped over.
+const BOULDER_HALF := Vector2(0.95, 0.8) ## metres, times the boulder's scale
+const BOULDER_FILL := 0.85
+const BOULDER_TOP := 0.95 ## metres, times scale
+## A lake-shore birch's trunk (a tapered cylinder 0.20 x scale wide at the foot, 0.14 at the top,
+## 4.2 x scale tall, leaning up to 0.1 rad): a box 0.09 x scale half, between the two.
+const BIRCH_HALF := 0.09 ## metres, times scale
+const BIRCH_TALL := 4.2 ## metres, times scale
 
 static var _all: Array = []
 static var _grid := {} ## Vector2i cell -> Array of solids reaching into it (benches and pieces)
@@ -69,6 +84,8 @@ static var _all_from: Array = [] ## the _all it was made from (by identity)
 static var _all_ruins_for := {}
 static var _trees: Array = [] ## tree_solids(), for the world in `_trees_for`
 static var _trees_for := {}
+static var _flora: Array = [] ## flora_solids(), for the world in `_flora_for`
+static var _flora_for := {}
 
 
 ## Every solid in the world now: rebuilt only when the bench list or the world changes.
@@ -78,7 +95,7 @@ static func all() -> Array:
 	if _all_ruins_for != _ruins_filed_for or not is_same(_all_from, _all):
 		_all_from = _all
 		_all_ruins_for = _ruins_filed_for
-		_all_with_ruins = _all + ruin_solids() + tree_solids()
+		_all_with_ruins = _all + ruin_solids() + tree_solids() + flora_solids()
 	return _all_with_ruins
 
 
@@ -284,6 +301,38 @@ static func tree_box(it: Dictionary) -> Dictionary:
 		"y0": pos.y - 0.2, "y1": pos.y + tall, "top": false, "tree": true}
 
 
+## Every mossy boulder and lake-shore birch of the flora, as a solid ({..., "flora": true}), for
+## the world in force: worked out once a world from the same roll the client draws
+## (FloraSpots.spots). Flowers, reeds, lily pads and palms are not solid.
+static func flora_solids() -> Array:
+	var cfg := WorldGen.config()
+	if cfg != _flora_for:
+		_flora_for = cfg
+		_flora = []
+		for sp in FloraSpots.spots():
+			var s := flora_box(sp)
+			if not s.is_empty():
+				_flora.append(s)
+	return _flora
+
+
+## The solid of one flora spot ({kind, pos, rot, scale}), or {} for one you walk through.
+static func flora_box(sp: Dictionary) -> Dictionary:
+	var kind := str(sp.kind)
+	var sc := float(sp.scale)
+	var pos: Vector3 = sp.pos
+	var rot := float(sp.rot)
+	var ax := Vector2(cos(rot), -sin(rot)) # FloraParts.parts turns local x this way
+	match kind:
+		"boulder":
+			return {"c": Vector2(pos.x, pos.z), "ax": ax, "half": BOULDER_HALF * BOULDER_FILL * sc,
+				"y0": pos.y - 0.2, "y1": pos.y + BOULDER_TOP * sc, "top": false, "flora": true}
+		"birch":
+			return {"c": Vector2(pos.x, pos.z), "ax": ax, "half": Vector2(BIRCH_HALF, BIRCH_HALF) * sc,
+				"y0": pos.y - 0.2, "y1": pos.y + BIRCH_TALL * sc, "top": false, "flora": true}
+	return {}
+
+
 ## Whether a body `radius` round at `p` overlaps solid `s` (tests and bots).
 static func overlaps(s: Dictionary, p: Vector3, radius: float = BODY_RADIUS) -> bool:
 	return _push(s, Vector2(p.x, p.z), p.y, radius - 0.001) != Vector2.ZERO
@@ -353,7 +402,7 @@ static func _refresh() -> void:
 			_file(_grid, s, CELL)
 
 
-## Files the ruins' and the trees' solids for the world in force, once a world. Only what can meet a ruin wall
+## Files the ruins', the trees' and the flora's solids for the world in force, once a world. Only what can meet a ruin wall
 ## asks (push_out, along, near, all): floor_at and off_ground, which every bot runs on every
 ## position, read the tops alone and never wait for an island's thousands of walls.
 static func _refresh_ruins() -> void:
@@ -364,6 +413,8 @@ static func _refresh_ruins() -> void:
 	for s in ruin_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
 	for s in tree_solids():
+		_file(_ruin_grid, s, RUIN_CELL)
+	for s in flora_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
 
 

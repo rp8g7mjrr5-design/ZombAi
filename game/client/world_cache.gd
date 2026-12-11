@@ -255,8 +255,8 @@ static func install(data: Variant) -> bool:
 	BeachGen._built_for = cfg
 	ForestScatter._cache = d.props
 	ForestScatter._cache_key = [cfg, 1800] # Props.scatter()'s default count, the one the world draws
-	FloraParts._spots = d.flora
-	FloraParts._built_for = cfg
+	FloraSpots._spots = d.flora
+	FloraSpots._built_for = cfg
 	CoastDress._parts = d.coast
 	CoastDress._built_for = WorldGen.config()
 	ResourceNodes.reset() # rolled again from the beaches above (about 20 ms)

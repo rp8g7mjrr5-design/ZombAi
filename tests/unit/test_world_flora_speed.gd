@@ -70,29 +70,29 @@ func _check_same(what: String) -> void:
 # The old scatter, frozen (Flora before the reorder). Only the order of its tests moved.
 
 func _old_generate() -> Array:
-	var blockers := FloraParts._Grid.new(FloraParts.TREE_CLEARANCE)
+	var blockers := FloraSpots._Grid.new(FloraParts.TREE_CLEARANCE)
 	for it in Props.scatter():
 		blockers.add(it.pos)
 	var out: Array = []
 	var k := WorldGen.is_kingdom()
 	var n := FloraParts.scale_for_world()
-	_old_scatter(out, "birch", int(FloraParts.BIRCHES * sqrt(n)), FloraParts.SEED_OFFSET, blockers, FloraParts._is_shore)
-	_old_scatter(out, "boulder", int(FloraParts.BOULDERS * n), FloraParts.SEED_OFFSET + 1, blockers, _old_forest_floor if k else FloraParts._is_forest_floor)
+	_old_scatter(out, "birch", int(FloraParts.BIRCHES * sqrt(n)), FloraParts.SEED_OFFSET, blockers, FloraSpots._is_shore)
+	_old_scatter(out, "boulder", int(FloraParts.BOULDERS * n), FloraParts.SEED_OFFSET + 1, blockers, _old_forest_floor if k else FloraSpots._is_forest_floor)
 	var mask := FastNoiseLite.new()
-	mask.seed = FloraParts._world_seed() + FloraParts.SEED_OFFSET + 3
+	mask.seed = FloraSpots._world_seed() + FloraParts.SEED_OFFSET + 3
 	mask.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	mask.frequency = 0.018
-	var grass := _old_grassland if k else FloraParts._is_grassland
+	var grass := _old_grassland if k else FloraSpots._is_grassland
 	_old_scatter(out, "flowers", int(FloraParts.FLOWER_PATCHES * n), FloraParts.SEED_OFFSET + 2, blockers,
 		func(x: float, z: float, y: float, slope: float) -> bool: return grass.call(x, z, y, slope) and mask.get_noise_2d(x, z) > 0.15)
 	if WorldGen.is_island():
-		FloraParts._place_palms(out, blockers)
+		FloraSpots._place_palms(out, blockers)
 	return out
 
 
 func _old_scatter(out: Array, kind: String, count: int, seed_offset: int, blockers, fits: Callable) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = FloraParts._world_seed() + seed_offset
+	rng.seed = FloraSpots._world_seed() + seed_offset
 	var h := WorldGen.half_size() - 4.0
 	var sp := WorldGen.spawn_point()
 	var k := WorldGen.is_kingdom()

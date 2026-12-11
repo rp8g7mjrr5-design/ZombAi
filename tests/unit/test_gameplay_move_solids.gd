@@ -31,7 +31,7 @@ func test_the_bench_box_is_the_drawn_bench() -> void:
 	check_near(MoveSolids.BENCH_HALF.y, Workbench.TOP_DEPTH * 0.5, 0.001, "as deep as the drawn top")
 	check_near(MoveSolids.BENCH_TOP, Workbench.TOP_HEIGHT, 0.001, "as high")
 	check_near(MoveSolids.spawn_bench_rot(), float(Workbench.spot().rot), 0.0001, "turned as it is drawn")
-	check_eq(MoveSolids.all().size() - MoveSolids.tree_solids().size(), 1, "on its own (past the forest's trunks), the spawn bench is the one solid")
+	check_eq(MoveSolids.all().size() - MoveSolids.tree_solids().size() - MoveSolids.flora_solids().size(), 1, "on its own (past the forest's trunks), the spawn bench is the one solid")
 	check((_bench().c as Vector2).distance_to(Vector2(Crafting.workbench_pos().x, Crafting.workbench_pos().z)) < 0.001, "where it stands")
 
 
@@ -72,12 +72,12 @@ func test_someone_a_bench_was_set_down_on_steps_out() -> void:
 	var stand := at + Vector3(0.3, 0.0, 0.1)
 	check_eq(Movement.step(stand, Vector2.ZERO, GameConfig.TICK_DT), Terrain.clamp_to_world(stand), "no bench there yet: you stand where you are")
 	Benches.publish([{"id": 7, "pos": at, "rot": 0.4}])
-	check_eq(MoveSolids.all().size() - MoveSolids.tree_solids().size(), 2, "a bench a player set down is solid at once")
+	check_eq(MoveSolids.all().size() - MoveSolids.tree_solids().size() - MoveSolids.flora_solids().size(), 2, "a bench a player set down is solid at once")
 	var out := Movement.step(stand, Vector2.ZERO, GameConfig.TICK_DT)
 	check(not MoveSolids.overlaps(MoveSolids.all()[1], out), "standing still inside it, you step out")
 	check(Vector2(out.x - stand.x, out.z - stand.z).length() < 1.0, "by the short way")
 	Benches.publish([])
-	check_eq(MoveSolids.all().size() - MoveSolids.tree_solids().size(), 1, "taken away, it is gone from the solids")
+	check_eq(MoveSolids.all().size() - MoveSolids.tree_solids().size() - MoveSolids.flora_solids().size(), 1, "taken away, it is gone from the solids")
 
 
 func test_a_dodge_ends_against_the_bench() -> void:
