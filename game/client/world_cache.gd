@@ -253,8 +253,8 @@ static func install(data: Variant) -> bool:
 	WorldGen._L.nodes = d.node_spots # where resource nodes may stand: the slowest roll of all
 	BeachGen._beaches = d.beaches
 	BeachGen._built_for = cfg
-	Props._cache = d.props
-	Props._cache_key = [cfg, 1800] # Props.scatter()'s default count, the one the world draws
+	ForestScatter._cache = d.props
+	ForestScatter._cache_key = [cfg, 1800] # Props.scatter()'s default count, the one the world draws
 	FloraParts._spots = d.flora
 	FloraParts._built_for = cfg
 	CoastDress._parts = d.coast
