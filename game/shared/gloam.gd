@@ -250,6 +250,18 @@ const RIPOSTE := 1.5
 ## does (16 and up), bare hands' haymaker (9) doesn't (checked in test_gameplay_gloam.gd).
 ## Outside the windup any heavy blow still staggers. The client mirrors it (ZombaiView.struck).
 const BREAK_POISE := 12.0
+## The jab's hitch (2026-12-11, owner: "the combat isn't really fun"): a light blow on a walker
+## that is coming at you (not winding up, recovering, reeling or off its feet) knocks it back a
+## step: it hitches, staggered JAB_HITCH, and is driven JAB_SHOVE metres away from you over
+## SHOVE_SECONDS. Before this a jab took health and nothing else, and the walker kept walking
+## into you as if you'd swung at air. Only a plain walker (the sprinter is checked, the crawler
+## kicked, the hound swatted, the brute steady), never its grab (poise still guards the windup,
+## so a jab never stops a grab you didn't read), at most once in JAB_EVERY seconds (mashing jabs
+## never locks one in place), and it never knocks the one behind it over (only a haymaker's
+## shove does). A hitch is not a reel: it doesn't set up a follow-through (FOLLOW_UP).
+const JAB_HITCH := 0.4
+const JAB_SHOVE := 0.3
+const JAB_EVERY := 1.2
 ## The rescue (2026-12-09): poise only guards a walker's grab on whoever is hitting it. Winding
 ## up on someone else, any haymaker breaks it (bare hands too): run in and pull it off your
 ## friend. It turns on you instead, so the two of you can take turns. A brute still shrugs.
@@ -1079,7 +1091,7 @@ static func _place(w: Dictionary, at: Vector2) -> void:
 static func _knock_into(state: Dictionary, now: float) -> Array:
 	var knocked: Array = []
 	for w in state.walkers:
-		if str(w.state) != "stagger" or now >= float(w.get("shove_until", -INF)):
+		if str(w.state) != "stagger" or now >= float(w.get("shove_until", -INF)) or bool(w.get("nudge", false)):
 			continue
 		var done: Array = w.get("knocked", [])
 		for o in state.walkers:
@@ -1500,6 +1512,15 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.target = from
 		_shove(w, from, now, CRAWLER_KICK)
 		state.kicks = int(state.get("kicks", 0)) + 1
+	elif str(w.kind) == "walker" and str(w.state) in ["hunt", "drawn", "wander", "wary"] and now >= float(w.get("jab_ok_at", -INF)):
+		# The jab's hitch (JAB_HITCH): knocked back a step, then on at you again.
+		w.jab_ok_at = now + JAB_EVERY
+		w.state = "stagger"
+		w.until = now + JAB_HITCH
+		w.target = from
+		_shove(w, from, now, JAB_SHOVE)
+		w.nudge = true # a jab's step back never knocks the one behind over (_knock_into)
+		state.hitches = int(state.get("hitches", 0)) + 1
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"] and now >= float(w.get("bolting_until", -INF)):
 		w.state = "hunt"
 		w.target = from
@@ -1554,6 +1575,7 @@ static func _shove(w: Dictionary, from: Vector3, now: float, metres: float) -> v
 	w.shove_m = metres
 	w.shove_until = now + SHOVE_SECONDS
 	w.erase("knocked")
+	w.erase("nudge")
 
 
 ## --- Rising near players ---

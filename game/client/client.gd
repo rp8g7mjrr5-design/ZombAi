@@ -134,6 +134,7 @@ var perf_overlay: PerfOverlay
 var icon_shelf := IconShelf.new()
 var herd := HerdView.new() ## the grazers in view (protocol v6), smoothed
 var grazers: GrazerFigures ## draws them, in the world
+var impact := ImpactPrediction.new() ## your blow felt the frame it lands, before the server's word
 var zombai := ZombaiView.new() ## the Zombai walkers in view (protocol v10), smoothed
 var zombai_figures: ZombaiFigures ## draws them and gives them voices, in the world
 var night_rounds_cue := NightRoundsCue.new() ## hears a night's wave start (Gloam.night_round)
@@ -1146,6 +1147,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	zombai_figures.clear()
 	prediction.reset()
 	swing_prediction.reset()
+	impact.reset()
 	hit_feel.reset()
 	guard_input.reset()
 	_charge_at = -1.0
@@ -1166,6 +1168,7 @@ func _on_server_disconnected() -> void:
 	logged_in = false
 	prediction.reset()
 	swing_prediction.reset()
+	impact.reset()
 	DayNight.clear_sync() # back to this machine's clock (same epoch, so the sky doesn't jump)
 	multiplayer.multiplayer_peer = null
 	title_screen.visible = true
@@ -1285,24 +1288,18 @@ func _on_zombai(entries: PackedFloat32Array) -> void:
 func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Array) -> void:
 	if not logged_in:
 		return
-	# Your own blow holds the walker for the same hit-stop as your swing (HitFeel), so both
-	# ends of the blow catch together; someone else's lands at once.
-	# A haymaker that puts a reeling one over (Gloam.FOLLOW_UP) is the combo's payoff: it
-	# catches a beat longer, dips the camera a touch deeper and smacks deeper (HitFeel "over").
-	var over := kind == "heavy" and walker_ids.any(func(w): return zombai.follows_through(int(w), _now()))
-	# A haymaker on one that's down (Gloam.GROUND_HEAVY) lands deeper: a lower, heavier smack,
-	# and the finish catches like the follow-through that put it there.
-	var finish := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), _now()))
-	# So does the haymaker that punishes a checked sprinter (Gloam.SPRINTER_CHECK_RIPOSTE).
-	var punish := kind == "heavy" and walker_ids.any(func(w): return zombai.punishes(int(w), _now()))
-	var feel := HitFeel.feel_for(kind, over or finish or punish)
+	var bf := _blow_feel(kind, walker_ids)
+	var feel := str(bf.feel)
+	var finish := bool(bf.finish)
 	var hold := HitFeel.stop_seconds(feel) if peer_id == my_id else 0.0
-	# So does an ambush (Gloam.AMBUSH): a blow on one that hadn't seen anyone yet.
-	var ambush := walker_ids.any(func(w): return zombai.has(int(w)) and zombai.state(int(w)) in Gloam.UNAWARE)
-	if ambush:
+	# Your blow already landed on screen (ImpactPrediction): the smack, the hit-stop and the
+	# jerk played then; this only says what it did (a reel, a fall, a kill).
+	var answered := impact.confirm(_now()) if peer_id == my_id else {}
+	if not answered.is_empty():
+		hold = 0.0
+	if bool(bf.ambush):
 		ambushes_seen += 1
-	finish = finish or ambush or over or punish
-	var events := zombai.struck(kind, walker_ids, downed, _now(), hold)
+	var events := zombai.struck(kind, walker_ids, downed, _now(), hold, answered.get("walkers", []))
 	if zombai_figures != null:
 		zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)
 	var ranged := Weapons.ranged(hand_kit.weapon_of(peer_id))
@@ -1310,11 +1307,50 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		_cut_arrow(peer_id, zombai.position(int(walker_ids[0]), _now()))
 	if not events.is_empty() and not ranged:
 		grime.struck(peer_id) # a little of it on them (not from an arrow, at range)
-	if peer_id == my_id and not events.is_empty():
+	if peer_id == my_id and not events.is_empty() and answered.is_empty():
 		_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
 		_feel_blow(feel)
 	elif peer_id != my_id and not events.is_empty():
 		_play_hit_at(peer_id, Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
+
+
+## How a `kind` blow landing on `walker_ids` now feels (HitFeel): {feel, finish, ambush}.
+## A haymaker that puts a reeling one over (Gloam.FOLLOW_UP) is the combo's payoff: it catches a
+## beat longer, dips the camera a touch deeper and smacks deeper (HitFeel "over"); so does one on
+## a walker down on the ground (Gloam.GROUND_HEAVY) and the haymaker that punishes a checked
+## sprinter (Gloam.SPRINTER_CHECK_RIPOSTE). A blow on one that hadn't seen anyone yet (an ambush,
+## Gloam.AMBUSH) smacks deeper too.
+func _blow_feel(kind: String, walker_ids: Array) -> Dictionary:
+	var now := _now()
+	var over := kind == "heavy" and walker_ids.any(func(w): return zombai.follows_through(int(w), now))
+	var grounded := kind == "heavy" and walker_ids.any(func(w): return zombai.grounded(int(w), now))
+	var punish := kind == "heavy" and walker_ids.any(func(w): return zombai.punishes(int(w), now))
+	var ambush := walker_ids.any(func(w): return zombai.has(int(w)) and zombai.state(int(w)) in Gloam.UNAWARE)
+	return {"feel": HitFeel.feel_for(kind, over or grounded or punish), "finish": grounded or ambush or over or punish, "ambush": ambush}
+
+
+## Your own predicted swing reached its blow (`token` still its swing: no dodge cut it short).
+## If a walker you see is surely in it (ImpactPrediction.sure_hits, from where you stand, facing
+## `yaw`, the way you swung), the blow lands now: the smack, the hit-stop, the camera dip and the
+## walker's jerk, on the frame your weapon reaches it instead of a round trip later.
+func _impact_now(weapon: String, kind: String, token: int, yaw: float) -> void:
+	if not logged_in or not avatars.has(my_id) or int(avatars[my_id].get("swing_token", 0)) != token:
+		return
+	var now := _now()
+	var from: Vector3 = prediction.position if prediction.has_position else (avatars[my_id].node as Node3D).position
+	var list := []
+	for id in zombai.walkers.keys():
+		var k := zombai.kind(int(id))
+		list.append({"id": int(id), "pos": zombai.position(int(id), now), "radius": float(Gloam.KINDS.get(k, Gloam.KINDS.walker).radius)})
+	var ids := ImpactPrediction.sure_hits(from, yaw, weapon, kind, list)
+	if ids.is_empty():
+		return
+	var bf := _blow_feel(kind, ids)
+	var feel := str(bf.feel)
+	zombai.pre_struck(ids, now, HitFeel.stop_seconds(feel))
+	_play_hit(Sfx.HIT_WALKER, FINISH_PITCH if bool(bf.finish) else 1.0)
+	_feel_blow(feel)
+	impact.feel(ids, feel, now)
 
 
 ## Vitals.KNOCKED_DOWN_TEXT arrived: you were knocked down and the server moved you to Spawn
@@ -2797,6 +2833,9 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 		release.connect(_loose.bind(peer_id, weapon, kind, token)) # a bow twangs and the arrow flies
 	else:
 		release.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
+		# Your own swing shown on the press: its blow lands on screen when it reaches a walker.
+		if peer_id == my_id and not swing_prediction.pending.is_empty():
+			release.connect(_impact_now.bind(weapon, kind, token, float(avatars[peer_id].yaw)))
 
 
 ## Which body clip a swing plays: a haymaker at a Zombai down on the ground in front of the

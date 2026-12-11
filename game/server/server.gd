@@ -108,6 +108,10 @@ const SWAT_RIG_WINDUP := 1.5
 ## "/gloam kick" (bots, dev servers): a crawler rises this close, in bare hands' reach (1.4 m
 ## plus its 0.45 m) and 0.4 s of crawling short of starting its lunge (1.3 m).
 const KICK_RIG_DISTANCE := 1.7
+## "/gloam hitch" (bots, dev servers): a walker rises this close with its back to you, ambling
+## away, just past where it senses you behind it (Gloam.SIGHT_BEHIND) and in bare hands' reach
+## for the next few tenths of a second.
+const HITCH_RIG_DISTANCE := 1.3
 const LEGS_RIG_DISTANCE := 15.0 ## "/gloam legs": far enough off for a bot to see it come and loose a snap shot
 const CROSSED_RIG_WINDUP := 2.0 ## "/gloam crossed": the grab's windup, slow enough for a bot's late dodge over the wire
 const CROSSED_RIG_BEHIND := 0.9 ## ... and the second stands this far behind you
@@ -3759,6 +3763,8 @@ func gloam_command(id: int, arg: String) -> String:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
+	if word == "hitch":
+		dist = HITCH_RIG_DISTANCE
 	if word == "legs":
 		dist = LEGS_RIG_DISTANCE
 	if word == "pack":
@@ -3809,6 +3815,15 @@ func gloam_command(id: int, arg: String) -> String:
 		w.state = "hunt"
 		w.prey = id
 		return "A crawler rises %.1f m in front of you, at your feet (walker %d)." % [dist, int(w.id)]
+	if word == "hitch":
+		# "/gloam hitch" (bots, dev servers): a walker rises in bare hands' reach with its back
+		# to you, ambling away unaware, so a bot's light jab lands on one that isn't winding up
+		# a grab: it must hitch, knocked back a step (Gloam.JAB_HITCH).
+		w.yaw = yaw
+		w.state = "wander"
+		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
+		w.until = now_seconds() + Gloam.BEHIND_LINGER
+		return "A Zombai rises %.1f m in front of you, its back to you (walker %d)." % [dist, int(w.id)]
 	if word == "check":
 		# "/gloam check" (bots, dev servers): a sprinter rises in reach with its swipe on you
 		# already winding up (SWAT_RIG_WINDUP), so a bot's light jab can check it (Gloam.strike).
