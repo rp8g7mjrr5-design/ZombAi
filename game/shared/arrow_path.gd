@@ -34,7 +34,7 @@ static func stop(from: Vector3, yaw: float, length: float) -> float:
 	var dir := Vector2(sin(yaw), cos(yaw))
 	var o := Vector2(from.x, from.z)
 	var best := length
-	for s in MoveSolids.all():
+	for s in MoveSolids.along(o, dir, length):
 		var d := _enter(s, o, dir, best)
 		if d < best and _at_height(s, from.y + height_at(d, length)):
 			best = d
