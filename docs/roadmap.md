@@ -168,17 +168,17 @@ Boats (rowboat, then a small sail boat for the coast), great hordes, wounds and 
 farming, fishing, more kinds of Zombai and ruins, weather,
 proximity voice, a spectator camera.
 
-## The next six weeks (forecast, redrawn by the weekly review 2026-12-04)
+## The next six weeks (forecast, redrawn by the weekly review 2026-12-11)
 A forecast, not a promise: it is redrawn every morning from what actually landed.
 
 | Week | Dates | Focus |
 |------|-------|-------|
-| 02 | 4 to 10 Dec | Combat milestone 1 finished: the hand bar, wear and repair, the sprinter in late night rounds (its figure first), the night skirmish in CI. Every update washes ashore fast (the island cache survives updates). Armed nights, a restart and a wipe in the bot test. |
-| 03 | 11 to 17 Dec | Base building milestone 1 begins: movement solids, the world structures table, the hammer and build mode. Dropping a stack on the ground. The island's draw in about a second. |
-| 04 | 18 to 24 Dec | Phase 3: doors and chests, walkers that bash what is in the way, the hut in the bot test; combat milestone 2's short bow. |
-| 05 | 25 to 31 Dec | Phase 3: threat, night rounds at your walls, the first Tolling, barricades, braziers and the bell. |
-| 06 | 1 to 7 Jan | Phase 4 begins: grade 3 ruins (the mine, the drowned village), signet keys, smithing and iron. The second wipe is Thu 7 Jan, onto generator v4 (deer on the hills, dune relief). |
-| 07 | 8 to 14 Jan | Phase 4: iron tools and the first metal weapon, deeper ruins worth a night trip. |
+| 03 | 11 to 17 Dec | Walls that stand: solid ruins (done), then solid trees, boulders and wrecks; the crouch; the basics run bot; a real restart and a wipe in the bot test; loot for every v4 place. |
+| 04 | 18 to 24 Dec | Close Phase 1: five seeds in CI and a first landing under 3 s. A Tolling night with its extra round; the protocol bump bundle (door state, bow pitch, piece hp, others' hurt and bandage). |
+| 05 | 25 to 31 Dec | Get v4 ready to freeze: render budget and landing time on a few v4 seeds, the landmarks that bite back, the hut lived in by the bot. |
+| 06 | 1 to 7 Jan | The second wipe is Thu 7 Jan, onto generator v4. Phase 4 begins: grade 3 ruins (the mine, the drowned village) and signet keys. |
+| 07 | 8 to 14 Jan | Phase 4: smithing, iron, the first metal tools and weapon, the first armour. |
+| 08 | 15 to 21 Jan | Phase 4: base upgrades from ruin loot; a load test at 16 bots toward Phase 5. |
 
 Phase 5 (servers for up to 100) stays after Phase 4 in the forecast: friends already play on the always-on world, so the heart of the game (building, invasions, ruins) pays more first. Its interest-management and load-test items are pulled forward as soon as the live cap needs to pass 24.
 
@@ -187,6 +187,7 @@ Phase 5 (servers for up to 100) stays after Phase 4 in the forecast: friends alr
 |------|---------|-------|
 | 00 | **Washed Ashore** | Foundation (Milestone 0), then ZombAi: the 3 km island with monthly wipes and the map on M, beaches that pay out in the first minute, wood and stone tools, the Zombai walker and a clean fight, hunger, cooking and campfires, the burned farmstead with loot to search, the grid pack, carved survivors and character creation, the Satchel windows. About 250 PRs merged. |
 | 01 | **The Dead Bite Back** | The Zombai became a real threat and the fight got its answers: ruins guarded by grade, a grab fists can't break, the dodge and the swing on the press, the block, the parry and a hit sound per weapon, a knock-down sack you walk back for, cloth and the cloth bandage, night rounds, days survived. Thirst and the waterskin, a workbench you build, crafting from the pack, loot on beaches, roadside shrines, woodcutter's huts and abandoned villages with a bell tower, realistic characters with their kit in hand, island generator v3 live from the 3 December wipe, named islands, 2 s returning joins, the islands in the bot test. 68 PRs merged (33 builder, 19 integrator, 16 owner and review). |
+| 02 | **Hold the Camp** | Base building arrived whole: the hammer, a timber hut, doors only you open, chests, then a claim with a boundary stone, palisades and gates, stone, braziers and the hearth ward, spiked barricades, stake pits, the alarm drum, bedrolls, base threat and the Tolling. Combat milestone 1 finished (the hand bar, wear and repair, the sprinter, the night fight in CI) and the fight grew deep (weight dodge, short bow, shove, riposte, sneak, follow-through). Hounds, brutes and crawlers; loot by place everywhere on the live island; about 40 v4 places for the 7 January wipe. 288 PRs merged (26 builder, 7 integrator, about 255 from the owner's threads). |
 
 ## Director notes
 **Director note (2026-11-22):** with four streams shipping in parallel, Week 01 work (clock, sky, settings) started in Week 00. That's fine: streams may build ahead on next week's headline, but the headline for a week is what gets polished and released that week. Gathering's data and art groundwork (node positions, node props, inventory migration) may start late in Week 01 so Week 02 doesn't stall on dependencies.
@@ -268,6 +269,17 @@ customization is done but the far hood; zombie survival plays end to end; the ge
 live on v3; landmarks with loot stand on beaches, farmsteads, shrines, huts and villages. The
 live island has been v3 since the wipe, so v3 is now frozen like v2 was: generator changes wait
 for v4 at the 7 January wipe.
+
+**Weekly review (2026-12-11, Week 02 closed as "Hold the Camp", Week 03 open as "Walls That
+Stand", provisional):** Phase 1 stays current by the rule, but the phases now overlap: of its
+done-when list, every node kind, roads, ruins and gathering and crafting end to end are true on
+the live island, return landings build in under a second, and still not true are five seeds in
+CI (two) and a first landing under 3 s; both are Week 04's focus. Phase 2 is nearly done (combat
+milestone 1 finished; left are warmth, rest and wounds in the owner's thread). Phase 3 is most of
+the way: a base can be built, invaded, held or lost, and a bigger base draws bigger nights and the
+Tolling; left are a real restart in the bot test and a walled base checked against the render
+budget. Of the basics: all four play end to end on the live island; the end-to-end basics bot
+(qa) is what proves it.
 
 ## Backlog (unscheduled)
 - Zone or proximity chat, private messages
