@@ -1,1 +1,0 @@
-- [x] Hay meadow in the farmland (v4).

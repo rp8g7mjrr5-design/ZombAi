@@ -1,1 +1,0 @@
-- **Your barricade bites back, and you can hear it.** Every time a Zombai beats on your spiked barricade, you now hear a wet smack under the thud of the boards as the stakes tear into it. Stand behind your line at night and count the bites.

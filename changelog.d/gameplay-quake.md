@@ -1,1 +1,0 @@
-- **The quake.** When a brute's slam misses because you rolled away at the last moment, the ground shakes where its fists land. Any of the dead standing there go down, open to a finishing blow. Lead a brute into a crowd and let it do the work.

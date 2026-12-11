@@ -1,2 +1,0 @@
-- [x] The quake: a brute's slam dodged late throws down the dead where it lands.
-- [ ] A thump-and-dust beat on the client for the quake (the brute's slam thump is there; a heavier one when it throws others down).

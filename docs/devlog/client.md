@@ -3782,3 +3782,86 @@ Next: `Flora.build` (measure first), and the part index pass (NodeParts.layout p
 - Only in `STARE_STATES` (hunt, drawn, grab, recover, wary). Walkers, sprinters and brutes; hounds have their own head and aren't changed.
 - The client fills `eyes` with every avatar's position each frame before `sync`. The server doesn't send who a walker is after, so it stares at whoever's nearest; with two players that's usually right.
 - Offline render note: `zz_*` render scripts that make `ZombaiFigures` and dress a traveller print SCRIPT ERRORs from the dressing threads on main too (checked); they don't come from this change and don't show in the bot test.
+
+## 2026-12-10 — recoil
+
+### The hit recoil (2026-12-10)
+
+- `AvatarAnimator.recoil()`: from `hurt()` (already called on your traveller for every hit), in over 0.06 s and out by `RECOIL` (0.4 s); nothing while lying down.
+- `_recoil(p)` runs at the end of `_compose`, after the action blend and the cross-fade, so it lays over a run, a swing or a block alike: root down 3.5 cm and back 2 cm, spine -0.16, chest -0.1, head +0.12 (chin tucked as the chest goes), shoulders up 0.12.
+- Only your own traveller: the server tells you about your own hits (s2c_vitals); other players' hits aren't on the wire.
+
+## 2026-12-10 — shake-off
+
+### Shaking the water off (2026-12-10)
+
+- `AvatarAnimator` marks itself soaked once `wade` reaches `AvatarClips.WADE_FULL` (thigh-deep). When `wade` then drops under `WADE_FROM`, `shake_t` restarts at 0. A paddle in the shallows never sets it.
+- `AvatarClips.shake_off(p, s)` lays `SHAKE` (0.9 s) over the move pose, in over 0.12 s and out from 0.6 s. Upper arms come forward 0.3 and out 0.22. Forearms come up 0.55 and pump ±0.3, wrists snap ±0.6 at `SHAKE_RATE` (24 rad/s, about four flicks a second). The chest rounds 0.05 and the head looks down 0.18.
+- It's on the move pose, so a swing, block or draw still takes the arms. It works for everyone's traveller, since `wade` is set for every avatar in client.gd.
+
+## 2026-12-10 — winded-walk
+
+### Winded on the move (2026-12-10)
+
+- `AvatarClips.winded_walk(p, t, speed, w)` reuses `_winded` (the standing hunch and heave) on the move. Its weight is `w * walk`, where walk is `clamp(speed / 0.8) * (1 - run_amount(speed))`, so it's zero standing (the idle already has its own) and zero at a run. On top of that, the spine bends +0.1, the head hangs +0.1, and the upper-arm swing is cut by 35%.
+- `AvatarAnimator.body_pose` calls it after `wounded`, using `clock` and the measured `winded` (which already eases off twice as slowly walking as standing).
+- First pass at 0.85 of the standing hunch with no extra bend didn't show in the shots, so I added the extra bend and the head hang.
+
+## 2026-12-10 — zombai-twitch
+
+### The dead-nerve twitch (2026-12-10)
+
+- `ZombaiBody.twitch(p, t, id, sd)` lays a `TWITCH` (0.35 s) jerk over the drawn pose, in over 0.04 s and out from 0.08 s. Time is cut into `TWITCH_EVERY` (3.5 s) windows. A hash of the walker id and window number decides whether that window twitches (`TWITCH_CHANCE` 6 in 10), when, which side, and whether it's the head (head jerks round and down, neck follows) or a shoulder (chest rolls, upper arm jerks out, elbow bends, head ducks away).
+- Applied in `ZombaiFigures.sync` after the spot jolt, only for states in `Gloam.UNAWARE` (wander, drawn) and kinds in `TWITCHERS` (walker, brute). Sprinters already lope and fidget. Crawlers drag. Hounds have their own body.
+- Purely visual and deterministic from the figure's own clock (`f.t`), so nothing touches the wire or the server.
+- Tried and dropped: twitching hunting walkers too. It fought the stare and made the hunt read as jittery rather than locked on.
+
+## 2026-12-11 — node-chunks-cache
+
+# The resource nodes' chunks come back from the island's file (ws/builder/node-chunks-cache)
+
+Basics 3, "the rest of the draw in about a second". Builder, 2026-12-11.
+
+**Measured first** (headless, this box, seed 1126 at 3 km, the island's file already read; ms
+per call on a return landing): `Flora.build` 230-295, `NodeProps.build` 230-280,
+`TerrainStream.make` 195, the scatter forest 160-180, `RoadRuts.build` 155, `BeachProps` 55,
+`RuinKit` 14. On v4 also `FieldWalls.build` 400 and `CountryDressing.build` 230. Reading the
+file itself is about 1.1 s here when run from source (the live `solids_id` and `rolls_id`
+hashes are in that; an exported build reads them baked).
+
+Flora, road ruts, field walls and country dressing were all touched by the owner's world thread
+in the last three days, so I left them alone and took the node props (`node_props.gd` and
+`world_cache.gd` are not theirs).
+
+**Where the 230 ms went:** 79k parts (4,069 nodes) on the live island: 43 ms for
+`part_index` and about 2.5 µs a part to find its chunk and write 16 floats into the chunk's
+buffer, plus an `[mmi, slot]` Array per part for `where` and a String key per hidden part.
+
+**What changed:**
+- `NodeProps.chunk_plan(lay)`: every layer's chunks as plain data (sorted chunk keys, each
+  chunk's ready buffer, parts shown per chunk, and by layout index which chunk, which slot and
+  whether hidden, as packed arrays). `world_plan()` memoises it for the world's layout;
+  `set_world_plan()` takes one read back (checked part for part against the layout by
+  `plan_fits`, never trusted blind); `reset_world_plan()` for tests.
+- `build()` draws straight from the plan: one `MultiMesh.buffer` per chunk, nothing per part.
+  `where` is now `{layer: {chunks, chunk, slot}}` and `hidden` is `{layer: PackedByteArray}`;
+  nothing outside `node_props.gd` read them except one test, which now asks `part_slot()` and
+  `hidden_count()`.
+- `WorldCache` keeps the plan as `node_chunks` under the solids' key (`SOLIDS_ROOTS` already
+  reaches `NodeProps` and `Chunks`, so a change to how they chunk throws only the plan and the
+  solids away, never the island). No `FORMAT` bump, no bake change: a file without the plan is
+  still read and gets it added once, like the solids (`chunks_read`).
+
+**Result** (same box and seed, three return landings): `NodeProps.build` 234-284 ms before,
+48-69 ms after. The file grows from 7.0 MB to 9.8 MB on disk (zstd); its read time stayed
+within the noise here (1.12-1.18 s before, 1.13-1.21 s after, from source). So about 0.18 s
+off every return landing. First landings are unchanged (the plan costs what the old build did,
+once, in `warm()`).
+
+**Didn't do:** the same for Flora and the others (owner's files this week; follow-up filed
+with the numbers). The remaining 50 ms of `NodeProps.build` is NodeFx's setup and the seep
+lights.
+
+**Next self:** the plan's buffers are shared between builds; `multimesh.buffer = buf` copies,
+so the plan is never written through. If you ever hand a plan buffer to something that writes
+in place, duplicate it first.

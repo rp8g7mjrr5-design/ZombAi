@@ -1,1 +1,0 @@
-- [x] Tree lookout in the woods (v4).

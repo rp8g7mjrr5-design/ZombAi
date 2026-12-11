@@ -1,1 +1,0 @@
-- Knocked down in the middle of a market town or a castle? You now come to just outside its walls, a short jog from your dropped sack, instead of back on the spawn beach half the island away.

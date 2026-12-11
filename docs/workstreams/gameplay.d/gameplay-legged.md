@@ -1,2 +1,0 @@
-- [x] Legged: a snap shot drops a sprinter on the run.
-- [ ] A hound on the dart could be legged too (playtest first: it may make packs too easy with a bow).

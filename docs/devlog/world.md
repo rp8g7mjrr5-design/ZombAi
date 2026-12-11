@@ -2655,3 +2655,36 @@ is a follow-up if it needs judging by eye.
 - `RuinLayout.smugglers_cache`, grade 2: boat (reused), `contraband` (new: kegs with iron hoops under a three-panel oiled tarp, weighted with stones), firering (reused), `lantern_post` (new: unlit, no glow). Loot is a chest under the tarp, a body by the boat and a sack by the fire.
 - My first keg colour (WORKED_WOOD lerp TRUNK) failed the muted check (saturation over 0.45); greyed it toward ROCK.
 - Next: the tarp's ends are open. A gable end panel would close it, but the kegs showing through reads as intended for now.
+
+## 2026-12-10 — bell-pits
+
+### Bell pits (generator v4)
+- `IslandGen._place_bell_pits` (seed*6247+263): moor first, then moor, stone hills or pine hills, kept off the roads.
+- `RuinLayout.bell_pits`: one fresh pit with a windlass near the middle and 3 to 5 older pits (`age` 0.4 to 1) scattered 4.5 to 8 m out, at least two ring widths plus 1.2 m apart. Loot is placed clear of every shaft. Each shaft is kept bare.
+- Kit `_bell_pit`: 8 spoil mounds in a ring that grass over and slump with age, a flat dark `shaft_dark` (a flat part) that shrinks with age. On the fresh pit: four windlass legs, the roller, the crank, the rope and a basket.
+- Next: the spoil mounds read as flat discs from above. Tilting each one outward a little would make them read as heaped earth.
+
+## 2026-12-10 — hay-meadow
+
+### Hay meadow (generator v4)
+- `IslandGen._place_hay_meadows` (seed*6197+241): farmland first, then farmland or moor, kept off the roads. It's a plain copy of the sawpit placer.
+- `RuinLayout.hay_meadow`: 3 or 4 haystacks across the back (z -6), two rows of stooks, the cart reused as a wain with a new `hay_load` over it, a body in the stubble with a `scythe` beside it.
+- Kit: `_haystack` is six RuinRound courses (it bellies out, then draws in) and is seen far off. `_stook_row` makes pairs of leaning sheaves, with about one in seven knocked flat. `_hay_load` lists with the cart's fixed roll (0.22 about BACK, as `_cart` leaves it). `_scythe` is new.
+- Tried: haystacks on the RuinThatch layer at first, but that's a box layer, so they came out as stepped square blocks; switched to RuinRound. I also tried two ropes over each stack, but as thin boxes they stuck out of the top like boards, so I took them out.
+
+## 2026-12-10 — tar-kiln
+
+### Tar kiln (generator v4)
+- `IslandGen._place_tar_kilns` (seed*6229+257): pine hills first, then pine hills or forest, kept off the roads.
+- `RuinLayout.tar_kiln`: `tar_pit` near the middle, `tar_barrels` out past its channel end, the stumps piece reused as a pile of four stumps plus one felled trunk. The pit and the channel's run are kept bare.
+- Kit: `_tar_pit` is a flat tar floor (`tar_floor`, a flat part), a ring of 14 dark stones of uneven sizes with a gap at +z, half-burned split wood inside, a V channel of two planks with a tar line down it, and a catch barrel. `_tar_barrels` is a hooped cluster with black tops, one tipped over with a spill.
+- First shot: the ring stones were light grey cubes all the same size, so they read like a crown. I made them darker and uneven, and the tar darker (SOOT lerp ROCK 0.15, still over the 0.12 value floor).
+
+## 2026-12-10 — tree-lookout
+
+### Tree lookout (generator v4)
+- `IslandGen._place_tree_lookouts` (seed*6263+269): forest first, then forest or pine hills, kept off the roads. It's the sawpit placer again.
+- `RuinLayout.tree_lookout`: `lookout_tree` at the origin (platform `height` 4.2 to 4.6 m), a crate at the ladder's foot, the lookout's body on the far side, a fire ring and a bedroll a few metres off with a sack.
+- Kit `_lookout_tree`: a lopped dead trunk 2.2 to 3 m above the deck and seen far off, with a root flare and 2 or 3 branch stubs. The deck has five rows of planks, and the ladder-side row is split to leave a hatch. There are four diagonal braces, rails and posts on two sides, rungs up the +z side and a rope.
+- The first rung count stopped 0.65 m short of the deck (caught by the test). Now the top rung sits just under the deck.
+- Next: loot spots are on the ground only. A crate on the platform would make the climb pay off, but loot positions are terrain-height `Vector3`s, so it needs a height offset in `RuinLayout.loot_spots`.
