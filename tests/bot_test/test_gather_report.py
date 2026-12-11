@@ -114,8 +114,15 @@ class GatherReport(unittest.TestCase):
         # launch, so the probe logged in as node 4 came back. Picking as of the launch passes
         # it over for the next one.
         rows = {"a": bot(depleted=[(4, 1000.0, 180.0, False), (5, 1000.0, 200.0, False)])}
-        self.assertEqual(gr.pick_probe(rows, now=1170.0), (4, 1180.0), "as of the pick, node 4 is 10 s out")
-        self.assertEqual(gr.pick_probe(rows, now=1170.0 + 7.0), (5, 1200.0), "as of the launch it is too close")
+        self.assertEqual(gr.pick_probe(rows, now=1170.0, lead=8.0), (4, 1180.0), "as of the pick, node 4 is 10 s out")
+        self.assertEqual(gr.pick_probe(rows, now=1170.0 + 7.0, lead=8.0), (5, 1200.0), "as of the launch it is too close")
+
+    def test_probe_leaves_a_fresh_bot_time_to_log_in(self):
+        # PR 610's runs: a fresh bot took 8 to 10 s to its first s2c_nodes, so a node due back
+        # 8 to 10 s after the probe launched had come back unseen.
+        rows = {"a": bot(depleted=[(0, 1000.0, 180.0, False), (106, 1000.0, 200.0, False)])}
+        self.assertGreaterEqual(gr.PROBE_LEAD, 12.0)
+        self.assertEqual(gr.pick_probe(rows, now=1170.0), (106, 1200.0), "node 0, 10 s out, is too close")
 
     def test_summary_mentions_counts(self):
         s = gr.summary(self.good())
