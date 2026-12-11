@@ -1,0 +1,1 @@
+- Behind the scenes: our "every press answers within 100 ms" check no longer trips over one slow frame on the test machine, so fixes reach you the first time instead of waiting on a re-run.
