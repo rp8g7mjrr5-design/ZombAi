@@ -118,23 +118,28 @@ const RANGES := {"NodeStones": 220.0, "NodeStumps": 220.0, VEIN_LAYER: 110.0, DE
 ## The node that draws every resource node. Call set_depleted() on it to change a look.
 static func build(nodes: Array = []) -> Node3D:
 	var lay: Dictionary
+	var plan: Dictionary
 	if nodes.is_empty():
 		nodes = ResourceNodes.all()
 		lay = NodeParts.world_layout() # kept in WorldCache's file on a big island
+		plan = world_plan() # and so are its chunks' buffers (Basics 3)
 	else:
 		lay = layout(nodes)
+		plan = chunk_plan(lay)
 	var root := Node3D.new()
 	root.name = "ResourceNodes"
 	root.set_meta("layout", lay)
 	var meshes := _meshes()
-	# Where each part lives: layer -> Array (by layout index) of [chunk, index in its MultiMesh].
+	# Where each part lives: layer -> {"chunks": the layer's MultiMeshInstance3Ds, "chunk" and
+	# "slot": PackedInt32Arrays by layout index}. Which parts are hidden: layer -> PackedByteArray.
 	var where := {}
-	var index := part_index(lay)
 	var hidden := {} # every node starts live: its depleted parts are written collapsed
 	for l in LAYERS:
-		where[l] = []
-		(where[l] as Array).resize((lay.layers[l] as Array).size())
-		root.add_child(_chunked(l, meshes[l], lay, where[l], index, hidden))
+		var p: Dictionary = plan.layers[l]
+		var layer_node := _from_plan(l, meshes[l], p)
+		root.add_child(layer_node)
+		where[l] = {"chunks": layer_node.get_children(), "chunk": p.chunk, "slot": p.slot}
+		hidden[l] = (p.hidden as PackedByteArray).duplicate()
 	root.set_meta("where", where)
 	root.set_meta("hidden", hidden)
 	root.set_meta("depleted", {})
@@ -201,8 +206,6 @@ static func cut_of(layer: String, scale: float = 1.0) -> float:
 	return Chunks.cut_for(RANGES.get(layer, 0.0), chunk_size(layer), scale)
 
 
-## Layer `l` as a Node3D of chunk MultiMeshes. Parts go in the chunk of their node's position,
-## in layout order inside each chunk; `where` (one entry per layout index) is filled in.
 ## Each part's node position and whether it starts hidden (a depleted look, while every node
 ## starts live), in one pass over the slots: {"pos": {layer: Array by layout index},
 ## "hidden": {layer: PackedByteArray}}. (A pass per layer cost about 9 ms a layer on a
@@ -230,80 +233,173 @@ static func part_index(lay: Dictionary) -> Dictionary:
 	return {"pos": pos, "hidden": hid}
 
 
-## One layer as chunks: a MultiMeshInstance3D per chunk, every part written straight into its
-## buffer (parts in `hidden` written collapsed and recorded in `hidden_keys`, as `_show` would),
-## `where` filled with each part's [chunk, index]. `index` is part_index(lay); without it the
-## layer works it out alone.
-static func _chunked(l: String, mesh: Mesh, lay: Dictionary, where: Array, index: Dictionary = {},
-		hidden_keys: Dictionary = {}) -> Node3D:
-	if index.is_empty():
-		index = part_index(lay)
-	var node_at: Array = index.pos[l]
-	var hidden: PackedByteArray = index.hidden[l]
-	var by_chunk := {}
-	var all: Array = lay.layers[l]
-	for i in all.size():
-		var k := chunk_key(l, node_at[i])
-		if not by_chunk.has(k):
-			by_chunk[k] = []
-		(by_chunk[k] as Array).append(i)
-	var keys := by_chunk.keys()
-	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+## Every layer of `lay` laid out in its chunks, as plain data (no renderer, so WorldCache can
+## keep it in the island's file: Basics 3, about 0.2 s of every landing on a 3 km island).
+## {"layers": {layer: {"keys": Array of Vector2i (chunk keys, sorted), "bufs": Array of each
+## chunk's MultiMesh buffer, "shown": PackedInt32Array (parts shown per chunk), "chunk" and
+## "slot": PackedInt32Array by layout index (which chunk, which instance in it), "hidden":
+## PackedByteArray by layout index}}}. Parts go in the chunk of their node's position, in
+## layout order inside each chunk; depleted parts are written collapsed (every node starts live).
+static func chunk_plan(lay: Dictionary) -> Dictionary:
+	var index := part_index(lay)
+	var layers := {}
+	for l in LAYERS:
+		var all: Array = lay.layers[l]
+		var node_at: Array = index.pos[l]
+		var hidden: PackedByteArray = index.hidden[l]
+		var by_chunk := {}
+		for i in all.size():
+			var k := chunk_key(l, node_at[i])
+			if not by_chunk.has(k):
+				by_chunk[k] = []
+			(by_chunk[k] as Array).append(i)
+		var keys := by_chunk.keys()
+		keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+		var chunk := PackedInt32Array()
+		chunk.resize(all.size())
+		var slot := PackedInt32Array()
+		slot.resize(all.size())
+		var bufs: Array = []
+		var shown := PackedInt32Array()
+		for c in keys.size():
+			var at := chunk_centre(l, keys[c])
+			var idx: Array = by_chunk[keys[c]]
+			var buf := PackedFloat32Array()
+			buf.resize(idx.size() * 16)
+			var o := 0
+			var n := 0
+			for j in idx.size():
+				var i: int = idx[j]
+				var t: Transform3D = all[i][0]
+				var b := t.basis
+				if hidden[i] != 0:
+					b = HIDDEN
+				else:
+					n += 1
+				Chunks.put(buf, o, b, t.origin - at, all[i][1])
+				o += 16
+				chunk[i] = c
+				slot[i] = j
+			bufs.append(buf)
+			shown.append(n)
+		layers[l] = {"keys": keys, "bufs": bufs, "shown": shown, "chunk": chunk, "slot": slot, "hidden": hidden}
+	return {"layers": layers}
+
+
+static var _world_plan := {}
+static var _world_plan_for: Variant = null
+
+
+## The chunk plan of the world's own layout (`NodeParts.world_layout()`), worked out once per
+## world (or read back from WorldCache's file with `set_world_plan`).
+static func world_plan() -> Dictionary:
+	var lay := NodeParts.world_layout()
+	if _world_plan_for != WorldGen.config() or not plan_fits(_world_plan, lay):
+		_world_plan = chunk_plan(lay)
+		_world_plan_for = WorldGen.config()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now. False (and
+## nothing changed) unless it is whole and fits the world's layout part for part.
+static func set_world_plan(plan: Variant) -> bool:
+	if not plan is Dictionary or not plan_fits(plan, NodeParts.world_layout()):
+		return false
+	_world_plan = plan
+	_world_plan_for = WorldGen.config()
+	return true
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = null
+
+
+## Whether `plan` has every layer, shaped for `lay`'s parts (a cheap check, not a re-roll).
+static func plan_fits(plan: Dictionary, lay: Dictionary) -> bool:
+	if not plan.get("layers") is Dictionary:
+		return false
+	for l in LAYERS:
+		var p: Variant = plan.layers.get(l)
+		if not p is Dictionary:
+			return false
+		var n := (lay.layers[l] as Array).size()
+		for k in ["chunk", "slot", "hidden"]:
+			if not k in p or p[k].size() != n:
+				return false
+		if not p.get("keys") is Array or not p.get("bufs") is Array or not p.get("shown") is PackedInt32Array:
+			return false
+		var chunks: int = p.keys.size()
+		if p.bufs.size() != chunks or p.shown.size() != chunks:
+			return false
+		var drawn := 0
+		for b in p.bufs:
+			if not b is PackedFloat32Array:
+				return false
+			drawn += (b as PackedFloat32Array).size()
+		if drawn != n * 16:
+			return false
+	return true
+
+
+## Layer `l` as a Node3D of chunk MultiMeshes, straight from its plan (one MultiMesh buffer
+## set per chunk, nothing per part).
+static func _from_plan(l: String, mesh: Mesh, p: Dictionary) -> Node3D:
 	var layer_node := Node3D.new()
 	layer_node.name = l
 	var r: float = RANGES.get(l, 0.0)
 	var scale := Chunks.quality_range_scale()
-	for k in keys:
-		var at := chunk_centre(l, k)
-		var idx: Array = by_chunk[k]
-		var buf := PackedFloat32Array()
-		buf.resize(idx.size() * 16)
-		var o := 0
-		var shown := 0
-		for i in idx:
-			var t: Transform3D = all[i][0]
-			var b := t.basis
-			if hidden[i] != 0:
-				b = HIDDEN
-				hidden_keys[_part_key(l, i)] = true
-			else:
-				shown += 1
-			Chunks.put(buf, o, b, t.origin - at, all[i][1])
-			o += 16
-		var mmi := _multimesh_from("c%d_%d" % [k.x, k.y], mesh, idx.size(), buf, l)
-		mmi.position = at
+	var keys: Array = p.keys
+	for c in keys.size():
+		var k: Vector2i = keys[c]
+		var buf: PackedFloat32Array = p.bufs[c]
+		var mmi := _multimesh_from("c%d_%d" % [k.x, k.y], mesh, buf.size() / 16, buf, l)
+		mmi.position = chunk_centre(l, k)
 		Chunks.set_range(mmi, r, chunk_size(l), scale)
+		var shown: int = p.shown[c]
 		mmi.set_meta("shown", shown)
 		mmi.visible = shown > 0 # a chunk with nothing to show costs nothing
 		layer_node.add_child(mmi)
-		for j in idx.size():
-			where[idx[j]] = [mmi, j]
 	return layer_node
 
 
 ## Draw part (`layer`, `index`) of the layout at world transform `xf` (NodeFx's shakes).
 static func put_xform(root: Node3D, layer: String, index: int, xf: Transform3D) -> void:
-	var w: Array = root.get_meta("where")[layer][index]
-	var mmi := w[0] as MultiMeshInstance3D
-	mmi.multimesh.set_instance_transform(w[1], Transform3D(xf.basis, xf.origin - mmi.position))
+	var mmi := part_chunk(root, layer, index)
+	mmi.multimesh.set_instance_transform(part_slot(root, layer, index), Transform3D(xf.basis, xf.origin - mmi.position))
 
 
 ## The world transform part (`layer`, `index`) is drawn at right now (hidden parts collapsed).
 static func part_xform(root: Node3D, layer: String, index: int) -> Transform3D:
-	var w: Array = root.get_meta("where")[layer][index]
-	var mmi := w[0] as MultiMeshInstance3D
-	return mmi.transform * mmi.multimesh.get_instance_transform(w[1])
+	var mmi := part_chunk(root, layer, index)
+	return mmi.transform * mmi.multimesh.get_instance_transform(part_slot(root, layer, index))
 
 
 ## Whether part (`layer`, `index`) is shown (its chunk tracks how many of its parts are).
 static func part_shown(root: Node3D, layer: String, index: int) -> bool:
 	var hidden: Dictionary = root.get_meta("hidden", {})
-	return not hidden.has(_part_key(layer, index))
+	return not hidden.has(layer) or (hidden[layer] as PackedByteArray)[index] == 0
+
+
+## How many parts are hidden right now, on every layer.
+static func hidden_count(root: Node3D) -> int:
+	var n := 0
+	var hidden: Dictionary = root.get_meta("hidden", {})
+	for l in hidden:
+		n += (hidden[l] as PackedByteArray).count(1)
+	return n
 
 
 ## The MultiMeshInstance3D chunk that draws part (`layer`, `index`).
 static func part_chunk(root: Node3D, layer: String, index: int) -> MultiMeshInstance3D:
-	return root.get_meta("where")[layer][index][0] as MultiMeshInstance3D
+	var w: Dictionary = root.get_meta("where")[layer]
+	return w.chunks[(w.chunk as PackedInt32Array)[index]] as MultiMeshInstance3D
+
+
+## Which instance of its chunk's MultiMesh draws part (`layer`, `index`).
+static func part_slot(root: Node3D, layer: String, index: int) -> int:
+	return (root.get_meta("where")[layer].slot as PackedInt32Array)[index]
 
 
 ## Switch node `id` between its live and depleted look. Returns false for an unknown id.
@@ -362,22 +458,16 @@ static func _show(root: Node3D, entries: Array, visible: bool) -> void:
 	for e in entries:
 		var xf: Transform3D = lay.layers[e[0]][e[1]][0]
 		put_xform(root, e[0], e[1], xf if visible else Transform3D(HIDDEN, xf.origin))
-		var key := _part_key(e[0], e[1])
-		if hidden.has(key) != visible:
+		var h: PackedByteArray = hidden[e[0]]
+		if (h[e[1]] != 0) != visible:
 			continue # already in that state
 		var mmi := part_chunk(root, e[0], e[1])
 		var shown: int = mmi.get_meta("shown") + (1 if visible else -1)
 		mmi.set_meta("shown", shown)
 		mmi.visible = shown > 0 # a chunk with nothing to show costs nothing
-		if visible:
-			hidden.erase(key)
-		else:
-			hidden[key] = true
+		h[e[1]] = 0 if visible else 1
+		hidden[e[0]] = h # PackedByteArray is a value: write it back
 	root.set_meta("hidden", hidden)
-
-
-static func _part_key(layer: String, index: int) -> String:
-	return "%s:%d" % [layer, index]
 
 
 static func _meshes() -> Dictionary:

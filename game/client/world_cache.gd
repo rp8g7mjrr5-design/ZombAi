@@ -27,6 +27,10 @@ class_name WorldCache
 ## the bodies): folding it into the file's key would throw the whole island away on most
 ## updates. Instead an update that changes it keeps the island and only builds the solids
 ## again, once, and writes them back.
+##
+## The resource nodes' chunk buffers (`NodeProps.world_plan`, about 0.2 s on a 3 km island)
+## ride under the same key: they are drawing too, and `SOLIDS_ROOTS` reaches `NodeProps` and
+## `Chunks`. A file without them (from before) is kept, and they are added once.
 
 const DIR := "user://world_cache"
 const FORMAT := 3 ## bump when what goes in the file changes shape
@@ -41,6 +45,7 @@ const SOLIDS_ROOTS := ["WorldSolids"] ## what builds the solids (its own key, se
 static var force_enabled := false ## tests: use the cache in a build without a number
 static var dir := DIR ## tests point it at a scratch folder
 static var solids_read := false ## the last load_file() also gave back the camera's solids
+static var chunks_read := false ## ...and the resource nodes' chunk buffers
 
 
 static func enabled() -> bool:
@@ -186,8 +191,9 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if not solids_read:
+		if not solids_read or not chunks_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
+			NodeProps.world_plan()
 			save_file()
 		return "file"
 	roll()
@@ -206,6 +212,7 @@ static func roll() -> void:
 	CoastDress.parts()
 	NodeParts.world_layout()
 	FloraParts.world_ranked()
+	NodeProps.world_plan()
 	WorldSolids.all()
 
 
@@ -223,6 +230,7 @@ static func snapshot() -> Dictionary:
 		"flora_ranked": FloraParts.world_ranked(),
 		"solids_id": solids_id(),
 		"solids": WorldSolids.all(),
+		"node_chunks": NodeProps.world_plan(),
 	}
 
 
@@ -259,12 +267,15 @@ static func install(data: Variant) -> bool:
 	solids_read = d.get("solids") is Array and d.get("solids_id") == solids_id()
 	if solids_read:
 		WorldSolids.set_all(d.solids) # every tree, wall and hull the camera keeps out of (0.3 s)
+	# The resource nodes' chunk buffers (0.2 s), under the same key as the solids.
+	chunks_read = solids_read and NodeProps.set_world_plan(d.get("node_chunks"))
 	return true
 
 
 ## Reads this world's file into the caches. False when there is none or it won't do.
 static func load_file() -> bool:
 	solids_read = false
+	chunks_read = false
 	var p := path()
 	if not FileAccess.file_exists(p):
 		return false

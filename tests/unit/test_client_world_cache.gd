@@ -95,6 +95,67 @@ func test_an_update_to_the_solids_keeps_the_island_and_builds_them_once() -> voi
 	_end()
 
 
+func test_the_resource_nodes_chunks_come_back_from_the_file() -> void:
+	# Basics 3, the last second off the landing: NodeProps.build() spent about 0.2 s of every
+	# landing on a 3 km island putting 79k parts into their chunks' buffers. The second landing
+	# reads the buffers back with the island and draws exactly what a fresh build draws.
+	_begin()
+	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
+	_forget()
+	WorldCache.warm()
+	var planned := NodeProps.world_plan()
+	check(NodeProps.plan_fits(planned, NodeParts.world_layout()), "the plan fits the island's parts")
+	_forget()
+	check(not NodeProps.plan_fits(NodeProps._world_plan, NodeParts.world_layout()), "forgotten")
+	check_eq(WorldCache.warm(), "file", "second visit reads the file")
+	check(WorldCache.chunks_read, "and the chunks came with it")
+	check(NodeProps.world_plan() == planned, "the chunks come back exactly as planned")
+	check(NodeProps.chunk_plan(NodeParts.world_layout()) == planned, "and they are the very chunks a fresh plan gives")
+	var root := NodeProps.build()
+	var fresh := NodeProps.build(ResourceNodes.all())
+	for l in NodeProps.LAYERS:
+		var a := root.get_node(l).get_children()
+		var b := fresh.get_node(l).get_children()
+		check_eq(a.size(), b.size(), "%s: as many chunks as a fresh build" % l)
+		for i in mini(a.size(), b.size()):
+			var ma := a[i] as MultiMeshInstance3D
+			var mb := b[i] as MultiMeshInstance3D
+			check(ma.name == mb.name and ma.position == mb.position and ma.visible == mb.visible, "%s/%s: the same chunk" % [l, ma.name])
+			check(ma.multimesh.buffer == mb.multimesh.buffer, "%s/%s: the same parts in the same slots" % [l, ma.name])
+	root.free()
+	fresh.free()
+	_end()
+
+
+func test_a_file_without_the_chunks_keeps_the_island_and_adds_them_once() -> void:
+	_begin()
+	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
+	_forget()
+	WorldCache.warm()
+	var planned := NodeProps.world_plan().duplicate(true)
+	for case in ["none", "short"]:
+		var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		var data: Dictionary = f.get_var(false)
+		f.close()
+		if case == "none":
+			data.erase("node_chunks") # a file from before the chunks were kept
+		else:
+			var l: String = NodeProps.LAYERS[0]
+			(data.node_chunks.layers[l].bufs as Array).pop_back() # cut short: never drawn from
+		f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+		f.store_var(data, false)
+		f.close()
+		_forget()
+		check_eq(WorldCache.warm(), "file", "%s: the island itself is still read from the file" % case)
+		check(WorldCache.solids_read, "%s: and its solids" % case)
+		check(not WorldCache.chunks_read, "%s: but not those chunks" % case)
+		check(NodeProps.world_plan() == planned, "%s: they are planned fresh" % case)
+		_forget()
+		WorldCache.warm()
+		check(WorldCache.chunks_read, "%s: and written back, so the next landing reads them" % case)
+	_end()
+
+
 func test_a_different_world_never_reads_another_ones_file() -> void:
 	_begin()
 	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
@@ -270,6 +331,7 @@ func _forget() -> void:
 	NodeParts._world_for = {}
 	FloraParts._ranked_for = {}
 	WorldSolids.reset()
+	NodeProps.reset_world_plan()
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 

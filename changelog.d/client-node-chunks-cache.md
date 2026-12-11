@@ -1,0 +1,1 @@
+- Washing ashore on the island is about a fifth of a second quicker on every visit after your first: the trees, stones and scrub you gather from now come back from your last visit ready to draw.

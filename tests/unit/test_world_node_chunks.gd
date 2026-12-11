@@ -22,11 +22,11 @@ func test_every_part_is_drawn_once_in_its_nodes_chunk() -> void:
 	for p in _all_parts(root):
 		var e: Array = p[2]
 		var chunk := NodeProps.part_chunk(root, e[0], e[1])
-		var w: Array = root.get_meta("where")[e[0]][e[1]]
-		var slot_key := "%d/%d" % [chunk.get_instance_id(), w[1]]
+		var slot := NodeProps.part_slot(root, e[0], e[1])
+		var slot_key := "%d/%d" % [chunk.get_instance_id(), slot]
 		check(not seen.has(slot_key), "one MultiMesh slot per part")
 		seen[slot_key] = true
-		check(w[1] < chunk.multimesh.instance_count, "slot in range")
+		check(slot < chunk.multimesh.instance_count, "slot in range")
 		check(chunk.get_parent().name == e[0], "drawn on its own layer")
 		var k := NodeProps.chunk_key(e[0], lay.slots[p[0]].pos)
 		check_eq(String(chunk.name), "c%d_%d" % [k.x, k.y], "in its node's chunk")
@@ -136,7 +136,6 @@ func test_the_build_writes_buffers_and_starts_every_node_live() -> void:
 	var nodes: Array = ResourceNodes.all().slice(0, 40)
 	var root := NodeProps.build(nodes)
 	var lay: Dictionary = root.get_meta("layout")
-	var hidden: Dictionary = root.get_meta("hidden")
 	var dep := 0
 	for id in lay.slots:
 		for e in lay.slots[id].depleted:
@@ -144,7 +143,7 @@ func test_the_build_writes_buffers_and_starts_every_node_live() -> void:
 			check(not NodeProps.part_shown(root, e[0], e[1]), "a depleted part starts hidden")
 		for e in lay.slots[id].live:
 			check(NodeProps.part_shown(root, e[0], e[1]), "a live part starts shown")
-	check_eq(hidden.size(), dep, "exactly the depleted parts are hidden")
+	check_eq(NodeProps.hidden_count(root), dep, "exactly the depleted parts are hidden")
 	for layer in root.get_children():
 		if not String(layer.name) in NodeProps.LAYERS:
 			continue # NodeFx's shells and the seep lights keep their own books
