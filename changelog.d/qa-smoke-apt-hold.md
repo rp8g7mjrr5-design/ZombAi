@@ -1,0 +1,1 @@
+- **Fewer stuck updates.** Before our test run draws the game on its test machine, it installs a couple of tools. If one of the machine's extra download sources was down, that install failed and the update waited for no reason. Now it carries on from the sources that answered and tries again if the main one hiccups.
