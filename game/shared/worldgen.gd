@@ -145,7 +145,8 @@ static func configure(seed: int, size_m: float, gen_version: int) -> void:
 	else:
 		_seed = seed
 		_size = clampf(size_m, KINGDOM_SIZE_MIN, KINGDOM_SIZE_MAX)
-	_L = {}
+	var kept: Variant = WorldKeep.fetch("layout", config())
+	_L = kept if kept is Dictionary else {} # a layout fills in lazily (nodes...), so it is kept by reference
 	_name = ""
 
 
@@ -541,6 +542,7 @@ static func _ensure() -> void:
 	_building = true
 	_build_layout()
 	_building = false
+	WorldKeep.store("layout", config(), _L)
 
 
 static func _noise(seed_off: int, freq: float, octaves: int) -> FastNoiseLite:

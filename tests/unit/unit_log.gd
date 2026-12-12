@@ -11,13 +11,14 @@ extends RefCounted
 ##   [unit] begin <name>
 ##   [unit] expect-error <substring>    (from TestCase.expect_error)
 ##   [unit] failure <message>           (a failed check)
+##   [unit] ms <milliseconds>           (how long the test took, printed just before end)
 ##   [unit] end <name>
 
 const PREFIX := "[unit] "
 const OUTSIDE := "(outside any test)"
 
 
-## Returns {results: [{name, ok, problems}], loose: PackedStringArray, passthrough: PackedStringArray}.
+## Returns {results: [{name, ok, problems, ms}], loose: PackedStringArray, passthrough: PackedStringArray}.
 ## `loose` holds errors logged outside any test (loading files, shutdown). `passthrough`
 ## is everything that isn't a marker, in order, for printing.
 static func parse(text: String) -> Dictionary:
@@ -37,10 +38,13 @@ static func parse(text: String) -> Dictionary:
 				"begin":
 					if not cur.is_empty():
 						_close(cur, results, "did not finish (crashed or aborted)")
-					cur = {"name": arg, "problems": PackedStringArray(), "expected": PackedStringArray(), "seen": PackedStringArray()}
+					cur = {"name": arg, "problems": PackedStringArray(), "expected": PackedStringArray(), "seen": PackedStringArray(), "ms": -1}
 				"expect-error":
 					if not cur.is_empty():
 						cur.expected.append(arg)
+				"ms":
+					if not cur.is_empty():
+						cur.ms = int(arg)
 				"failure":
 					if not cur.is_empty():
 						cur.problems.append(arg)
@@ -90,4 +94,21 @@ static func _close(cur: Dictionary, results: Array, unfinished: String) -> void:
 	for want in cur.expected:
 		if not cur.seen.has(want):
 			problems.append("expected an error containing '%s' but none was logged" % want)
-	results.append({"name": cur.name, "ok": problems.is_empty(), "problems": problems})
+	results.append({"name": cur.name, "ok": problems.is_empty(), "problems": problems, "ms": int(cur.get("ms", -1))})
+
+
+## The slowest `count` results, slowest first, grouped by file: [{file, ms, tests}].
+## Tests with no time (an old child, or one that never finished) are left out.
+static func slowest_files(results: Array, count: int) -> Array:
+	var by_file := {}
+	for r in results:
+		if int(r.get("ms", -1)) < 0:
+			continue
+		var file: String = str(r.name).get_slice("::", 0)
+		if not by_file.has(file):
+			by_file[file] = {"file": file, "ms": 0, "tests": 0}
+		by_file[file].ms += int(r.ms)
+		by_file[file].tests += 1
+	var rows: Array = by_file.values()
+	rows.sort_custom(func(a, b): return a.ms > b.ms or (a.ms == b.ms and a.file < b.file))
+	return rows.slice(0, count)
