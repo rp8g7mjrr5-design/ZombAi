@@ -1,1 +1,0 @@
-- **Trees are solid.** Every ash, pine and drowned marsh tree in the wild now has a trunk you bump into and slide round, and so do the Zombai. Put a trunk between you and an archer's line and the arrow thunks into the bark instead of you.

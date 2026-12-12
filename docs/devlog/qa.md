@@ -1998,3 +1998,62 @@ A crash in the test process could just as well be a crash on a player's login sc
 **Next self:** if `RealBody`'s or `TerrainStream`'s threads (real client only) ever show the same
 stall-then-crash, do the same: slice the work on the main thread. The bot test's dodge flake and
 bot06906_8's silent `/gloam` are still open (backlog note).
+
+## 2026-12-11 — feedback-press-frame
+
+_Builder run, 07:07 Central._
+
+**What:** `main` went red once at cc6a202 (run 48709165497) in the client smoke test's feedback
+check: `bench press -> window: 648 ms after 0 frame(s)` against a 624 ms limit (100 ms plus two
+262 ms median frames). The window opened on the press frame itself, the best a client can do, but
+that one frame took 2.5 medians on a loaded software-rendered runner.
+
+**Why it failed when the 2026-12-06 fix should have covered it:** that fix holds a sample to its
+own slowest frame (up to `SLOW_FRAME_SLACK`, 1.5 medians) instead of the median, but `_until`
+only counted frames awaited inside it. The press frame is awaited in `_tap`, before `_until`
+starts, so a sample answered on the press frame (0 frames after) always had `frame` 0 and was
+held to the median. **Fix:** `_tap` keeps the press frame's length in `_press_frame`, and
+`_until(t0, seen, first_frame)` starts its slowest frame there for the two press samples (gather
+press and bench press). The 648 ms window is now held to 100 + 2 x 393 = 886 ms and passes.
+
+**What still fails (it must):** the cap is unchanged, so a window that stalls a 60 fps client for
+250 ms in one frame fails (limit 150 ms), and a 1.2 s window on the 262 ms runner fails
+(limit 886 ms). `MAX_FRAMES` is untouched. New unit test
+`test_a_slow_press_frame_is_the_runners_too` uses the red run's real numbers, before and after.
+
+**Not done, on purpose:** "best of two presses" would hide a real one-off hitch on opening the
+window; judging the counted frame is the narrower change.
+
+**For next self:** on four green main runs the bench press took 1.1 to 1.5 medians in its one
+frame, a bit more than a plain frame. If it creeps up, look at what `CraftWindow` does on open
+(follow-up in the backlog note). Not run locally: the client smoke test itself (CI runs it).
+
+## 2026-12-11 — smoke-apt-hold
+
+_Builder run, 10:07 Central._
+
+**What:** PR #613 (my own feedback-press-frame fix) went red in the client smoke job before any
+test ran: `apt-get update` failed on `packages.microsoft.com ... 403 Forbidden` / "no longer
+signed" (run 48793357463). That source is one of GitHub's runner extras; xvfb and Mesa come from
+Ubuntu's archive, which had updated fine. `apt-get update` still exits 100 when any source fails,
+and the step was `update && install`, so the job died. I re-ran the failed jobs on #613
+(infrastructure, not its diff) and fixed the cause here.
+
+**Fix:** `.github/scripts/install_smoke_display.sh`: a failing `update` is a `::warning::`, the
+install is what must succeed, up to 3 tries 10 s apart (`APT_TRIES`, `APT_WAIT`), then
+`::error::` and exit 1. `ci.yml` calls it. I chose this over deleting the Microsoft source list:
+its file name differs between runner images, and the next broken extra source might be another one.
+A missing Ubuntu list still fails the install, so a real problem is never hidden.
+
+**Tests:** `tests/ops/test_smoke_display_install.py` runs the real script against a fake `sudo`
+and `apt-get` on PATH: broken extra source passes with a warning, clean update installs once, a
+failed install is retried, an install that never works fails after 3. The ops unit suite (28)
+passes. No game code changed, so I didn't run the Godot suite locally; CI runs everything, and
+this PR's own smoke job runs the new script.
+
+**Why this item:** qa's "Keep `main` green" says a worker PR red for a reason outside its diff is
+fixed first. The other qa items need a feature to be useful; this one was costing a re-run today.
+
+**Next self:** the Dockerfile's `apt-get update` (server image) uses the Debian base image's own
+sources only, so it doesn't have this problem. If the setup-godot download ever flakes the same
+way, give it the same retry.
