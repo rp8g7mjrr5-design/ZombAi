@@ -220,6 +220,10 @@ static func ruin_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _ruins_for:
 		_ruins_for = cfg
+		var kept: Variant = WorldKeep.fetch("ruin_solids", cfg)
+		if kept is Array:
+			_ruins = kept
+			return _ruins
 		_ruins = []
 		for r in Ruins.all():
 			if not RuinLayout.has_plan(str(r.kind)):
@@ -233,6 +237,7 @@ static func ruin_solids() -> Array:
 				var s := ruin_part_box(part)
 				if not s.is_empty():
 					_ruins.append(s)
+		WorldKeep.store("ruin_solids", cfg, _ruins)
 	return _ruins
 
 
@@ -296,11 +301,16 @@ static func tree_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _trees_for:
 		_trees_for = cfg
+		var kept: Variant = WorldKeep.fetch("tree_solids", cfg)
+		if kept is Array:
+			_trees = kept
+			return _trees
 		_trees = []
 		for it in ForestScatter.scatter():
 			var s := tree_box(it)
 			if not s.is_empty():
 				_trees.append(s)
+		WorldKeep.store("tree_solids", cfg, _trees)
 	return _trees
 
 
@@ -325,11 +335,16 @@ static func flora_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _flora_for:
 		_flora_for = cfg
+		var kept: Variant = WorldKeep.fetch("flora_solids", cfg)
+		if kept is Array:
+			_flora = kept
+			return _flora
 		_flora = []
 		for sp in FloraSpots.spots():
 			var s := flora_box(sp)
 			if not s.is_empty():
 				_flora.append(s)
+		WorldKeep.store("flora_solids", cfg, _flora)
 	return _flora
 
 
@@ -459,6 +474,10 @@ static func _refresh_ruins() -> void:
 	if _ruins_filed_for == WorldGen.config():
 		return
 	_ruins_filed_for = WorldGen.config()
+	var kept: Variant = WorldKeep.fetch("ruin_grid", _ruins_filed_for)
+	if kept is Dictionary:
+		_ruin_grid = kept
+		return
 	_ruin_grid = {}
 	for s in ruin_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
@@ -468,6 +487,7 @@ static func _refresh_ruins() -> void:
 		_file(_ruin_grid, s, RUIN_CELL)
 	for s in beach_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
+	WorldKeep.store("ruin_grid", _ruins_filed_for, _ruin_grid)
 
 
 ## Files solid `s` in `grid` (cells `size` metres) under every cell the box, grown by the widest body, reaches: a body

@@ -96,3 +96,24 @@ func test_runner_fails_a_test_with_a_script_error() -> void:
 	for name in DirAccess.get_files_at(SELFTEST_DIR):
 		DirAccess.remove_absolute(SELFTEST_DIR.path_join(name))
 	DirAccess.remove_absolute(SELFTEST_DIR)
+
+
+func test_each_test_carries_its_time_and_the_slowest_files_are_named() -> void:
+	var text := "\n".join([
+		"[unit] begin a::test_quick", "[unit] ms 5", "[unit] end a::test_quick",
+		"[unit] begin a::test_slow", "[unit] ms 1200", "[unit] end a::test_slow",
+		"[unit] begin b::test_slower", "[unit] ms 3000", "[unit] end b::test_slower",
+		"[unit] begin c::test_old_child", "[unit] end c::test_old_child",
+	])
+	var log := UnitLog.parse(text)
+	var r := _by_name(log)
+	check_eq(int(r["a::test_slow"].ms), 1200, "a test's time is read")
+	check_eq(int(r["c::test_old_child"].ms), -1, "a test without a time has none")
+	check(r["a::test_quick"].ok and r["c::test_old_child"].ok, "the time marker fails nothing")
+	check(not log.passthrough.has("[unit] ms 5"), "the time marker is not passed through")
+	var rows := UnitLog.slowest_files(log.results, 5)
+	check_eq(rows.size(), 2, "files with a time only")
+	check_eq(str(rows[0].file), "b", "the slowest file first")
+	check_eq(int(rows[1].ms), 1205, "a file's tests add up")
+	check_eq(int(rows[1].tests), 2, "and are counted")
+	check_eq(UnitLog.slowest_files(log.results, 1).size(), 1, "only as many as asked")
