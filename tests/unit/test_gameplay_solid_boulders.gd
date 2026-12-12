@@ -2,7 +2,7 @@ extends TestCase
 ## Gameplay: the flora's mossy boulders and lake-shore birches are solid (part 2 of the weekly
 ## review's "trees, boulders and the beach landmarks are solid"). Each one stops a traveller, a
 ## walker and an arrow (MoveSolids.flora_solids, from the shared FloraSpots roll the client
-## draws); flowers, reeds, lily pads and palms stay walk-through, and the flora itself is the
+## draws); flowers, reeds and lily pads stay walk-through (palms: test_gameplay_solid_palms), and the flora itself is the
 ## same spot for spot. Puts the world back to Ashgrove.
 
 
@@ -49,7 +49,7 @@ func test_boulders_and_birches_are_solid_and_the_rest_not() -> void:
 			check(not box.is_empty(), "a %s is solid" % sp.kind)
 		else:
 			check(box.is_empty(), "a %s is walked through" % sp.kind)
-	for k in ["flowers", "reeds", "lilies", "palm"]:
+	for k in ["flowers", "reeds", "lilies"]:
 		check(MoveSolids.flora_box({"kind": k, "pos": Vector3.ZERO, "rot": 0.0, "scale": 1.0}).is_empty(), "%s are not solid" % k)
 	check(n.boulder > 50 and n.birch > 50, "Ashgrove has boulders and birches (%d, %d)" % [n.boulder, n.birch])
 	check_eq(MoveSolids.flora_solids().size(), n.boulder + n.birch, "one solid each")

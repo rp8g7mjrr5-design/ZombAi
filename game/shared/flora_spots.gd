@@ -23,6 +23,13 @@ const PALM_STEP := 7.0 ## metres of coast between looks
 const PALM_GROVE_NOISE := 0.0 ## coast noise above this is a grove
 const PALM_CHANCE := 0.55 ## chance a look inside a grove grows a palm
 const PALM_LANDING_CLEAR := 6.0 ## metres past BeachGen.CLEAR kept open round a landing
+## A palm's trunk (FloraParts draws it from palm_trunk, MoveSolids stands its foot from the
+## same pieces): PALM_SEGMENTS pieces, each leaning a little further out to sea along local +X.
+const PALM_SEGMENTS := 6
+const PALM_SEG_LEN := 1.05 ## metres per trunk piece, times scale
+const PALM_FOOT := 0.46 ## the flared foot piece's width, times scale
+const PALM_TRUNK := 0.36 ## the pieces above it, times scale (tapering 5% a piece)
+const PALM_SOLID_PIECES := 2 ## the pieces a body or an arrow can meet: about 2 m, a head's height
 ## The marsh (island v3 only; world backlog "Basics 3: marsh dressing"). The marsh is a few per
 ## cent of an island, so it is walked as a grid of MARSH_CELL squares: one look at each cell's
 ## middle, and only a marshy cell gets MARSH_TRIES spots tried inside it. That finds the marsh
@@ -349,3 +356,35 @@ class _Grid:
 					if (o as Vector2).distance_to(q) < radius:
 						return true
 		return false
+
+
+## Four stable numbers in -1..1 from a spot's position (the small differences between two
+## palms, birches or reed clumps). Pure, so the server reads a palm's lean the way it is drawn.
+static func vary(spot: Dictionary) -> Array:
+	var p: Vector3 = spot.pos
+	var hsh := hash(Vector2i(int(p.x * 10.0), int(p.z * 10.0)))
+	var out: Array = []
+	for i in 4:
+		out.append(((hsh >> (i * 8)) & 0xff) / 127.5 - 1.0)
+	return out
+
+
+## A palm's trunk pieces in the spot's own frame (before its turn): Array of {mid: Vector3 (the
+## piece's middle), foot, top: Vector3 (its ends on the axis), w: float (its width), tilt: Basis}.
+## The trunk leans out along local +X and each piece leans a little more, so it curves to sea.
+static func palm_trunk(spot: Dictionary) -> Array:
+	var v := vary(spot)
+	var s: float = spot.scale
+	var seg_len := PALM_SEG_LEN * s
+	var lean: float = 0.08 + 0.05 * v[0] # radians at the foot
+	var bend: float = 0.075 + 0.03 * v[1] # more per piece, so the trunk curves
+	var at := Vector3(0.0, -0.15, 0.0)
+	var out: Array = []
+	for i in PALM_SEGMENTS:
+		var tilt := Basis(Vector3.BACK, -(lean + bend * i))
+		var w := (PALM_FOOT if i == 0 else PALM_TRUNK) * (1.0 - 0.05 * i) * s # a flared foot, then a slow taper
+		var up := tilt * Vector3.UP
+		out.append({"mid": at + up * seg_len * 0.5, "foot": at, "top": at + up * seg_len, "w": w, "tilt": tilt})
+		at += up * seg_len
+	return out
+

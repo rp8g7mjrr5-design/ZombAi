@@ -311,9 +311,9 @@ static func tree_box(it: Dictionary) -> Dictionary:
 		"y0": pos.y - 0.2, "y1": pos.y + tall, "top": false, "tree": true}
 
 
-## Every mossy boulder and lake-shore birch of the flora, as a solid ({..., "flora": true}), for
+## Every mossy boulder, lake-shore birch and beach palm's foot of the flora, as a solid ({..., "flora": true}), for
 ## the world in force: worked out once a world from the same roll the client draws
-## (FloraSpots.spots). Flowers, reeds, lily pads and palms are not solid.
+## (FloraSpots.spots). Flowers, reeds and lily pads are not solid.
 static func flora_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _flora_for:
@@ -339,6 +339,8 @@ static func flora_box(sp: Dictionary) -> Dictionary:
 	var rot := float(sp.rot)
 	var ax := Vector2(cos(rot), -sin(rot)) # FloraParts.parts turns local x this way
 	match kind:
+		"palm": # its foot only: the trunk curves out to sea, so a box round its lowest pieces
+			return palm_box(sp)
 		"boulder":
 			return {"c": Vector2(pos.x, pos.z), "ax": ax, "half": BOULDER_HALF * BOULDER_FILL * sc,
 				"y0": pos.y - 0.2, "y1": pos.y + BOULDER_TOP * sc, "top": false, "flora": true}
@@ -451,3 +453,31 @@ static func _file(grid: Dictionary, s: Dictionary, size: float) -> void:
 			if not grid.has(k):
 				grid[k] = []
 			grid[k].append(s)
+
+
+## The solid of one beach palm: one turned box round the lowest FloraSpots.PALM_SOLID_PIECES
+## pieces of its shared trunk (FloraSpots.palm_trunk, the pieces FloraParts draws), as wide as
+## the flared foot and as long, seaward, as those pieces lean. Above them the trunk has leaned
+## out past a head and the fronds are over it, so nothing higher stops a body or an arrow.
+static func palm_box(sp: Dictionary) -> Dictionary:
+	var trunk := FloraSpots.palm_trunk(sp)
+	var x0 := INF
+	var x1 := -INF
+	var half_z := 0.0
+	var top := 0.0
+	for i in mini(FloraSpots.PALM_SOLID_PIECES, trunk.size()):
+		var piece: Dictionary = trunk[i]
+		var r: float = float(piece.w) * 0.5
+		var foot: Vector3 = piece.foot
+		var tip: Vector3 = piece.top
+		x0 = minf(x0, minf(foot.x, tip.x) - r)
+		x1 = maxf(x1, maxf(foot.x, tip.x) + r)
+		half_z = maxf(half_z, r)
+		top = maxf(top, tip.y)
+	var pos: Vector3 = sp.pos
+	var rot := float(sp.rot)
+	var ax := Vector2(cos(rot), -sin(rot)) # FloraParts.parts turns local x this way
+	var c := Vector2(pos.x, pos.z) + ax * (x0 + x1) * 0.5
+	return {"c": c, "ax": ax, "half": Vector2((x1 - x0) * 0.5, half_z),
+		"y0": pos.y - 0.2, "y1": pos.y + top, "top": false, "flora": true, "palm": true}
+
