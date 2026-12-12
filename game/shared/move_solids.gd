@@ -12,7 +12,10 @@ class_name MoveSolids
 ## and drowned snag of the scatter forest (`ForestScatter`) has a trunk that stops you, a walker
 ## and an arrow (`tree_solids`), so a tree is cover, not scenery you ghost through. And the mossy
 ## boulders and lake-shore birches of the flora (`FloraSpots`, `flora_solids`): a boulder is a
-## rock you put your back to.
+## rock you put your back to. And the beach landmarks (`BeachLandmarks`, `beach_solids`): the
+## wreck's planked side, her standing ribs, the beached boat's gunwales, the pier's piles, the
+## whale's ribs and skull and the fishing shack's walls, so a wreck is a wall on an open beach and
+## the shack is a room you go into by its door.
 ##
 ## Shared and pure: the server runs it in every `Movement.step` and dodge, and so does the
 ## client's prediction, over the same list (Benches.placed is the server's state there and the
@@ -69,6 +72,18 @@ const BOULDER_TOP := 0.95 ## metres, times scale
 ## 4.2 x scale tall, leaning up to 0.1 rad): a box 0.09 x scale half, between the two.
 const BIRCH_HALF := 0.09 ## metres, times scale
 const BIRCH_TALL := 4.2 ## metres, times scale
+## The beach landmarks (BeachLandmarks.parts) stand in the way by the ruins' rule
+## (ruin_part_box: knee-high or more, near upright, thicker than a rope), except these layers,
+## which are never in the way: the net's cords and small things (bits), sailcloth and heaps of
+## net lying on the sand (cloth), tide pools and the far wreck out at sea.
+const BEACH_NEVER := ["BeachBits", "BeachCloth", "BeachPools", "BeachFar"]
+## Layers walked through on one landmark: the old pier's deck boards and stringers (you walk
+## under and past the deck like a ruin jetty's planks; its piles stop you), and the shape under
+## the sail in the fishing shack (a body you step over, and the loot you search).
+const BEACH_WALK_THROUGH := {"old_pier": ["BeachPlanks"], "fishing_shack": ["BeachRocks"]}
+## A rock-layer part (the whale's skull) is a squashed sphere: its box is this much of the box
+## round it, as with a boulder (BOULDER_FILL), so you brush the bone, never stop short of it.
+const BEACH_ROUND_FILL := 0.85
 
 static var _all: Array = []
 static var _grid := {} ## Vector2i cell -> Array of solids reaching into it (benches and pieces)
@@ -86,6 +101,8 @@ static var _trees: Array = [] ## tree_solids(), for the world in `_trees_for`
 static var _trees_for := {}
 static var _flora: Array = [] ## flora_solids(), for the world in `_flora_for`
 static var _flora_for := {}
+static var _beach: Array = [] ## beach_solids(), for the world in `_beach_for`
+static var _beach_for := {}
 
 
 ## Every solid in the world now: rebuilt only when the bench list or the world changes.
@@ -95,7 +112,7 @@ static func all() -> Array:
 	if _all_ruins_for != _ruins_filed_for or not is_same(_all_from, _all):
 		_all_from = _all
 		_all_ruins_for = _ruins_filed_for
-		_all_with_ruins = _all + ruin_solids() + tree_solids() + flora_solids()
+		_all_with_ruins = _all + ruin_solids() + tree_solids() + flora_solids() + beach_solids()
 	return _all_with_ruins
 
 
@@ -333,6 +350,39 @@ static func flora_box(sp: Dictionary) -> Dictionary:
 	return {}
 
 
+## Every beach landmark part that stands in the way, as a solid ({..., "beach": true}), for the
+## world in force: none off an island. Worked out once a world from the very parts BeachProps
+## draws (BeachLandmarks.parts).
+static func beach_solids() -> Array:
+	var cfg := WorldGen.config()
+	if cfg != _beach_for:
+		_beach_for = cfg
+		_beach = []
+		for b in BeachGen.all():
+			for lm in b.landmarks:
+				for part in BeachLandmarks.parts(lm, b):
+					var s := beach_part_box(part)
+					if not s.is_empty():
+						_beach.append(s)
+	return _beach
+
+
+## The solid of one beach landmark part ({name: its landmark's kind, layer, xform}), or {} for
+## one you walk over, under or through (BEACH_NEVER, BEACH_WALK_THROUGH, and the ruins' rule).
+static func beach_part_box(part: Dictionary) -> Dictionary:
+	var layer := str(part.layer)
+	if layer in BEACH_NEVER or layer in BEACH_WALK_THROUGH.get(str(part.name), []):
+		return {}
+	var s := ruin_part_box(part)
+	if s.is_empty():
+		return {}
+	s.erase("ruin")
+	s["beach"] = true
+	if layer == "BeachRocks":
+		s["half"] = (s.half as Vector2) * BEACH_ROUND_FILL
+	return s
+
+
 ## Whether a body `radius` round at `p` overlaps solid `s` (tests and bots).
 static func overlaps(s: Dictionary, p: Vector3, radius: float = BODY_RADIUS) -> bool:
 	return _push(s, Vector2(p.x, p.z), p.y, radius - 0.001) != Vector2.ZERO
@@ -402,7 +452,7 @@ static func _refresh() -> void:
 			_file(_grid, s, CELL)
 
 
-## Files the ruins', the trees' and the flora's solids for the world in force, once a world. Only what can meet a ruin wall
+## Files the ruins', the trees', the flora's and the beach landmarks' solids for the world in force, once a world. Only what can meet a ruin wall
 ## asks (push_out, along, near, all): floor_at and off_ground, which every bot runs on every
 ## position, read the tops alone and never wait for an island's thousands of walls.
 static func _refresh_ruins() -> void:
@@ -415,6 +465,8 @@ static func _refresh_ruins() -> void:
 	for s in tree_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
 	for s in flora_solids():
+		_file(_ruin_grid, s, RUIN_CELL)
+	for s in beach_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
 
 
