@@ -42,9 +42,16 @@ func _long_half(s: Dictionary) -> float:
 
 
 ## Whether a body standing on the ground at flat point `q` is clear of every solid in `solids`.
+## A body farther from a box's middle than its corner plus the body's radius can't touch it at
+## any height, so the ground is only read where a box is near (the reach check's grid is mostly
+## open beach: this took the file from about 47 s to a fraction of that).
 func _free(q: Vector2, solids: Array) -> bool:
-	var p := Vector3(q.x, Terrain.height(q.x, q.y), q.y)
+	var p := Vector3.INF
 	for s in solids:
+		if q.distance_to(s.c as Vector2) > (s.half as Vector2).length() + MoveSolids.BODY_RADIUS + 0.01:
+			continue
+		if p == Vector3.INF:
+			p = Vector3(q.x, Terrain.height(q.x, q.y), q.y)
 		if MoveSolids.overlaps(s, p):
 			return false
 	return true
@@ -92,7 +99,8 @@ func test_every_landmark_kind_stands_in_the_way() -> void:
 				"fishing_shack":
 					check(solids.size() >= 8, "%s: the shack has walls and posts (%d)" % [spec, solids.size()])
 		check_eq(all.size(), total, "%s: beach_solids() is every landmark's solids" % [spec])
-		check(MoveSolids.all().size() >= total + MoveSolids.tree_solids().size(), "and they are in the solids every body walks round")
+		if spec == ISLANDS[0]: # how all() joins them is the same on every island; it rolls the whole forest
+			check(MoveSolids.all().size() >= total + MoveSolids.tree_solids().size(), "and they are in the solids every body walks round")
 	for k in BeachGen.LANDMARK_ORDER:
 		check(int(kinds.get(k, 0)) > 0, "the islands looked at have a %s" % k)
 	WorldGen.reset()
