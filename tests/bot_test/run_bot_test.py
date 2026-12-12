@@ -78,8 +78,9 @@ Long runs also run the island phase (basics 3, a generated map): the official wo
 island (AIMMO_WORLD=1126:2:3000) and from the 3 December wipe new islands are generator v3, so
 two more servers boot side by side, one on each (ISLANDS), with dev commands off like the public
 server. Their bots (behaviour qa_island with gameplay_starting_beach, world_market_town checking
-the island's town from the config the server sent, and gameplay_ruin_walls checking nobody stands
-inside a ruin's wall) wash up on a beach, pick
+the island's town from the config the server sent, gameplay_ruin_walls checking nobody stands
+inside a ruin's wall, and gameplay_solid_beach checking nobody stands inside a wreck, boat, pier
+pile, whale bone or shack wall) wash up on a beach, pick
 something off it, pull wood, make a wooden axe in their hands and log back in with it; every
 login must be answered within ISLAND_LOGIN_MAX seconds (the slowest is printed), and the server
 log must name the island it built. Skip it with --no-island.
@@ -699,7 +700,7 @@ def run_island_wave(islands: list, base_env: dict, transport: str, work: Path, r
             name = f"bot{run_tag}_i{tag[1:]}n{i + 1}"  # at most 16 characters
             result, blog = d / f"{name}.json", d / f"{name}.log"
             cmd = bot_cmd(name, port, transport, ISLAND_PLAY, result,
-                          "--only-behaviour=gameplay_starting_beach,qa_island,world_market_town,gameplay_ruin_walls", "--island")
+                          "--only-behaviour=gameplay_starting_beach,qa_island,world_market_town,gameplay_ruin_walls,gameplay_solid_beach", "--island")
             procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
             time.sleep(0.3)
         started.append((spec, server, log, d / "stop", procs))

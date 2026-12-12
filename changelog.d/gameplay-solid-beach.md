@@ -1,0 +1,1 @@
+- **The beach landmarks are solid.** The wrecked ship's planked side, her standing ribs, the beached boat, the old pier's piles, the whale's ribs and skull and the fishing shack's walls now stop you, the Zombai and arrows. The wreck is a wall on an open beach, and you go into the shack by its door.
