@@ -1,0 +1,1 @@
+- Beach palms are solid now: you stop at a palm's foot, so do the Zombai, and an arrow thunks into the trunk instead of flying through. A grove is somewhere to dodge round on an open beach. Under the curve of the trunk higher up, nothing is in your way.

@@ -23,7 +23,7 @@ const MARSH_MIN := FloraSpots.MARSH_MIN
 const KINGDOM_MAX_SCALE := FloraSpots.KINGDOM_MAX_SCALE
 const KINGDOM_TRIES := FloraSpots.KINGDOM_TRIES
 const FLOWERS_PER_PATCH := 12
-const PALM_SEGMENTS := 6 ## trunk pieces: each leans a little more than the last, so the trunk curves
+const PALM_SEGMENTS := FloraSpots.PALM_SEGMENTS ## trunk pieces: each leans a little more than the last, so the trunk curves
 const PALM_FRONDS := 11
 const REED_BLADES := 13 ## blades in a clump, give or take two
 const LILY_PADS := 6 ## pads in a bed, give or take two
@@ -121,17 +121,13 @@ static func parts(spot: Dictionary) -> Array:
 ## cluster of nuts under them. Its lean is along local +X; `rot` points that seaward.
 static func _palm_parts(spot: Dictionary, vary: Array, put: Callable) -> void:
 	var s: float = spot.scale
-	var seg_len := 1.05 * s
-	var lean: float = 0.08 + 0.05 * vary[0] # radians at the foot
-	var bend: float = 0.075 + 0.03 * vary[1] # more per piece, so the trunk curves
 	var at := Vector3(0.0, -0.15, 0.0)
-	var tilt := Basis.IDENTITY
-	for i in PALM_SEGMENTS:
-		tilt = Basis(Vector3.BACK, -(lean + bend * i))
-		var w := (0.46 if i == 0 else 0.36) * (1.0 - 0.05 * i) * s # a flared foot, then a slow taper
+	for piece in FloraSpots.palm_trunk(spot): # the shared trunk: MoveSolids stands its foot from it
+		var w: float = piece.w
+		var tilt: Basis = piece.tilt
 		var up := tilt * Vector3.UP
-		put.call("PalmTrunks", at + up * seg_len * 0.5, Vector3(w, seg_len * 1.04, w), _palm_bark(spot.tone), tilt)
-		at += up * seg_len
+		put.call("PalmTrunks", piece.mid, Vector3(w, FloraSpots.PALM_SEG_LEN * s * 1.04, w), _palm_bark(spot.tone), tilt)
+		at = piece.top
 		put.call("PalmRings", at - up * 0.04, Vector3(w * 0.86, 0.09, w * 0.86), Palette.PALM_RING, tilt)
 	var top := at
 	var frond := Palette.PALM_FROND.lerp(Palette.PALM_FROND_DRY, 0.15 + spot.tone * 0.15)
@@ -201,12 +197,7 @@ static func _palm_bark(tone: float) -> Color:
 ## Four stable numbers in -1..1 for a spot, from its position, so the look never draws from
 ## the placement rng.
 static func _vary(spot: Dictionary) -> Array:
-	var p: Vector3 = spot.pos
-	var hsh := hash(Vector2i(int(p.x * 10.0), int(p.z * 10.0)))
-	var out: Array = []
-	for i in 4:
-		out.append(((hsh >> (i * 8)) & 0xff) / 127.5 - 1.0)
-	return out
+	return FloraSpots.vary(spot)
 
 
 ## {layer: Array of [Transform3D, Color]} for every spot.

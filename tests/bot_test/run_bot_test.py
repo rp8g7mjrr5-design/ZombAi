@@ -700,7 +700,7 @@ def run_island_wave(islands: list, base_env: dict, transport: str, work: Path, r
             name = f"bot{run_tag}_i{tag[1:]}n{i + 1}"  # at most 16 characters
             result, blog = d / f"{name}.json", d / f"{name}.log"
             cmd = bot_cmd(name, port, transport, ISLAND_PLAY, result,
-                          "--only-behaviour=gameplay_starting_beach,qa_island,world_market_town,gameplay_ruin_walls,gameplay_solid_beach", "--island")
+                          "--only-behaviour=gameplay_starting_beach,qa_island,world_market_town,gameplay_ruin_walls,gameplay_solid_beach,gameplay_solid_palms", "--island")
             procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
             time.sleep(0.3)
         started.append((spec, server, log, d / "stop", procs))
