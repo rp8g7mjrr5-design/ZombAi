@@ -85,6 +85,15 @@ something off it, pull wood, make a wooden axe in their hands and log back in wi
 login must be answered within ISLAND_LOGIN_MAX seconds (the slowest is printed), and the server
 log must name the island it built. Skip it with --no-island.
 
+Long runs end with the basics run (qa, "The basics run: one end-to-end bot"): one more server on
+the live island (BASICS_WORLD) with dev commands off, the Zombai out (--gloam=1) and the clock at
+late morning, and one fresh bot (behaviour qa_basics_run, one login) plays a new player's first
+hour with nothing but the keys a player presses: it picks a look, washes up, pulls wood off the
+beach, makes a wooden pickaxe and a wooden club, takes the club in hand, walks to the nearest
+ruin, puts down a Zombai there and searches a loot spot until one pays out. Every step must be
+played, in order; their times go in the fun report ("basics run" line). Cooking and eating and
+the first night are listed there as not yet played. Skip it with --no-basics.
+
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
 WebSocket runs the bytes per second to and from each player, measured on the wire with `ss`.
@@ -185,6 +194,17 @@ ROUND_LULL = 90.0  # Gloam.ROUND_LULL: nothing new rises in the open in a lull
 NIGHT_ROUND = 3  # the round the phase plays: the deep of the night, just before midnight
 NIGHT_INTO_WAVE = 105.0  # seconds into that round's wave when the server's clock starts (45 s of wave left)
 NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL) + NIGHT_INTO_WAVE) / DAY_SECONDS) % 1.0
+
+# The basics run (qa, "The basics run: one end-to-end bot"): one fresh bot plays a new player's
+# first hour on the live island (generator v3) with the Zombai out and the ruins guarded, by day:
+# a look, washed up, a wooden pickaxe, a club in hand, the nearest ruin, its guard put down, a
+# loot spot searched. Every step's time goes in the fun report. How long it may play (the
+# farthest landing is about 420 m from its nearest ruin, 70 to 100 s of walking and stepping round;
+# the bot logs out as soon as it is done), and the clock it runs at (late morning, so it stays light
+# the whole run).
+BASICS_WORLD = "1126:3:3000"
+BASICS_PLAY = 200.0
+BASICS_AT_FRACTION = 0.40
 
 REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / "game"
@@ -832,6 +852,73 @@ def run_night(base_env: dict, transport: str, work: Path, run_tag: str, night_ou
     return [f"night: {p}" for p in problems]
 
 
+def basics_problems(row: dict) -> list:
+    """The basics bot's verdict beyond its own failures: every step played, in order of time."""
+    steps = row.get("steps") or {}
+    problems = []
+    if not steps:
+        return ["the basics bot reported no steps"]
+    # The fight may come on the way (a walker out in the open) as well as at the ruin, but
+    # never before the club is in hand; every other step comes in its order.
+    times = [steps[k] for k in fun_report.BASICS_STEPS if k in steps and k != "fight"]
+    if times != sorted(times):
+        problems.append(f"the steps came out of order: {steps}")
+    if "fight" in steps and "weapon" in steps and steps["fight"] < steps["weapon"]:
+        problems.append(f"put a Zombai down before the club was in hand: {steps}")
+    missing = [k for k in fun_report.BASICS_STEPS if k not in steps]
+    if missing:
+        problems.append(f"never got to {', '.join(missing)} ({row.get('why') or 'ran out of time'})")
+    return problems
+
+
+def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_out: dict | None = None) -> list:
+    """The basics run: one fresh bot, the live island, the Zombai out, played end to end."""
+    d = work / "basics"
+    d.mkdir()
+    port = free_port()
+    stop_file = d / "stop"
+    env = dict(base_env)
+    env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(d / "data")})
+    log = d / "server.log"
+    offset = night_clock_offset(time.time(), BASICS_AT_FRACTION)
+    server = start_server(env, log, f"--world={BASICS_WORLD}", "--dev-commands=0", "--gloam=1",
+                          f"--clock-offset={offset:.0f}")
+    if server is None:
+        return ["basics: server did not start"]
+    deadline = time.time() + 60.0
+    while "resource nodes:" not in log.read_text(errors="replace") and time.time() < deadline:
+        time.sleep(0.5)
+    name = f"bot{run_tag}_basics"
+    result, blog = d / f"{name}.json", d / f"{name}.log"
+    cmd = bot_cmd(name, port, transport, BASICS_PLAY, result, "--only-behaviour=qa_basics_run", "--basics",
+                  "--single-login")
+    p = subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env)
+    problems = []
+    try:
+        p.wait(timeout=BASICS_PLAY + 90)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        problems.append(f"{name}: hung and was killed")
+    problems += stop_server(server, log, stop_file, "basics server")
+    problems += island_log_problems(log.read_text(errors="replace"), BASICS_WORLD)
+    problems += scan_log(blog, name)
+    try:
+        r = json.loads(result.read_text())
+    except (OSError, ValueError):
+        return [f"basics: {p}" for p in problems + [f"{name}: no result file"]]
+    problems += [f"{name}: {f}" for f in r.get("failures", [])]
+    row = r.get("stats", {}).get("behaviours", {}).get("qa_basics_run", {})
+    print(f"[bot-test] basics run {name}: ruin={row.get('ruin')} steps={row.get('steps')} "
+          f"gathers={row.get('gathers')} detours={row.get('detours')} swings={row.get('swings')} "
+          f"struck={row.get('struck')} downs={row.get('downs')} found={row.get('found')!r} "
+          f"refusals={row.get('refusals')} why={row.get('why')!r}")
+    if not r.get("failures"):
+        problems += basics_problems(row)
+    if basics_out is not None:
+        basics_out.update(fun_report.basics_summary(row))
+    return [f"basics: {p}" for p in problems]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bots", type=int, default=8)
@@ -850,6 +937,7 @@ def main() -> int:
     ap.add_argument("--no-player-cap", action="store_true", help="skip the player-cap phase (a full world of 8)")
     ap.add_argument("--no-night", action="store_true", help="skip the night phase (walkers rising on their own)")
     ap.add_argument("--no-island", action="store_true", help="skip the island phase (the generated islands)")
+    ap.add_argument("--no-basics", action="store_true", help="skip the basics run (one bot's first hour, end to end)")
     a = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="aimmo-bot-test-"))
@@ -1079,11 +1167,16 @@ def main() -> int:
         problems += run_night(env, a.transport, work, run_tag, night)
     if a.duration >= gather_report.LONG_RUN and not a.no_island:
         problems += run_island(env, a.transport, work, run_tag)
+    basics = {}  # filled by the basics run: its step times go in the fun report
+    if a.duration >= gather_report.LONG_RUN and not a.no_basics:
+        problems += run_basics(env, a.transport, work, run_tag, basics)
 
     if fun_rows:
         summary = fun_report.summarise(fun_rows)
         if night:
             summary["night"] = night
+        if basics:
+            summary["basics"] = basics
         print(fun_report.table(fun_rows, summary))
         # One machine-readable line for tools/fun_trend.py (the director reads CI job logs, not artifacts).
         print("[bot-test] fun summary: " + json.dumps(summary, separators=(",", ":")))
