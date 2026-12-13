@@ -61,6 +61,11 @@ out, an outcrop stops you until mined out, an arrow stops at a trunk and flies o
 reach and spawns/landings on three worlds. `test_gameplay_move_solids` counted `all()` minus
 trees and flora; it now subtracts nodes too. Local bot test, 180 s main phase with `--fun-check`: PASSED (island, night, gate, haul and cap phases skipped locally; CI runs them).
 
+- `test_gameplay_flank` stood its player at (80, 0) on Ashgrove, the spot a dozen walker tests
+  share; a stone outcrop sits 4 m north of it, right on the line the walkers come in on, so the
+  nearest no longer came straight. It now stands at (156, 0), open ground. The other tests at
+  (80, 0) pass as they are. Full unit suite: 2293 green.
+
 Not done / notes to next run:
 - Round solids are still parked; a trunk is a turned square like the scatter's.
 - The island phase's `--only-behaviour` list doesn't run `gameplay_move_solids`, so on islands
