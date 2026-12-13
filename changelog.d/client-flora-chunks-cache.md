@@ -1,0 +1,1 @@
+- Washing back onto an island you've been to is a quarter of a second quicker: the birches, palms, reeds and wildflowers come straight from your saved copy of the island instead of being sorted all over again.
