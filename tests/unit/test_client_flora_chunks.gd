@@ -96,6 +96,8 @@ func test_the_flora_chunks_come_back_from_the_file() -> void:
 	check(WorldCache.ruts_read, "and the cart ruts' chunks came with it")
 	check(RoadRuts.world_plan() == ruts, "the ruts exactly as planned")
 	check(RoadRuts.plan() == ruts, "and the very chunks a fresh plan gives")
+	# And v4's field walls (none on this v2 island: an empty plan, read like any other).
+	check(WorldCache.walls_read, "and the field walls' (empty) plan came with it")
 	# A file from before the flora was kept (every player's file today) still gives the island;
 	# the flora is planned fresh and written back once.
 	var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
@@ -153,6 +155,8 @@ func _forget() -> void:
 	Flora.reset_world_plan()
 	WorldBuilder.reset_scatter_world_plan()
 	RoadRuts.reset_world_plan()
+	FieldWalls.reset_world_plan()
+	FieldWalls._cache_key = ""
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version))
 
