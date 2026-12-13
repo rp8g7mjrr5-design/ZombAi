@@ -95,6 +95,26 @@ def night_summary(bots: int, tally: dict, defence: dict) -> dict:
     return out
 
 
+# The basics run's steps in the order a new player plays them (qa_basics_run.gd STEPS), and the
+# ones the game can't play end to end yet (its PENDING), reported as such.
+BASICS_STEPS = ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot"]
+BASICS_PENDING = ["cook_and_eat", "night"]
+
+
+def basics_summary(row: dict) -> dict:
+    """The basics run in one dict for the fun report: each step's seconds from washing up (None
+    for a step it never reached), the steps still to come, and where it stopped. Reported, not
+    gated here: run_bot_test.run_basics checks the run itself."""
+    steps = row.get("steps") or {}
+    return {
+        "steps": {k: steps.get(k) for k in BASICS_STEPS},
+        "pending": list(row.get("pending") or BASICS_PENDING),
+        "stopped_at": row.get("stopped_at") or "",
+        "downs": int(row.get("downs") or 0),
+        "detours": int(row.get("detours") or 0),
+    }
+
+
 def load_baseline(path: Path) -> dict:
     return json.loads(path.read_text()) if path.exists() else {}
 
@@ -166,4 +186,10 @@ def table(rows: dict, summary: dict) -> str:
                      f"{n['downs']} walker(s) down ({f(n['blows_per_down'])} blows a down); "
                      f"{n['guards']} grabs met: {n['parried']} parried, {n['blocked']} blocked, "
                      f"{n['dodged']} dodged, {n['through']} through, {n.get('elsewhere', 0)} landed elsewhere")
+    b = summary.get("basics")
+    if b:
+        played = ", ".join(f"{k.replace('_', ' ')} {f(v)} s" if v is not None else f"{k.replace('_', ' ')} never"
+                           for k, v in b["steps"].items())
+        lines.append(f"[bot-test]   basics run: {played}; not played yet: "
+                     f"{', '.join(p.replace('_', ' ') for p in b['pending']) or 'none'}")
     return "\n".join(lines)
