@@ -23,6 +23,7 @@ const NODE_CLEAR := 2.2 ## metres round a resource node kept open, so it can be 
 const STEEP := 0.75 ## metres of rise over one step past which a run breaks
 const GATE := 3.6 ## metres: the gate gap in each run
 const TUMBLED := 0.09 ## share of wall stones fallen out of the line
+const LAYERS := ["FieldWalls", "Hedges"] ## the chunked layers, in draw order
 
 static var _cache: Array = []
 static var _cache_key := ""
@@ -228,16 +229,85 @@ static func _hedge(out: Array, run: Dictionary, rng: RandomNumberGenerator) -> v
 				Vector3(p.x, h + t - t * 0.27, p.y)), c.darkened(0.06)])
 
 
-## The "FieldWalls" node WorldBuilder adds: one chunked layer per kind, drawn to 220 m.
+## The "FieldWalls" node WorldBuilder adds: one chunked layer per kind, drawn to 220 m, from
+## the world's plan (`world_plan`), so a return landing reads it from WorldCache's file.
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "FieldWalls"
 	if not enabled():
 		return root
-	var lay := layout()
+	var p := world_plan()
 	var meshes := RuinKit._meshes()
-	for layer in ["FieldWalls", "Hedges"]:
-		if (lay[layer] as Array).is_empty():
+	for layer in LAYERS:
+		if Chunks.plan_count(p[layer]) == 0:
 			continue
-		root.add_child(Chunks.build(layer, meshes["RuinStone" if layer == "FieldWalls" else "RuinThatch"], lay[layer], Emberlight.material("solid")))
+		root.add_child(Chunks.build_planned(layer, meshes["RuinStone" if layer == "FieldWalls" else "RuinThatch"], p[layer], Emberlight.material("solid")))
 	return root
+
+
+## The walls as plain data, ready to draw: {"runs": `runs()`, "FieldWalls" and "Hedges": each
+## layer's `Chunks.plan`}. Walking every field edge over the ground (about 0.23 s on a 3 km v4
+## island), laying about 9,000 stones and clumps (0.1 s) and filling their buffers was about a
+## third of a second of every v4 landing (Basics 3); a big island keeps this in WorldCache's file
+## instead. The runs ride along because CountryDressing keeps its scatter off them.
+static func plan() -> Dictionary:
+	var lay := layout()
+	var out := {"runs": runs()}
+	for layer in LAYERS:
+		out[layer] = Chunks.plan(layer, lay[layer])
+	return out
+
+
+static var _world_plan := {}
+static var _world_plan_for: Variant = null ## the WorldGen.config() the plan was made for
+
+
+## The plan of the world in force (`plan`), worked out once per world, or read back from
+## WorldCache's file with `set_world_plan`. The walls come from the world's config alone (its
+## fields, ground, roads, sites and resource nodes), so a new config plans again.
+static func world_plan() -> Dictionary:
+	if _world_plan.is_empty() or _world_plan_for != WorldGen.config():
+		_world_plan = plan()
+		_world_plan_for = WorldGen.config()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now, and its runs with
+## it (so CountryDressing doesn't walk the fields again). False (and nothing changed) unless it
+## is whole (`plan_fits`).
+static func set_world_plan(p: Variant) -> bool:
+	if not plan_fits(p):
+		return false
+	_world_plan = p
+	_world_plan_for = WorldGen.config()
+	_cache = p.runs
+	_cache_key = str(WorldGen.config())
+	return true
+
+
+## Whether `p` is a whole wall plan for the world in force: both layers' buffers whole, every run
+## a wall or hedge between two points, and nothing at all on a world without field walls or where
+## no run stands (a cheap check, not a re-roll: the file's key already says the same code made
+## it from the same world).
+static func plan_fits(p: Variant) -> bool:
+	if not p is Dictionary or not p.get("runs") is Array:
+		return false
+	for layer in LAYERS:
+		if not Chunks.plan_ok(p.get(layer)):
+			return false
+	for run in p.runs:
+		if not run is Dictionary or not ["wall", "hedge"].has(run.get("kind")) or not run.get("a") is Vector2 or not run.get("b") is Vector2:
+			return false
+	if not enabled() and not (p.runs as Array).is_empty():
+		return false
+	if (p.runs as Array).is_empty():
+		for layer in LAYERS:
+			if Chunks.plan_count(p[layer]) > 0:
+				return false
+	return true
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = null
