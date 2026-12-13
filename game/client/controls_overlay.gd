@@ -25,6 +25,7 @@ const DEFAULT_BINDS := {
 	"hand_3": [KEY_3],
 	"hand_4": [KEY_4],
 	"dodge": [KEY_SPACE],
+	"crouch": [KEY_C], ## held (Crouch, protocol v28)
 	"eat": [KEY_F],
 	"place": [KEY_B],
 	"repair": [KEY_R],
@@ -53,6 +54,7 @@ const SECTIONS := [
 		["Move", ["move_forward", "move_left", "move_back", "move_right"]],
 		["Look around", ["=Mouse"]],
 		["Free look (camera only)", ["free_look"]],
+		["Crouch to sneak (hold)", ["crouch"]],
 		["Swap shoulder", ["swap_shoulder"]],
 		["Zoom the camera", ["=Wheel"]],
 		["Lost? Return to Spawn Meadow (Esc menu)", ["=Esc"]],

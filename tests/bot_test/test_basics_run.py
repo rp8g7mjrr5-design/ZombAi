@@ -1,0 +1,80 @@
+"""The bot test's basics run: one bot's first hour, every step played in order and reported."""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fun_report  # noqa: E402
+import run_bot_test as r  # noqa: E402
+
+BEHAVIOUR = Path(__file__).resolve().parent / "behaviours" / "qa_basics_run.gd"
+
+
+def full_row(**over) -> dict:
+    row = {"steps": {"look": 0.4, "ashore": 0.5, "pickaxe": 21.3, "weapon": 25.0, "ruin": 70.2,
+                     "fight": 78.9, "loot": 84.1},
+           "pending": ["cook_and_eat", "night"], "stopped_at": "", "why": "", "downs": 1, "detours": 3}
+    row.update(over)
+    return row
+
+
+class BasicsRun(unittest.TestCase):
+    def test_steps_match_the_behaviour(self):
+        text = BEHAVIOUR.read_text()
+        steps = re.search(r"const STEPS := \[(.*?)\]", text).group(1)
+        pending = re.search(r"const PENDING := \[(.*?)\]", text).group(1)
+        self.assertEqual([s.strip().strip('"') for s in steps.split(",")], fun_report.BASICS_STEPS)
+        self.assertEqual([s.strip().strip('"') for s in pending.split(",")], fun_report.BASICS_PENDING)
+
+    def test_a_full_run_passes(self):
+        self.assertEqual(r.basics_problems(full_row()), [])
+
+    def test_a_missing_step_fails_and_says_why(self):
+        row = full_row(why="no Zombai came to fight")
+        del row["steps"]["fight"]
+        del row["steps"]["loot"]
+        probs = r.basics_problems(row)
+        self.assertEqual(len(probs), 1, probs)
+        self.assertIn("fight, loot", probs[0])
+        self.assertIn("no Zombai came to fight", probs[0])
+
+    def test_steps_out_of_order_fail(self):
+        row = full_row()
+        row["steps"]["ruin"] = 10.0
+        self.assertTrue(any("out of order" in p for p in r.basics_problems(row)))
+
+    def test_a_fight_on_the_way_is_fine_but_not_before_the_club(self):
+        row = full_row()
+        row["steps"]["fight"] = 40.0  # a walker out in the open, before the ruin
+        self.assertEqual(r.basics_problems(row), [])
+        row["steps"]["fight"] = 10.0
+        self.assertTrue(any("before the club" in p for p in r.basics_problems(row)))
+
+    def test_no_steps_fails(self):
+        self.assertEqual(r.basics_problems({}), ["the basics bot reported no steps"])
+
+    def test_the_run_goes_in_the_fun_report(self):
+        b = fun_report.basics_summary(full_row())
+        self.assertEqual(b["steps"]["pickaxe"], 21.3)
+        rows = {"a": {"first_reward_s": 8.0, "longest_dead_s": 40.0, "longest_wait_s": 0.1,
+                      "rewards_per_min": 5.0, "loops_completed": 0}}
+        s = fun_report.summarise(rows)
+        s["basics"] = b
+        self.assertIn("basics run: look 0.4 s, ashore 0.5 s, pickaxe 21.3 s, weapon 25 s, ruin 70.2 s, "
+                      "fight 78.9 s, loot 84.1 s; not played yet: cook and eat, night", fun_report.table(rows, s))
+        short = fun_report.basics_summary({"steps": {"look": 0.5}, "stopped_at": "ashore"})
+        self.assertIsNone(short["steps"]["loot"])
+        self.assertIn("loot never", fun_report.table(rows, dict(s, basics=short)))
+
+    def test_the_clock_is_daylight_for_the_whole_run(self):
+        # WorldClock: DAY_START 0.30, DUSK_START 0.70; the run plays BASICS_PLAY seconds of a 40-minute day.
+        self.assertGreaterEqual(r.BASICS_AT_FRACTION, 0.30)
+        self.assertLess(r.BASICS_AT_FRACTION + (r.BASICS_PLAY + 60) / r.DAY_SECONDS, 0.70)
+
+    def test_the_live_island(self):
+        self.assertEqual(r.BASICS_WORLD, "1126:3:3000")
+
+
+if __name__ == "__main__":
+    unittest.main()

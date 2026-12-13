@@ -1,0 +1,1 @@
+- **The beach you wake on tells you where you are:** the stranded ship's sea chest and its drowned sailor now turn up sailcloth, rope and now and then a sailor's waterskin, and the fishing shack its nets, a sack of dried catch and sometimes a fish spear by the door. Every place you can search on the island now has loot that belongs there.

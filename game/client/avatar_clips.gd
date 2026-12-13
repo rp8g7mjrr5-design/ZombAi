@@ -320,6 +320,70 @@ static func wade(p: Dictionary, speed: float, depth: float) -> void:
 		p[s + "Hand"] = hd.lerp(Vector3(-0.15, 0.0, 0.0), k) # palms down, skimming
 
 
+## Crouched (0..1, AvatarAnimator.crouch; Crouch, protocol v28): the hips drop CROUCH_DROP and
+## sit back a little, the pelvis tips forward and the back curls over the knees, the head comes
+## up to keep the eyes on what you are creeping up on, and the arms come in and forward, bent,
+## ready. The feet stay exactly where the pose had them (planted or mid-stride): the legs are
+## solved again from the lower hips (leg_ik), so a planted foot never slides and the stride
+## still reads. `upper` (0..1) is how much of the back, head and arms the crouch takes: an
+## action (a swing, a block) owns them, so the client passes 1 - its weight.
+const CROUCH_DROP := 0.2 ## m the hips sink at the full crouch (0.92 to 0.72: knees well bent)
+## A creep takes short quick steps: the stride is CROUCH_CADENCE times shorter and the animator
+## steps CROUCH_CADENCE times quicker, so a planted foot still moves back exactly as fast as the
+## body goes on (no slide), and the trailing knee never drops to the turf.
+const CROUCH_CADENCE := 1.6
+const CROUCH_HEEL := 1.0 ## m the heel rises per m a foot is behind the hips
+const CROUCH_TOE := 2.2 ## rad the foot points down per m behind (on its toes)
+const CROUCH_BACK := 0.04 ## m the hips sit back over the heels
+const CROUCH_PELVIS := 0.32 ## rad the pelvis tips forward
+const CROUCH_SPINE := 0.26
+const CROUCH_CHEST := 0.1
+static func crouch(p: Dictionary, k: float, upper: float = 1.0) -> void:
+	k = clampf(k, 0.0, 1.0)
+	if k <= 0.0:
+		return
+	var root: Vector3 = p.get("root_pos", Vector3.ZERO)
+	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
+	var hip := Vector2(root.z, HIP + root.y)
+	# Where each ankle is now, and the foot's pitch against the ground, as plant_legs set them.
+	var ankles := {}
+	var toes := {}
+	for s in SIDES:
+		var thigh := float((p.get(s + "UpperLeg", Vector3.ZERO) as Vector3).x) + hips.x
+		var shin := float((p.get(s + "LowerLeg", Vector3.ZERO) as Vector3).x)
+		var at := leg_fk(hip, thigh, shin)
+		at.x = root.z + (at.x - root.z) / lerpf(1.0, CROUCH_CADENCE, k) # the short stride
+		# A foot behind the hips pushes off the ball of the foot, heel up, so the trailing
+		# knee stays off the turf.
+		var behind := maxf(root.z - at.x, 0.0) * k
+		at.y += behind * CROUCH_HEEL
+		ankles[s] = at
+		toes[s] = float((p.get(s + "Foot", Vector3.ZERO) as Vector3).x) + thigh + shin + behind * CROUCH_TOE
+	root += Vector3(0.0, -CROUCH_DROP * k, -CROUCH_BACK * k)
+	p.root_pos = root
+	hips.x += CROUCH_PELVIS * k
+	p["Hips"] = hips
+	var low := Vector2(root.z, HIP + root.y)
+	for s in SIDES:
+		var a := leg_ik(low, ankles[s])
+		var ul: Vector3 = p.get(s + "UpperLeg", Vector3.ZERO)
+		p[s + "UpperLeg"] = Vector3(a.x - hips.x, ul.y, ul.z + side(s) * 0.05 * k) # knees out a touch
+		p[s + "LowerLeg"] = Vector3(a.y, 0.0, 0.0)
+		p[s + "Foot"] = Vector3(-(a.x + a.y) + float(toes[s]), 0.0, 0.0)
+	# The pelvis's tip is taken back above it in the action's share, so a swing stays upright.
+	var u := k * clampf(upper, 0.0, 1.0)
+	var keep := CROUCH_PELVIS * k * (1.0 - clampf(upper, 0.0, 1.0))
+	_add(p, "Spine", Vector3(CROUCH_SPINE * u - keep, 0.0, 0.0))
+	_add(p, "Chest", Vector3(CROUCH_CHEST * u, 0.0, 0.0))
+	_add(p, "Neck", Vector3(-0.22 * u, 0.0, 0.0)) # the eyes stay up and ahead
+	_add(p, "Head", Vector3(-0.2 * u, 0.0, 0.0))
+	for s in SIDES:
+		var sg := side(s)
+		var ua: Vector3 = p.get(s + "UpperArm", Vector3.ZERO)
+		p[s + "UpperArm"] = Vector3(ua.x * (1.0 - 0.5 * u) - 0.3 * u, ua.y, ua.z + sg * 0.12 * u) # in front, swinging short
+		_add(p, s + "LowerArm", Vector3(-0.55 * u, 0.0, 0.0))
+
+
 ## Out of the water (`s` seconds since the body came up out of a deep wade): the arms come
 ## up a little and the forearms flick the water off the hands, the wrists snapping, three or
 ## four quick shakes over SHAKE, the head down to look at them. Laid over the move pose, so a

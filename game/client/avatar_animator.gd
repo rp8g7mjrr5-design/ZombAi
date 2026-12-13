@@ -122,6 +122,7 @@ const LOOK_CHEST := 0.18
 const LOOK_NECK := 0.4
 const LOOK_RATE := 6.0
 const LOOK_BEHIND := 1.9
+const CROUCH_RATE := 12.0 ## 1/s the body sinks into a crouch and rises out of it (about 0.25 s)
 
 # Footsteps (WalkAnim's interface)
 var footsteps := 0
@@ -176,6 +177,8 @@ var wade := 0.0 ## m of water over the ground under the feet (AvatarClips.wade),
 var shake_t := INF ## seconds since the body came up out of deep water (AvatarClips.shake_off)
 var _soaked := false ## waded in deep enough to shake off on the way out
 var warm := 0.0 ## 0..1: standing at a fire, facing it (AvatarClips._warm), set by the client
+var crouched := false ## held low (Crouch, protocol v28): set by the client from the key or s2c_crouch
+var crouch := 0.0 ## 0..1: how far down the crouch is now, easing to `crouched` (CROUCH_RATE)
 var wounded := 0.0 ## 0..1: how badly hurt this body is (AvatarClips.wounded), set by the client ## 0..1: how chilled (soaked at night: client.gd sets it); standing, they hug themselves (AvatarClips.idle)
 var momentum := Vector2.ZERO ## the momentum lean: x pitch (+ forward), y bank (+ to the left), rad
 var _yaw_rate := 0.0 ## rad/s the body turns, smoothed
@@ -438,10 +441,15 @@ func step(delta: float, ctx: Dictionary) -> void:
 	_turning(delta)
 	_momentum(delta)
 	_breath(delta)
+	crouch = lerpf(crouch, 1.0 if crouched and body == "move" else 0.0, 1.0 - exp(-CROUCH_RATE * delta))
+	if absf(crouch - (1.0 if crouched and body == "move" else 0.0)) < 0.002:
+		crouch = 1.0 if crouched and body == "move" else 0.0
 	_looking(delta, ctx)
 	# Stride phase: advance with cadence, and only count footsteps while really moving.
 	var before := phase
 	var f := AvatarClips.cadence(speed / leg_scale) if speed > 0.05 else 0.0
+	if body == "move":
+		f *= lerpf(1.0, AvatarClips.CROUCH_CADENCE, crouch) # a creep's short quick steps (AvatarClips.crouch)
 	phase = fposmod(phase + delta * f * (-1.0 if backward else 1.0), 1.0)
 	if body == "move" and speed >= FOOTSTEP_MIN:
 		if backward:
@@ -685,6 +693,9 @@ func _compose() -> Dictionary:
 				legs.root_pos = p.root_pos * 0.3
 				AvatarClips.stand_legs(legs, float(act.get("crouch", 0.0)), feet.x, feet.y)
 				p = AvatarClips.blend(p, legs, planted, AvatarSkeleton.LEGS + ["root_pos"])
+	if crouch > 0.0 and body == "move":
+		# Low over whatever the legs are doing; an action keeps its own back and arms.
+		AvatarClips.crouch(p, crouch, 1.0 - action_weight)
 	if _xfade > 0.0 and not _from.is_empty():
 		var k := smoothstep(0.0, 1.0, 1.0 - _xfade / maxf(_xfade_len, 0.0001))
 		p = AvatarClips.blend(_from, p, k)

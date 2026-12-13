@@ -951,7 +951,7 @@ static func _nearest_seen(w: Dictionary, players: Array, night: bool) -> Diction
 	var best_d := INF
 	for p in players:
 		var d := _flat(w.pos).distance_to(_flat(p.pos))
-		if d < best_d and sees(w, p.pos, night):
+		if d < best_d and sees(w, p.pos, night, bool(p.get("crouch", false))):
 			best_d = d
 			best = p
 	return best
@@ -959,10 +959,14 @@ static func _nearest_seen(w: Dictionary, players: Array, night: bool) -> Diction
 
 ## Whether walker `w` would notice someone standing at `pos` (the sneak, FRONT_HALF): within
 ## sight_of ahead of it, by day within SIGHT_BEHIND behind. At night, and for sprinters and
-## hounds, all round.
-static func sees(w: Dictionary, pos: Vector3, night: bool) -> bool:
+## hounds, all round. Someone `crouched` (Crouch, protocol v28) is noticed only within
+## Crouch.sight_share of that sight by the dead a crouch fools; SIGHT_BEHIND stays as it is.
+static func sees(w: Dictionary, pos: Vector3, night: bool, crouched: bool = false) -> bool:
 	var d := _flat(w.pos).distance_to(_flat(pos))
-	if d > sight_of(w, night):
+	var reach := sight_of(w, night)
+	if crouched:
+		reach *= Crouch.sight_share(str(w.kind), night)
+	if d > maxf(reach, SIGHT_BEHIND):
 		return false
 	if night or str(w.kind) in ["sprinter", "hound"] or d <= SIGHT_BEHIND:
 		return true

@@ -112,6 +112,10 @@ var _winded_until := -INF ## when the stamina bar last ran dry, plus Vitals.WIND
 ## The attack keys (AttackInput): a right-click the game took since the last frame, when your
 ## own swing ends (from s2c_swing, on the _now() clock), and when the last c2s_attack went out.
 var guard_input := GuardInput.new() ## right click held: the block (protocol v18)
+## C held: the crouch (protocol v28). The same press-answer-retry rules as the guard: down on
+## the press, the server's word after, asked again while held if the server stood you up.
+var crouch_input := GuardInput.new()
+var crouched := {} ## peer id -> true while they are crouched (s2c_crouch), kept for bodies not yet in view
 var _charge_at := -1.0 ## when a left press that wants a swing went down (AttackInput.charge), -1 for none
 var _charge_cancel := false ## that swing cancels a gather first
 var sfx_guard: AudioStreamPlayer ## a blow landing on your raised guard
@@ -248,6 +252,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.dodged.connect(_on_dodged)
 	net.swing_landed.connect(_on_swing_landed)
 	net.block_changed.connect(_on_block)
+	net.crouch_changed.connect(_on_crouch)
 	net.look_changed.connect(_on_look)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func(): _set_status("Could not reach the server.", true))
@@ -671,6 +676,8 @@ func _move_vector() -> Vector2:
 	# You face where the camera looks while you move, so backing off is a walk, not a run
 	# (Movement.limit_for_facing; the server caps it the same way).
 	var m := Movement.limit_for_facing(ActionCamera.move_vector(f, r, cam.move_yaw()), ActionCamera.facing_yaw(cam.move_yaw()))
+	if crouch_input.up:
+		m = Crouch.limit_move(m) # crouched, you creep, as on the server
 	return Guard.limit_move(m) if guard_input.up else m # a guard is held at a walk, as on the server
 
 
@@ -782,6 +789,7 @@ func _process(delta: float) -> void:
 			map_window.feed(me.position, CompassStrip.heading(cam.yaw))
 		_update_gather(delta, me.position, xf.origin, -xf.basis.z)
 		_update_guard()
+		_update_crouch()
 		_update_bench(delta, me.position)
 		_update_cook(me.position)
 		_update_pickup(me.position)
@@ -1142,6 +1150,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	if not Appearance.is_chosen(character.get("look", {})) and not _args.has("autoconnect"):
 		_open_look.call_deferred(true)
 	herd.clear()
+	crouched.clear()
 	grazers.clear()
 	zombai.clear()
 	zombai_figures.clear()
@@ -1150,6 +1159,7 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	impact.reset()
 	hit_feel.reset()
 	guard_input.reset()
+	crouch_input.reset()
 	_charge_at = -1.0
 	prediction.place(Terrain.clamp_to_world(Vector3(character.x, character.y, character.z)))
 	cam.place(Vector3(character.x, character.y, character.z), character.yaw + PI)
@@ -1230,6 +1240,7 @@ func _on_player_left(id: int) -> void:
 	hand_kit.forget(id)
 	footsteps.forget(id)
 	grime.forget(id)
+	crouched.erase(id)
 	if avatars.has(id):
 		avatars[id].node.queue_free()
 		avatars.erase(id)
@@ -2071,6 +2082,7 @@ func _spawn(id: int, player_name: String, appearance_seed: int, pos: Vector3, ya
 	world.add_child(node)
 	var anim := AvatarAnimator.new()
 	anim.clock = float(posmod(appearance_seed, 997)) * 0.731 # friends standing together never sway in step
+	anim.crouched = crouched.has(id) # already low when they come into view (s2c_crouch at login)
 	avatars[id] = {"node": node, "body": node.get_node("Body"), "skel": node.get_node("Body/Skeleton"), "anim": anim, "target": pos, "yaw": yaw, "name": player_name, "seed": appearance_seed, "look": look}
 	if id == my_id:
 		pack_window.set_traveller(player_name, appearance_seed, look) # you, facing you, in the pack
@@ -3073,6 +3085,38 @@ func _on_block(peer_id: int, raised: bool, blocked: float, reason: String) -> vo
 	_guard_knock(peer_id)
 	if reason == "crush" and peer_id == my_id:
 		_feel_blow("heavy") # a brute's slam beat your guard down: the frame holds and the camera kicks
+
+
+## The crouch (protocol v28, Crouch): C held drops you low at once (the body sinks, the walk
+## slows to a creep, your steps go soft) and c2s_crouch(true) goes out; let go and you stand.
+## Not while the chat or a window has the keys: opening one stands you up.
+func _update_crouch() -> void:
+	var held := not chat_edit.has_focus() and not window_open() and Input.is_action_pressed("crouch")
+	match crouch_input.update(held, true, _now()):
+		"raise":
+			net.play.c2s_crouch.rpc_id(1, true)
+			_show_crouch(my_id, true)
+		"lower":
+			net.play.c2s_crouch.rpc_id(1, false)
+			_show_crouch(my_id, false)
+
+
+## s2c_crouch (v28): someone crouched or stood up. Yours follows the key (the press already
+## showed it); the server standing you up (a knock-down) takes it back until you press again.
+func _on_crouch(peer_id: int, down: bool) -> void:
+	if peer_id == my_id:
+		crouch_input.on_server(down, _now())
+		down = crouch_input.up
+	_show_crouch(peer_id, down)
+
+
+func _show_crouch(peer_id: int, down: bool) -> void:
+	if down:
+		crouched[peer_id] = true
+	else:
+		crouched.erase(peer_id)
+	if avatars.has(peer_id):
+		(avatars[peer_id].anim as AvatarAnimator).crouched = down
 
 
 func _show_guard(peer_id: int, up: bool) -> void:
