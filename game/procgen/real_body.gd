@@ -2025,6 +2025,11 @@ static func forget() -> void:
 	_figure_cache.clear()
 	_built.clear()
 	_mutex.unlock()
+	forget_materials()
+
+
+## Drops the materials only, keeping the built bodies (tests that check fresh materials).
+static func forget_materials() -> void:
 	_material = null
 	_look_materials.clear()
 	_state_materials.clear()

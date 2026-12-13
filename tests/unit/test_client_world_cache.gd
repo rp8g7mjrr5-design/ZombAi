@@ -6,6 +6,11 @@ extends TestCase
 
 const DIR := "user://test_world_cache"
 
+## Seed 5's island as its one real roll left it (the file's bytes, what was in memory), so the
+## other tests put the same file on disk instead of rolling a 1.5 km island again each (about
+## 4.5 s apiece; qa follow-up from the unit-time PR, this file was the slowest at 56 s).
+static var _kept := {}
+
 
 func _begin() -> void:
 	_wipe_dir()
@@ -23,12 +28,10 @@ func _end() -> void:
 
 func test_second_visit_reads_the_same_world_back() -> void:
 	_begin()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	check_eq(WorldCache.warm(), "rolled", "first visit rolls the island")
-	check(FileAccess.file_exists(WorldCache.path()), "and keeps it on disk")
-	var rolled := WorldCache.snapshot()
-	var nodes := ResourceNodes.all().duplicate(true)
+	_landed()
+	check(FileAccess.file_exists(WorldCache.path()), "the island is kept on disk")
+	var rolled: Dictionary = _kept.snapshot
+	var nodes: Array = _kept.nodes
 	check(not (rolled.props as Array).is_empty() and not (rolled.flora as Array).is_empty(), "there is a forest and flora to keep")
 	check(not (rolled.coast as Array).is_empty() and not (rolled.beaches as Array).is_empty(), "and beaches and a coast")
 	_forget()
@@ -46,10 +49,8 @@ func test_the_cameras_solids_come_back_from_the_file() -> void:
 	# Basics 3, the rest of the draw in about a second: WorldSolids took about 0.3 s of every
 	# landing on a big island; now the second landing reads them back with the island.
 	_begin()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	WorldCache.warm()
-	var built := WorldSolids.all().duplicate(true)
+	_landed()
+	var built: Array = _kept.solids
 	check(built.size() > 1000, "a big island has trees, walls and hulls for the camera (%d)" % built.size())
 	var probe := Vector3(built[0].pos)
 	var near_built := WorldSolids.near(probe, 12.0).size()
@@ -67,10 +68,8 @@ func test_the_cameras_solids_come_back_from_the_file() -> void:
 
 func test_an_update_to_the_solids_keeps_the_island_and_builds_them_once() -> void:
 	_begin()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	WorldCache.warm()
-	var built := WorldSolids.all().duplicate(true)
+	_landed()
+	var built: Array = _kept.solids
 	# A file written by a build that made its solids another way (or before they were kept).
 	for case in ["other", "none"]:
 		var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
@@ -100,10 +99,8 @@ func test_the_resource_nodes_chunks_come_back_from_the_file() -> void:
 	# landing on a 3 km island putting 79k parts into their chunks' buffers. The second landing
 	# reads the buffers back with the island and draws exactly what a fresh build draws.
 	_begin()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	WorldCache.warm()
-	var planned := NodeProps.world_plan()
+	_landed()
+	var planned: Dictionary = _kept.plan
 	check(NodeProps.plan_fits(planned, NodeParts.world_layout()), "the plan fits the island's parts")
 	_forget()
 	check(not NodeProps.plan_fits(NodeProps._world_plan, NodeParts.world_layout()), "forgotten")
@@ -129,10 +126,8 @@ func test_the_resource_nodes_chunks_come_back_from_the_file() -> void:
 
 func test_a_file_without_the_chunks_keeps_the_island_and_adds_them_once() -> void:
 	_begin()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	WorldCache.warm()
-	var planned := NodeProps.world_plan().duplicate(true)
+	_landed()
+	var planned: Dictionary = _kept.plan
 	for case in ["none", "short"]:
 		var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
 		var data: Dictionary = f.get_var(false)
@@ -158,9 +153,7 @@ func test_a_file_without_the_chunks_keeps_the_island_and_adds_them_once() -> voi
 
 func test_a_different_world_never_reads_another_ones_file() -> void:
 	_begin()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	WorldCache.warm()
+	_landed()
 	var first := WorldCache.path()
 	WorldGen.configure(6, 1500.0, WorldGen.ISLAND)
 	check(WorldCache.path() != first, "another seed has its own file")
@@ -175,9 +168,9 @@ func test_a_different_world_never_reads_another_ones_file() -> void:
 
 func test_a_broken_file_is_ignored_and_rolled_again() -> void:
 	_begin()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	DirAccess.make_dir_recursive_absolute(DIR)
+	_landed()
+	# The island stays in memory, so the roll below only re-reads its caches (a cold roll is
+	# _landed()'s first visit); what matters here is that the garbage is never taken for a world.
 	var f := FileAccess.open(WorldCache.path(), FileAccess.WRITE)
 	f.store_string("not a world")
 	f.close()
@@ -194,8 +187,10 @@ func test_off_without_a_build_number_and_small_worlds_skip_it() -> void:
 	_begin()
 	WorldCache.force_enabled = false
 	check(not WorldCache.enabled(), "local and CI builds (no build number) never use a file")
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
+	WorldCache.force_enabled = true
+	_landed() # in memory without a roll of its own (see the broken file's test)
+	_wipe_dir()
+	WorldCache.force_enabled = false
 	check_eq(WorldCache.warm(), "rolled", "rolled")
 	check(not DirAccess.dir_exists_absolute(DIR), "and nothing written")
 	WorldGen.reset()
@@ -210,9 +205,10 @@ func test_only_the_newest_files_are_kept() -> void:
 		var f := FileAccess.open("%s/old%d.bin" % [DIR, i], FileAccess.WRITE)
 		f.store_string("x")
 		f.close()
-	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	_forget()
-	WorldCache.warm()
+	# The file mtimes are whole seconds: the world saved next must be newer than the old ones.
+	OS.delay_msec(1010 - int(Time.get_unix_time_from_system() * 1000.0) % 1000)
+	_landed()
+	check(WorldCache.save_file(), "saving the world")
 	var left := Array(DirAccess.get_files_at(DIR)).filter(func(n): return n.ends_with(".bin"))
 	check_eq(left.size(), WorldCache.KEEP, "old worlds' files are cleared away")
 	check(FileAccess.file_exists(WorldCache.path()), "the world just saved is one of them")
@@ -319,6 +315,30 @@ func test_an_exported_build_reads_the_baked_id() -> void:
 	check_eq(WorldCache.solids_id(), WorldCache.sources_hash(Callable(), WorldCache.SOLIDS_ROOTS), "a file baked before the solids had a line: their id is worked out, never the rolls' line")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(WorldCache.ROLLS_FILE))
 	check(not FileAccess.file_exists(WorldCache.ROLLS_FILE), "the scratch bake is cleaned up")
+
+
+## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it
+## (and checks that a first visit rolls and saves); later calls write the same bytes back and
+## read them, which is what a second landing does.
+func _landed() -> void:
+	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
+	_forget()
+	if _kept.is_empty():
+		check_eq(WorldCache.warm(), "rolled", "first visit rolls the island")
+		check(FileAccess.file_exists(WorldCache.path()), "and keeps it on disk")
+		_kept = {
+			"bytes": FileAccess.get_file_as_bytes(WorldCache.path()),
+			"snapshot": WorldCache.snapshot().duplicate(true),
+			"nodes": ResourceNodes.all().duplicate(true),
+			"solids": WorldSolids.all().duplicate(true),
+			"plan": NodeProps.world_plan().duplicate(true),
+		}
+		return
+	DirAccess.make_dir_recursive_absolute(DIR)
+	var f := FileAccess.open(WorldCache.path(), FileAccess.WRITE)
+	f.store_buffer(_kept.bytes)
+	f.close()
+	check_eq(WorldCache.warm(), "file", "the kept island reads back from its file")
 
 
 ## Drops every cache WorldCache fills, so the next warm() has to roll or read.
