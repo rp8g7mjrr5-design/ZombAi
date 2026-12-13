@@ -447,3 +447,19 @@ func c2s_chest(op: String, item: String, n: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_chest(chest_id: int, items: Dictionary) -> void:
 	_net().chest_changed.emit(chest_id, items)
+
+
+# --- protocol v28: the crouch (Crouch) ---
+
+## Hold C (true) or let it go (false). The server answers with s2c_crouch; while you hold it and
+## you are standing (a knock-down stood you up), the client asks again every GuardInput.RETRY.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_crouch(down: bool) -> void:
+	_net().crouch_requested.emit(_sender(), down)
+
+
+## Player `peer_id` crouched (true) or stood up (false): to them and to everyone in view, and at
+## login for everyone already crouched. A refused crouch goes to the croucher alone as false.
+@rpc("authority", "call_remote", "reliable")
+func s2c_crouch(peer_id: int, down: bool) -> void:
+	_net().crouch_changed.emit(peer_id, down)

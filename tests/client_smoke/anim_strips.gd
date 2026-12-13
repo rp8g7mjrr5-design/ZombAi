@@ -39,6 +39,8 @@ const CLIPS := {
 	"hop_back": [1.0, "Dodge back, heavy load: the hop"],
 	"hop_side": [1.0, "Dodge left, heavy load: the hop"],
 	"block": [1.6, "Block (right click held), a grab on it"],
+	"crouch": [1.6, "Crouch (C held), standing: down and up"],
+	"crouch_walk": [1.6, "Crouch walk (C held): the creep"],
 	"draw": [1.0, "Draw (key 2): club off the bar, swapped at the hip"],
 	"draw_walk": [1.2, "Draw while walking: the left arm keeps swinging"],
 	"knockdown": [3.2, "Knocked down, getting up"],
@@ -160,6 +162,9 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 			v = 6.0
 		"draw_walk":
 			v = 1.5
+		"crouch_walk": # holding C and W: the server's cap (Crouch.SPEED)
+			v = GameConfig.WALK_SPEED * Crouch.SPEED
+			anim.crouched = true
 		"walk_to_run":
 			v = 1.5 if t < 1.0 else (6.0 if t < 2.3 else 0.0)
 		"backpedal": # holding S: the server's cap (Movement.BACK_SPEED)
@@ -233,6 +238,9 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 			if t >= 1.2 and not state.has("down"):
 				anim.block(false)
 				state.down = true
+		"crouch":
+			# Down at 0.1 s, up again at 1.1 s.
+			anim.crouched = t >= 0.1 and t < 1.1
 		"knockdown":
 			if t >= 0.15 and not state.has("fired"):
 				anim.knock_down()
@@ -268,7 +276,7 @@ func _render(clip: String) -> void:
 	var dt := 1.0 / float(fps)
 	var state := {}
 	# Moving clips start already up to speed: a second of the same motion, unrendered.
-	if clip in ["walk", "run", "swing_run", "backpedal", "strafe", "draw_walk"]:
+	if clip in ["walk", "run", "swing_run", "backpedal", "strafe", "draw_walk", "crouch_walk"]:
 		var pre := {"fired": true}
 		for i in fps:
 			anim.step(dt, _drive(clip, 0.0, dt, pre))
