@@ -143,6 +143,16 @@ const PLACES := {
 	"old_battlefield": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 8], ["stone_maul", 1, 1, 5], ["bandage", 1, 2, 10], ["cloth_bandage", 1, 1, 5], ["arrow", 2, 4, 8]],
 }
 
+## What a landing beach's landmarks add to grade 1 (BeachGen.LOOT, the first spots a new
+## player searches), keyed "beach_" + the landmark's kind: the stranded ship's sea chest and
+## its drowned sailor hold sailcloth, rope and a sailor's waterskin; the fishing shack nets
+## (fibre), a sack of dried catch and a fish spear by the door. Small on purpose: the beach is
+## the quietest rung, so nothing here beats a grade 2 ruin, only tells you where you are.
+const BEACH_PLACES := {
+	"beach_shipwreck": [["cloth", 1, 2, 10], ["plant_fibre", 2, 3, 8], ["waterskin", 1, 1, 5], ["torch", 1, 1, 4]],
+	"beach_fishing_shack": [["plant_fibre", 2, 4, 10], ["cooked_meat", 1, 2, 8], ["wooden_spear", 1, 1, 4], ["cloth", 1, 1, 4]],
+}
+
 ## A washed-up crate (ResourceNodes "wreck_crate") gives its pine wood and one draw from here.
 const BEACH_CRATE := [
 	["", 0, 0, 30],
@@ -189,9 +199,11 @@ static func kind_name(kind: String) -> String:
 ## The table for a ruin grade (clamped to 1..4).
 static func table_for(grade: int, place: String = "") -> Array:
 	var base: Array = TABLES[clampi(grade, 1, 4)]
-	if not PLACES.has(place):
-		return base
-	return base + (PLACES[place] as Array)
+	if PLACES.has(place):
+		return base + (PLACES[place] as Array)
+	if BEACH_PLACES.has(place):
+		return base + (BEACH_PLACES[place] as Array)
+	return base
 
 
 ## A spot's key in the searched-state Dictionary: "<ruin_id>:<index>".
@@ -274,15 +286,18 @@ static func nearest(spots: Array, pos: Vector3, reach: float = REACH) -> Diction
 	return best
 
 
-## The grade of the ruin a spot belongs to (1 when the ruin is unknown).
-## The kind of ruin a spot is in ("old_mine"), or "" for one outside any ruin.
+## The kind of ruin a spot is in ("old_mine"), "beach_" + the landmark for a landing beach's
+## spot (BeachGen.loot_spots: "beach_shipwreck"), or "" for one outside any ruin.
 static func place_of(spot: Dictionary, ruins: Array) -> String:
+	if str(spot.get("landmark", "")) != "":
+		return "beach_" + str(spot.landmark)
 	for r in ruins:
 		if int(r.id) == int(spot.get("ruin_id", -1)):
 			return str(r.get("kind", ""))
 	return ""
 
 
+## The grade of the ruin a spot belongs to (1 when the ruin is unknown).
 static func grade_of(spot: Dictionary, ruins: Array) -> int:
 	for r in ruins:
 		if int(r.id) == int(spot.get("ruin_id", -1)):
