@@ -144,6 +144,8 @@ func _forget_all() -> void:
 	Flora.reset_world_plan()
 	WorldBuilder.reset_scatter_world_plan()
 	RoadRuts.reset_world_plan()
+	CountryDressing.reset_world_plan()
+	CountryDressing._cache_key = ""
 	_forget()
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version))
