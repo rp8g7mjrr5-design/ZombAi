@@ -241,13 +241,104 @@ static func scatter_layout() -> Dictionary:
 
 ## One chunked node per scatter layer (`Chunks`: the camera and the shadow passes cull by area,
 ## and far chunks fade into the haze).
+## Drawn from the world's scatter plan (`scatter_world_plan`), which a big island reads back
+## from WorldCache's file instead of laying out every trunk, crown and rock again.
 static func _props() -> Array:
 	var meshes := scatter_meshes()
-	var layers := scatter_layout()
+	var plan := scatter_world_plan()
 	var out: Array = []
 	for l in SCATTER_LAYERS:
-		out.append(Chunks.build(l, meshes[l], layers[l], scatter_material(l)))
+		out.append(Chunks.build_planned(l, meshes[l], plan.layers[l], scatter_material(l)))
 	return out
+
+
+## Every scatter layer's chunks as plain data, ready to draw (Basics 3: laying out about 1,800
+## trees' and rocks' parts and filling their chunks' buffers was about 0.22 s of every landing on
+## a 3 km island): {"layers": {layer: Chunks.plan(...)}}, from `scatter_layout`.
+static func scatter_plan() -> Dictionary:
+	var lay := scatter_layout()
+	var layers := {}
+	for l in SCATTER_LAYERS:
+		layers[l] = Chunks.plan(l, lay[l])
+	return {"layers": layers}
+
+
+static var _scatter_plan := {}
+static var _scatter_plan_for: Array = [] ## [config, the scatter] the plan was made from
+
+
+## The scatter plan of the world in force (`scatter_plan`), worked out once per world (or read
+## back from WorldCache's file with `set_scatter_world_plan`). Made again if the scatter it came
+## from was rolled or read anew.
+static func scatter_world_plan() -> Dictionary:
+	if _scatter_plan.is_empty() or not _scatter_made_from_now():
+		_scatter_plan = scatter_plan()
+		_scatter_plan_for = _scatter_now()
+	return _scatter_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now. False (and
+## nothing changed) unless it is whole: every layer, every chunk's buffer whole, and each layer
+## holding as many parts as the scatter has (a cheap count, not a re-roll; the file's key
+## already says the same code made it from the same world).
+static func set_scatter_world_plan(plan: Variant) -> bool:
+	if not scatter_plan_fits(plan):
+		return false
+	_scatter_plan = plan
+	_scatter_plan_for = _scatter_now()
+	return true
+
+
+## Whether `plan` is a whole scatter plan for the world in force (see `set_scatter_world_plan`).
+static func scatter_plan_fits(plan: Variant) -> bool:
+	if not plan is Dictionary or not plan.get("layers") is Dictionary:
+		return false
+	var want := scatter_counts(Props.scatter())
+	for l in SCATTER_LAYERS:
+		var p: Variant = plan.layers.get(l)
+		if not Chunks.plan_ok(p) or Chunks.plan_count(p) != int(want[l]):
+			return false
+	return true
+
+
+## How many parts each scatter layer holds for `items` (what `scatter_parts` lays out: an ash is
+## a trunk and two crown lobes, a pine a trunk and three tiers, a snag a trunk and a limb, a rock
+## one rock), counted without laying anything out.
+static func scatter_counts(items: Array) -> Dictionary:
+	var n := {"Trunks": 0, "AshCrowns": 0, "PineTiers": 0, "Rocks": 0}
+	for it in items:
+		match it.kind:
+			"ash":
+				n.Trunks += 1
+				n.AshCrowns += 2
+			"pine":
+				n.Trunks += 1
+				n.PineTiers += 3
+			"snag":
+				n.Trunks += 2
+			_:
+				n.Rocks += 1
+	return n
+
+
+## Forget the world's scatter plan (tests).
+static func reset_scatter_world_plan() -> void:
+	_scatter_plan = {}
+	_scatter_plan_for = []
+
+
+## (`Props.scatter()` hands out a copy, so the roll itself is `ForestScatter._cache`: the same
+## Array until the forest is rolled or read anew.)
+static func _scatter_now() -> Array:
+	Props.scatter()
+	return [WorldGen.config(), ForestScatter._cache]
+
+
+static func _scatter_made_from_now() -> bool:
+	if _scatter_plan_for.size() != 2 or _scatter_plan_for[0] != WorldGen.config():
+		return false
+	Props.scatter() # rolls it if the world changed
+	return is_same(_scatter_plan_for[1], ForestScatter._cache)
 
 
 ## The client's `Quality.ambient_occlusion()`, loaded by path like `Flora.quality_density()`
