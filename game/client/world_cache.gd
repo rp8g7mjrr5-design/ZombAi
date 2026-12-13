@@ -34,7 +34,9 @@ class_name WorldCache
 ## flora's (`Flora.world_plan`, birches, palms, reeds and every wildflower, about 0.2 s on a 3 km
 ## island): `WorldSolids` reaches `Flora` too. And the scatter forest's
 ## (`WorldBuilder.scatter_world_plan`, every trunk, crown and rock, about 0.2 s on a 3 km island):
-## `WorldSolids` reaches `WorldBuilder` for the scatter's shapes.
+## `WorldSolids` reaches `WorldBuilder` for the scatter's shapes. And the roads' cart ruts
+## (`RoadRuts.world_plan`, about 5,000 strips laid on the ground, about 0.13 s on a 3 km island):
+## `WorldBuilder` reaches `RoadRuts`.
 
 const DIR := "user://world_cache"
 const FORMAT := 3 ## bump when what goes in the file changes shape
@@ -52,6 +54,7 @@ static var solids_read := false ## the last load_file() also gave back the camer
 static var chunks_read := false ## ...and the resource nodes' chunk buffers
 static var flora_read := false ## ...and the flora's
 static var scatter_read := false ## ...and the scatter forest's
+static var ruts_read := false ## ...and the cart ruts'
 
 
 static func enabled() -> bool:
@@ -197,11 +200,12 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if not solids_read or not chunks_read or not flora_read or not scatter_read:
+		if not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
 			WorldBuilder.scatter_world_plan()
+			RoadRuts.world_plan()
 			save_file()
 		return "file"
 	roll()
@@ -223,6 +227,7 @@ static func roll() -> void:
 	NodeProps.world_plan()
 	Flora.world_plan()
 	WorldBuilder.scatter_world_plan()
+	RoadRuts.world_plan()
 	WorldSolids.all()
 
 
@@ -243,6 +248,7 @@ static func snapshot() -> Dictionary:
 		"node_chunks": NodeProps.world_plan(),
 		"flora_chunks": Flora.world_plan(),
 		"scatter_chunks": WorldBuilder.scatter_world_plan(),
+		"rut_chunks": RoadRuts.world_plan(),
 	}
 
 
@@ -285,6 +291,8 @@ static func install(data: Variant) -> bool:
 	flora_read = solids_read and Flora.set_world_plan(d.get("flora_chunks"))
 	# The scatter forest's chunk buffers (0.2 s), the same way.
 	scatter_read = solids_read and WorldBuilder.set_scatter_world_plan(d.get("scatter_chunks"))
+	# The roads' cart ruts (0.13 s), the same way.
+	ruts_read = solids_read and RoadRuts.set_world_plan(d.get("rut_chunks"))
 	return true
 
 
@@ -294,6 +302,7 @@ static func load_file() -> bool:
 	chunks_read = false
 	flora_read = false
 	scatter_read = false
+	ruts_read = false
 	var p := path()
 	if not FileAccess.file_exists(p):
 		return false

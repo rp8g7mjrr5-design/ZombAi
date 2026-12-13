@@ -110,7 +110,54 @@ static func build() -> Node3D:
 		var none := Node3D.new()
 		none.name = LAYER
 		return none
-	return Chunks.build(LAYER, mesh(), instances(), Emberlight.material("solid"))
+	return Chunks.build_planned(LAYER, mesh(), world_plan(), Emberlight.material("solid"))
+
+
+## Every strip's chunks as plain data, ready to draw (`Chunks.plan`). Laying about 5,000 strips
+## on the ground (a height lookup or three each) and filling their chunks' buffers was about
+## 0.13 s of every landing on a 3 km island (Basics 3); a big island keeps this in WorldCache's
+## file instead.
+static func plan() -> Dictionary:
+	return Chunks.plan(LAYER, instances())
+
+
+static var _world_plan := {}
+static var _world_plan_for: Variant = null ## the WorldGen.config() the plan was made for
+
+
+## The plan of the world in force (`plan`), worked out once per world, or read back from
+## WorldCache's file with `set_world_plan`. The ruts come from the world's config alone (its
+## roads, bridges and ground), so a new config plans again.
+static func world_plan() -> Dictionary:
+	if _world_plan.is_empty() or _world_plan_for != WorldGen.config():
+		_world_plan = plan()
+		_world_plan_for = WorldGen.config()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now. False (and nothing
+## changed) unless it is whole (`plan_fits`).
+static func set_world_plan(p: Variant) -> bool:
+	if not plan_fits(p):
+		return false
+	_world_plan = p
+	_world_plan_for = WorldGen.config()
+	return true
+
+
+## Whether `p` is a whole rut plan for the world in force: every chunk's buffer whole, and ruts
+## in it exactly when this world has roads (a cheap check, not a re-roll: the file's key already
+## says the same code made it from the same world).
+static func plan_fits(p: Variant) -> bool:
+	if not Chunks.plan_ok(p):
+		return false
+	return (Chunks.plan_count(p) > 0) == enabled()
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = null
 
 
 ## One rut: a flat, up-facing strip a unit long and wide that narrows to a point at each end, so
