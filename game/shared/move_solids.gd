@@ -127,6 +127,8 @@ static var _beach: Array = [] ## beach_solids(), for the world in `_beach_for`
 static var _beach_for := {}
 static var _nodes: Array = [] ## node_solids(), for the world in `_nodes_for`
 static var _nodes_for := {}
+static var _node_grid := {} ## the same for node_solids(), filed once a world (its own: see near)
+static var _nodes_filed_for := {}
 static var _nodes_down := {} ## node id -> true: emptied right now, so out of everybody's way
 
 
@@ -134,6 +136,7 @@ static var _nodes_down := {} ## node id -> true: emptied right now, so out of ev
 static func all() -> Array:
 	_refresh()
 	_refresh_ruins()
+	_refresh_nodes()
 	if _all_ruins_for != _ruins_filed_for or not is_same(_all_from, _all):
 		_all_from = _all
 		_all_ruins_for = _ruins_filed_for
@@ -148,8 +151,9 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 	_refresh_ruins()
 	if not p.is_finite():
 		return p
+	_refresh_nodes()
 	var near: Array = _grid.get(_cell(p.x, p.z), [])
-	var walls: Array = _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
+	var walls: Array = _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), []) + _node_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
 	if near.is_empty():
 		near = walls
 	elif not walls.is_empty():
@@ -170,11 +174,19 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 
 
 ## The solids a body at `p` could touch (its grid cells; tests and bots): far cheaper than
-## all() on an island, whose ruins stand thousands of walls.
-static func near(p: Vector3) -> Array:
+## all() on an island, whose ruins stand thousands of walls. Live resource nodes too, unless
+## `nodes` is false: a bot that only checks walls or landmarks never rolls the island's nodes
+## (a second and a half on a starved runner, enough to time out a bot that hadn't already).
+static func near(p: Vector3, nodes: bool = true) -> Array:
 	_refresh()
 	_refresh_ruins()
-	return (_grid.get(_cell(p.x, p.z), []) + _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])).filter(func(s): return not is_down(s))
+	var out: Array = _grid.get(_cell(p.x, p.z), []) + _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
+	if nodes:
+		_refresh_nodes()
+		for s in _node_grid.get(_cell(p.x, p.z, RUIN_CELL), []):
+			if not is_down(s):
+				out.append(s)
+	return out
 
 
 ## A body's next place: `p` pushed out of every solid (judged at the height its feet were,
@@ -222,6 +234,7 @@ static func off_ground(p: Vector3) -> float:
 static func along(from: Vector2, dir: Vector2, length: float) -> Array:
 	_refresh()
 	_refresh_ruins()
+	_refresh_nodes()
 	var out: Array = []
 	var seen := {}
 	var steps := maxi(1, ceili(length / (RUIN_CELL * 0.5)))
@@ -235,9 +248,11 @@ static func along(from: Vector2, dir: Vector2, length: float) -> Array:
 					if seen.has(kk):
 						continue
 					seen[kk] = true
-					for s in (_grid if size == CELL else _ruin_grid).get(kk[1], []):
-						if not is_down(s):
-							out.append(s)
+					out.append_array((_grid if size == CELL else _ruin_grid).get(kk[1], []))
+					if size == RUIN_CELL:
+						for s in _node_grid.get(kk[1], []):
+							if not is_down(s):
+								out.append(s)
 	return out
 
 
@@ -581,7 +596,7 @@ static func _refresh() -> void:
 			_file(_grid, s, CELL)
 
 
-## Files the ruins', the trees', the flora's, the beach landmarks' and the resource nodes' solids for the world in force, once a world. Only what can meet a ruin wall
+## Files the ruins', the trees', the flora's and the beach landmarks' solids for the world in force, once a world. Only what can meet a ruin wall
 ## asks (push_out, along, near, all): floor_at and off_ground, which every bot runs on every
 ## position, read the tops alone and never wait for an island's thousands of walls.
 static func _refresh_ruins() -> void:
@@ -601,9 +616,22 @@ static func _refresh_ruins() -> void:
 		_file(_ruin_grid, s, RUIN_CELL)
 	for s in beach_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
-	for s in node_solids():
-		_file(_ruin_grid, s, RUIN_CELL)
 	WorldKeep.store("ruin_grid", _ruins_filed_for, _ruin_grid)
+
+
+## Files the live resource nodes' solids for the world in force, once a world, in their own grid.
+static func _refresh_nodes() -> void:
+	if _nodes_filed_for == WorldGen.config():
+		return
+	_nodes_filed_for = WorldGen.config()
+	var kept: Variant = WorldKeep.fetch("node_grid", _nodes_filed_for)
+	if kept is Dictionary:
+		_node_grid = kept
+		return
+	_node_grid = {}
+	for s in node_solids():
+		_file(_node_grid, s, RUIN_CELL)
+	WorldKeep.store("node_grid", _nodes_filed_for, _node_grid)
 
 
 ## Files solid `s` in `grid` (cells `size` metres) under every cell the box, grown by the widest body, reaches: a body
