@@ -15,7 +15,10 @@ class_name MoveSolids
 ## rock you put your back to. And the beach landmarks (`BeachLandmarks`, `beach_solids`): the
 ## wreck's planked side, her standing ribs, the beached boat's gunwales, the pier's piles, the
 ## whale's ribs and skull and the fishing shack's walls, so a wreck is a wall on an open beach and
-## the shack is a room you go into by its door.
+## the shack is a room you go into by its door. And the resource nodes you gather
+## (`ResourceNodes`, `node_solids`): the ash or pine you chop has a trunk, the stone outcrop
+## you mine is a rock, the washed-up crate is a box, until you empty them (a stump, rubble and
+## loose planks are stepped over: `set_node_down`), and back when they grow back.
 ##
 ## Shared and pure: the server runs it in every `Movement.step` and dodge, and so does the
 ## client's prediction, over the same list (Benches.placed is the server's state there and the
@@ -84,6 +87,25 @@ const BEACH_WALK_THROUGH := {"old_pier": ["BeachPlanks"], "fishing_shack": ["Bea
 ## A rock-layer part (the whale's skull) is a squashed sphere: its box is this much of the box
 ## round it, as with a boulder (BOULDER_FILL), so you brush the bone, never stop short of it.
 const BEACH_ROUND_FILL := 0.85
+## The resource nodes (NodeParts draws them; tests/unit/test_gameplay_solid_nodes.gd holds these
+## to the drawn parts). A tree node's trunk is a six-sided cylinder 0.36 round at its foot and
+## 0.24 at its top, 2.8 tall, times the node's scale (the old ember ash's is NODE_OLD_ASH wider
+## and taller); its box is as far inside as the scatter's trunks (TRUNK_HALF), so you brush the
+## bark. The crowns and pine tiers overhead stop nothing. A stone outcrop's big stone is a
+## squashed sphere stretched along the world's axes, whatever the node's turn (NodeParts'
+## `put` scales after it turns: NODE_STONE is half its x and z and its top over the ground, by
+## tier), boxed like a boulder (BOULDER_FILL). A washed-up crate is a turned box stretched the
+## same way, 1.1 x 0.76 x 0.8: its box is BOULDER_FILL of the ellipse inside that stretch,
+## which every turn of it holds, so you brush the planks.
+## Scrub, driftwood, loose stones, kelp and windfalls are low and walked over. An emptied node
+## (a stump, rubble, loose planks: all under RUIN_MIN_TALL) stands in nobody's way.
+const NODE_TRUNK_HALF := 0.30 ## metres, times scale
+const NODE_TRUNK_TALL := 2.8 ## metres, times scale
+const NODE_OLD_ASH := Vector2(1.5, 1.25) ## the old ember ash's trunk against tier 1 (width, height)
+const NODE_STONE := {1: [Vector2(1.1, 0.9), 1.5], 2: [Vector2(1.5, 1.2), 1.95]} ## tier -> [half, top]
+const NODE_CRATE_HALF := Vector2(0.55, 0.4) ## metres, times scale
+const NODE_CRATE_TOP := 0.76 ## metres, times scale
+const NODE_TIER2_LOOKS := ["ash", "stone"] ## kinds with their own tier-2 look (NodeParts.tier_of)
 
 static var _all: Array = []
 static var _grid := {} ## Vector2i cell -> Array of solids reaching into it (benches and pieces)
@@ -103,6 +125,9 @@ static var _flora: Array = [] ## flora_solids(), for the world in `_flora_for`
 static var _flora_for := {}
 static var _beach: Array = [] ## beach_solids(), for the world in `_beach_for`
 static var _beach_for := {}
+static var _nodes: Array = [] ## node_solids(), for the world in `_nodes_for`
+static var _nodes_for := {}
+static var _nodes_down := {} ## node id -> true: emptied right now, so out of everybody's way
 
 
 ## Every solid in the world now: rebuilt only when the bench list or the world changes.
@@ -112,7 +137,7 @@ static func all() -> Array:
 	if _all_ruins_for != _ruins_filed_for or not is_same(_all_from, _all):
 		_all_from = _all
 		_all_ruins_for = _ruins_filed_for
-		_all_with_ruins = _all + ruin_solids() + tree_solids() + flora_solids() + beach_solids()
+		_all_with_ruins = _all + ruin_solids() + tree_solids() + flora_solids() + beach_solids() + node_solids()
 	return _all_with_ruins
 
 
@@ -149,7 +174,7 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 static func near(p: Vector3) -> Array:
 	_refresh()
 	_refresh_ruins()
-	return _grid.get(_cell(p.x, p.z), []) + _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
+	return (_grid.get(_cell(p.x, p.z), []) + _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])).filter(func(s): return not is_down(s))
 
 
 ## A body's next place: `p` pushed out of every solid (judged at the height its feet were,
@@ -210,7 +235,9 @@ static func along(from: Vector2, dir: Vector2, length: float) -> Array:
 					if seen.has(kk):
 						continue
 					seen[kk] = true
-					out.append_array((_grid if size == CELL else _ruin_grid).get(kk[1], []))
+					for s in (_grid if size == CELL else _ruin_grid).get(kk[1], []):
+						if not is_down(s):
+							out.append(s)
 	return out
 
 
@@ -400,6 +427,89 @@ static func beach_part_box(part: Dictionary) -> Dictionary:
 	return s
 
 
+## Every resource node that stands in the way while it is live, as a solid ({..., "node": id}),
+## for the world in force: worked out once a world from ResourceNodes.all(), the very list the
+## client draws its node props from. Whether one is in the way right now is `is_down`.
+static func node_solids() -> Array:
+	var cfg := WorldGen.config()
+	if cfg != _nodes_for:
+		_nodes_for = cfg
+		var kept: Variant = WorldKeep.fetch("node_solids", cfg)
+		if kept is Array:
+			_nodes = kept
+			return _nodes
+		_nodes = []
+		for n in ResourceNodes.all():
+			var s := node_box(n)
+			if not s.is_empty():
+				_nodes.append(s)
+		WorldKeep.store("node_solids", cfg, _nodes)
+	return _nodes
+
+
+## The solid of one live resource node ({id, kind, pos, rot, scale, tier}), or {} for one you
+## walk over (scrub and the beach's and orchard's low pickings).
+static func node_box(n: Dictionary) -> Dictionary:
+	var kind := str(n.kind)
+	var sc := float(n.scale)
+	var pos: Vector3 = n.pos
+	var rot := float(n.rot)
+	var ax := Vector2(cos(rot), -sin(rot)) # NodeParts.parts turns local x this way (a trunk)
+	var tier := 2 if int(n.get("tier", 1)) >= 2 and kind in NODE_TIER2_LOOKS else 1
+	var half := Vector2.ZERO
+	var top := 0.0
+	match kind:
+		"ash", "pine":
+			var wide := NODE_OLD_ASH if tier == 2 else Vector2.ONE
+			half = Vector2.ONE * NODE_TRUNK_HALF * wide.x
+			top = NODE_TRUNK_TALL * wide.y
+		"stone":
+			ax = Vector2(1, 0) # stretched along the world's x and z (see NODE_STONE)
+			half = (NODE_STONE[tier][0] as Vector2) * BOULDER_FILL
+			top = float(NODE_STONE[tier][1])
+		"wreck_crate":
+			ax = Vector2(1, 0)
+			half = NODE_CRATE_HALF * BOULDER_FILL
+			top = NODE_CRATE_TOP
+		_:
+			return {}
+	return {"c": Vector2(pos.x, pos.z), "ax": ax, "half": half * sc, "y0": pos.y - 0.2,
+		"y1": pos.y + top * sc, "top": false, "node": int(n.id)}
+
+
+## How far from a node's middle a body walking straight at it can be stopped (the corner of its
+## solid plus a body), or 0 for a node you walk onto. Always inside ResourceNodes.GATHER_RANGE
+## (a unit test holds every node on every world to that), so walking up to one is enough to
+## gather it. Bots stop at it.
+static func node_reach(n: Dictionary) -> float:
+	var s := node_box(n)
+	if s.is_empty():
+		return 0.0
+	return (s.half as Vector2).length() + maxf(BODY_RADIUS, WALKER_RADIUS) + 0.05
+
+
+## Whether solid `s` is out of everybody's way right now: an emptied resource node.
+static func is_down(s: Dictionary) -> bool:
+	return s.has("node") and _nodes_down.has(int(s.node))
+
+
+## Which resource nodes are empty right now (the server's Gathering state; the client and bots
+## from s2c_nodes at login): an emptied node is a stump, rubble or loose planks you step over.
+static func set_nodes_down(ids: Array) -> void:
+	_nodes_down = {}
+	for id in ids:
+		_nodes_down[int(id)] = true
+
+
+## One node emptied (`down`) or grown back (the server's _node_changed; s2c_node_state). A body
+## standing where it grows back is stepped out of it on its next move (settle).
+static func set_node_down(id: int, down: bool) -> void:
+	if down:
+		_nodes_down[id] = true
+	else:
+		_nodes_down.erase(id)
+
+
 ## Whether a body `radius` round at `p` overlaps solid `s` (tests and bots).
 static func overlaps(s: Dictionary, p: Vector3, radius: float = BODY_RADIUS) -> bool:
 	return _push(s, Vector2(p.x, p.z), p.y, radius - 0.001) != Vector2.ZERO
@@ -421,6 +531,8 @@ static func spawn_bench_rot() -> float:
 
 ## How far to move a body at `q` (feet at height `y`) to clear solid `s`; zero if it is clear.
 static func _push(s: Dictionary, q: Vector2, y: float, radius: float) -> Vector2:
+	if is_down(s):
+		return Vector2.ZERO # an emptied node: a stump or rubble you step over
 	var over := float(s.y1) - (STEP_UP if bool(s.get("top", false)) else 0.0)
 	if y >= over or y + BODY_HEIGHT <= float(s.y0):
 		return Vector2.ZERO # stepping over it (or up onto it), or under it
@@ -469,7 +581,7 @@ static func _refresh() -> void:
 			_file(_grid, s, CELL)
 
 
-## Files the ruins', the trees', the flora's and the beach landmarks' solids for the world in force, once a world. Only what can meet a ruin wall
+## Files the ruins', the trees', the flora's, the beach landmarks' and the resource nodes' solids for the world in force, once a world. Only what can meet a ruin wall
 ## asks (push_out, along, near, all): floor_at and off_ground, which every bot runs on every
 ## position, read the tops alone and never wait for an island's thousands of walls.
 static func _refresh_ruins() -> void:
@@ -488,6 +600,8 @@ static func _refresh_ruins() -> void:
 	for s in flora_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
 	for s in beach_solids():
+		_file(_ruin_grid, s, RUIN_CELL)
+	for s in node_solids():
 		_file(_ruin_grid, s, RUIN_CELL)
 	WorldKeep.store("ruin_grid", _ruins_filed_for, _ruin_grid)
 

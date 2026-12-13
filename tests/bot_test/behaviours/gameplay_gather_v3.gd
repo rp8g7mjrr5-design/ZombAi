@@ -321,7 +321,7 @@ func on_play(_delta: float) -> void:
 			var flat := Vector2(off.x, off.z)
 			if bot.elapsed - _since > WALK_TIMEOUT:
 				_next_node()
-			elif flat.length() > STOP_AT:
+			elif flat.length() > maxf(STOP_AT, MoveSolids.node_reach(node)): # a trunk or rock stops you at its side
 				bot.move = flat.normalized()
 				bot.yaw = atan2(bot.move.x, bot.move.y)
 			else:

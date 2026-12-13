@@ -93,7 +93,7 @@ func on_play(_delta: float) -> void:
 	var node := ResourceNodes.get_by_id(_target)
 	var off: Vector3 = node.pos - bot.my_pos
 	var flat := Vector2(off.x, off.z)
-	if flat.length() > STOP_AT:
+	if flat.length() > maxf(STOP_AT, MoveSolids.node_reach(node)): # a trunk or rock stops you at its side
 		bot.move = flat.normalized()
 		bot.yaw = atan2(bot.move.x, bot.move.y)
 		return

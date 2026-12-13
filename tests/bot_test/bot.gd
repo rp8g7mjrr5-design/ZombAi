@@ -115,6 +115,10 @@ func start(p_net: Node, p_args: Dictionary) -> void:
 	# body on a built floor or foundation (MoveSolids.off_ground), so every bot needs the list,
 	# not only those running gameplay_build.
 	net.pieces_changed.connect(func(entries): BuildPieces.publish(BuildPieces.from_wire(entries)))
+	# Which resource nodes are empty, as the client keeps it: an emptied node is out of the way
+	# (MoveSolids.set_node_down), so the solid checks below judge it as the server does.
+	net.nodes_depleted.connect(MoveSolids.set_nodes_down)
+	net.node_state.connect(MoveSolids.set_node_down)
 	net.chat_message.connect(_on_chat)
 	net.campfires_changed.connect(func(entries): lit_fires = lit_fires_from_wire(entries))
 	# Every knock-down sends us home, whatever caused it (gameplay_vitals' /hurt, or a walker
