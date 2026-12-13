@@ -43,22 +43,26 @@ static func quality_density() -> float:
 	return float(q.call("flora_density"))
 
 
-## The Flora node WorldBuilder adds.
+## The Flora node WorldBuilder adds, drawn from the world's chunk plan (`world_plan`).
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Flora"
-	# The flowers' parts all go on the THINNED layers, which come from ranked_layout, so the
-	# plain layout skips them (the same instances, about 0.2 s less on a 3 km island).
-	var lay := FloraParts.layout(FloraParts.spots().filter(func(sp): return sp.kind != "flowers"))
-	var ranked := FloraParts.world_ranked() # kept in WorldCache's file on a big island
+	var plan := world_plan()
 	var meshes := _meshes()
 	for l in FloraParts.LAYERS:
 		# Chunked by area with per-layer draw distances and shadows (see `Chunks`): flowers
 		# stop at 90 m and cast no shadow, as before; now per chunk instead of per world.
-		var insts: Array = ranked[l] if ranked.has(l) else lay[l]
-		var layer := Chunks.build(l, meshes[l], insts, layer_material(l))
-		if ranked.has(l):
-			_store_ranks(layer, insts, Chunks.size_of(l))
+		var p: Dictionary = plan.layers[l]
+		var layer := Chunks.build_planned(l, meshes[l], p, layer_material(l))
+		if p.has("ranks"):
+			# Each chunk of a thinned layer remembers the rank of every instance it holds (the
+			# same order as its buffer), so `apply_density` is one visible count a chunk.
+			var keys: Array = p.keys
+			for i in keys.size():
+				var k: Vector2i = keys[i]
+				var c := layer.get_node_or_null("c%d_%d" % [k.x, k.y])
+				if c != null:
+					c.set_meta("ranks", p.ranks[i])
 		root.add_child(layer)
 	var watch := _QualityWatch.new()
 	watch.name = "QualityWatch"
@@ -67,18 +71,93 @@ static func build() -> Node3D:
 	return root
 
 
-## Each chunk of a thinned layer remembers the rank of every instance it holds (same order as
-## `Chunks.split`, which keeps input order inside a chunk).
-static func _store_ranks(layer: Node, insts: Array, size: float) -> void:
-	var by_chunk := Chunks.split(insts, size)
-	for k in by_chunk:
-		var c := layer.get_node_or_null("c%d_%d" % [k.x, k.y])
-		if c == null:
+## Every flora layer's chunks as plain data, ready to draw (Basics 3: putting 28k parts and
+## every wildflower into their chunks' buffers was most of the flora's 0.3 s on a 3 km island):
+## {"layers": {layer: Chunks.plan(...), and for the THINNED layers "ranks": each chunk's
+## instance ranks, in buffer order}}. Built from `FloraParts`' spots and ranked layout.
+static func chunk_plan() -> Dictionary:
+	# The flowers' parts all go on the THINNED layers, which come from the ranked layout, so the
+	# plain layout skips them (the same instances, about 0.2 s less on a 3 km island).
+	var lay := FloraParts.layout(FloraParts.spots().filter(func(sp): return sp.kind != "flowers"))
+	var ranked := FloraParts.world_ranked() # kept in WorldCache's file on a big island
+	var layers := {}
+	for l in FloraParts.LAYERS:
+		var insts: Array = ranked[l] if ranked.has(l) else lay[l]
+		var p := Chunks.plan(l, insts)
+		if ranked.has(l):
+			var by_chunk := Chunks.split(insts, Chunks.size_of(l)) # (keeps input order, as plan does)
+			var ranks: Array = []
+			for k in p.keys:
+				var r := PackedFloat32Array()
+				for inst in by_chunk[k]:
+					r.append(inst[2])
+				ranks.append(r)
+			p.ranks = ranks
+		layers[l] = p
+	return {"layers": layers}
+
+
+static var _world_plan := {}
+static var _world_plan_for: Array = [] ## [config, spots, ranked] the plan was made from
+
+
+## The chunk plan of the world in force (`chunk_plan`), worked out once per world (or read
+## back from WorldCache's file with `set_world_plan`). Made again if the spots or the ranked
+## layout it came from were rolled or read anew.
+static func world_plan() -> Dictionary:
+	if _world_plan.is_empty() or not _made_from_now():
+		_world_plan = chunk_plan()
+		_world_plan_for = _now()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now. False (and
+## nothing changed) unless it is whole: every layer, every chunk's buffer whole, the flowers'
+## ranks a chunk each and as many as the ranked layout's (a cheap check, not a re-roll; the
+## file's key already says the same code made it from the same world).
+static func set_world_plan(plan: Variant) -> bool:
+	if not plan_fits(plan):
+		return false
+	_world_plan = plan
+	_world_plan_for = _now()
+	return true
+
+
+## Whether `plan` is a whole flora plan for the world in force (see `set_world_plan`).
+static func plan_fits(plan: Variant) -> bool:
+	if not plan is Dictionary or not plan.get("layers") is Dictionary:
+		return false
+	var ranked := FloraParts.world_ranked()
+	for l in FloraParts.LAYERS:
+		var p: Variant = plan.layers.get(l)
+		if not Chunks.plan_ok(p):
+			return false
+		if not ranked.has(l):
 			continue
-		var ranks := PackedFloat32Array()
-		for inst in by_chunk[k]:
-			ranks.append(inst[2])
-		c.set_meta("ranks", ranks)
+		if not p.get("ranks") is Array or (p.ranks as Array).size() != (p.bufs as Array).size():
+			return false
+		for i in (p.ranks as Array).size():
+			if not p.ranks[i] is PackedFloat32Array or (p.ranks[i] as PackedFloat32Array).size() * 16 != (p.bufs[i] as PackedFloat32Array).size():
+				return false
+		if Chunks.plan_count(p) != (ranked[l] as Array).size():
+			return false
+	return true
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = []
+
+
+static func _now() -> Array:
+	return [WorldGen.config(), FloraParts.spots(), FloraParts.world_ranked()]
+
+
+static func _made_from_now() -> bool:
+	if _world_plan_for.size() != 3 or _world_plan_for[0] != WorldGen.config():
+		return false
+	return is_same(_world_plan_for[1], FloraParts.spots()) and is_same(_world_plan_for[2], FloraParts.world_ranked())
 
 
 ## Follows the Graphics setting while the game runs: when the player picks Low, Medium or

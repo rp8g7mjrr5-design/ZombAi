@@ -154,19 +154,61 @@ static func split(instances: Array, size: float = SIZE) -> Dictionary:
 ## One layer as a Node3D named `layer` holding a MultiMeshInstance3D per chunk ("c<x>_<z>"),
 ## every chunk sharing `mesh` and `material`. Chunk order is sorted so builds are identical.
 static func build(layer: String, mesh: Mesh, instances: Array, material: Material) -> Node3D:
-	var root := Node3D.new()
-	root.name = layer
-	var by_chunk := split(instances, size_of(layer))
+	return build_planned(layer, mesh, plan(layer, instances), material)
+
+
+## A layer's chunks as plain data, ready to draw: {"keys": the chunk keys (Vector2i) sorted,
+## "bufs": each chunk's MultiMesh buffer, its instances relative to its centre, in input order}.
+## Plain data, so a big island's can be kept on disk (Flora's, in WorldCache's file).
+static func plan(layer: String, instances: Array) -> Dictionary:
+	var size := size_of(layer)
+	var by_chunk := split(instances, size)
 	var keys := by_chunk.keys()
 	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	var bufs: Array = []
+	for k in keys:
+		bufs.append(instance_buffer(by_chunk[k], centre(k, size)))
+	return {"keys": keys, "bufs": bufs}
+
+
+## Whether `p` is a whole layer plan (`plan`): as many buffers as keys, each whole instances.
+static func plan_ok(p: Variant) -> bool:
+	if not p is Dictionary or not p.get("keys") is Array or not p.get("bufs") is Array:
+		return false
+	if (p.keys as Array).size() != (p.bufs as Array).size():
+		return false
+	for k in p.keys:
+		if not k is Vector2i:
+			return false
+	for b in p.bufs:
+		if not b is PackedFloat32Array or (b as PackedFloat32Array).size() % 16 != 0:
+			return false
+	return true
+
+
+## How many instances a layer plan draws.
+static func plan_count(p: Dictionary) -> int:
+	var n := 0
+	for b in p.bufs:
+		n += (b as PackedFloat32Array).size() / 16
+	return n
+
+
+## `build` from a layer's `plan`: the same nodes, nothing worked out per instance.
+static func build_planned(layer: String, mesh: Mesh, p: Dictionary, material: Material) -> Node3D:
+	var root := Node3D.new()
+	root.name = layer
+	var size := size_of(layer)
 	var r := range_of(layer)
 	var scale := quality_range_scale()
-	for k in keys:
-		var at := centre(k, size_of(layer))
-		var mmi := _multimesh(mesh, by_chunk[k], material, at)
+	var keys: Array = p.keys
+	for i in keys.size():
+		var k: Vector2i = keys[i]
+		var at := centre(k, size)
+		var mmi := _multimesh_of(mesh, p.bufs[i], material)
 		mmi.name = "c%d_%d" % [k.x, k.y]
 		mmi.position = at
-		set_range(mmi, r, size_of(layer), scale)
+		set_range(mmi, r, size, scale)
 		if NO_SHADOW.has(layer):
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mmi)
@@ -223,13 +265,13 @@ static func put(buf: PackedFloat32Array, o: int, b: Basis, p: Vector3, col: Colo
 	buf[o + 12] = c.r; buf[o + 13] = c.g; buf[o + 14] = c.b; buf[o + 15] = c.a
 
 
-static func _multimesh(mesh: Mesh, instances: Array, material: Material, at: Vector3) -> MultiMeshInstance3D:
+static func _multimesh_of(mesh: Mesh, buf: PackedFloat32Array, material: Material) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = mesh
-	mm.instance_count = instances.size()
-	mm.buffer = instance_buffer(instances, at) # the node sits at `at`
+	mm.instance_count = buf.size() / 16
+	mm.buffer = buf # (copied: a kept plan is never written through)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = material
