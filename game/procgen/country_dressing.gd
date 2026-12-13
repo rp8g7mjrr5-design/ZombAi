@@ -31,6 +31,9 @@ const REACH := {"haycocks": 4.0, "scarecrow": 1.0, "plough": 2.0, "skeps": 1.5, 
 	"broken_fence": 3.8, "stumps": 4.0, "boulders": 4.0, "wayside_cross": 1.0,
 	"peat_cuttings": 4.5, "sunk_cart": 3.0, "lean_to": 3.0, "feeding_ground": 3.5, "rock_shelter": 3.5, "scree": 4.5}
 
+## The chunk layers a part can land in (its RuinKit layer, "Ruin" swapped for "Country").
+const LAYERS := ["CountryCone", "CountryRound", "CountryStone", "CountryThatch", "CountryWood"]
+
 static var _cache: Array = []
 static var _cache_key := ""
 
@@ -449,22 +452,98 @@ static func cone_mesh() -> Mesh:
 	return Emberlight.bake(cone, 0.3)
 
 
-## The "CountryDressing" node WorldBuilder adds: one chunked layer per mesh.
+## The "CountryDressing" node WorldBuilder adds: one chunked layer per mesh, from the world's
+## plan (`world_plan`), so a return landing reads it from WorldCache's file.
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "CountryDressing"
 	if not enabled():
 		return root
+	var p := world_plan()
+	var meshes := RuinKit._meshes()
+	meshes["RuinCone"] = cone_mesh()
+	var layers: Dictionary = p.layers
+	var keys := layers.keys()
+	keys.sort()
+	for layer in keys:
+		root.add_child(Chunks.build_planned(layer, meshes["Ruin" + str(layer).trim_prefix("Country")], layers[layer], Emberlight.material("solid")))
+	return root
+
+
+## Every part's [xform, color] by chunk layer ("CountryStone", "CountryRound"...), the instances
+## the old build drew.
+static func layout() -> Dictionary:
 	var by_layer := {}
 	for p in parts():
 		var layer := "Country" + str(p.layer).trim_prefix("Ruin")
 		if not by_layer.has(layer):
 			by_layer[layer] = []
 		by_layer[layer].append([p.xform, p.color])
-	var meshes := RuinKit._meshes()
-	meshes["RuinCone"] = cone_mesh()
-	var keys := by_layer.keys()
-	keys.sort()
-	for layer in keys:
-		root.add_child(Chunks.build(layer, meshes["Ruin" + str(layer).trim_prefix("Country")], by_layer[layer], Emberlight.material("solid")))
-	return root
+	return by_layer
+
+
+## The dressing as plain data, ready to draw: {"spots": `spots()`, "layers": {layer: its
+## `Chunks.plan`}}. Rolling every cell over the ground (keeping clear of walls, roads, rivers and
+## nodes), dressing each spot on the ground and filling the chunks' buffers was about a quarter
+## of a second of every v4 landing (Basics 3); a big island keeps this in WorldCache's file
+## instead. The spots ride along so anything reading them doesn't roll the cells again.
+static func plan() -> Dictionary:
+	var layers := {}
+	var lay := layout()
+	for layer in lay:
+		layers[layer] = Chunks.plan(layer, lay[layer])
+	return {"spots": spots(), "layers": layers}
+
+
+static var _world_plan := {}
+static var _world_plan_for: Variant = null ## the WorldGen.config() the plan was made for
+
+
+## The plan of the world in force (`plan`), worked out once per world, or read back from
+## WorldCache's file with `set_world_plan`. The dressing comes from the world's config alone
+## (its ground, biomes, roads, sites, field walls and resource nodes), so a new config plans again.
+static func world_plan() -> Dictionary:
+	if _world_plan.is_empty() or _world_plan_for != WorldGen.config():
+		_world_plan = plan()
+		_world_plan_for = WorldGen.config()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now, and its spots with
+## it. False (and nothing changed) unless it is whole (`plan_fits`).
+static func set_world_plan(p: Variant) -> bool:
+	if not plan_fits(p):
+		return false
+	_world_plan = p
+	_world_plan_for = WorldGen.config()
+	_cache = p.spots
+	_cache_key = str(WorldGen.config())
+	return true
+
+
+## Whether `p` is a whole dressing plan for the world in force: every layer a dressing layer with
+## its buffers whole, every spot a known kind at a point, and nothing at all on a world without
+## the dressing or where no spot stands (a cheap check, not a re-roll: the file's key already says
+## the same code made it from the same world).
+static func plan_fits(p: Variant) -> bool:
+	if not p is Dictionary or not p.get("spots") is Array or not p.get("layers") is Dictionary:
+		return false
+	for layer in p.layers:
+		if not layer is String or not LAYERS.has(layer) or not Chunks.plan_ok(p.layers[layer]):
+			return false
+	for s in p.spots:
+		if not s is Dictionary or not KINDS.has(s.get("kind")) or not s.get("pos") is Vector2 or not s.get("yaw") is float or not s.get("seed") is int:
+			return false
+	if not enabled() and not (p.spots as Array).is_empty():
+		return false
+	if (p.spots as Array).is_empty() and not (p.layers as Dictionary).is_empty():
+		return false
+	if not (p.spots as Array).is_empty() and (p.layers as Dictionary).is_empty():
+		return false
+	return true
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = null

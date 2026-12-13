@@ -39,7 +39,9 @@ class_name WorldCache
 ## `WorldBuilder` reaches `RoadRuts`. And v4's field walls and hedgerows
 ## (`FieldWalls.world_plan`, every field edge walked and about 9,000 stones and clumps, about
 ## 0.35 s on a 3 km v4 island, with the runs CountryDressing reads): `WorldBuilder` reaches
-## `FieldWalls`.
+## `FieldWalls`. And v4's country dressing (`CountryDressing.world_plan`, every cell rolled over
+## the ground and each haycock, stone and barrow dressed on it, about 0.2 s on a 3 km v4 island):
+## `WorldBuilder` reaches `CountryDressing`.
 
 const DIR := "user://world_cache"
 const FORMAT := 3 ## bump when what goes in the file changes shape
@@ -59,6 +61,7 @@ static var flora_read := false ## ...and the flora's
 static var scatter_read := false ## ...and the scatter forest's
 static var ruts_read := false ## ...and the cart ruts'
 static var walls_read := false ## ...and the field walls'
+static var country_read := false ## ...and the country dressing's
 
 
 static func enabled() -> bool:
@@ -204,13 +207,14 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read:
+		if not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
 			WorldBuilder.scatter_world_plan()
 			RoadRuts.world_plan()
 			FieldWalls.world_plan()
+			CountryDressing.world_plan()
 			save_file()
 		return "file"
 	roll()
@@ -234,6 +238,7 @@ static func roll() -> void:
 	WorldBuilder.scatter_world_plan()
 	RoadRuts.world_plan()
 	FieldWalls.world_plan()
+	CountryDressing.world_plan() # after the walls: it keeps off their runs
 	WorldSolids.all()
 
 
@@ -256,6 +261,7 @@ static func snapshot() -> Dictionary:
 		"scatter_chunks": WorldBuilder.scatter_world_plan(),
 		"rut_chunks": RoadRuts.world_plan(),
 		"wall_chunks": FieldWalls.world_plan(),
+		"country_chunks": CountryDressing.world_plan(),
 	}
 
 
@@ -302,6 +308,8 @@ static func install(data: Variant) -> bool:
 	ruts_read = solids_read and RoadRuts.set_world_plan(d.get("rut_chunks"))
 	# v4's field walls and hedgerows (0.35 s), the same way.
 	walls_read = solids_read and FieldWalls.set_world_plan(d.get("wall_chunks"))
+	# v4's country dressing (0.2 s), the same way; after the walls, whose runs it keeps off.
+	country_read = solids_read and CountryDressing.set_world_plan(d.get("country_chunks"))
 	return true
 
 
@@ -313,6 +321,7 @@ static func load_file() -> bool:
 	scatter_read = false
 	ruts_read = false
 	walls_read = false
+	country_read = false
 	var p := path()
 	if not FileAccess.file_exists(p):
 		return false
