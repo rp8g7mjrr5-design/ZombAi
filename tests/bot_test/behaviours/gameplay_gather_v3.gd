@@ -370,7 +370,12 @@ func _on_begun(peer: int, node_id: int, seconds: float) -> void:
 	_ends_by = bot.elapsed + seconds + END_SLACK
 	_step = Step.RUNNING
 	if _test == Test.WALK_AWAY:
-		var a: float = bot.rng.randf() * TAU
+		# Away from the node, give or take 60 degrees: walked into its trunk or rock, a body
+		# stays put against it (MoveSolids.node_solids) and the gather rightly goes on.
+		var n := ResourceNodes.get_by_id(_target)
+		var off := Vector2(bot.my_pos.x - n.pos.x, bot.my_pos.z - n.pos.z)
+		var out: float = off.angle() if off.length() > 0.05 else bot.rng.randf() * TAU
+		var a: float = out + bot.rng.randf_range(-PI / 3.0, PI / 3.0)
 		_walk = Vector2(cos(a), sin(a))
 	elif _test == Test.CANCEL:
 		_next_at = bot.elapsed + minf(0.5, seconds * 0.3)

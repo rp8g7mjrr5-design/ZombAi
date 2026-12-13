@@ -37,11 +37,29 @@ whatever its `rot` (the comment on `STONE_HALF` says "world-axis", now I know wh
 crate is drawn as a sheared box. Only uniformly scaled parts (the trunks) turn with the node.
 The unit test samples the drawn parts at two turns, which is what caught it.
 
+- Two bot checks walked into the new solids: `gameplay_gather_v3`'s walk-away picked a random
+  heading, and a heading into the trunk it was chopping left it standing still, so the gather
+  paid out ("walked away but the gather still paid out"); it now walks away from the node, give
+  or take 60 degrees. `gameplay_sprinter` summons the sprinter 7 m in front, and gather_v3 leaves
+  the bot facing the node it worked, so the sprinter had to go round a trunk and "closed no
+  faster than a walker"; it now first turns to the nearest heading with 9 m clear
+  (`ArrowPath.stop`).
+- The node solids have their own grid (`_node_grid`, `_refresh_nodes`), and `near(p, false)` skips
+  them: `gameplay_solid_beach` and `gameplay_solid_palms` only look at landmarks, so island bots
+  running only those never roll the island's 4,000 nodes on top of the walls.
+
+Island phase, locally: on this 4-core container the island wave times out most bots (each bot
+freezes about 5 s building the island's solids for `gameplay_solid_beach` while 12 bots and two
+servers share the cores). That happens on the base commit (2d66438) too, so it is the machine,
+not this change; CI's runner passes it on main. Worth knowing if a local island run looks red.
+My first comparison was against a stale `origin/main` ref from a shallow clone (#616): fetch main
+before comparing.
+
 Tests: `test_gameplay_solid_nodes.gd` (6 tests, about 2.7 s alone): which kinds are solid, each
 solid against the drawn parts at two turns, walk at a tree and over its stump, regrow steps you
 out, an outcrop stops you until mined out, an arrow stops at a trunk and flies over the stump,
 reach and spawns/landings on three worlds. `test_gameplay_move_solids` counted `all()` minus
-trees and flora; it now subtracts nodes too. Short local bot test (45 s, main phase) green.
+trees and flora; it now subtracts nodes too. Local bot test, 180 s main phase with `--fun-check`: PASSED (island, night, gate, haul and cap phases skipped locally; CI runs them).
 
 Not done / notes to next run:
 - Round solids are still parked; a trunk is a turned square like the scatter's.
