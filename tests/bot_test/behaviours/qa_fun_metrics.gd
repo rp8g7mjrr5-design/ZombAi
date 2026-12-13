@@ -59,6 +59,10 @@ func setup(net: Node) -> void:
 	net.block_changed.connect(func(peer: int, _raised: bool, _blocked: float, _reason: String):
 		if peer == bot.my_id:
 			m.feedback(bot.elapsed))
+	# The crouch (protocol v28) is answered by s2c_crouch naming us: down, up, or refused.
+	net.crouch_changed.connect(func(peer: int, _down: bool):
+		if peer == bot.my_id:
+			m.feedback(bot.elapsed))
 	# The hand bar (protocol v19): every c2s_hand and c2s_hand_set is answered by s2c_hands.
 	net.hands_changed.connect(func(_slots: PackedStringArray, _held: int): m.feedback(bot.elapsed))
 	net.chest_changed.connect(func(_id: int, _items: Dictionary): m.feedback(bot.elapsed))
