@@ -19,6 +19,7 @@ const SLOW_DROP_DB := -6.0  ## extra quiet at the slowest gait that still steps
 const HEAR_RANGE := 18.0    ## metres; further steps are not played at all
 const PITCH_SPREAD := 0.06  ## each step's pitch varies by up to this much either way
 const SCUFF_DB := 4.0       ## a dodge's landing over a step: both feet, a skid
+const CROUCH_DB := -9.0     ## crouched (Crouch, protocol v28): a creeping step is a soft pad
 
 var streams: Array[AudioStreamWAV] = []
 var wet_streams: Array[AudioStreamWAV] = [] ## the same variants, sloshing through a marsh
@@ -62,6 +63,13 @@ static func gait_db(amount: float) -> float:
 	return lerpf(SLOW_DROP_DB, 0.0, k)
 
 
+## How much quieter a step is for how low `anim` is crouched (its `crouch`, 0..1; 0 for an
+## animator that has none).
+static func crouch_db(anim) -> float:
+	var c = anim.get("crouch") if anim is Object else null
+	return CROUCH_DB * clampf(float(c), 0.0, 1.0) if c != null else 0.0
+
+
 ## Whether this avatar's footfall should be heard at all.
 static func hears(id: int, my_id: int, distance: float) -> bool:
 	return id == my_id or distance <= HEAR_RANGE
@@ -80,7 +88,7 @@ func pick(id: int, node: Node3D, anim, my_id: int, my_pos: Vector3) -> Dictionar
 		"own": own_step,
 		"variant": variant_for(id, anim.footsteps),
 		"pitch": 1.0 + _rng.randf_range(-PITCH_SPREAD, PITCH_SPREAD),
-		"db": (OWN_DB if own_step else OTHER_DB) + gait_db(anim.amount()),
+		"db": (OWN_DB if own_step else OTHER_DB) + gait_db(anim.amount()) + crouch_db(anim),
 		"wet": Wade.wading(node.position),
 	}
 

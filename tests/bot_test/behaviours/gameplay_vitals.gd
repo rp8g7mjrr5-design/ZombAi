@@ -10,7 +10,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      out of combat with health held at 70 (natural healing stops at Vitals.HP_REGEN_CAP,
 ##      half, since 2026-11-26: above it only a bandage heals), never lower;
 ##   4. only while we aren't gathering or stalking: /hurt 1000 must knock us down
-##      (Vitals.KNOCKED_DOWN_TEXT), and our next snapshots must put us back near spawn.
+##      (Vitals.KNOCKED_DOWN_TEXT), and our next snapshots must put us back near spawn, or the
+##      server must say we came to on our own bedroll (the build bot lays one).
 ## Sets the bot meta "knocked_down_at" when the knock-down goes out, so gameplay_gather_v3 and
 ## gameplay_wildlife forgive the teleport.
 
@@ -23,6 +24,7 @@ const QUEUED := 30.0 ## _sent_at sits this far ahead while our line waits in the
 const REGEN_WAIT := 5.0 ## past the end of the fight: long enough that any (wrong) regen above the cap would show
 const HOME_WITHIN := 4.0 ## metres from spawn after the knock-down
 const HOME_TIMEOUT := 3.0
+const BEDROLL_LINE := "You come to on your bedroll." ## Server.BEDROLL_TEXT
 
 enum Step { WAIT, HURT, READ, HEAL, DOWN, HOME, DONE }
 
@@ -37,6 +39,7 @@ var _gathering := false
 var hurts := 0
 var heals := 0
 var knockdowns := 0
+var on_bedroll := 0 ## knock-downs we came to from on our own bedroll, not at spawn
 var _login_at := -1.0 ## bot.elapsed at the current login, -1 before the first
 var _longest := 0.0 ## longest stretch of play in one login, seconds
 
@@ -134,6 +137,13 @@ func _answered(next: Step, wait: float) -> void:
 
 
 func _on_system(text: String) -> void:
+	if _step == Step.HOME and text == BEDROLL_LINE:
+		# Our own bedroll (gameplay_build lays one on the build bot): we come to on it, wherever
+		# it is, not at spawn (Server.come_to_spot). CI on PR 631: the build bot was knocked down
+		# after laying its bedroll and failed "still 53.0 m from spawn".
+		on_bedroll += 1
+		_step = Step.DONE
+		return
 	if _sent_at < 0.0:
 		return
 	if text == ChatCommands.TOO_FAST:
@@ -190,6 +200,7 @@ func on_finish() -> void:
 	stat("hurts", hurts)
 	stat("heals", heals)
 	stat("knockdowns", knockdowns)
+	stat("on_bedroll", on_bedroll)
 	if _step == Step.DONE and knockdowns >= 1:
 		return
 	if _longest < _needed():
