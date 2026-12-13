@@ -2,7 +2,7 @@
 
 ## Week 03 — Walls That Stand
 
-The ruins have real walls now, and so do the woods: trees, boulders and birches stop you, the Zombai and arrows alike. Go in by the doors and the gaps, put a trunk between you and trouble, and your blows land the instant they connect.
+The ruins have real walls now, and so do the woods and the beach: trees, boulders, birches, palms, the wreck and the fishing shack stop you, the Zombai and arrows alike. Go in by the doors and the gaps, put a trunk between you and trouble, and your blows land the instant they connect.
 
 ### The ruins
 - **Ruins have real walls now.** You could walk straight through the houses of a town, a village's cottages and a castle's curtain wall. Not any more: every wall, post, chimney, crate and pew that stands knee-high or taller stops you, and stops the Zombai and your arrows too. Go in by the doors and the gaps where the stones have fallen. Rubble, footings and fallen beams you still step over, and every chest, crate, sack and body can still be reached on foot.
@@ -11,6 +11,10 @@ The ruins have real walls now, and so do the woods: trees, boulders and birches 
 - **Trees are solid.** Every ash, pine and drowned marsh tree in the wild now has a trunk you bump into and slide round, and so do the Zombai. Put a trunk between you and an archer's line and the arrow thunks into the bark instead of you.
 - **Boulders and birches are solid too.** The big mossy boulders in the pine woods and the white birches along the lake shores now stop you, the Zombai and arrows, just like the trees. Put your back to a rock and let them come round it.
 
+### The beach
+- **The beach landmarks are solid.** The wrecked ship's planked side, her standing ribs, the beached boat, the old pier's piles, the whale's ribs and skull and the fishing shack's walls now stop you, the Zombai and arrows. The wreck is a wall on an open beach, and you go into the shack by its door.
+- **Beach palms are solid now.** You stop at a palm's foot, so do the Zombai, and an arrow thunks into the trunk instead of flying through. A grove is somewhere to dodge round on an open beach. Under the curve of the trunk higher up, nothing is in your way.
+
 ### The fight
 - **Your blows land when they land.** The smack, the little catch in your swing and the Zombai's jerk now come the instant your weapon reaches it, not a moment later after the server has had its say. On a slow connection the difference is huge: hits finally feel like hits.
 - **A jab knocks a Zombai back a step.** A quick light swing used to take a bite of health while the walker kept coming as if you'd missed. Now it rocks back on its heels and you get half a breath of room. It still won't stop a grab you didn't see coming, and you can't jab one in place forever.
@@ -18,6 +22,9 @@ The ruins have real walls now, and so do the woods: trees, boulders and birches 
 ### Behind the scenes
 - **Fewer stuck updates.** Before our test run draws the game on its test machine, it installs a couple of tools. If one of the machine's extra download sources was down, that install failed and the update waited for no reason. Now it carries on from the sources that answered and tries again if the main one hiccups.
 - Our "every press answers within 100 ms" check no longer trips over one slow frame on the test machine, so fixes reach you the first time instead of waiting on a re-run.
+- **Quicker landings.** Washing back onto an island you've been to is a quarter of a second quicker: the birches, palms, reeds and wildflowers come straight from your saved copy of the island instead of being sorted all over again.
+- Our test run got about a third faster and its three slowest files quicker still, so fixes reach you the same day instead of timing out.
+- The bow test no longer cries wolf when a second walker steps in front of the one it was aiming at, so fixes reach the island again the same day.
 
 ## Week 02 — Hold the Camp
 

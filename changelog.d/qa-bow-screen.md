@@ -1,1 +1,0 @@
-- Behind the scenes: the bow test no longer cries wolf when a second walker steps in front of the one it was aiming at, so fixes reach the island again the same day.
