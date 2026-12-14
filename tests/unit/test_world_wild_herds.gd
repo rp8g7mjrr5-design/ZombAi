@@ -51,3 +51,43 @@ func test_ashgrove_is_untouched() -> void:
 	WorldGen.reset()
 	var a := Wildlife.generate()
 	check(a.size() > 0 and a.size() <= Wildlife.HERD_COUNT * Wildlife.HERD_MAX_SIZE, "Ashgrove keeps only its meadow herds")
+
+
+func test_version_four_has_a_herd_near_every_landing() -> void:
+	for s in [1126, 7, 42]:
+		WorldGen.configure(s, 3000.0, WorldGen.ISLAND_HILLS)
+		var v3 := Wildlife.generate()
+		WorldGen.configure(s, 3000.0, WorldGen.ISLAND_FINDS)
+		var v4 := Wildlife.generate()
+		for l in WorldGen.landings():
+			var best := INF
+			for c in v4:
+				best = minf(best, Vector2(c.home.x, c.home.z).distance_to(l))
+			check(best <= Wildlife.LANDING_HERD_REACH, "seed %d: a herd within %.0f m of landing %s (nearest %.0f m)" % [s, Wildlife.LANDING_HERD_REACH, l, best])
+		for c in v4:
+			check(Wildlife.good_ground(c.pos.x, c.pos.z) or c.pos == c.home, "seed %d: grazer %d stands on good ground" % [s, c.id])
+			check(Ruins.at(Vector3(c.home.x, 0.0, c.home.z)).is_empty() or Vector2(c.home.x, c.home.z).distance_to(Vector2(WorldGen.spawn_point().x, WorldGen.spawn_point().z)) < Wildlife.WILD_MIN_SPAWN,
+				"seed %d: no herd home on a ruin's pad" % s)
+		# The landing herds come last: every grazer v4 had before keeps its id and home.
+		var before := v4.filter(func(c): return Vector2(c.home.x, c.home.z).distance_to(Vector2(WorldGen.spawn_point().x, WorldGen.spawn_point().z)) < Wildlife.HERD_MAX_RADIUS + 1.0)
+		check(before.size() > 0 and int(before[0].id) == 0, "seed %d: the landing ring still leads the list" % s)
+		check(v4.size() >= v3.size(), "seed %d: v4 keeps v3's count or more" % s)
+	WorldGen.reset()
+
+
+func test_landing_herds_come_last_and_are_the_same_every_time() -> void:
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
+	var all := Wildlife.generate()
+	var again := Wildlife.generate()
+	check_eq(again.size(), all.size(), "the same list every time")
+	for i in all.size():
+		check_eq(again[i].home, all[i].home, "grazer %d's home is the same every time" % i)
+	# The last herd is a landing herd: inside its reach band of some landing, off the first one.
+	var last: Vector3 = all[all.size() - 1].home
+	var in_band := false
+	for l in WorldGen.landings().slice(1):
+		var d := Vector2(last.x, last.z).distance_to(l)
+		if d >= Wildlife.LANDING_HERD_MIN - 0.01 and d <= Wildlife.LANDING_HERD_MAX + 0.01:
+			in_band = true
+	check(in_band, "the landing herds are appended after the wild ones")
+	WorldGen.reset()
