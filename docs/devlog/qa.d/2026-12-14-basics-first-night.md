@@ -11,7 +11,7 @@ leg (the backlog item's "a second server leg"): once the day leg has eaten, `run
 behaviour `qa_basics_night.gd`, one login) where it logged out, by its camp:
 - `fire`: campfires are not saved (`Campfires`: "a restart puts every fire out"), so it gathers
   a campfire's wood and stone in the dusk, walks to `BENCH_STAND` (3.5 m) from its own bench
-  (s2c_benches, the nearest within 60 m of where it logged in), makes the campfire there and sets
+  (s2c_benches, the nearest within 250 m of where it logged in), makes the campfire there and sets
   it down facing away from the bench.
 - `night`: in round 1's wave (`Gloam.night_round` on the synced world clock) it keeps to its
   fire and puts down every walker within `FIRE_GUARD` (9.5 m) of it, stepping out to the ring's
@@ -44,6 +44,13 @@ empty at the fire, the wave could rise some already drawn to it.
   The lead went from 55 to 65 s so the fire is lit in the dusk on a slow gather too.
 - WebSocket, the night leg again on that save with both fixes: fire 48 s after login, before the
   wave, no refusals; 5 seen, 2 came, 2 put down, night at 200.6 s; the leg took 220 s.
+
+**CI's first run (PR 649) failed:** "no workbench of ours within 60 m of where we logged in". The
+day leg ate 23 s after its camp: it had walked off to scrub for berries, so it logged out over
+60 m from its bench. The search is 250 m now (the basics world holds only its bench), and the
+bench list is kept from every s2c_benches and our bench picked when the fire needs it. A local
+run on Postgres over WebSocket then passed: bench 37 m from the login, fire 45 s in, 5 came, 5 put
+down.
 
 **CI cost.** The night leg adds about 3.5 to 4 minutes to the long bot test (a server boot, 65 s of
 dusk, the 150 s wave). `BASICS_DUSK_LEAD` is the only knob that isn't game rules: the fire was lit

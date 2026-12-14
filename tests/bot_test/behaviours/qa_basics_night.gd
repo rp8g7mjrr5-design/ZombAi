@@ -25,7 +25,7 @@ extends "res://tests/bot_test/behaviours/qa_basics_run.gd"
 const NIGHT_STEPS := ["fire", "night"]
 const FIRE := "campfire"
 const BENCH_STAND := 3.5 ## metres from the bench's centre to stand when making and setting the fire (BENCH_RANGE 6)
-const BENCH_LOOK := 60.0 ## our bench is the nearest one this close to where we logged in
+const BENCH_LOOK := 250.0 ## our bench is the nearest one this close to where we logged in (after the camp, the day leg may walk off for berries before it eats; the basics world has only ours)
 const FIRE_HOLD := 2.0 ## with nothing at the ring, stand this close to the fire
 ## A walker this close to our fire has come for us: it is put down. The dead stop at
 ## Gloam.FIRE_KEEPAWAY (6 m); the rest is their stopping short and the swing's room.
@@ -40,7 +40,8 @@ const CALL_OUT := 4.0
 const CALL_EVERY := 5.0
 
 var _camp := Vector3.INF ## where we logged in (where the day leg logged out)
-var _bench := {} ## our workbench, from s2c_benches
+var _benches: Array = [] ## the last s2c_benches, [{id, pos, rot}]
+var _bench := {} ## our workbench: the nearest of _benches within BENCH_LOOK of _camp
 var _stand := Vector3.INF ## where we make and light the fire (bench_stand)
 var _faced := false ## turned away from the bench at the stand
 var _fire := Vector3.INF ## where our campfire caught
@@ -113,7 +114,10 @@ func _play_fire() -> void:
 	if not _gather_for(short_for(_pack, [FIRE])):
 		return
 	if _bench.is_empty():
-		_stop("no workbench of ours within %.0f m of where we logged in (the day's bench was not kept?)" % BENCH_LOOK)
+		_bench = Benches.nearest(_camp, BENCH_LOOK, _benches)
+	if _bench.is_empty():
+		_stop("no workbench of ours within %.0f m of where we logged in at %s (the day's bench was not kept? %d benches on the wire%s)" % [
+			BENCH_LOOK, _camp, _benches.size(), ", the nearest %.0f m off" % Benches.nearest(_camp, INF, _benches).pos.distance_to(_camp) if not _benches.is_empty() else ""])
 		return
 	if _stand == Vector3.INF:
 		_stand = bench_stand(_bench.pos, bot.my_pos)
@@ -283,10 +287,11 @@ func _on_struck(peer: int, _kind: String, walker_ids: Array, down: Array) -> voi
 	_walkers = _walkers.filter(func(w): return not down.has(int(w.id)))
 
 
+## s2c_benches can come before the login's answer (the newcomer gets the list with the world
+## state), so the list is kept and our bench picked from it when the fire needs it.
 func _on_benches(entries: PackedFloat32Array) -> void:
-	if _camp == Vector3.INF:
-		return
-	_bench = Benches.nearest(_camp, BENCH_LOOK, Benches.from_wire(entries))
+	_benches = Benches.from_wire(entries)
+	_bench = {}
 
 
 func _on_world_time(world_seconds: float) -> void:
