@@ -1,0 +1,1 @@
+- **The island comes together a little quicker:** working out where trees may grow along the beaches now skips most of the ground it can already tell is dry, so the forest goes up about a tenth faster on the new island when you land. Not one tree moved.

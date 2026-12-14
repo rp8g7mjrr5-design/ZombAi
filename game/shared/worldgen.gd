@@ -328,10 +328,15 @@ static func near_sand_at(x: float, z: float, h: float, hx: float, hz: float, r: 
 		return false
 	if _sandy(x, z, h):
 		return true
+	# On version 3+ islands most ring points are proved dry from a floor under the land, without
+	# reading their height (IslandGen.surely_dry): the same answer, fewer noise reads.
+	var floor_ok := _gen >= ISLAND_HILLS
 	for ring: float in [0.5, 1.0]:
 		var n: int = 6 if ring < 1.0 else 10
 		for i in n:
 			var q: Vector2 = Vector2(x, z) + Vector2.from_angle(TAU * (float(i) + 0.5 * ring) / n) * r * ring
+			if floor_ok and IslandGen.surely_dry(_L, q.x, q.y):
+				continue
 			if open_sea(q.x, q.y) or _sandy(q.x, q.y, height(q.x, q.y)):
 				return true
 	return false
