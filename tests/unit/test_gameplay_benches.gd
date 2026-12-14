@@ -181,3 +181,11 @@ func test_a_wipe_clears_the_bench() -> void:
 		WorldWipe.on_login(store, ch, {"id": 2})
 		check_eq(ch.bench, "", "a new island, no bench yet")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_benches_wipe.json"))
+
+
+func test_the_bench_bot_faces_a_new_way_at_spawn() -> void:
+	var Bot := preload("res://tests/bot_test/behaviours/gameplay_benches.gd")
+	var east := Bot.home_facing(Vector2(1.0, 0.0))
+	var south := Bot.home_facing(Vector2(0.0, 1.0))
+	check(is_equal_approx(Vector2(sin(east), cos(east)).x, 1.0), "faces the try's heading")
+	check(not is_equal_approx(east, south), "a new heading, a new facing: a claim past spawn isn't tried twice the same way")

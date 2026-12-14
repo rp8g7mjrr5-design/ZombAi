@@ -190,7 +190,12 @@ func test_a_whole_first_night() -> void:
 	net.gloam_struck.emit(7, "light", [11], [11])
 	net.gloam_changed.emit(_walker_wire(12, fire.x + 25.0, fire.z))
 	b.on_play(0.1)
-	check(bot.move.x < -0.5, "then back toward its fire (the far one isn't at the fire: it calls it from the ring)")
+	check(bot.move.x < -0.5, "then back to its fire")
+	bot.my_pos = fire
+	for i in 20:
+		bot.elapsed += 0.5
+		b.on_play(0.1)
+	check_eq(b.calls, 0, "one has come: it holds its fire and calls no more")
 	check_eq(b.step, "night", "the wave isn't over")
 	# The lull.
 	net.world_time.emit(NIGHTFALL + Gloam.ROUND_WAVE + 2.0)
@@ -202,6 +207,43 @@ func test_a_whole_first_night() -> void:
 	check(bot.failures.is_empty(), "no failures: %s" % [bot.failures])
 	check_eq(b.stats.came, 1, "one walker came to the fire")
 	check_eq(b.stats.downs, 1, "and it went down")
+	_free_fakes()
+
+
+func test_a_call_goes_out_far_enough_to_be_heard() -> void:
+	check_eq(Night.call_out(10.0), Night.CALL_OUT, "one near the ring: a step out")
+	check(is_equal_approx(Night.call_out(35.0), 35.0 - Night.CALL_REACH), "one risen 35 m off: out till the swing's noise reaches it")
+	check(35.0 - Night.call_out(35.0) < Gloam.NOISE_RADIUS, "inside the noise of a swing")
+	check(Night.CALL_OUT_MAX + Gloam.NOISE_RADIUS >= Gloam.RISE_MAX, "a call from the furthest out reaches one risen as far as they rise")
+	check_eq(Night.call_out(200.0), Night.CALL_OUT_MAX, "never further than CALL_OUT_MAX from the fire")
+	check(Night.CALL_BACK > Gloam.SIGHT_NIGHT and Night.CALL_BACK < Night.CALL_REACH, "back to the fire once it can see us, before it is on us")
+
+
+func test_a_far_call_and_back_to_the_fire() -> void:
+	var made := _behaviour({"basics-night": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	var fire := Vector3(40.0, 3.0, 30.0)
+	bot.my_pos = fire
+	b.on_login(false, {"x": fire.x, "y": fire.y, "z": fire.z, "inventory": {}, "look": Basics.LOOK})
+	b._fire = fire
+	b.step = "night"
+	b.saw_wave = true
+	bot.elapsed = Basics.SETTLE + 0.1
+	net.hands_changed.emit(PackedStringArray([Basics.WEAPON, Basics.BOW, "", ""]), 0)
+	net.world_time.emit(NIGHTFALL + 10.0)
+	net.gloam_changed.emit(_walker_wire(21, fire.x + 50.0, fire.z))
+	b.on_play(0.1)
+	check(bot.move.x > 0.5, "one 50 m off: out toward it")
+	bot.my_pos = fire + Vector3(Night.call_out(50.0), 0.0, 0.0)
+	b.on_play(0.1)
+	check_eq(bot.sent.back()[0], "c2s_attack", "and calls it from where the noise reaches")
+	check_eq(b.calls, 1, "one call")
+	net.gloam_changed.emit(_walker_wire(21, bot.my_pos.x + Night.CALL_BACK - 1.0, fire.z))
+	bot.elapsed += 0.5
+	b.on_play(0.1)
+	check(bot.move.x < -0.5, "it heard: back to the fire to meet it")
 	_free_fakes()
 
 
