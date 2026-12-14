@@ -13,8 +13,8 @@ BEHAVIOUR = Path(__file__).resolve().parent / "behaviours" / "qa_basics_run.gd"
 
 def full_row(**over) -> dict:
     row = {"steps": {"look": 0.4, "ashore": 0.5, "pickaxe": 21.3, "weapon": 25.0, "ruin": 70.2,
-                     "fight": 78.9, "loot": 84.1},
-           "pending": ["cook_and_eat", "night"], "stopped_at": "", "why": "", "downs": 1, "detours": 3}
+                     "fight": 78.9, "loot": 84.1, "camp": 140.6, "eat": 151.2},
+           "pending": ["cook", "night"], "stopped_at": "", "why": "", "downs": 1, "detours": 3}
     row.update(over)
     return row
 
@@ -62,15 +62,28 @@ class BasicsRun(unittest.TestCase):
         s = fun_report.summarise(rows)
         s["basics"] = b
         self.assertIn("basics run: look 0.4 s, ashore 0.5 s, pickaxe 21.3 s, weapon 25 s, ruin 70.2 s, "
-                      "fight 78.9 s, loot 84.1 s; not played yet: cook and eat, night", fun_report.table(rows, s))
+                      "fight 78.9 s, loot 84.1 s, camp 140.6 s, eat 151.2 s; not played yet: cook, night", fun_report.table(rows, s))
         short = fun_report.basics_summary({"steps": {"look": 0.5}, "stopped_at": "ashore"})
         self.assertIsNone(short["steps"]["loot"])
-        self.assertIn("loot never", fun_report.table(rows, dict(s, basics=short)))
+        self.assertIn("eat never", fun_report.table(rows, dict(s, basics=short)))
 
     def test_the_clock_is_daylight_for_the_whole_run(self):
         # WorldClock: DAY_START 0.30, DUSK_START 0.70; the run plays BASICS_PLAY seconds of a 40-minute day.
         self.assertGreaterEqual(r.BASICS_AT_FRACTION, 0.30)
         self.assertLess(r.BASICS_AT_FRACTION + (r.BASICS_PLAY + 60) / r.DAY_SECONDS, 0.70)
+
+    def test_a_meal_after_the_loot(self):
+        row = full_row()
+        row["steps"]["eat"] = 100.0  # before the camp: out of order
+        self.assertTrue(any("out of order" in p for p in r.basics_problems(row)))
+        row = full_row()
+        del row["steps"]["eat"]
+        self.assertTrue(any("never got to eat" in p for p in r.basics_problems(row)))
+
+    def test_a_little_hungry_but_never_full_or_low(self):
+        # Needs: FULL_AT 95 refuses a meal; LOW_AT 50 would nag the player-facing hunger line.
+        self.assertGreaterEqual(r.BASICS_HUNGER, 50)
+        self.assertLess(r.BASICS_HUNGER + 10, 95)  # berries give 10
 
     def test_the_live_island(self):
         self.assertEqual(r.BASICS_WORLD, "1126:3:3000")

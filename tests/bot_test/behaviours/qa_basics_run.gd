@@ -4,7 +4,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##
 ## Only active when the bot is started with `--basics` (run_bot_test.py's basics phase boots the
 ## live island, `--world=1126:3:3000`, with `--dev-commands=0` like the public server, `--gloam=1`
-## so the Zombai are out and the ruins guarded, and a clock offset that puts it at midday). The
+## so the Zombai are out and the ruins guarded, `--hunger-start` so a fresh character is a little
+## hungry and can eat, and a clock offset that puts it at midday). The
 ## bot uses only what a player can press: no chat commands. In order:
 ##   look    it has no look yet (a new character), picks one (c2s_set_look, what the creation
 ##           window sends) and the server echoes it back unchanged (s2c_look);
@@ -16,20 +17,27 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   fight   it puts down a Zombai there (the ruin's guard, or anything that comes at it on the
 ##           way) with the club: light swings from inside the club's reach (c2s_attack);
 ##   loot    it searches the ruin's loot spots (c2s_place("search"), the E key's search) until one
-##           pays out, and the pack grows.
+##           pays out, and the pack grows;
+##   camp    it gathers wood and stone (the pickaxe breaks the rock) for a workbench and a
+##           campfire, makes the bench in its hands and sets it down (c2s_place("workbench"), the
+##           B key), makes the campfire at it and sets that down lit (c2s_place("campfire"));
+##   eat     with no food in the pack (the loot may have given some) it picks scrub for berries,
+##           then eats (c2s_place("eat"), the F key) and its hunger goes up (s2c_needs).
 ## Each step's time from washing up is stat "steps" (seconds), reported by the bot test in the
 ## fun report. Steps the game can't play end to end yet are listed in PENDING and reported as
-## such: cooking and eating (a fresh character is full, and meat needs a hunt and a fire) and
-## the first night. Add them here as they land (qa backlog, "The basics run").
+## such: cooking meat at the fire (meat needs a hunt, and a grazer by day bolts before a club's
+## reach, so it waits for a bow in the bot) and the first night. Add them here as they land (qa
+## backlog, "The basics run").
 ##
 ## The bot walks in straight lines like the other island bots, and when it stops gaining ground
 ## (a wall, a rock, a tree) it steps round to one side, then the other, as a player would.
 ## Knocked down, the run is over: a fresh player with a club should beat one guard.
 
-const STEPS := ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot"]
-const PENDING := ["cook_and_eat", "night"]
+const STEPS := ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot", "camp", "eat"]
+const PENDING := ["cook", "night"]
 const PICKAXE := "wooden_pickaxe"
 const WEAPON := "wooden_club"
+const CAMP := ["workbench", "campfire"] ## made and set down in this order (the fire at the bench)
 const LOOK := {"body": 2, "height": 3, "skin": 4, "face": 1, "hair": 2, "hair_colour": 2,
 	"beard": 1, "headwear": 1, "tunic": 4, "trousers": 1}
 
@@ -67,6 +75,10 @@ const SPOT_WALK_TIMEOUT := 20.0
 ## comes at it.
 const ON_US := 5.0
 const END_AFTER := 3.0 ## seconds between the run's end and the logout
+const PLACE_SETTLE := 0.5 ## after turning, before pressing to set something down (the yaw reaches the server)
+const PLACE_TRIES := 12
+const PLACE_SHIFT := 6.0 ## every fourth refused spot, walk this far on and try there
+const EAT_TIMEOUT := 4.0 ## after the eat's yes, the hunger must have gone up within this
 
 var active := false
 var step := "" ## the step being played, "" before the login, "done" at the end
@@ -127,6 +139,20 @@ var _loot_done_at := -1.0
 var _spot_walk_from := -1.0
 var spot_timeouts := 0
 
+# The camp and the meal
+var placed := {} ## CAMP item -> true once set down
+var _place_sent_at := -1.0
+var _placing := ""
+var _next_place := 0.0
+var _place_tries := 0
+var _shift_goal := Vector3.INF
+var place_refusals := {}
+var hunger := -1.0 ## from s2c_needs
+var hunger_before := -1.0 ## when the eat was pressed
+var _eat_sent_at := -1.0
+var _ate_at := -1.0
+var ate := ""
+
 
 func setup(net: Node) -> void:
 	active = bot.args.has("basics")
@@ -144,6 +170,7 @@ func setup(net: Node) -> void:
 	net.attack_refused.connect(func(_k, _r): _swing_sent_at = -1.0; _next_swing = bot.elapsed + 0.4)
 	net.place_result.connect(_on_place)
 	net.system_message.connect(_on_system)
+	net.needs_changed.connect(_on_needs)
 
 
 func on_login(reconnect: bool, character: Dictionary) -> void:
@@ -178,6 +205,10 @@ func on_play(_delta: float) -> void:
 			_play_wood()
 		"weapon":
 			_play_weapon()
+		"camp":
+			_play_camp()
+		"eat":
+			_play_eat()
 		_:
 			_play_ruin()
 
@@ -222,9 +253,21 @@ func _play_ashore() -> void:
 ## What wood the pack still lacks for the pickaxe and the club: {item: count}, empty when it
 ## holds enough for both. A pickaxe already made counts as made.
 static func wood_short(pack: Dictionary) -> Dictionary:
+	return short_for(pack, [PICKAXE, WEAPON])
+
+
+## What the pack still lacks for the workbench and the campfire; one already made (in the pack)
+## or set down (`done`) counts as made.
+static func camp_short(pack: Dictionary, done: Dictionary) -> Dictionary:
+	return short_for(pack, CAMP, done)
+
+
+## What the pack lacks to make every recipe in `recipes` that it doesn't hold yet and isn't
+## in `done`: {item: count}, empty when nothing is short.
+static func short_for(pack: Dictionary, recipes: Array, done: Dictionary = {}) -> Dictionary:
 	var need := {}
-	for recipe in [PICKAXE, WEAPON]:
-		if int(pack.get(recipe, 0)) > 0:
+	for recipe in recipes:
+		if int(pack.get(recipe, 0)) > 0 or done.has(recipe):
 			continue
 		var needs: Dictionary = Crafting.RECIPES[recipe].needs
 		for item in needs:
@@ -238,25 +281,34 @@ static func wood_short(pack: Dictionary) -> Dictionary:
 
 
 func _play_wood() -> void:
-	if wood_short(_pack).is_empty():
+	if _gather_for(wood_short(_pack)):
 		if _play_craft(PICKAXE):
 			_mark("pickaxe")
 			step = "weapon"
-		return
+
+
+var _short := {} ## what the gathering is for right now (_gather_for)
+
+
+## Gathers toward `short` ({item: count}): true (standing still) once nothing is short.
+func _gather_for(short: Dictionary) -> bool:
+	_short = short
+	if short.is_empty() and _pressed_at < 0.0 and _gather_until < 0.0:
+		return true
 	if _pressed_at > 0.0:
 		bot.move = Vector2.ZERO
 		if bot.elapsed - _pressed_at > ANSWER_TIMEOUT:
 			fail("no answer to gathering node %d within %.0f s" % [_target, ANSWER_TIMEOUT])
 			_pressed_at = -1.0
 			_drop_target()
-		return
+		return false
 	if _gather_until > 0.0:
 		bot.move = Vector2.ZERO
 		if bot.elapsed > _gather_until:
 			fail("gather on node %d never ended" % _target)
 			_gather_until = -1.0
 			_drop_target()
-		return
+		return false
 	if _target >= 0 and not _wants(ResourceNodes.get_by_id(_target)):
 		_target = -1
 	if _target < 0 or bot.elapsed - _target_since > NODE_WALK_TIMEOUT:
@@ -266,15 +318,16 @@ func _play_wood() -> void:
 		_target = _pick_node()
 		_target_since = bot.elapsed
 		if _target < 0:
-			_stop("no wood left in reach (short %s)" % wood_short(_pack))
-			return
+			_stop("nothing left in reach to gather (short %s)" % short)
+			return false
 	var node := ResourceNodes.get_by_id(_target)
 	if not _walk_to(node.pos, GATHER_STOP):
-		return
+		return false
 	if bot.elapsed < _next_press:
-		return
+		return false
 	_pressed_at = bot.elapsed
 	bot.send_play("c2s_gather_start", [_target])
+	return false
 
 
 func _drop_target() -> void:
@@ -284,10 +337,24 @@ func _drop_target() -> void:
 
 
 func _wants(n: Dictionary) -> bool:
+	return node_gives(n, _short, _pack)
+
+
+## Whether gathering node `n` with this pack gives something `short` lacks: its item or one
+## of its extras (scrub's berries), and the pack carries a tool it needs (stone wants the
+## pickaxe; a tier 2 node wants a better one than the bot makes).
+static func node_gives(n: Dictionary, short: Dictionary, pack: Dictionary) -> bool:
 	if n.is_empty():
 		return false
 	var info := ResourceNodes.info(n)
-	return wood_short(_pack).has(str(info.get("item", ""))) and not bool(info.get("needs_tool", false))
+	if bool(info.get("needs_tool", false)) and (int(info.get("tier", 1)) >= 2 or Gathering.tool_for(str(n.kind), pack) == ""):
+		return false
+	if short.has(str(info.get("item", ""))):
+		return true
+	for extra in (info.get("also", {}) as Dictionary):
+		if short.has(str(extra)):
+			return true
+	return false
 
 
 func _pick_node() -> int:
@@ -485,7 +552,7 @@ func _on_struck(peer: int, _kind: String, walker_ids: Array, downed: Array) -> v
 	if not times.has("fight") and step != "done":
 		_mark("fight")
 		if times.has("loot"):
-			_finish_run()
+			_to_camp()
 
 
 func _play_loot() -> void:
@@ -530,6 +597,12 @@ func _next_search_spot() -> void:
 
 
 func _on_place(item: String, ok: bool, reason: String, text: String) -> void:
+	if item == _placing and _place_sent_at > 0.0:
+		_on_placed(item, ok, reason)
+		return
+	if item == "eat" and _eat_sent_at > 0.0:
+		_on_ate(ok, reason, text)
+		return
 	if item != "search" or _search_sent_at < 0.0:
 		return
 	_search_sent_at = -1.0
@@ -538,13 +611,143 @@ func _on_place(item: String, ok: bool, reason: String, text: String) -> void:
 		_mark("loot")
 		_loot_done_at = bot.elapsed
 		if times.has("fight"):
-			_finish_run()
+			_to_camp()
 		return
 	refusals["search_" + reason] = int(refusals.get("search_" + reason, 0)) + 1
 	if reason in ["empty", "none"]:
 		_next_search_spot()
 	else:
 		_next_search = bot.elapsed + SEARCH_RETRY # busy, moved, stopped: stand and try again
+
+
+# --- The camp and the meal ---
+
+## The ruin is done: make camp next (the gathering state starts afresh).
+func _to_camp() -> void:
+	step = "camp"
+	_target = -1
+	_pressed_at = -1.0
+	_gather_until = -1.0
+	_reset_walk()
+
+
+## Anything that comes at us while we camp and eat is dealt with first; true while fighting.
+func _defend() -> bool:
+	var w := _nearest_walker()
+	if w.is_empty() or _walker_m(w) > ON_US or _pressed_at > 0.0 or _gather_until > 0.0:
+		return false
+	_fight(w)
+	return true
+
+
+func _play_camp() -> void:
+	if _defend():
+		return
+	if not _gather_for(camp_short(_pack, placed)):
+		return
+	for item in CAMP:
+		if placed.has(item):
+			continue
+		if not _play_craft(item):
+			return
+		_play_place(item)
+		return
+	_mark("camp")
+	step = "eat"
+
+
+## Sets `item` down in front of us (c2s_place, the B key). A refused spot (a node, the bench,
+## wet ground) turns us a quarter and tries again; every fourth refusal walks on a few metres.
+func _play_place(item: String) -> void:
+	if _shift_goal != Vector3.INF:
+		if not _walk_to(_shift_goal, 0.5):
+			return
+		_shift_goal = Vector3.INF
+		_next_place = bot.elapsed + PLACE_SETTLE
+	bot.move = Vector2.ZERO
+	if _place_sent_at > 0.0:
+		if bot.elapsed - _place_sent_at > ANSWER_TIMEOUT:
+			_stop("no answer to setting down a %s within %.0f s" % [item, ANSWER_TIMEOUT])
+		return
+	if bot.elapsed < _next_place:
+		return
+	_place_tries += 1
+	if _place_tries > PLACE_TRIES:
+		_stop("found nowhere to set down a %s in %d tries (refused: %s)" % [item, PLACE_TRIES, place_refusals])
+		return
+	_placing = item
+	_place_sent_at = bot.elapsed
+	bot.send_play("c2s_place", [item])
+
+
+func _on_placed(item: String, ok: bool, reason: String) -> void:
+	_place_sent_at = -1.0
+	_placing = ""
+	if ok:
+		placed[item] = true
+		_place_tries = 0
+		# The fire goes behind us: the bench stands PLACE_DISTANCE in front, too close for one.
+		bot.yaw = wrapf(bot.yaw + PI, -PI, PI)
+		_next_place = bot.elapsed + PLACE_SETTLE
+		return
+	place_refusals[reason] = int(place_refusals.get(reason, 0)) + 1
+	if reason in ["no_item", "too_many", "world_full", "unknown"]:
+		_stop("setting down a %s was refused: %s" % [item, reason])
+		return
+	bot.yaw = wrapf(bot.yaw + PI * 0.5, -PI, PI)
+	_next_place = bot.elapsed + PLACE_SETTLE
+	if _place_tries % 4 == 0:
+		_shift_goal = bot.my_pos + Vector3(sin(bot.yaw), 0.0, cos(bot.yaw)) * PLACE_SHIFT
+
+
+static func has_food(pack: Dictionary) -> bool:
+	for food in Needs.EAT_ORDER:
+		if int(pack.get(food, 0)) > 0:
+			return true
+	return false
+
+
+func _play_eat() -> void:
+	if _defend():
+		return
+	if _ate_at > 0.0:
+		bot.move = Vector2.ZERO
+		if hunger > hunger_before:
+			_mark("eat")
+			_finish_run()
+		elif bot.elapsed - _ate_at > EAT_TIMEOUT:
+			_stop("ate %s but hunger stayed at %.0f" % [ate, hunger])
+		return
+	if not has_food(_pack):
+		_gather_for({"berries": 1}) # scrub gives a handful of berries with its fibre
+		return
+	if not _gather_for({}):
+		return # a gather still under way
+	bot.move = Vector2.ZERO
+	if _eat_sent_at > 0.0:
+		if bot.elapsed - _eat_sent_at > ANSWER_TIMEOUT:
+			_stop("no answer to eating within %.0f s" % ANSWER_TIMEOUT)
+		return
+	if hunger < 0.0:
+		_stop("the server never sent our hunger (s2c_needs)")
+		return
+	hunger_before = hunger
+	_eat_sent_at = bot.elapsed
+	bot.send_play("c2s_place", ["eat"])
+
+
+func _on_ate(ok: bool, reason: String, text: String) -> void:
+	_eat_sent_at = -1.0
+	if not ok:
+		_stop("eating was refused: %s (%s; hunger %.0f, is the server's --hunger-start set?)" % [reason, text, hunger])
+		return
+	ate = text
+	_ate_at = bot.elapsed
+
+
+func _on_needs(needs: Dictionary) -> void:
+	if needs.has("hunger"):
+		hunger = float(needs.hunger)
 
 
 func _on_system(text: String) -> void:
@@ -670,6 +873,10 @@ func on_finish() -> void:
 	stat("downs", downs)
 	stat("swung_with", swung_with)
 	stat("found", found)
+	stat("placed", placed.keys())
+	stat("place_refusals", place_refusals)
+	stat("ate", ate)
+	stat("hunger", [snappedf(hunger_before, 1.0), snappedf(hunger, 1.0)])
 	stat("pack_grew", pack_grew)
 	stat("pack", _pack)
 	var missing := first_missing(times)
