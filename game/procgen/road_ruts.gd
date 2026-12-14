@@ -15,6 +15,15 @@ const LIFT := 0.02 ## metres above the ground, clear of the terrain's own facets
 const KEEP_SIDE := 0.85 ## share of each kept strip's two ruts drawn
 const BRIDGE_CLEAR := 6.0 ## metres round a bridge's ends kept clear (the deck has its own planks)
 const LAYER := "RoadRuts"
+## The worn verge: trodden patches along both edges of the track, where carts pulled aside and
+## walkers stepped off. Each is the turf beside it gone halfway to the track's earth, laid over the
+## track's edge so the ground's triangle steps there read as a frayed edge, not a staircase.
+const VERGE_STEP := 3.5 ## metres of road per verge patch
+const VERGE_KEEP := 0.7 ## share of patches drawn on each side
+const VERGE_OFF := Vector2(-0.3, 1.2) ## metres past the road's edge a patch's centre lies
+const VERGE_WIDE := Vector2(1.0, 1.7) ## metres across a patch
+const VERGE_LONG := Vector2(1.2, 1.9) ## times VERGE_STEP along the road (they overlap a little)
+const VERGE_WEAR := Vector2(0.45, 0.7) ## how far a patch goes from the turf toward the track
 const BEND_MAX := 0.06 ## metres the ground may bow under a strip before it is split
 const SPLIT_DEPTH := 2 ## a strip splits into quarters at most
 
@@ -31,8 +40,20 @@ static func colour(rng: RandomNumberGenerator) -> Color:
 	return Palette.ROAD_TRACK.lerp(Palette.MUD, RUT_MUD).darkened(rng.randf_range(0.14, 0.24))
 
 
-## Every strip: Array of [Transform3D, Color], world space. Deterministic per world.
+## The worn verge's colour at (x, z): the turf there (`Palette.ground_at` as if no road were
+## near) pressed toward the track's earth by `wear`, a touch dusty. Muted (art bible).
+static func verge_colour(x: float, z: float, h: float, wear: float) -> Color:
+	var turf := Palette.ground_at(x, z, h, 0.1, 0.0)
+	return turf.lerp(Palette.ROAD_TRACK, wear).lightened(0.03)
+
+
+## Every strip, ruts and verge patches: Array of [Transform3D, Color], world space.
 static func instances() -> Array:
+	return ruts() + verges()
+
+
+## Every cart rut. Deterministic per world.
+static func ruts() -> Array:
 	var out: Array = []
 	if not enabled():
 		return out
@@ -74,9 +95,55 @@ static func instances() -> Array:
 	return out
 
 
+## Every verge patch, both sides of every road, off bridges and water, on its own rng so the
+## ruts stay where they were. Deterministic per world.
+static func verges() -> Array:
+	var out: Array = []
+	if not enabled():
+		return out
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(WorldGen.config().seed) * 7411 + 67
+	var ends: Array = []
+	for b in WorldGen.bridges():
+		ends.append(b.a)
+		ends.append(b.b)
+	var water := WorldGen.water_level()
+	var half := WorldGen.ROAD_HALF_WIDTH
+	for road in WorldGen.roads():
+		var line: PackedVector2Array = road
+		for i in range(1, line.size()):
+			var a := line[i - 1]
+			var b := line[i]
+			var seg := a.distance_to(b)
+			if seg < 0.01:
+				continue
+			var dir := (b - a) / seg
+			var side := dir.orthogonal()
+			var n := maxi(1, int(round(seg / VERGE_STEP)))
+			for k in n:
+				for sd in [-1.0, 1.0]:
+					var s: float = sd
+					var keep := rng.randf() < VERGE_KEEP
+					var off := half + rng.randf_range(VERGE_OFF.x, VERGE_OFF.y)
+					var wide := rng.randf_range(VERGE_WIDE.x, VERGE_WIDE.y)
+					var long := rng.randf_range(VERGE_LONG.x, VERGE_LONG.y) * seg / float(n)
+					var at := rng.randf_range(-0.3, 0.3)
+					var wear := rng.randf_range(VERGE_WEAR.x, VERGE_WEAR.y)
+					var lift := rng.randf_range(0.004, 0.014) # under the ruts; overlapping patches never tie
+					if not keep:
+						continue
+					var mid := a.lerp(b, (float(k) + 0.5 + at) / float(n)) + side * (s * off)
+					if _near_any(mid, ends, BRIDGE_CLEAR) or WorldGen.road_distance(mid.x, mid.y) < half - 1.0:
+						continue # on a bridge, or on the track where another road runs close
+					var h := WorldGen.height(mid.x, mid.y)
+					var c := verge_colour(mid.x + side.x * s * wide, mid.y + side.y * s * wide, h, wear)
+					_strip(out, mid - dir * long * 0.5, mid + dir * long * 0.5, c, water, 0, wide, lift)
+	return out
+
+
 ## One rut strip from q0 to q1 on the ground; where the ground bends under it (a crest or a dip
 ## the straight strip would float over or sink into), split in two, SPLIT_DEPTH times at most.
-static func _strip(out: Array, q0: Vector2, q1: Vector2, c: Color, water: float, depth: int) -> void:
+static func _strip(out: Array, q0: Vector2, q1: Vector2, c: Color, water: float, depth: int, width := WIDTH, lift := LIFT) -> void:
 	var h0 := WorldGen.height(q0.x, q0.y)
 	var h1 := WorldGen.height(q1.x, q1.y)
 	if minf(h0, h1) < water + 0.3:
@@ -86,15 +153,15 @@ static func _strip(out: Array, q0: Vector2, q1: Vector2, c: Color, water: float,
 	if bend > BEND_MAX:
 		if depth >= SPLIT_DEPTH:
 			return # too broken a bit of ground for a straight strip: the grass has it
-		_strip(out, q0, m, c, water, depth + 1)
-		_strip(out, m, q1, c, water, depth + 1)
+		_strip(out, q0, m, c, water, depth + 1, width, lift)
+		_strip(out, m, q1, c, water, depth + 1, width, lift)
 		return
-	var from := Vector3(q0.x, h0 + LIFT, q0.y)
-	var to := Vector3(q1.x, h1 + LIFT, q1.y)
+	var from := Vector3(q0.x, h0 + lift, q0.y)
+	var to := Vector3(q1.x, h1 + lift, q1.y)
 	var along := (to - from).normalized()
 	var x := Vector3(along.z, 0.0, -along.x).normalized() # across the road, level
 	var y := along.cross(x).normalized() # up off the ground
-	var basis := Basis(x * WIDTH, y * 0.02, along * from.distance_to(to))
+	var basis := Basis(x * width, y * 0.02, along * from.distance_to(to))
 	out.append([Transform3D(basis, (from + to) * 0.5), c])
 
 
