@@ -962,18 +962,28 @@ static func _place_nodes() -> Array:
 	var half := half_size()
 	var step := 12.0
 	var cells := int(_size / step)
+	# The highest keep chance any biome has, worked out by the same sum as the test below: a
+	# roll over it is skipped in every biome, so most cells (about four in five) are decided
+	# without reading the ground. The rolls are all drawn first, so the rng, the spots and the
+	# node ids stay exactly what they were (test_world_node_place_speed holds them).
+	var most := 0.0
+	for b in BIOME_DENSITY:
+		most = maxf(most, BIOME_DENSITY[b] * step * step / 1000000.0)
 	for gz in cells:
 		for gx in cells:
 			var p := Vector2(-half + (gx + rng.randf()) * step, -half + (gz + rng.randf()) * step)
 			var roll := rng.randf()
 			var pick := rng.randf()
-			var biome := biome_at(p.x, p.y)
+			if roll > most or open_sea(p.x, p.y):
+				continue # kept in no biome, or certainly open sea ("water" grows no nodes)
+			var h := height(p.x, p.y)
+			var biome := biome_for(p.x, p.y, h)
 			if not BIOME_DENSITY.has(biome):
 				continue
 			# spots per cell = density per km² * cell area
 			if roll > BIOME_DENSITY[biome] * step * step / 1000000.0:
 				continue
-			if not _spot_ok(p, sp):
+			if not _spot_ok(p, sp, h):
 				continue
 			var kind := _pick_kind(BIOME_NODES[biome], pick)
 			if kind == "" or _crowded(grid, p):
@@ -1049,7 +1059,8 @@ static func _ungrid(grid: Dictionary, p: Vector2) -> void:
 	cell.erase(p)
 
 
-static func _spot_ok(p: Vector2, sp: Vector2) -> bool:
+## `h` is the ground's height at p when the caller has already read it (NAN: read it here).
+static func _spot_ok(p: Vector2, sp: Vector2, h: float = NAN) -> bool:
 	var half := half_size()
 	if maxf(absf(p.x), absf(p.y)) > half - 8.0:
 		return false
@@ -1066,7 +1077,8 @@ static func _spot_ok(p: Vector2, sp: Vector2) -> bool:
 	for s in _L.ruins:
 		if p.distance_to(Vector2(s.pos.x, s.pos.z)) < s.radius + 6.0:
 			return false
-	var h := height(p.x, p.y)
+	if is_nan(h):
+		h = height(p.x, p.y)
 	return h > KINGDOM_WATER + 1.0 and h < SNOW_LINE
 
 
