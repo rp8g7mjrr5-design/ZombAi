@@ -190,7 +190,12 @@ func test_a_whole_first_night() -> void:
 	net.gloam_struck.emit(7, "light", [11], [11])
 	net.gloam_changed.emit(_walker_wire(12, fire.x + 25.0, fire.z))
 	b.on_play(0.1)
-	check(bot.move.x < -0.5, "then back to the ring's step: from there its call reaches the far one (25 m)")
+	check(bot.move.x < -0.5, "then back to its fire")
+	bot.my_pos = fire
+	for i in 20:
+		bot.elapsed += 0.5
+		b.on_play(0.1)
+	check_eq(b.calls, 0, "one has come: it holds its fire and calls no more")
 	check_eq(b.step, "night", "the wave isn't over")
 	# The lull.
 	net.world_time.emit(NIGHTFALL + Gloam.ROUND_WAVE + 2.0)

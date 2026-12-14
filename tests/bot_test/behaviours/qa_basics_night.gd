@@ -52,6 +52,8 @@ const CALL_EVERY := 5.0
 ## next call, from nearer the fire, pulls it in the rest of the way.
 ## Out there, one on us (ON_US) is fought where we stand, as by day (_defend); CI's first run of
 ## this (2026-12-14: came=7, then knocked down) went out to 24 m and turned back at 16 m.
+## Calls stop once one has come to the fire: the night is tested, and CI's runs that called all
+## wave long (came=7) ended knocked down with the seventh. It holds its fire after that.
 const CALL_REACH := Gloam.NOISE_RADIUS - 4.0
 const CALL_OUT_MAX := 18.0
 const CALL_BACK := Gloam.SIGHT_NIGHT + 4.0
@@ -217,7 +219,7 @@ func _play_night() -> void:
 		_mark("night")
 		_finish_run()
 		return
-	elif saw_wave:
+	elif saw_wave and came.is_empty():
 		_call_them_in()
 	else:
 		_walk_to(_fire, FIRE_HOLD)

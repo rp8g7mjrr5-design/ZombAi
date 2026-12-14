@@ -3,3 +3,4 @@ The first-night bot calls the dead from where its noise reaches them. The claw c
 
 Follow-ups:
 - [ ] If `gameplay_claw`'s `off_line` count is often above 0 in CI, tighten the "/gloam crossed" rig (second 0.7 m behind, or clear other walkers off the spot) so the claw is tested every run.
+- [ ] If the first night's bot is still knocked down at the ring in CI (`came` 1 to 3), give it the night bots' block or dodge against a grab (`qa_night_walkers` has them) rather than loosening the check.
