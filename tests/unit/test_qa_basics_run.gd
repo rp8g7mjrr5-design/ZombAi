@@ -44,6 +44,9 @@ class FakeNet:
 	signal place_result(item: String, ok: bool, reason: String, text: String)
 	signal system_message(text: String)
 	signal needs_changed(needs: Dictionary)
+	signal wildlife_changed(entries: PackedFloat32Array)
+	signal swing_landed(peer_id: int, kind: String, creature_ids: Array)
+	signal campfires_changed(entries: PackedFloat32Array)
 
 
 var _made: Array = []
@@ -150,6 +153,10 @@ func test_first_missing_step() -> void:
 	check_eq(Basics.first_missing(all), "", "every step played")
 	all.erase("fight")
 	check_eq(Basics.first_missing(all), "fight")
+	all["fight"] = 1.0
+	all.erase("hunt")
+	all.erase("cook")
+	check_eq(Basics.first_missing(all, {"hunt": "no herd", "cook": "no herd"}), "", "a step skipped for a reason is not missing")
 
 
 func test_spots_nearest_first() -> void:
@@ -218,7 +225,7 @@ func test_eats_and_waits_for_the_hunger_to_go_up() -> void:
 	net.needs_changed.emit({"hunger": 70, "thirst": 98})
 	b.on_play(0.1)
 	check(b.times.has("eat"), "hunger went up: the meal is timed")
-	check_eq(b.step, "done", "and the run is over")
+	check_eq(b.step, "bow", "and the bow and the hunt come next")
 	check(bot.failures.is_empty(), "no failures: %s" % [bot.failures])
 	_free_fakes()
 
@@ -273,3 +280,176 @@ func test_a_new_character_can_start_hungry_only_by_flag() -> void:
 	check_eq(Server.parse_hunger_start({"hunger-start": "500"}), Needs.MAX, "clamped to full")
 	check_eq(Server.parse_hunger_start({"hunger-start": true}), -1.0, "a bare flag is no number")
 	check_eq(Server.parse_hunger_start({"hunger-start": "lots"}), -1.0, "junk is off")
+
+
+func test_the_bow_and_its_arrows() -> void:
+	var want := {}
+	for recipe in [Basics.BOW, "campfire"]:
+		for item in Crafting.RECIPES[recipe].needs:
+			want[item] = int(want.get(item, 0)) + int(Crafting.RECIPES[recipe].needs[item])
+	var crafts := Basics.arrow_crafts({})
+	check_eq(crafts * int(Crafting.RECIPES[Weapons.ARROW].makes), Basics.ARROWS, "ARROWS is whole crafts of arrows")
+	for item in Crafting.RECIPES[Weapons.ARROW].needs:
+		want[item] = int(want.get(item, 0)) + int(Crafting.RECIPES[Weapons.ARROW].needs[item]) * crafts
+	check_eq(Basics.bow_short({}), want, "an empty pack is short the bow and every arrow")
+	check_eq(Basics.bow_short(want), {}, "enough for all: nothing short")
+	check_eq(Basics.bow_short({Basics.BOW: 1, "campfire": 1, Weapons.ARROW: Basics.ARROWS}), {}, "made: nothing short")
+	check_eq(Basics.arrow_crafts({Weapons.ARROW: Basics.ARROWS - 1}), 1, "one short: one more craft")
+	check(bool(Crafting.RECIPES[Basics.BOW].bench), "the bow is made at the bench")
+	check(not bool(Crafting.RECIPES[Weapons.ARROW].bench), "arrows are made in hand")
+	check(Weapons.ranged(Basics.BOW) and HandBar.holdable(Basics.BOW), "the bow shoots and goes on the bar")
+	for item in want:
+		check(item in ["ash_wood", "pine_wood", "stone", "plant_fibre"], "%s is on the island (trees, rock, scrub)" % item)
+
+
+func test_shoots_from_outside_the_alert_ring_and_inside_the_flight() -> void:
+	check(Basics.SHOOT_FROM > Wildlife.ALERT_RADIUS, "the grazer doesn't look up at us")
+	check(Basics.SHOOT_FROM < Weapons.reach(Basics.BOW, Basics.DRAW), "a full draw flies that far")
+	check(Weapons.damage(Basics.BOW, Basics.DRAW) >= Wildlife.max_hp("grazer"), "one full draw brings a grazer down")
+	check(Wildlife.drops("grazer").any(func(d): return d[0] == "raw_meat"), "a grazer gives raw meat")
+	check(Needs.COOKS.get("raw_meat", "") == "cooked_meat" and Needs.EAT_ORDER[0] == "cooked_meat",
+		"raw meat cooks, and the cooked meat is eaten first")
+	check(Basics.COOK_STOP + Campfires.PLACE_DISTANCE < Campfires.WARM_RADIUS, "back where we set the fire down, we cook at it")
+	var at := Basics.lead(Vector3(1, 2, 3), Vector2(2, -1), 0.5)
+	check(at.is_equal_approx(Vector3(2, 2, 2.5)), "aims where it will be at the end of the draw")
+
+
+func test_a_bar_slot_for_the_bow() -> void:
+	check_eq(Basics.bar_slot_for(PackedStringArray(["wooden_pickaxe", "wooden_club", "", ""]), [Basics.WEAPON, Basics.BOW]), 2, "an empty slot first")
+	check_eq(Basics.bar_slot_for(PackedStringArray(["wooden_pickaxe", "wooden_club", "stone_axe", "torch"]), [Basics.WEAPON, Basics.BOW]), 0, "else one holding nothing we need")
+	check_eq(Basics.bar_slot_for(PackedStringArray([]), [Basics.WEAPON]), 0, "no bar yet: the first")
+
+
+func test_every_herd_has_a_home() -> void:
+	var homes := Basics.herd_homes([{"herd": 1, "home": Vector3(5, 0, 5)}, {"herd": 0, "home": Vector3(1, 0, 1)}, {"herd": 1, "home": Vector3(5, 0, 5)}])
+	check_eq(homes, [Vector3(1, 0, 1), Vector3(5, 0, 5)], "one home a herd, in herd order")
+
+
+func test_hunts_cooks_and_eats() -> void:
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	bot.elapsed = 200.0
+	b.step = "bow"
+	b._bench_at = Vector3.ZERO
+	b._fire_at = Vector3(0, 0, 2)
+	net.needs_changed.emit({"hunger": 66, "thirst": 90})
+	net.inventory_changed.emit({Basics.BOW: 1, "campfire": 1, Weapons.ARROW: Basics.ARROWS})
+	net.campfires_changed.emit(PackedFloat32Array([1.0, 0.0, 0.0, 3.0, 300.0]))
+	net.hands_changed.emit(PackedStringArray(["wooden_pickaxe", "wooden_club", "", ""]), 1)
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_hand_set", [2, Basics.BOW]], "the bow goes on the bar's empty slot")
+	net.hands_changed.emit(PackedStringArray(["wooden_pickaxe", "wooden_club", Basics.BOW, ""]), 2)
+	b.on_play(0.1)
+	check_eq(b.step, "hunt", "bow in hand: the hunt")
+	# A grazer grazing 12 m to the north: we stand, settle and loose a full draw at it.
+	var g := PackedFloat32Array([4.0, 0.0, 12.0, 0.0, float(Wildlife.STATES.find("graze"))])
+	net.wildlife_changed.emit(g)
+	b.on_play(0.1)
+	check_eq(bot.move, Vector2.ZERO, "inside SHOOT_FROM: we stand")
+	bot.elapsed += Basics.SHOT_SETTLE + 0.05
+	net.wildlife_changed.emit(g)
+	b.on_play(0.1)
+	var last: Array = bot.sent.back()
+	check_eq(last[0], "c2s_attack", "then shoot")
+	check_eq(last[1][0], Basics.DRAW, "a full draw")
+	check(absf(angle_difference(float(last[1][1]), 0.0)) < 0.05, "aimed at it")
+	net.swing_begun.emit(7, Basics.BOW, Basics.DRAW, 1.3)
+	check_eq(b.shots, 1, "the shot is counted")
+	net.swing_landed.emit(7, Basics.DRAW, [4])
+	net.inventory_changed.emit({Basics.BOW: 1, "campfire": 1, Weapons.ARROW: Basics.ARROWS - 1, "hide": 1, "raw_meat": 2})
+	b.on_play(0.1)
+	check(b.times.has("hunt") and b.step == "cook", "raw meat in the pack: the hunt is timed")
+	b.on_play(0.1)
+	check(bot.move != Vector2.ZERO, "walks back to the camp's fire, near and burning")
+	check_eq(b.fire_for_cook, "camp")
+	bot.my_pos = Vector3(0, 0, 2)
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["cook"]], "at the fire: cook")
+	net.place_result.emit("cook", true, "", "You cook 2 meat.")
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["cook"]], "the yes came first: wait for the pack, never cook twice")
+	net.inventory_changed.emit({Basics.BOW: 1, "cooked_meat": 2})
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["eat"]], "then eat it")
+	net.place_result.emit("eat", true, "", "You eat cooked meat.")
+	net.needs_changed.emit({"hunger": 100, "thirst": 90})
+	b.on_play(0.1)
+	check(b.times.has("cook"), "hunger up: the cooked meal is timed")
+	check_eq(b.step, "done", "and the run is over")
+	check(bot.failures.is_empty(), "no failures: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_nothing_in_view_walks_to_a_herd() -> void:
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	b.step = "hunt"
+	b._hunt_from = 0.0
+	b._meat_before = 0
+	b._hands = PackedStringArray([Basics.BOW])
+	b._held = 0
+	b._pack = {Basics.BOW: 1, Weapons.ARROW: 4}
+	bot.elapsed = 10.0
+	check_eq(b.shots, 0)
+	b.on_play(0.1)
+	check(not bot.sent.any(func(m): return m[0] == "c2s_attack"), "nothing in view: no shot")
+	check(bot.move != Vector2.ZERO and b._home_goal >= 0, "but a walk to the nearest herd's home")
+	check(bot.failures.is_empty(), "no failures: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_a_camp_fire_far_off_or_burning_out_sets_the_carried_one_down() -> void:
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	bot.elapsed = 300.0
+	b.step = "cook"
+	b._fire_at = Vector3(0, 0, 200)
+	net.campfires_changed.emit(PackedFloat32Array([1.0, 0.0, 0.0, 201.0, 300.0]))
+	net.inventory_changed.emit({"campfire": 1, "raw_meat": 2})
+	b.on_play(0.1)
+	check_eq(b.fire_for_cook, "carried", "200 m off: set the carried fire down here")
+	bot.elapsed += 1.0
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["campfire"]], "the B key's set down")
+	bot.my_pos = Vector3(50, 0, 50)
+	net.place_result.emit("campfire", true, "", "")
+	check(b.placed.has("carried") and b._fire_at == Vector3(50, 0, 50), "down where we stand")
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["cook"]], "and we cook at it")
+	check(bot.failures.is_empty(), "no failures: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_no_herd_in_reach_skips_the_hunt_and_says_why() -> void:
+	check_eq(Basics.nearest_herd_m(Vector3(0, 5, 0), [Vector3(300, 0, 400), Vector3(0, 0, 900)]), 500.0, "flat metres to the nearest home")
+	check_eq(Basics.nearest_herd_m(Vector3.ZERO, []), INF, "no herds: none in reach")
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	for s in Basics.STEPS:
+		if s not in ["bow", "hunt", "cook"]:
+			b.times[s] = 1.0
+	b.pack_grew = true
+	b.step = "bow"
+	bot.elapsed = 200.0
+	bot.my_pos = Vector3(1.0e6, 0.0, 1.0e6) # far past every herd
+	b._bench_at = bot.my_pos
+	net.inventory_changed.emit({Basics.BOW: 1, "campfire": 1, Weapons.ARROW: Basics.ARROWS})
+	net.hands_changed.emit(PackedStringArray([Basics.BOW]), 0)
+	b.on_play(0.1)
+	check(b.times.has("bow"), "the bow is made and timed")
+	check_eq(b.step, "done", "but with no herd in reach the run ends there")
+	check(b.skipped.has("hunt") and b.skipped.has("cook") and str(b.skipped.hunt).contains("no herd"), "skipped, saying why: %s" % b.skipped)
+	b.on_finish()
+	check(bot.failures.is_empty(), "skipped is not failed: %s" % [bot.failures])
+	_free_fakes()
