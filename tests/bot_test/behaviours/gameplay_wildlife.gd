@@ -44,6 +44,7 @@ var empties := 0
 var max_seen := 0
 var _latest: Dictionary = {} ## id -> [x, z, yaw, state name]
 var _before: Dictionary = {} ## _latest as it was one s2c_wildlife earlier
+var _last_seen: Dictionary = {} ## id -> Vector2, where any s2c_wildlife last put it (kept across logins)
 
 var _stalker := false
 var _stalk := Stalk.WAIT
@@ -111,14 +112,26 @@ func _on_wildlife(entries: PackedFloat32Array) -> void:
 			if d > GameConfig.VIEW_RANGE + VIEW_SLACK:
 				fail("sent creature %d %.1f m away, beyond the view (%.1f s in, %s)" % [id, d, bot.elapsed, bot.phase])
 		_latest[id] = [x, z, float(entries[i + 3]), Wildlife.STATES[state]]
+		_last_seen[id] = Vector2(x, z)
 	max_seen = maxi(max_seen, seen.size())
 	_watch_stalk()
 
 
 func _herd_in_view_of_spawn() -> bool:
+	# Judged from where we stand, not from spawn: a herd 100 m from spawn is 140 m from a bot 40 m
+	# out the other way, past the view, and gets no s2c_wildlife at all. And after the first login
+	# judged from where we last saw each animal: they graze off and bolt from the stalker (*_1),
+	# so by the reconnect they may be nowhere near their spawn points. CI 2026-12-13 (an ENet
+	# smoke run): "no s2c_wildlife within 5 s of login 2, with herds in view of spawn".
+	var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+	if _logins > 1 and not _last_seen.is_empty():
+		for id in _last_seen:
+			if (_last_seen[id] as Vector2).distance_to(me) < GameConfig.VIEW_RANGE - 20.0:
+				return true
+		return false
 	for s in Wildlife.spawns():
 		var p: Vector3 = s.pos
-		if Vector2(p.x - GameConfig.SPAWN_POINT.x, p.z - GameConfig.SPAWN_POINT.z).length() < GameConfig.VIEW_RANGE - 20.0:
+		if Vector2(p.x, p.z).distance_to(me) < GameConfig.VIEW_RANGE - 20.0:
 			return true
 	return false
 

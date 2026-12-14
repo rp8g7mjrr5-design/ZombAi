@@ -58,6 +58,14 @@ const SEARCH_SETTLE := 0.4 ## stand still this long before pressing (a search st
 const SEARCH_RETRY := 1.0
 const SEARCH_TRIES := 8
 const FIGHT_WAIT := 30.0 ## after the loot, keep looking for the guard this long
+## A loot spot we have walked at this long without reaching (walls, solids, a door we can't find):
+## move on to the next. CI 2026-12-14 (main red): the guard went down at 109 s and the bot spent
+## the last 91 s of its 200 never reaching a spot ("the basics run never got to loot").
+const SPOT_WALK_TIMEOUT := 20.0
+## Once the guard is down, only a walker this close is a fight: one further off (out past a wall,
+## another ruin's) no longer pulls the bot off the loot it came for. It still turns to one that
+## comes at it.
+const ON_US := 5.0
 const END_AFTER := 3.0 ## seconds between the run's end and the logout
 
 var active := false
@@ -116,6 +124,8 @@ var _pack_before := -1
 var found := ""
 var pack_grew := false
 var _loot_done_at := -1.0
+var _spot_walk_from := -1.0
+var spot_timeouts := 0
 
 
 func setup(net: Node) -> void:
@@ -398,7 +408,8 @@ func _play_ruin() -> void:
 		_mark("ruin")
 		step = "loot"
 	var w := _nearest_walker()
-	if not w.is_empty():
+	if not w.is_empty() and (not times.has("fight") or _walker_m(w) <= ON_US):
+		_spot_walk_from = -1.0 # time spent fighting isn't time spent failing to reach a spot
 		_fight(w) # the guard, or anything that comes at us on the way: deal with it first
 		return
 	if step == "ruin":
@@ -491,7 +502,13 @@ func _play_loot() -> void:
 		return
 	if not _walk_to(spot.pos, SEARCH_STOP):
 		_arrived_at = -1.0
+		if _spot_walk_from < 0.0:
+			_spot_walk_from = bot.elapsed
+		elif bot.elapsed - _spot_walk_from > SPOT_WALK_TIMEOUT:
+			spot_timeouts += 1
+			_next_search_spot()
 		return
+	_spot_walk_from = -1.0
 	if _arrived_at < 0.0:
 		_arrived_at = bot.elapsed
 	if bot.elapsed - _arrived_at < SEARCH_SETTLE or bot.elapsed < _next_search:
@@ -507,6 +524,7 @@ func _play_loot() -> void:
 
 func _next_search_spot() -> void:
 	_spot_i += 1
+	_spot_walk_from = -1.0
 	_arrived_at = -1.0
 	_reset_walk()
 
@@ -646,6 +664,7 @@ func on_finish() -> void:
 	stat("gathers", gathers)
 	stat("refusals", refusals)
 	stat("detours", detours)
+	stat("spot_timeouts", spot_timeouts)
 	stat("swings", swings)
 	stat("struck", struck)
 	stat("downs", downs)
