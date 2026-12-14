@@ -9,7 +9,8 @@ extends "res://tests/bot_test/behaviours/qa_basics_run.gd"
 ## day's fire is gone) with the clock BASICS_DUSK_LEAD seconds before nightfall. The bot logs in
 ## where it logged out, by its camp, and with only what a player can press:
 ##   fire    in the dusk it gathers what a campfire takes (wood and stone), walks back to its
-##           workbench, makes the campfire there and sets it down lit, facing away from the bench;
+##           workbench, makes the campfire there and sets it down lit, facing away from the bench
+##           (a bench past BENCH_WALK, after a far hunt: it makes camp again where it stands);
 ##   night   round 1's wave comes (Gloam.night_round, from s2c_world_time as the client keeps
 ##           it). The dead never step within Gloam.FIRE_KEEPAWAY of a lit fire, so the bot keeps
 ##           to its fire and puts down every walker that comes to the ring (FIRE_GUARD of the
@@ -20,12 +21,18 @@ extends "res://tests/bot_test/behaviours/qa_basics_run.gd"
 ## still at the fire gets LULL_CLEAR seconds to put them down. A wave where no walker came to the
 ## fire at all fails too: that night tested nothing.
 ## Step times are seconds from this leg's login; the harness adds the day leg's "eat" so the
-## whole run reads as one list of seconds played (the jump to dusk isn't counted).
+## whole run reads as one list of seconds played (the jump to dusk isn't counted). Whatever the
+## day left in hand (the bow, after the hunt), the club comes back into it for the fight.
 
 const NIGHT_STEPS := ["fire", "night"]
 const FIRE := "campfire"
 const BENCH_STAND := 3.5 ## metres from the bench's centre to stand when making and setting the fire (BENCH_RANGE 6)
-const BENCH_LOOK := 250.0 ## our bench is the nearest one this close to where we logged in (after the camp, the day leg may walk off for berries before it eats; the basics world has only ours)
+## Our bench is the nearest one to where we logged in (the basics world holds only ours). The
+## day leg can end far from it: berries picked for the meal, or a hunt and a cook up to
+## qa_basics_run.HUNT_REACH off. Within BENCH_WALK we walk back to it; further, we make camp
+## again where we stand (a new workbench in hand, then the fire), as a player caught out at dusk would.
+const BENCH_WALK := 120.0
+const BENCHES_WAIT := 3.0 ## seconds after settling to wait for s2c_benches before deciding there is no bench
 const FIRE_HOLD := 2.0 ## with nothing at the ring, stand this close to the fire
 ## A walker this close to our fire has come for us: it is put down. The dead stop at
 ## Gloam.FIRE_KEEPAWAY (6 m); the rest is their stopping short and the swing's room.
@@ -41,7 +48,7 @@ const CALL_EVERY := 5.0
 
 var _camp := Vector3.INF ## where we logged in (where the day leg logged out)
 var _benches: Array = [] ## the last s2c_benches, [{id, pos, rot}]
-var _bench := {} ## our workbench: the nearest of _benches within BENCH_LOOK of _camp
+var _bench := {} ## our workbench: the nearest of _benches to _camp
 var _stand := Vector3.INF ## where we make and light the fire (bench_stand)
 var _faced := false ## turned away from the bench at the stand
 var _fire := Vector3.INF ## where our campfire caught
@@ -54,6 +61,7 @@ var fire_before_wave := false
 var came := {} ## walker id -> true: every walker that came within FIRE_GUARD of our lit fire
 var downed := {} ## walker id -> true: every walker we put down
 var at_fire_left := 0 ## walkers still at the fire when the run ended
+var new_camp := false ## our bench was past BENCH_WALK: we made camp again where we stood
 var seen := {} ## walker id -> true: every walker on the wire after the fire was lit
 var nearest_seen := INF ## the closest any walker came to the fire (flat metres)
 var calls := 0 ## swings at the air to call them in
@@ -67,6 +75,7 @@ func setup(net: Node) -> void:
 	net.gather_begun.connect(_on_begun)
 	net.gather_ended.connect(_on_ended)
 	net.inventory_changed.connect(_on_inventory)
+	net.hands_changed.connect(_on_hands)
 	net.craft_result.connect(_on_craft)
 	net.gloam_changed.connect(_on_gloam)
 	net.gloam_struck.connect(_on_struck)
@@ -113,11 +122,15 @@ func _play_fire() -> void:
 		return
 	if not _gather_for(short_for(_pack, [FIRE])):
 		return
-	if _bench.is_empty():
-		_bench = Benches.nearest(_camp, BENCH_LOOK, _benches)
-	if _bench.is_empty():
-		_stop("no workbench of ours within %.0f m of where we logged in at %s (the day's bench was not kept? %d benches on the wire%s)" % [
-			BENCH_LOOK, _camp, _benches.size(), ", the nearest %.0f m off" % Benches.nearest(_camp, INF, _benches).pos.distance_to(_camp) if not _benches.is_empty() else ""])
+	if _bench.is_empty() and not new_camp:
+		_bench = Benches.nearest(_camp, INF, _benches)
+		if _bench.is_empty() and bot.elapsed - _t0 < SETTLE + BENCHES_WAIT:
+			return # s2c_benches comes with the world state; give it a moment
+		new_camp = _bench.is_empty() or flat_distance(_bench.pos, _camp) > BENCH_WALK
+		if _bench.is_empty():
+			stat("bench_missing", "%d benches on the wire" % _benches.size())
+	if new_camp:
+		_play_new_camp()
 		return
 	if _stand == Vector3.INF:
 		_stand = bench_stand(_bench.pos, bot.my_pos)
@@ -133,6 +146,22 @@ func _play_fire() -> void:
 	if _placing == "" and _place_sent_at < 0.0 and bot.elapsed >= _next_place:
 		_placing_at = Campfires.spot_in_front(bot.my_pos, bot.yaw)
 	_play_place(FIRE)
+
+
+## Our bench is too far off: make camp here, the day's way (qa_basics_run._play_camp), the bench
+## first and the fire behind us.
+func _play_new_camp() -> void:
+	if not _gather_for(camp_short(_pack, placed)):
+		return
+	for item in CAMP:
+		if placed.has(item):
+			continue
+		if not _play_craft(item):
+			return
+		if item == FIRE and _placing == "" and _place_sent_at < 0.0 and bot.elapsed >= _next_place:
+			_placing_at = Campfires.spot_in_front(bot.my_pos, bot.yaw)
+		_play_place(item)
+		return
 
 
 ## Where to stand to make and light the fire: BENCH_STAND from the bench's centre on the side
@@ -170,7 +199,10 @@ func _play_night() -> void:
 	var lull := in_first_lull(_world_now(), saw_wave)
 	var w := _fire_walker()
 	if not w.is_empty():
-		_fight(w)
+		if _hold(WEAPON): # the club, whatever the day left in hand (the bow is no use at the ring)
+			_fight(w)
+		else:
+			_walk_to(Vector3(float(w.x), bot.my_pos.y, float(w.z)), STRIKE_RANGE) # closing in while it comes to hand
 	elif lull:
 		_mark("night")
 		_finish_run()
@@ -198,7 +230,7 @@ func _call_them_in() -> void:
 	if not _walk_to(spot, 0.6):
 		return
 	bot.yaw = atan2(to.x, to.y)
-	if bot.elapsed < _next_call or bot.elapsed < _next_swing or _swing_sent_at > 0.0:
+	if bot.elapsed < _next_call or bot.elapsed < _next_swing or _swing_sent_at > 0.0 or not _hold(WEAPON):
 		return
 	_next_call = bot.elapsed + CALL_EVERY
 	_swing_sent_at = bot.elapsed
@@ -319,6 +351,7 @@ func on_finish() -> void:
 	stat("seen", seen.size())
 	stat("nearest_seen", snappedf(nearest_seen, 0.1) if is_finite(nearest_seen) else -1.0)
 	stat("calls", calls)
+	stat("new_camp", new_camp)
 	stat("fire_before_wave", fire_before_wave)
 	stat("swung_with", swung_with)
 	var missing := first_night_missing(times)

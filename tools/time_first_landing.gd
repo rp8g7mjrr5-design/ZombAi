@@ -1,0 +1,57 @@
+extends SceneTree
+## Times a cold first landing on a big island, step by step: every roll WorldCache.roll() makes, in
+## its order, then the draw in client._on_world_config's order. Basics 3 (fast to load).
+##   GV=3 godot --headless --path game -s "$PWD/tools/time_first_landing.gd"   # GV: 3 (live) or 4
+## Optional SEED (1126) and SIZE (3000). Prints one line a step and the totals. The headless
+## renderer prints "Parameter \"m\" is null" at exit for the drawn nodes: harmless.
+
+func _t(label: String, f: Callable) -> void:
+	var t := Time.get_ticks_usec()
+	f.call()
+	print("%-34s %8.1f ms" % [label, (Time.get_ticks_usec() - t) / 1000.0])
+
+func _init() -> void:
+	var gv := int(OS.get_environment("GV")) if OS.get_environment("GV") != "" else WorldGen.ISLAND_HILLS
+	var seed := int(OS.get_environment("SEED")) if OS.get_environment("SEED") != "" else 1126
+	var size := float(OS.get_environment("SIZE")) if OS.get_environment("SIZE") != "" else 3000.0
+	WorldGen.configure(seed, size, gv)
+	print("first landing, seed %d, %d m, v%d" % [seed, size, gv])
+	var t0 := Time.get_ticks_usec()
+	_t("layout (_ensure)", func(): WorldGen._ensure())
+	_t("node_spots", func(): WorldGen.node_spots())
+	_t("BeachGen.all", func(): BeachGen.all())
+	_t("ResourceNodes.all", func(): ResourceNodes.all())
+	_t("Props.scatter", func(): Props.scatter())
+	_t("FloraParts.spots", func(): FloraParts.spots())
+	_t("CoastDress.parts", func(): CoastDress.parts())
+	_t("NodeParts.world_layout", func(): NodeParts.world_layout())
+	_t("FloraParts.world_ranked", func(): FloraParts.world_ranked())
+	_t("NodeProps.world_plan", func(): NodeProps.world_plan())
+	_t("Flora.world_plan", func(): Flora.world_plan())
+	_t("scatter_world_plan", func(): WorldBuilder.scatter_world_plan())
+	_t("RoadRuts.world_plan", func(): RoadRuts.world_plan())
+	_t("FieldWalls.world_plan", func(): FieldWalls.world_plan())
+	_t("CountryDressing.world_plan", func(): CountryDressing.world_plan())
+	_t("WorldSolids.all", func(): WorldSolids.all())
+	var roll := (Time.get_ticks_usec() - t0) / 1000.0
+	print("== roll total %.0f ms" % roll)
+	var t1 := Time.get_ticks_usec()
+	var nodes := []
+	_t("TerrainStream.make", func(): nodes.append(TerrainStream.make()))
+	_t("_props", func(): nodes.append_array(WorldBuilder._props()))
+	_t("Flora.build", func(): nodes.append(Flora.build()))
+	_t("RoadDressing.build", func(): nodes.append(RoadDressing.build()))
+	_t("RoadRuts.build", func(): nodes.append(RoadRuts.build()))
+	_t("FieldWalls.build", func(): nodes.append(FieldWalls.build()))
+	_t("Grass.build", func(): nodes.append(Grass.build()))
+	_t("NodeProps.build", func(): nodes.append(NodeProps.build()))
+	_t("CountryDressing.build", func(): nodes.append(CountryDressing.build()))
+	_t("BeachProps.build", func(): nodes.append(BeachProps.build()))
+	_t("Lamps.build", func(): nodes.append(Lamps.build()))
+	_t("RuinKit.build", func(): nodes.append(RuinKit.build()))
+	_t("MoveSolids.all", func(): MoveSolids.all())
+	print("== draw total %.0f ms" % ((Time.get_ticks_usec() - t1) / 1000.0))
+	print("== landing total %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	for n in nodes:
+		n.queue_free()
+	quit()

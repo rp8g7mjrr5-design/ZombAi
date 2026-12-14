@@ -98,8 +98,9 @@ def night_summary(bots: int, tally: dict, defence: dict) -> dict:
 # The basics run's steps in the order a new player plays them (qa_basics_run.gd STEPS, then the
 # first night's qa_basics_night.gd NIGHT_STEPS), and the ones the game can't play end to end yet
 # (qa_basics_run.gd PENDING), reported as such.
-BASICS_STEPS = ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot", "camp", "eat", "fire", "night"]
-BASICS_PENDING = ["cook"]
+BASICS_STEPS = ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot", "camp", "eat", "bow", "hunt", "cook",
+                "fire", "night"]
+BASICS_PENDING = []
 
 
 def basics_summary(row: dict) -> dict:
@@ -111,6 +112,7 @@ def basics_summary(row: dict) -> dict:
         "steps": {k: steps.get(k) for k in BASICS_STEPS},
         "pending": list(row.get("pending") or BASICS_PENDING),
         "stopped_at": row.get("stopped_at") or "",
+        "skipped": dict(row.get("skipped") or {}),
         "downs": int(row.get("downs") or 0),
         "detours": int(row.get("detours") or 0),
     }
@@ -189,8 +191,11 @@ def table(rows: dict, summary: dict) -> str:
                      f"{n['dodged']} dodged, {n['through']} through, {n.get('elsewhere', 0)} landed elsewhere")
     b = summary.get("basics")
     if b:
-        played = ", ".join(f"{k.replace('_', ' ')} {f(v)} s" if v is not None else f"{k.replace('_', ' ')} never"
+        skipped = b.get("skipped") or {}
+        played = ", ".join(f"{k.replace('_', ' ')} {f(v)} s" if v is not None
+                           else f"{k.replace('_', ' ')} skipped" if k in skipped else f"{k.replace('_', ' ')} never"
                            for k, v in b["steps"].items())
         lines.append(f"[bot-test]   basics run: {played}; not played yet: "
-                     f"{', '.join(p.replace('_', ' ') for p in b['pending']) or 'none'}")
+                     f"{', '.join(p.replace('_', ' ') for p in b['pending']) or 'none'}"
+                     + (f" (skipped: {'; '.join(sorted(set(skipped.values())))})" if skipped else ""))
     return "\n".join(lines)

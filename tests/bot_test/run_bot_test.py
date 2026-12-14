@@ -211,7 +211,7 @@ NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL
 # it runs at (late morning, so it stays light
 # the whole run).
 BASICS_WORLD = "1126:3:3000"
-BASICS_PLAY = 320.0
+BASICS_PLAY = 480.0
 BASICS_HUNGER = 60
 BASICS_AT_FRACTION = 0.40
 # The basics run, part 3, the first night: once the day leg has eaten, the basics server stops and
@@ -931,7 +931,10 @@ def basics_problems(row: dict) -> list:
         problems.append(f"the steps came out of order: {steps}")
     if "fight" in steps and "weapon" in steps and steps["fight"] < steps["weapon"]:
         problems.append(f"put a Zombai down before the club was in hand: {steps}")
-    missing = [k for k in fun_report.BASICS_STEPS if k not in steps]
+    # A step the bot skipped for a reason it reports (the hunt from a landing with no herd in
+    # reach) is not missing; the reason goes in the fun report.
+    skipped = row.get("skipped") or {}
+    missing = [k for k in fun_report.BASICS_STEPS if k not in steps and k not in skipped]
     if missing:
         problems.append(f"never got to {', '.join(missing)} ({row.get('why') or 'ran out of time'})")
     return problems
@@ -978,7 +981,9 @@ def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_
           f"gathers={row.get('gathers')} detours={row.get('detours')} swings={row.get('swings')} "
           f"struck={row.get('struck')} downs={row.get('downs')} found={row.get('found')!r} "
           f"placed={row.get('placed')} place_refusals={row.get('place_refusals')} ate={row.get('ate')!r} "
-          f"hunger={row.get('hunger')} "
+          f"hunger={row.get('hunger')} shots={row.get('shots')} arrow_hits={row.get('arrow_hits')} "
+          f"blocked_lines={row.get('blocked_lines')} grazers_seen={row.get('grazers_seen')} "
+          f"herds_tried={row.get('herds_tried')} skipped={row.get('skipped')} hunted={row.get('hunted')!r} cooked={row.get('cooked')!r} "
           f"refusals={row.get('refusals')} why={row.get('why')!r}")
     if not r.get("failures") and "eat" in (row.get("steps") or {}):
         problems += run_basics_night(env, transport, d, name, row)
@@ -1003,14 +1008,15 @@ def basics_night_log_problems(text: str) -> list:
 
 def merge_night(row: dict, night_row: dict) -> None:
     """Puts the night leg's steps into the day row as seconds played since washing up: the day's
-    "eat" plus seconds into the night leg (the jump to dusk isn't play). Its stats go under "first_night"."""
+    last step plus seconds into the night leg (the jump to dusk isn't play). Its stats go under
+    "first_night"."""
     steps = row.setdefault("steps", {})
-    eat = float(steps.get("eat") or 0.0)
+    day_end = max([float(v) for v in steps.values() if isinstance(v, (int, float))] or [0.0])
     for k, v in (night_row.get("steps") or {}).items():
-        steps[k] = round(eat + float(v), 1)
+        steps[k] = round(day_end + float(v), 1)
     if night_row.get("why") and not row.get("why"):
         row["why"] = night_row["why"]
-    row["first_night"] = {k: night_row.get(k) for k in ("downs", "came", "seen", "calls", "at_fire_left", "swings", "struck",
+    row["first_night"] = {k: night_row.get(k) for k in ("downs", "came", "seen", "calls", "new_camp", "at_fire_left", "swings", "struck",
                                                     "fire_before_wave", "gathers", "place_refusals")}
 
 
@@ -1051,7 +1057,7 @@ def run_basics_night(base_env: dict, transport: str, d: Path, name: str, row: di
     print(f"[bot-test] basics run {name}, the first night: steps={night_row.get('steps')} "
           f"gathers={night_row.get('gathers')} place_refusals={night_row.get('place_refusals')} "
           f"fire_before_wave={night_row.get('fire_before_wave')} came={night_row.get('came')} "
-          f"seen={night_row.get('seen')} nearest_seen={night_row.get('nearest_seen')} calls={night_row.get('calls')} "
+          f"new_camp={night_row.get('new_camp')} seen={night_row.get('seen')} nearest_seen={night_row.get('nearest_seen')} calls={night_row.get('calls')} "
           f"downs={night_row.get('downs')} swings={night_row.get('swings')} struck={night_row.get('struck')} "
           f"at_fire_left={night_row.get('at_fire_left')} why={night_row.get('why')!r}")
     if "night" in (night_row.get("steps") or {}):

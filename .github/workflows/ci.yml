@@ -116,7 +116,9 @@ jobs:
   bots:
     name: Bot tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # 25 until 2026-12-14: the basics run's hunt (#648) and first night (about 4 min) took the
+    # job to about 20 to 24 min, too near the cap.
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:16

@@ -150,6 +150,7 @@ func test_a_whole_first_night() -> void:
 	b.on_login(false, {"x": camp.x, "y": camp.y, "z": camp.z, "inventory": {}, "look": Basics.LOOK})
 	check_eq(b.step, "fire", "back by its camp, the fire first")
 	net.benches_changed.emit(PackedFloat32Array([3.0, bench.x, bench.y, bench.z, 0.0]))
+	net.hands_changed.emit(PackedStringArray([Basics.WEAPON, Basics.BOW, "", ""]), 1)
 	net.inventory_changed.emit(Crafting.RECIPES[Night.FIRE].needs.duplicate())
 	net.world_time.emit(NIGHTFALL - 40.0)
 	bot.elapsed = Basics.SETTLE + 0.1
@@ -181,6 +182,9 @@ func test_a_whole_first_night() -> void:
 	b.on_play(0.1)
 	check(bot.move.x > 0.5, "steps out toward the walker at the ring")
 	bot.my_pos = at_ring - Vector3(1.2, 0.0, 0.0)
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_hand", [0]], "the day left the bow in hand: the club first")
+	net.hands_changed.emit(PackedStringArray([Basics.WEAPON, Basics.BOW, "", ""]), 0)
 	b.on_play(0.1)
 	check_eq(bot.sent.back()[0], "c2s_attack", "and swings at it")
 	net.gloam_struck.emit(7, "light", [11], [11])
@@ -231,4 +235,26 @@ func test_knocked_down_loses_the_night() -> void:
 	made[2].system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
 	check_eq(b.step, "done", "knocked down: over")
 	check(str(b.why).contains("night"), "during the night step: %s" % b.why)
+	_free_fakes()
+
+
+func test_a_bench_far_off_means_a_new_camp_here() -> void:
+	var made := _behaviour({"basics-night": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	var camp := Vector3(0.0, 3.0, 0.0)
+	bot.my_pos = camp
+	b.on_login(false, {"x": camp.x, "y": camp.y, "z": camp.z, "inventory": {}, "look": Basics.LOOK})
+	net.benches_changed.emit(PackedFloat32Array([3.0, Night.BENCH_WALK + 50.0, 3.0, 0.0, 0.0]))
+	var pack := {}
+	for item in Basics.CAMP:
+		for need in Crafting.RECIPES[item].needs:
+			pack[need] = int(pack.get(need, 0)) + int(Crafting.RECIPES[item].needs[need])
+	net.inventory_changed.emit(pack)
+	bot.elapsed = Basics.SETTLE + 0.1
+	b.on_play(0.1)
+	check(b.new_camp, "the day's bench is past BENCH_WALK: camp again here")
+	check_eq(bot.sent.back(), ["c2s_craft", ["workbench"]], "a new workbench in hand first")
+	check_eq(bot.move, Vector2.ZERO, "without walking off to the old one")
 	_free_fakes()

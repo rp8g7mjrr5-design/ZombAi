@@ -56,10 +56,19 @@ down.
 dusk, the 150 s wave). `BASICS_DUSK_LEAD` is the only knob that isn't game rules: the fire was lit
 22 to 47 s after the login in the two local runs.
 
-**Merge note.** Builder 1 (part 2b, the hunt and the cook) edits the same lines: `PENDING` in
-`qa_basics_run.gd` and `BASICS_STEPS`/`BASICS_PENDING` in `fun_report.py`. Whoever lands second
-merges main in: the night's steps are `fire`, `night` after `eat` (or after `cook` once it is a
-step), and `PENDING` loses both.
+**Merged after the hunt and the cook (#648).** #648 landed first: the day now ends at `bow`,
+`hunt`, `cook` (the hunt and the cook skipped with a reason when no herd is in reach), `PENDING`
+is empty, and the night's `fire`, `night` follow `cook` in `BASICS_STEPS`. Three fits for the
+night: `merge_night` counts from the day's last step, not `eat`; the bot puts the club back in
+hand before it fights (the day can leave the bow there; `_defend` now holds the club too); and a
+bench past `BENCH_WALK` (120 m, after a far hunt that cooked at a carried fire) means a new camp
+where it stands (the day's camp flow) instead of a long walk at nightfall. A local run of the
+merged code on Postgres over WebSocket passed: hunt skipped (nearest herd 1779 m), the bot still
+carried the bow step's spare campfire so the fire was lit 6 s in, 5 came, 5 put down.
+
+**CI time.** #648 measured the Bot tests job at 17 of its 25 minutes, and its hunt adds 1 to 4.5
+minutes; the night adds about 4. The job's `timeout-minutes` is 35 now (`.github/workflows/ci.yml`).
+If it creeps past 30, split the basics run onto its own runner (parked qa item).
 
 **Next self:** watch the night line in CI's basics run (`the first night: ... came= downs=`). If
 `came=0` shows up, raise `CALL_OUT`; if the bot is knocked down at the ring, have it bandage (it
