@@ -1,0 +1,1 @@
+- **Roads you can follow by eye:** the king's roads now have a worn verge. The grass thins out toward the track and trodden patches fray its edge, so a road reads as a road from a hilltop and the hard, stepped edge between track and turf is gone.
