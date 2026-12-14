@@ -50,9 +50,11 @@ const CALL_EVERY := 5.0
 ## it takes to stand CALL_REACH from the nearest one, up to CALL_OUT_MAX from its fire, and
 ## heads back to the fire as soon as one is within CALL_BACK of it (just past SIGHT_NIGHT): the
 ## next call, from nearer the fire, pulls it in the rest of the way.
-const CALL_REACH := Gloam.NOISE_RADIUS - 6.0
-const CALL_OUT_MAX := 24.0
-const CALL_BACK := Gloam.SIGHT_NIGHT + 2.0
+## Out there, one on us (ON_US) is fought where we stand, as by day (_defend); CI's first run of
+## this (2026-12-14: came=7, then knocked down) went out to 24 m and turned back at 16 m.
+const CALL_REACH := Gloam.NOISE_RADIUS - 4.0
+const CALL_OUT_MAX := 18.0
+const CALL_BACK := Gloam.SIGHT_NIGHT + 4.0
 
 var _camp := Vector3.INF ## where we logged in (where the day leg logged out)
 var _benches: Array = [] ## the last s2c_benches, [{id, pos, rot}]
@@ -229,6 +231,8 @@ func _play_night() -> void:
 ## Nothing at the ring in the wave: step toward the nearest walker in sight and swing at the air
 ## (CALL_OUT, CALL_EVERY), or wait by the fire when none is in sight.
 func _call_them_in() -> void:
+	if _defend():
+		return
 	var w := _nearest_seen()
 	if w.is_empty():
 		_walk_to(_fire, FIRE_HOLD)

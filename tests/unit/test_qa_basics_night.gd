@@ -190,7 +190,7 @@ func test_a_whole_first_night() -> void:
 	net.gloam_struck.emit(7, "light", [11], [11])
 	net.gloam_changed.emit(_walker_wire(12, fire.x + 25.0, fire.z))
 	b.on_play(0.1)
-	check(bot.move.x > 0.5, "then out to where its call reaches the far one (%.1f m from the fire)" % Night.call_out(25.0))
+	check(bot.move.x < -0.5, "then back to the ring's step: from there its call reaches the far one (25 m)")
 	check_eq(b.step, "night", "the wave isn't over")
 	# The lull.
 	net.world_time.emit(NIGHTFALL + Gloam.ROUND_WAVE + 2.0)
@@ -207,8 +207,9 @@ func test_a_whole_first_night() -> void:
 
 func test_a_call_goes_out_far_enough_to_be_heard() -> void:
 	check_eq(Night.call_out(10.0), Night.CALL_OUT, "one near the ring: a step out")
-	check(is_equal_approx(Night.call_out(Gloam.RISE_MAX), Gloam.RISE_MAX - Night.CALL_REACH), "one risen as far as they rise: out till the swing's noise reaches it")
-	check(Gloam.RISE_MAX - Night.call_out(Gloam.RISE_MAX) < Gloam.NOISE_RADIUS, "inside the noise of a swing")
+	check(is_equal_approx(Night.call_out(35.0), 35.0 - Night.CALL_REACH), "one risen 35 m off: out till the swing's noise reaches it")
+	check(35.0 - Night.call_out(35.0) < Gloam.NOISE_RADIUS, "inside the noise of a swing")
+	check(Night.CALL_OUT_MAX + Gloam.NOISE_RADIUS >= Gloam.RISE_MAX, "a call from the furthest out reaches one risen as far as they rise")
 	check_eq(Night.call_out(200.0), Night.CALL_OUT_MAX, "never further than CALL_OUT_MAX from the fire")
 	check(Night.CALL_BACK > Gloam.SIGHT_NIGHT and Night.CALL_BACK < Night.CALL_REACH, "back to the fire once it can see us, before it is on us")
 
