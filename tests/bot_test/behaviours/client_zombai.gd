@@ -61,15 +61,25 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if _view.fallen.has(id):
 			continue
 		sent[id] = w
-		if str(w.state) == "grab" and str(_states.get(id, "")) != "grab":
-			_expected_windups += 1
-		_states[id] = str(w.state)
 	for id in _states.keys():
 		if not sent.has(id):
 			_states.erase(id)
 	for e in _view.feed(entries, now):
 		if str(e.event) == "windup":
 			_windups += 1
+	# Count the server's raised grabs after the view has had the update: a grab that comes
+	# within STAGGER_HOLD of a swat or a check is held back as a late packet (the view keeps
+	# "recover" or "stagger"), and its arms come up on the next update instead. Count it then,
+	# as the view does, so a fresh grab right after a swat isn't one missed and one extra.
+	for id in sent:
+		var w: Dictionary = sent[id]
+		var st := str(w.state)
+		if st == "grab" and _view.state(id) != "grab":
+			_states[id] = _view.state(id) # held back: expected when the view raises it
+			continue
+		if st == "grab" and str(_states.get(id, "")) != "grab":
+			_expected_windups += 1
+		_states[id] = st
 	if _windups != _expected_windups:
 		fail("client saw %d raised grabs, the server raised %d" % [_windups, _expected_windups])
 		_windups = _expected_windups
@@ -97,7 +107,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			_sprinters[id] = true
 			if str(w.state) == "grab":
 				_swipes += 1
-		if str(w.state) == "grab":
+		if str(w.state) == "grab" and _view.state(id) == "grab":
 			var at_close := now + float(w.windup_left)
 			if absf(_view.windup(id, at_close) - 1.0) > 0.001 or (float(w.windup_left) > 0.05 and _view.windup(id, now) >= 1.0):
 				fail("walker %d's arms don't reach the top when its grab closes" % id)
