@@ -1,4 +1,4 @@
-Done: **Basics 4: the landmarks bite back, part 2 (v4)**: the lime pit, the feeding grounds, the plague hamlet's cordon (ws/builder/landmarks-bite-2)
+Done: **Basics 4: the landmarks bite back, part 2 (v4)**: the lime pit, the feeding grounds, the plague hamlet's cordon (claude/project-thread-dc9zhd)
 At night the burning ground's limed dead climb out of the pit as you come near (`Gloam.rise_from_the_pit`), a hound pack idles at a forest feeding ground (`rise_at_feeding_grounds`), and the plague hamlet keeps 1 more guard by day and 3 more at night, all inside its cordon. This also answers gameplay's request from world (2026-12-09).
 
 Follow-ups:
