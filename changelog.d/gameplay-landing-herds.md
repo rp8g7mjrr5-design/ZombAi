@@ -1,0 +1,1 @@
+- **Dinner is never far from the beach.** From the 7 January wipe, wherever you wash up there's a herd of grazers grazing within a few hundred metres inland, so your first hunt and your first cooked meal are a short walk, not a trek across the island.

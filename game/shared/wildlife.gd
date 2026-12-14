@@ -37,6 +37,11 @@ const HILL_HEIGHT := 32.0 ## v4: grazers climb the hills, still well under World
 const WILD_HERDS := 14.0 ## v4: herds out in the wild on a 3 km island, scaled by area
 const WILD_MIN_SPAWN := 260.0 ## v4: metres between the landing and a wild herd's home
 const WILD_SPACING := 150.0 ## v4: between any two herd homes out in the wild
+## v4: every landing gets a herd this close, so wherever you wash up the first hunt is a short
+## walk (the basics run found the other landings' nearest grazer 1 to 2.4 km off on v3).
+const LANDING_HERD_REACH := 300.0
+const LANDING_HERD_MIN := 70.0 ## off the sand, past the landing's own pickings
+const LANDING_HERD_MAX := 220.0
 const MAX_SLOPE := 0.9 ## same measure as ResourceNodes._slope: rise over 1 m in x plus in z
 
 ## Behaviour, in metres and seconds.
@@ -158,6 +163,7 @@ static func generate() -> Array:
 			out.append({"id": out.size(), "kind": "grazer", "herd": homes.size() - 1, "home": home, "pos": pos, "yaw": rng.randf() * TAU})
 	if WorldGen.gen_version() >= WorldGen.ISLAND_FINDS:
 		_add_wild_herds(out, homes, sp)
+		_add_landing_herds(out, homes)
 	return out
 
 
@@ -188,6 +194,53 @@ static func _add_wild_herds(out: Array, homes: Array, sp: Vector3) -> void:
 		var home := Vector3(p.x, Terrain.height(p.x, p.z), p.z)
 		homes.append(home)
 		placed += 1
+		for m in rng.randi_range(HERD_MIN_SIZE, HERD_MAX_SIZE):
+			var pos := home
+			for t in 12:
+				var a := rng.randf() * TAU
+				var r := rng.randf_range(1.0, MEMBER_SPREAD)
+				var x := home.x + cos(a) * r
+				var z := home.z + sin(a) * r
+				if good_ground(x, z):
+					pos = Vector3(x, Terrain.height(x, z), z)
+					break
+			out.append({"id": out.size(), "kind": "grazer", "herd": homes.size() - 1, "home": home, "pos": pos, "yaw": rng.randf() * TAU})
+
+
+## Version 4: a herd a short walk inland of every landing that has none within
+## LANDING_HERD_REACH. Its own rng and appended last, so the landing ring and the wild herds
+## keep their homes and ids. A landing with no good ground in reach simply gets none.
+static func _add_landing_herds(out: Array, homes: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(WorldGen.config().seed) + SEED_OFFSET + 2
+	for l in WorldGen.landings():
+		var at := Vector2(l.x, l.y)
+		var near := false
+		for h in homes:
+			if _flat(h).distance_to(at) <= LANDING_HERD_REACH:
+				near = true
+				break
+		if near:
+			continue
+		var home := Vector3.INF
+		for attempt in 120:
+			var ang := rng.randf() * TAU
+			var dist := lerpf(LANDING_HERD_MIN, LANDING_HERD_MAX, rng.randf())
+			var p := Vector3(at.x + cos(ang) * dist, 0.0, at.y + sin(ang) * dist)
+			if not good_ground(p.x, p.z) or not Ruins.at(p).is_empty():
+				continue
+			var crowded := false
+			for other in homes:
+				if _flat(other).distance_to(_flat(p)) < HERD_SPACING:
+					crowded = true
+					break
+			if crowded:
+				continue
+			home = Vector3(p.x, Terrain.height(p.x, p.z), p.z)
+			break
+		if home == Vector3.INF:
+			continue
+		homes.append(home)
 		for m in rng.randi_range(HERD_MIN_SIZE, HERD_MAX_SIZE):
 			var pos := home
 			for t in 12:
