@@ -45,6 +45,7 @@ var skipped := 0
 var round_secs := -1.0
 var _last := Vector2.INF ## its last position on the wire
 var left_bench := 0 ## reached the bench, came off it, held up elsewhere: counted
+var fire_held := 0 ## a fire lit near the bench (after we set off) held it at its ring: counted
 
 
 func setup(net: Node) -> void:
@@ -68,7 +69,23 @@ func _ready_to_go() -> bool:
 	for b in bot.behaviours:
 		if b.name == "gameplay_gather_v3" and not b.ready_to_lend():
 			return false
-	return not bot.get_meta("wildlife_stalking", false) and vitals_done() and clear_of_fires()
+	return not bot.get_meta("wildlife_stalking", false) and vitals_done() and clear_of_fires() and _bench_clear_of_fires()
+
+
+## Whether the meadow's bench, where the fight happens, is clear of every lit fire the way
+## clear_of_fires wants our own spot: a walker never steps inside a fire's ring (Gloam's ember
+## keepaway), so one near the bench stops it there for good. clear_of_fires only looks where the
+## bot stands before it walks over, and the campfire bot (*_5) kindles near spawn.
+func _bench_clear_of_fires() -> bool:
+	return fire_clear(_fire_m(Crafting.workbench_xz()))
+
+
+## Flat metres from `at` to the nearest lit fire, INF with none.
+func _fire_m(at: Vector2) -> float:
+	var best := INF
+	for f in bot.lit_fires:
+		best = minf(best, Vector2(f.x - at.x, f.z - at.y).length())
+	return best
 
 
 func _release(next: Step) -> void:
@@ -132,7 +149,10 @@ func on_play(_delta: float) -> void:
 			bot.yaw = _face
 			if bot.elapsed - _risen_at > ROUND_WITHIN:
 				var at_bench := _last.distance_to(_bench) <= AT_BENCH
-				if reached_bench and at_bench:
+				if reached_bench and at_bench and _fire_m(_last) <= Gloam.FIRE_KEEPAWAY + 1.0:
+					fire_held += 1 # a fire lit since we set off keeps it out: Gloam's keepaway, not the bench
+					skipped += 1
+				elif reached_bench and at_bench:
 					fail("walker %d reached the bench and never came round it in %.0f s (still at %.1f m from it, at %s)" % [_walker, ROUND_WITHIN, _last.distance_to(_bench), str(_last)])
 				elif reached_bench:
 					left_bench += 1 # it came off the bench: the detour worked, something else held it
@@ -203,5 +223,6 @@ func on_finish() -> void:
 	stat("walk_timeouts", walk_timeouts)
 	stat("stuck_elsewhere", stuck_elsewhere)
 	stat("left_bench", left_bench)
+	stat("fire_held", fire_held)
 	stat("rested", rested)
 	stat("skipped", skipped)
