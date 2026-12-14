@@ -13,8 +13,9 @@ BEHAVIOUR = Path(__file__).resolve().parent / "behaviours" / "qa_basics_run.gd"
 
 def full_row(**over) -> dict:
     row = {"steps": {"look": 0.4, "ashore": 0.5, "pickaxe": 21.3, "weapon": 25.0, "ruin": 70.2,
-                     "fight": 78.9, "loot": 84.1, "camp": 140.6, "eat": 151.2},
-           "pending": ["cook", "night"], "stopped_at": "", "why": "", "downs": 1, "detours": 3}
+                     "fight": 78.9, "loot": 84.1, "camp": 140.6, "eat": 151.2,
+                     "bow": 190.4, "hunt": 231.0, "cook": 244.8},
+           "pending": ["night"], "stopped_at": "", "why": "", "downs": 1, "detours": 3}
     row.update(over)
     return row
 
@@ -51,6 +52,21 @@ class BasicsRun(unittest.TestCase):
         row["steps"]["fight"] = 10.0
         self.assertTrue(any("before the club" in p for p in r.basics_problems(row)))
 
+    def test_a_hunt_skipped_for_a_reason_is_reported_not_failed(self):
+        row = full_row(skipped={"hunt": "no herd within 700 m", "cook": "no herd within 700 m"})
+        del row["steps"]["hunt"]
+        del row["steps"]["cook"]
+        self.assertEqual(r.basics_problems(row), [])
+        rows = {"a": {"first_reward_s": 8.0, "longest_dead_s": 40.0, "longest_wait_s": 0.1,
+                      "rewards_per_min": 5.0, "loops_completed": 0}}
+        s = fun_report.summarise(rows)
+        s["basics"] = fun_report.basics_summary(row)
+        text = fun_report.table(rows, s)
+        self.assertIn("hunt skipped, cook skipped", text)
+        self.assertIn("(skipped: no herd within 700 m)", text)
+        del row["steps"]["bow"]
+        self.assertTrue(any("never got to bow" in p for p in r.basics_problems(row)))
+
     def test_no_steps_fails(self):
         self.assertEqual(r.basics_problems({}), ["the basics bot reported no steps"])
 
@@ -62,10 +78,11 @@ class BasicsRun(unittest.TestCase):
         s = fun_report.summarise(rows)
         s["basics"] = b
         self.assertIn("basics run: look 0.4 s, ashore 0.5 s, pickaxe 21.3 s, weapon 25 s, ruin 70.2 s, "
-                      "fight 78.9 s, loot 84.1 s, camp 140.6 s, eat 151.2 s; not played yet: cook, night", fun_report.table(rows, s))
+                      "fight 78.9 s, loot 84.1 s, camp 140.6 s, eat 151.2 s, bow 190.4 s, hunt 231 s, cook 244.8 s; "
+                      "not played yet: night", fun_report.table(rows, s))
         short = fun_report.basics_summary({"steps": {"look": 0.5}, "stopped_at": "ashore"})
         self.assertIsNone(short["steps"]["loot"])
-        self.assertIn("eat never", fun_report.table(rows, dict(s, basics=short)))
+        self.assertIn("cook never", fun_report.table(rows, dict(s, basics=short)))
 
     def test_the_clock_is_daylight_for_the_whole_run(self):
         # WorldClock: DAY_START 0.30, DUSK_START 0.70; the run plays BASICS_PLAY seconds of a 40-minute day.

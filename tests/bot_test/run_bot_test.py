@@ -207,7 +207,7 @@ NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL
 # it runs at (late morning, so it stays light
 # the whole run).
 BASICS_WORLD = "1126:3:3000"
-BASICS_PLAY = 320.0
+BASICS_PLAY = 480.0
 BASICS_HUNGER = 60
 BASICS_AT_FRACTION = 0.40
 
@@ -918,7 +918,10 @@ def basics_problems(row: dict) -> list:
         problems.append(f"the steps came out of order: {steps}")
     if "fight" in steps and "weapon" in steps and steps["fight"] < steps["weapon"]:
         problems.append(f"put a Zombai down before the club was in hand: {steps}")
-    missing = [k for k in fun_report.BASICS_STEPS if k not in steps]
+    # A step the bot skipped for a reason it reports (the hunt from a landing with no herd in
+    # reach) is not missing; the reason goes in the fun report.
+    skipped = row.get("skipped") or {}
+    missing = [k for k in fun_report.BASICS_STEPS if k not in steps and k not in skipped]
     if missing:
         problems.append(f"never got to {', '.join(missing)} ({row.get('why') or 'ran out of time'})")
     return problems
@@ -965,7 +968,9 @@ def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_
           f"gathers={row.get('gathers')} detours={row.get('detours')} swings={row.get('swings')} "
           f"struck={row.get('struck')} downs={row.get('downs')} found={row.get('found')!r} "
           f"placed={row.get('placed')} place_refusals={row.get('place_refusals')} ate={row.get('ate')!r} "
-          f"hunger={row.get('hunger')} "
+          f"hunger={row.get('hunger')} shots={row.get('shots')} arrow_hits={row.get('arrow_hits')} "
+          f"blocked_lines={row.get('blocked_lines')} grazers_seen={row.get('grazers_seen')} "
+          f"herds_tried={row.get('herds_tried')} skipped={row.get('skipped')} hunted={row.get('hunted')!r} cooked={row.get('cooked')!r} "
           f"refusals={row.get('refusals')} why={row.get('why')!r}")
     if not r.get("failures"):
         problems += basics_problems(row)
