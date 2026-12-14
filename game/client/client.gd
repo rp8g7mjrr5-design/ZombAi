@@ -2033,6 +2033,7 @@ func _on_nodes_depleted(ids: Array) -> void:
 	for id in ids:
 		dead[int(id)] = true
 	gather_prompt.spent = dead
+	MoveSolids.set_nodes_down(ids) # the prediction walks over emptied nodes, as the server does
 	var nodes := world.get_node_or_null("ResourceNodes") as Node3D
 	if nodes == null:
 		return
@@ -2046,6 +2047,7 @@ func _on_node_state(node_id: int, depleted: bool) -> void:
 		gather_prompt.spent[node_id] = true
 	else:
 		gather_prompt.spent.erase(node_id)
+	MoveSolids.set_node_down(node_id, depleted)
 	_apply_node_ops(gather_watch.node_state(node_id, depleted, Time.get_ticks_msec() / 1000.0))
 
 

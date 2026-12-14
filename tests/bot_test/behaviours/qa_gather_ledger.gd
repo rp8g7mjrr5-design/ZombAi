@@ -302,7 +302,7 @@ func on_play(delta: float) -> void:
 			if bot.elapsed - _probe_since > WALK_TIMEOUT:
 				fail("probe: could not walk to node %d (%.1f m left)" % [_probe_node, flat.length()])
 				_probe = Probe.DONE
-			elif flat.length() > STOP_AT:
+			elif flat.length() > maxf(STOP_AT, MoveSolids.node_reach(ResourceNodes.get_by_id(_probe_node))):
 				bot.move = flat.normalized()
 				bot.yaw = atan2(bot.move.x, bot.move.y)
 			else:
@@ -350,7 +350,7 @@ func _play_pair(delta: float) -> void:
 					_pair_leader_pos = at
 					_pair_leader_still_since = bot.elapsed
 				elif bot.elapsed - _pair_leader_still_since >= PAIR_STILL:
-					var id := GatherLedger.node_at(at, STOP_AT + 0.6)
+					var id := GatherLedger.node_at(at, ResourceNodes.GATHER_RANGE) # the leader stands at its trunk's or rock's side
 					if id >= 0 and not _empty.has(id):
 						_pair_node = id
 						_pair = Pair.GOTO
@@ -364,7 +364,7 @@ func _play_pair(delta: float) -> void:
 			if bot.elapsed - _pair_since > WALK_TIMEOUT:
 				fail("pair: could not walk to node %d (%.1f m left)" % [_pair_node, flat.length()])
 				_pair = Pair.DONE
-			elif flat.length() > STOP_AT:
+			elif flat.length() > maxf(STOP_AT, MoveSolids.node_reach(ResourceNodes.get_by_id(_pair_node))):
 				bot.move = flat.normalized()
 				bot.yaw = atan2(bot.move.x, bot.move.y)
 			else:

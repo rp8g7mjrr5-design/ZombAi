@@ -6,8 +6,10 @@ extends TestCase
 const DT := 0.05
 
 
+## Open ground with nothing solid round it on Ashgrove: the others' (80, 0) has a stone outcrop
+## 4 m north (solid since the resource nodes are), right on the walkers' line in.
 func _here() -> Vector3:
-	return Vector3(80, Terrain.height(80, 0), 0)
+	return Vector3(156, Terrain.height(156, 0), 0)
 
 
 func _hunter(g: Dictionary, north: float, kind: String = "walker", bound: int = -1) -> Dictionary:

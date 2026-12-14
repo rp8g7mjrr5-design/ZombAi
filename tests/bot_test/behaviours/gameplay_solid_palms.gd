@@ -40,7 +40,7 @@ func on_snapshot(_tick: int, entries: Array) -> void:
 		checked += 1
 		var hit := false
 		var near := false
-		for s in MoveSolids.near(p):
+		for s in MoveSolids.near(p, false): # landmarks only: never rolls the island's resource nodes
 			if not is_palm(s):
 				continue
 			if MoveSolids.overlaps(s, p, MoveSolids.BODY_RADIUS - SLACK):

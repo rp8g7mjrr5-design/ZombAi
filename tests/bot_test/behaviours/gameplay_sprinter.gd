@@ -26,6 +26,9 @@ const SWIPE_WITHIN := 6.0 ## 7 m at 5 m/s, plus its short windup, plus slack
 const MAX_SWINGS := 6
 const SWING_TIMEOUT := 3.0
 
+const TURN_SETTLE := 0.4 ## s after turning to open ground before the summon (an input or two)
+const OPEN_AHEAD := 9.0 ## metres of open ground wanted in front: it rises 7 m out
+
 enum Step { WAIT, SUMMON, SWIPE, FIGHT, STATUS, DONE }
 
 var _me := false
@@ -34,6 +37,7 @@ var _next_at := 0.0
 var _sent_at := -1.0
 var _walker := -1
 var _face := 0.0
+var _turned_at := -1.0
 var _seen_at := Vector2.INF ## where the wire last showed our sprinter (x, z)
 var _hp := -1
 var _summoned_at := 0.0
@@ -96,6 +100,7 @@ func _others_done() -> bool:
 
 func _release(next: Step) -> void:
 	_step = next
+	_turned_at = -1.0
 	_sent_at = -1.0
 	_swinging = false
 	bot.set_meta("wildlife_stalking", false)
@@ -116,12 +121,22 @@ func on_play(_delta: float) -> void:
 					skipped += 1
 					_release(Step.DONE)
 					return
-				if bot.get_meta("wildlife_stalking", false) or not _others_done() or _hp < 0 or not clear_of_fires():
+				if _turned_at < 0.0 and (bot.get_meta("wildlife_stalking", false) or not _others_done() or _hp < 0 or not clear_of_fires()):
 					_next_at = bot.elapsed + 0.5
 					return
 				bot.set_meta("wildlife_stalking", true)
 				bot.move = Vector2.ZERO
-				_face = bot.yaw
+				if _turned_at < 0.0:
+					# Face open ground first: gather_v3 leaves us looking at the node we worked,
+					# and its trunk or rock (MoveSolids.node_solids) would stand between us and a
+					# sprinter rising in front, slowing its rush round it.
+					_face = clear_heading(bot.yaw)
+					bot.yaw = _face
+					_turned_at = bot.elapsed
+					return
+				if bot.elapsed - _turned_at < TURN_SETTLE:
+					return
+				_turned_at = -1.0
 				heal_for_fight() # start the fight whole, whatever the run did before
 				_send("/gloam sprinter")
 			elif _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
@@ -261,6 +276,16 @@ static func aim(face: float, from: Vector3, at: Vector2) -> float:
 	if d.length() < 0.3:
 		return face
 	return atan2(d.x, d.y)
+
+
+## `yaw`, or the nearest heading to it (in 45 degree steps) with OPEN_AHEAD metres clear of
+## every solid and crest (ArrowPath.stop, the walkers' and arrows' own test).
+func clear_heading(yaw: float) -> float:
+	for i in 8:
+		var turn := (i + 1) / 2 * (PI / 4.0) * (1.0 if i % 2 == 1 else -1.0)
+		if ArrowPath.stop(bot.my_pos, yaw + turn, OPEN_AHEAD) >= OPEN_AHEAD - 0.01:
+			return yaw + turn
+	return yaw
 
 
 func on_finish() -> void:

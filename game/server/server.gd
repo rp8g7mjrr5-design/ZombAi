@@ -204,6 +204,7 @@ func use_world(cfg: Dictionary) -> void:
 	WorldGen.apply(cfg)
 	ResourceNodes.reset()
 	gathering = Gathering.new_state()
+	MoveSolids.set_nodes_down([]) # every node starts live, trunk and rock in the way
 	wildlife = Wildlife.new_state()
 	gloam = Gloam.new_state()
 	campfires = Campfires.new_state()
@@ -2472,6 +2473,7 @@ func _respawn_nodes(now: float) -> Array:
 ## hears s2c_node_state(node, depleted) so their world shows it (NodeProps.set_depleted):
 ## a node is a landmark, and players far away plan their route by it.
 func _node_changed(node_id: int, depleted: bool, respawn: float = 0.0) -> void:
+	MoveSolids.set_node_down(node_id, depleted) # a stump or rubble is stepped over; regrown, in the way again
 	if depleted:
 		print("[gather] node %d depleted for %ds" % [node_id, int(respawn)])
 	for other in sessions:
