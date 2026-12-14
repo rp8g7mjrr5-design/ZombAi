@@ -1,3 +1,0 @@
-- On the new islands coming with the January wipe, the burning grounds don't stay quiet after dark: walk up to the lime pit at night and the dead they limed there claw their way out of it. Catch one while it's still on its knees.
-- Deep in the woods, the bones of a deer pulled down in the trampled grass mean what they look like. At night a hound pack lingers round the carcass; see them through the trees before they see you, or go round.
-- The plague hamlet's cordon was put up to keep the dead in, and it did: more of them shuffle inside the stakes than at any other grim place.

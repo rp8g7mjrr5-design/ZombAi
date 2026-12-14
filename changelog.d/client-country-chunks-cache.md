@@ -1,1 +1,0 @@
-- **Faster landings on the new island:** the haycocks, standing stones, barrows and fallen logs out in the open country now come back from your saved copy of the island, so a return landing on the next island (from the 7 January wipe) skips another quarter of a second of setup.

@@ -4256,3 +4256,129 @@ Notes to next run:
 - If #618 lands first, this PR conflicts on `tests/bot_test/run_bot_test.py` line ~702 only:
   keep both `gameplay_solid_beach` and `gameplay_solid_palms`.
 - Didn't run the island bot phase locally (CI's full run does); unit suite 2234 green.
+
+## 2026-12-13 — crouch
+
+# The crouch (ws/builder/crouch, protocol v28)
+
+Run on the owner's Sunday "get them all running" ask, in parallel with other threads (solid
+wrecks, the bot playthrough, loot by place), so it took its own claim `claim/builder-crouch`
+instead of `claim/builder` to leave the scheduled builder free.
+
+What shipped:
+- `Crouch` (game/shared/crouch.gd): SPEED 0.3 of WALK_SPEED (1.8 m/s, slower than a backpedal
+  or a guard's walk), SIGHT_SHARE_DAY 0.45 (a walker's 9 m day sight becomes about 4 m ahead),
+  SIGHT_SHARE_NIGHT 0.7 (14 m all round becomes about 10 m), HIDES walker, brute, crawler only.
+- `Gloam.sees(w, pos, night, crouched)`: the crouch shrinks the reach only; SIGHT_BEHIND and the
+  front half are unchanged, and nothing changes for a walker that is already hunting you.
+  `Server.gloam_players()` marks `crouch` for crouched players.
+- Server: `c2s_crouch(down)` / `s2c_crouch(peer, down)` on Net/Play (protocol 27 -> 28, frozen
+  `net_v27.gd` and `net_play_v27.gd`). `crouch_request` mirrors `block_request`: going down
+  shares the play gap, standing never waits; everyone in view hears; `_on_input` caps the move;
+  a knock-down stands you up; `_send_world_state` tells a newcomer who is already low.
+- Client: C (held, `ControlsOverlay` "crouch", listed under Moving). The press answers at once
+  through a second `GuardInput` (same press/answer/retry rules as the guard, so a knock-down
+  with C still held drops you again after RETRY). `_move_vector` caps with `Crouch.limit_move`.
+- The body: `AvatarClips.crouch(p, k, upper)` laid over the move pose after the action blend.
+  It reads where each ankle is (leg_fk), drops the hips CROUCH_DROP 0.2 m and back 0.04 m, tips
+  the pelvis, and solves the legs again (leg_ik). Back, head and arms take `1 - action_weight`
+  of it, so a swing or a block from a crouch keeps its own upper body (the pelvis tip is taken
+  back up the spine). `AvatarAnimator.crouch` eases at CROUCH_RATE 12/s, only in "move".
+  First render (drop 0.3, same stride) knelt on the trailing knee: the shin lay flat on the turf
+  behind. Fixed two ways: the stride is CROUCH_CADENCE (1.6) times shorter and the animator
+  steps 1.6 times quicker, so a planted foot still keeps pace with the body (no slide), and a
+  foot behind the hips goes up on its toes (CROUCH_HEEL, CROUCH_TOE). `anim_strips.gd` gained
+  `crouch` and `crouch_walk` clips to judge it by eye.
+- Footsteps: CROUCH_DB -9 dB scaled by the animator's crouch.
+
+Tests: unit `test_gameplay_crouch.gd` (rules, sight by day/night/kind, the step, server tell,
+creep cap, knock-down, newcomer) and `test_client_crouch.gd` (key, pose keeps feet, easing,
+soft steps, the input's retry). Bot `gameplay_crouch.gd`: the *_2 bot holds C walking at full
+stick, must get s2c_crouch(true), must creep (<= 1.2 x 1.8 m/s over 2 s of snapshots), then
+stands and must get s2c_crouch(false).
+
+Decisions:
+- Held, not a toggle, as the backlog item says; C only, not Ctrl (Ctrl-click is a right click on
+  some Macs, which is the guard).
+- A crouch doesn't make swings or gathers quieter: noise stays what draws walkers. A quiet
+  approach is the point; the blow still rings.
+- Didn't bundle the parked "at the next protocol bump" list: each of those needs its own client
+  work, and the crouch is one finished feature. That item stays for the next bump.
+
+Not checked: how it reads from over the shoulder in the real client (only the side-on strip
+was rendered), and two clients seeing each other crouch.
+
+## 2026-12-13 — solid-nodes
+
+## 2026-12-13 — solid-nodes
+
+# The resource nodes are solid (claude/project-thread-39jwzl, owner's thread)
+
+The owner asked for "trees, boulders and wrecks solid" on a Sunday with spare usage. The
+scatter trees (#616), boulders and birches (#617), beach landmarks (#618) and palms (#621) were
+already done, so this took the one walk-through gap left in that family: the resource nodes
+themselves. The ash and pine you chop, the stone outcrop you mine (both tiers) and the washed-up
+crate were still ghosts, the most-visited scenery on the map.
+
+What shipped:
+- `MoveSolids.node_solids()` / `node_box(n)`, from `ResourceNodes.all()` (cached once a world
+  through `WorldKeep`, filed in the ruin grid with the other world solids, part of `all()`).
+  A tree node's trunk is a turned box 0.30 x scale half (0.45 for the old ember ash), 2.8 (3.5)
+  tall; an outcrop's big stone is a world-axis box at `BOULDER_FILL` of its ellipse; a crate is
+  a world-axis box at `BOULDER_FILL` of the ellipse inside its stretched body, 0.76 tall.
+  Scrub, driftwood, loose stones, kelp and windfalls are walked over.
+- Depletion: an emptied node is a stump, rubble or loose planks (all under `RUIN_MIN_TALL`), so it
+  is out of the way. `MoveSolids.set_nodes_down(ids)` / `set_node_down(id, down)` keep the list;
+  `_push` and `near`/`along` skip a down node. The server sets it in `_node_changed` (the one
+  place every depletion and respawn goes through) and clears it in `use_world`; the client from
+  `s2c_nodes` / `s2c_node_state`; the bot harness the same, so `gameplay_move_solids` judges as
+  the server does. Grown back on someone, they are stepped out on their next tick (settle runs
+  even standing still).
+- `MoveSolids.node_reach(n)`: how far from a node's middle its solid can stop you. A unit test
+  holds every node on Ashgrove and the v3 and v4 islands under `GATHER_RANGE - 0.3` (the widest is
+  a big tier-1 outcrop, about 1.8 m), so walking up is always enough to gather.
+- Bots: the gathering behaviours (`gameplay_gathering`, `gameplay_gather_v3`, `qa_island`,
+  `qa_gather_ledger`) stopped at 1.2 to 1.5 m from a node's centre, inside a rock now; they stop
+  at `maxf(STOP_AT, node_reach)`. The pair check finds the leader's node within `GATHER_RANGE`.
+  New `gameplay_solid_nodes` (bot *_2) walks through the nearest live node the way
+  `gameplay_solid_trees` walks through a trunk.
+
+Gotcha worth knowing: NodeParts' `put` does `(turn * spin).scaled(size)`, and `Basis.scaled`
+scales along the *world* axes after the turn. So a node's stones are world-axis ellipsoids
+whatever its `rot` (the comment on `STONE_HALF` says "world-axis", now I know why), and a turned
+crate is drawn as a sheared box. Only uniformly scaled parts (the trunks) turn with the node.
+The unit test samples the drawn parts at two turns, which is what caught it.
+
+- Two bot checks walked into the new solids: `gameplay_gather_v3`'s walk-away picked a random
+  heading, and a heading into the trunk it was chopping left it standing still, so the gather
+  paid out ("walked away but the gather still paid out"); it now walks away from the node, give
+  or take 60 degrees. `gameplay_sprinter` summons the sprinter 7 m in front, and gather_v3 leaves
+  the bot facing the node it worked, so the sprinter had to go round a trunk and "closed no
+  faster than a walker"; it now first turns to the nearest heading with 9 m clear
+  (`ArrowPath.stop`).
+- The node solids have their own grid (`_node_grid`, `_refresh_nodes`), and `near(p, false)` skips
+  them: `gameplay_solid_beach` and `gameplay_solid_palms` only look at landmarks, so island bots
+  running only those never roll the island's 4,000 nodes on top of the walls.
+
+Island phase, locally: on this 4-core container the island wave times out most bots (each bot
+freezes about 5 s building the island's solids for `gameplay_solid_beach` while 12 bots and two
+servers share the cores). That happens on the base commit (2d66438) too, so it is the machine,
+not this change; CI's runner passes it on main. Worth knowing if a local island run looks red.
+My first comparison was against a stale `origin/main` ref from a shallow clone (#616): fetch main
+before comparing.
+
+Tests: `test_gameplay_solid_nodes.gd` (6 tests, about 2.7 s alone): which kinds are solid, each
+solid against the drawn parts at two turns, walk at a tree and over its stump, regrow steps you
+out, an outcrop stops you until mined out, an arrow stops at a trunk and flies over the stump,
+reach and spawns/landings on three worlds. `test_gameplay_move_solids` counted `all()` minus
+trees and flora; it now subtracts nodes too. Local bot test, 180 s main phase with `--fun-check`: PASSED (island, night, gate, haul and cap phases skipped locally; CI runs them).
+
+- `test_gameplay_flank` stood its player at (80, 0) on Ashgrove, the spot a dozen walker tests
+  share; a stone outcrop sits 4 m north of it, right on the line the walkers come in on, so the
+  nearest no longer came straight. It now stands at (156, 0), open ground. The other tests at
+  (80, 0) pass as they are. Full unit suite: 2293 green.
+
+Not done / notes to next run:
+- Round solids are still parked; a trunk is a turned square like the scatter's.
+- The island phase's `--only-behaviour` list doesn't run `gameplay_move_solids`, so on islands
+  only `qa_island` exercises solid nodes (it gathers them). Fine unless islands show stuck bots.

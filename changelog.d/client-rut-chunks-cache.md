@@ -1,1 +1,0 @@
-- Coming back to the island is a touch quicker still: the cart ruts down every road are now kept with the rest of the island on your machine, so they're drawn in a blink instead of laid on the ground again (about an eighth of a second off every return landing on the big island).

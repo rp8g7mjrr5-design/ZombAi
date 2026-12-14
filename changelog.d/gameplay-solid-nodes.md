@@ -1,2 +1,0 @@
-- The trees you chop, the stone outcrops you mine and the crates washed up on the beach are solid now: you walk round them, the Zombai have to as well, and an arrow thunks into the trunk instead of flying through it.
-- Fell a tree or break an outcrop and the stump and rubble are stepped over; when it grows back, it's in the way again.

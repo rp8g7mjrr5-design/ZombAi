@@ -1,1 +1,0 @@
-- **Quicker landings on the new island:** the old field walls and hedgerows of the farmland are kept on your machine after your first visit, so coming back to an island (from the 7 January wipe) skips about a third of a second of laying stones.

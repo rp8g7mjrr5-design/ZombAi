@@ -1,9 +1,0 @@
-## 2026-12-13 — beach-place-loot
-
-### Loot by place for every island place (the backlog item, checked end to end)
-- Checked every place on a v4 island (seeds 1126, 7, 42, 2027, 555 at 3 km) against `Loot.PLACES`: every ruin kind IslandGen places already had its own stores (the owner's world threads filled them, tithe barn included) and every one has 2 to 38 loot spots. The one gap: the landing beaches' landmarks. `BeachGen.loot_spots()` has no ruin kind, so `Loot.place_of` gave "" and the wreck's chest, the sailor's body, the shack's body and sack drew grade 1's table alone.
-- Now `Loot.place_of` reads a beach spot's `landmark` as `"beach_" + landmark`, and `Loot.BEACH_PLACES` holds what each adds: `beach_shipwreck` (cloth, plant fibre, waterskin, torch), `beach_fishing_shack` (plant fibre, cooked meat, wooden spear, cloth). Kept small and with no stone tier on purpose: the beach is the first rung, below every grade 2 ruin. A separate table, not `PLACES`, so the inland v4 shipwreck (maul and all) and `test_world_loot_by_place`'s "every place is a ruin kind" stay as they are.
-- Loot is no land, prop or node, so this reaches the live v3 island too, like every earlier loot-by-place PR. Grades and spot keys are unchanged; nothing is saved.
-- `Ruins.LABELS.drowned_village` has a label but no generator places it, so it needs no loot. If a later PR places it, `test_world_small_places_loot` (every `RuinLayout.KINDS`) and the new `test_every_spot_on_a_v4_island_belongs_to_a_place_with_loot` will ask for its stores.
-- No new bot behaviour: searching is unchanged and already in the bot test (`gameplay_loot`); CI's island phase doesn't reach a beach landmark's spot (qa's "island in the bot test, part 2" covers that).
-- Next: the tree lookout's crate up on the platform (needs a height on loot spots), still parked in the lookout's notes.

@@ -1,1 +1,0 @@
-- Behind the scenes: the automatic playtest that checks every change stopped failing at random (bots crowding a tree, a bench on someone's claimed land, three gatherers who never quite lined up, a save check that raced a nudge), so fixes reach the island without waiting on re-runs.

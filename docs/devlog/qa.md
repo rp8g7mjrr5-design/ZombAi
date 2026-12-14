@@ -2154,3 +2154,114 @@ unless noted:
   checked on all five).
 
 Full suite locally: 536 s of test time to 512 s (these three files 122 s to 99 s in the full run), 2244 tests green. Smaller than the files alone suggest, because in the full run the islands they rolled were often already kept by `WorldKeep`. CI should land about 30 to 40 s quicker.
+
+## 2026-12-13 — basics-run
+
+**The basics run, part 1: one fresh bot plays the first hour (claude/project-thread-y5pxhi).** Owner's thread, 2026-12-13 (a Sunday of parallel builders).
+
+What it is: `tests/bot_test/behaviours/qa_basics_run.gd`, active only with `--basics`, and a new
+last phase of long bot runs, `run_bot_test.run_basics` (skip with `--no-basics`). One more server
+boots on the live island (`1126:3:3000`, generator v3) with `--dev-commands=0` like Railway,
+`--gloam=1` so the Zombai are out and the ruins guarded, and a clock offset to late morning
+(`BASICS_AT_FRACTION` 0.40, so the whole run is in daylight; a unit test checks). One fresh bot,
+one login, presses only what a player presses:
+
+1. `look`: a new character has no look; it sends `c2s_set_look` (what the creation window sends)
+   and waits for its own `s2c_look` echo, unchanged.
+2. `ashore`: the island, within 40 m of a landing, on dry sand.
+3. `pickaxe`: gathers the nearest wood it is short of (driftwood and the washed-up crate on the
+   beach, ash or pine trees if the beach runs dry) until it holds a pickaxe's and a club's worth,
+   then `c2s_craft("wooden_pickaxe")`.
+4. `weapon`: `c2s_craft("wooden_club")`, then puts it in hand (`c2s_hand_set` / `c2s_hand`) and
+   waits for `s2c_hands` to say it is held.
+5. `ruin`: walks to the nearest ruin (`Ruins.nearest`) until it stands on the pad.
+6. `fight`: any Zombai within 30 m is the fight, on the way or at the ruin: walk in, face it, light
+   swings from 1.5 m (inside the club's 1.9 m reach) until `s2c_gloam_hits` says one is down. Every
+   swing must be with the club.
+7. `loot`: the ruin's loot spots nearest first, `c2s_place("search")` from 1.6 m after standing
+   still 0.4 s, until one says yes; the pack must grow.
+
+The phase fails on any step not reached (with the bot's own reason), on steps out of order (the
+fight may come any time after the club is in hand), on a knock-down, or on any error line. Step
+times go in `fun_report.basics_summary` and the fun table's "basics run" line, with "cook and
+eat, night" listed as not played yet. The bot logs out 3 s after it is done, so the phase costs
+CI only what it plays.
+
+Runs here (4 cores, ENet, three landings by bot name): Woodcutter's Hut 249 m off, done in 70 s
+(phase 193 s, before the early logout); Burned Farmstead 251 m, 139 s (2 walkers down, phase
+162 s); Watchtower (Uneasy) 444 m, 107 s, the fight came on the way at 42 s (phase 129 s). So
+expect about 2 to 3 more minutes on the long bot test.
+
+Walking: straight lines, and every 1.5 s a walk that gained under 1.5 m steps round 75 degrees for
+1.4 s, alternating sides. Enough for these three (0 to 3 detours); a far landing over hills is
+where it would lose time (follow-up in the backlog note).
+
+Tried and dropped: timing `ashore` as 0 s (where the login put us) made it come before `look` and
+fail the order check; it is marked once the look is on, which is also where the real creation
+window sits (on the beach). And the first order check failed a fight on the way to the ruin,
+which is a real player's first fight as often as the guard is.
+
+Not yet (item stays open): cook and eat (a fresh character is full, and meat needs a grazer, a
+bench and a fire), and the first night. See the backlog note's follow-ups.
+
+## 2026-12-14 — ci-flakes
+
+**CI flakes on Ashgrove and the save check (claude/project-thread-foy2m6).** 2026-12-14.
+
+Why: tonight's PRs #636 to #639 each needed a re-run of the Bot tests job, and `main` failed the
+persistence check once. I read every failed Bot tests log since 12 December (17 runs; the bot
+artifacts are on a host this session can't reach, so no server logs) and grouped the failures.
+Already fixed before this PR and left alone: the bow's screened arrow (#622) and the build bot
+coming to on its bedroll (#631).
+
+Fixed here, one cause each:
+- **Persistence check (main, ENet smoke):** `bot_7 saved at (-14.95, 8.72) but was last at
+  (-14.82, 8.85)`, 0.18 m. The check compared the store with the bot's *last snapshot*, taken
+  1.5 s before it hung up; anything that appears where a standing player is (a bench set down in
+  front of another bot, a node coming back now that nodes are solid, #634) pushes them out
+  (MoveSolids.settle) after that snapshot. The server's save was right; the expectation was
+  stale. `run_bot_test.save_targets` now takes the position from the server's own
+  `left, saved at` line after the bot's last login (none, e.g. still in at shutdown: the bot's
+  view as before) and fails if the two are more than 1 m apart (a real desync). Tested in
+  `tests/bot_test/test_save_targets.py`.
+- **Group of three (3 runs):** the first two started their 2 s gathers while the third was
+  still walking in (it crossed the reach line before it stopped at the node), so it began after
+  they had finished. Everyone now starts only once each partner has stood still in reach for
+  PAIR_STILL (0.8 s), and so have they.
+- **Bow (12-14):** `walled_shots=9`: the bot stood by a (now solid) tree and shot into it while
+  the walker came round. The hunting round holds a shot while the line is blocked (up to 6 s);
+  a walker that one arrow struck while the rest fell short (`cut_short`) is reported, not failed.
+- **Workbench on claimed land (12-14):** a claim is 30 m or more round its stone; the bench bot
+  "walked on" for 3 s in whatever direction its wander had, often none, so all eight tries stayed
+  on the claim. After a claim refusal it now walks straight for spawn for 4 s; after any other
+  refusal it keeps one random heading for the 3 s.
+- **Sprinter (12-14):** `closing_speed=1.98`, averaged over everything between first sight and
+  the swipe, so a stumble into another walker or a step round a solid dragged it under 3.4. It
+  now also reads `peak_speed`, the fastest 0.6 s of hunting on the wire, and fails only when both
+  are walker speed. Unit test `test_qa_ci_flakes`.
+- **Wildlife (12-13, ENet):** "herds in view of spawn" was measured from spawn while the bot
+  could be 40 m out the other way, so a herd 100 m from spawn could be 140 m from the bot, past
+  the view. Now measured from the bot, and after the first login from where it last saw each
+  animal (they graze off and bolt).
+- **Basics run (main 12-13):** the guard went down at 109 s and the bot spent its last 91 s
+  never reaching a loot spot. A spot it can't reach in 20 s is skipped (`spot_timeouts`), and
+  once the guard is down only a walker within 5 m pulls it off the loot.
+- **Fun metrics (#636's run):** rewards/min 7.58 against a baseline of 10 set on 23 November.
+  The 16 CI runs since 12 December read 8.59 to 9.44 (median 9.0); baseline now 9.0 (fails
+  below 7.2). No gameplay change behind the drift that I can see: more behaviours borrow bots
+  between gathers.
+- **Detour (12-12, 12-13):** a best reading, not proven. A sweep of the real Gloam detour round
+  the meadow bench (640 cases: both sides, 40 walker ids, four weave phases, day and night)
+  never stuck, so something outside the walker held it. The likeliest is a campfire the *_5 bot
+  kindled near the bench: walkers never step into a fire's ring, and `clear_of_fires` only looked
+  where the detour bot stood before it walked over. It now also wants the bench clear of fires,
+  and a walker held at a fire's ring is counted (`fire_held`), not failed.
+
+Not fixed (once each, not reproduced): `client_zombai` grab count off by one on four bots for
+one walker (main 12-13 03:49); the client smoke's craft feedback taking one 2 s frame on #633's
+PR run. Both are in the qa backlog note.
+
+Next self: watch the Bot tests job for a week. If `fire_held` never shows and the detour still
+fails, the CI artifact's server log is the next step. If the save drift note (`[bot-test] save:`)
+shows often, find out what pushes a standing player (a bench placed on a player is the
+candidate: Benches.check_spot doesn't look at players).

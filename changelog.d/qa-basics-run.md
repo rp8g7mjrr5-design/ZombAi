@@ -1,1 +1,0 @@
-- Behind the scenes: a new test player now plays a fresh character's first hour on the island every time we change the game: picks a look, washes up, makes a pickaxe and a club, walks to the nearest ruin, puts down its Zombai guard and searches it for loot. If any of that ever breaks, the update doesn't ship.
