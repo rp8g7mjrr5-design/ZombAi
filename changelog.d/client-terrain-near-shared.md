@@ -1,1 +1,0 @@
-- **Quicker ground under your feet:** the hills and beach around you now build about a fifth faster when you land (neighbouring patches of ground share their edges instead of each working them out again), on every landing, first or return. Not one blade of the land moves.

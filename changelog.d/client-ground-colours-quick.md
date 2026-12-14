@@ -1,1 +1,0 @@
-- **The ground paints itself quicker:** working out which patch is beach, meadow, moor, marsh or pine hill now takes about a third less time, so the ground around you builds about a fifth faster again when you wash up (on top of last update's speed-up). Every patch keeps exactly the colour it had.

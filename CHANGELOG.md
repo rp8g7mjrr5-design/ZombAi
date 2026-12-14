@@ -10,14 +10,41 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 ### The woods
 - **Trees are solid.** Every ash, pine and drowned marsh tree in the wild now has a trunk you bump into and slide round, and so do the Zombai. Put a trunk between you and an archer's line and the arrow thunks into the bark instead of you.
 - **Boulders and birches are solid too.** The big mossy boulders in the pine woods and the white birches along the lake shores now stop you, the Zombai and arrows, just like the trees. Put your back to a rock and let them come round it.
+- The trees you chop, the stone outcrops you mine and the crates washed up on the beach are solid now: you walk round them, the Zombai have to as well, and an arrow thunks into the trunk instead of flying through it.
+- Fell a tree or break an outcrop and the stump and rubble are stepped over; when it grows back, it's in the way again.
 
 ### The beach
 - **The beach landmarks are solid.** The wrecked ship's planked side, her standing ribs, the beached boat, the old pier's piles, the whale's ribs and skull and the fishing shack's walls now stop you, the Zombai and arrows. The wreck is a wall on an open beach, and you go into the shack by its door.
 - **Beach palms are solid now.** You stop at a palm's foot, so do the Zombai, and an arrow thunks into the trunk instead of flying through. A grove is somewhere to dodge round on an open beach. Under the curve of the trunk higher up, nothing is in your way.
+- **The beach you wake on tells you where you are:** the stranded ship's sea chest and its drowned sailor now turn up sailcloth, rope and now and then a sailor's waterskin, and the fishing shack its nets, a sack of dried catch and sometimes a fish spear by the door. Every place you can search on the island now has loot that belongs there.
 
 ### The fight
 - **Your blows land when they land.** The smack, the little catch in your swing and the Zombai's jerk now come the instant your weapon reaches it, not a moment later after the server has had its say. On a slow connection the difference is huge: hits finally feel like hits.
 - **A jab knocks a Zombai back a step.** A quick light swing used to take a bite of health while the walker kept coming as if you'd missed. Now it rocks back on its heels and you get half a breath of room. It still won't stop a grab you didn't see coming, and you can't jab one in place forever.
+
+### Sneaking
+- **Crouch to sneak.** Hold **C** and you drop low and creep, your steps gone soft. The shambling dead only spot a crouched traveller half as far ahead by day, so you can work round a ruin's guard, creep in behind it and land the ambush. Sprinters and hounds still hear you, and at night the dead sense you nearly as far as ever. (Game update needed: protocol v28.)
+
+### The next island (from the 7 January wipe)
+- On the new islands coming with the January wipe, the old battlefield isn't just shields and graves any more: cross its line and the fallen climb up out of the grass to meet you. Put one down while it's still getting up, if you're quick.
+- One barrow in three has someone standing in its broken doorway at night, staring out over the heath. You'll see it before you reach the grave goods.
+- On the new islands coming with the January wipe, the burning grounds don't stay quiet after dark: walk up to the lime pit at night and the dead they limed there claw their way out of it. Catch one while it's still on its knees.
+- Deep in the woods, the bones of a deer pulled down in the trampled grass mean what they look like. At night a hound pack lingers round the carcass; see them through the trees before they see you, or go round.
+- The plague hamlet's cordon was put up to keep the dead in, and it did: more of them shuffle inside the stakes than at any other grim place.
+
+### The roads
+- **Roads you can follow by eye:** the king's roads now have a worn verge. The grass thins out toward the track and trodden patches fray its edge, so a road reads as a road from a hilltop and the hard, stepped edge between track and turf is gone.
+
+### Quicker landings
+- **Wash up on the new island a second sooner:** the next island (from the 7 January wipe) has forty-odd kinds of new places, and working out where they all go cost over a second every time you joined. Your saved copy of the island now keeps that too, so a return landing goes from about 2.6 s to 1.5 s of setup.
+- **Quicker first landing on a new island:** working out where every tree, stone and scrub patch grows now skips most of the island without reading the ground, so the first time you wash up on an island (and every server start) is about half a second quicker. Every node is exactly where it was.
+- **The island comes together a little quicker:** working out where trees may grow along the beaches now skips most of the ground it can already tell is dry, so the forest goes up about a tenth faster on the new island when you land. Not one tree moved.
+- **Quicker ground under your feet:** the hills and beach around you now build about a fifth faster when you land (neighbouring patches of ground share their edges instead of each working them out again), on every landing, first or return. Not one blade of the land moves.
+- **The ground paints itself quicker:** working out which patch is beach, meadow, moor, marsh or pine hill now takes about a third less time, so the ground around you builds about a fifth faster again when you wash up (on top of last update's speed-up). Every patch keeps exactly the colour it had.
+- Coming back to the island is quicker again: the forest's trees and rocks are now kept with the rest of the island on your machine, so they're drawn in a blink instead of laid out from scratch (about a fifth of a second off every return landing on the big island).
+- Coming back to the island is a touch quicker still: the cart ruts down every road are now kept with the rest of the island on your machine, so they're drawn in a blink instead of laid on the ground again (about an eighth of a second off every return landing on the big island).
+- **Quicker landings on the new island:** the old field walls and hedgerows of the farmland are kept on your machine after your first visit, so coming back to an island (from the 7 January wipe) skips about a third of a second of laying stones.
+- **Faster landings on the new island:** the haycocks, standing stones, barrows and fallen logs out in the open country now come back from your saved copy of the island, so a return landing on the next island (from the 7 January wipe) skips another quarter of a second of setup.
 
 ### Behind the scenes
 - **Fewer stuck updates.** Before our test run draws the game on its test machine, it installs a couple of tools. If one of the machine's extra download sources was down, that install failed and the update waited for no reason. Now it carries on from the sources that answered and tries again if the main one hiccups.
@@ -25,6 +52,9 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - **Quicker landings.** Washing back onto an island you've been to is a quarter of a second quicker: the birches, palms, reeds and wildflowers come straight from your saved copy of the island instead of being sorted all over again.
 - Our test run got about a third faster and its three slowest files quicker still, so fixes reach you the same day instead of timing out.
 - The bow test no longer cries wolf when a second walker steps in front of the one it was aiming at, so fixes reach the island again the same day.
+- a new test player now plays a fresh character's first hour on the island every time we change the game: picks a look, washes up, makes a pickaxe and a club, walks to the nearest ruin, puts down its Zombai guard and searches it for loot. If any of that ever breaks, the update doesn't ship.
+- the automatic playtest that checks every change stopped failing at random (bots crowding a tree, a bench on someone's claimed land, three gatherers who never quite lined up, a save check that raced a nudge), so fixes reach the island without waiting on re-runs.
+
 
 ## Week 02 — Hold the Camp
 

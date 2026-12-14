@@ -1,1 +1,0 @@
-- **Crouch to sneak.** Hold **C** and you drop low and creep, your steps gone soft. The shambling dead only spot a crouched traveller half as far ahead by day, so you can work round a ruin's guard, creep in behind it and land the ambush. Sprinters and hounds still hear you, and at night the dead sense you nearly as far as ever. (Game update needed: protocol v28.)

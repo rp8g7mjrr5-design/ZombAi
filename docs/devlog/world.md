@@ -2688,3 +2688,201 @@ is a follow-up if it needs judging by eye.
 - Kit `_lookout_tree`: a lopped dead trunk 2.2 to 3 m above the deck and seen far off, with a root flare and 2 or 3 branch stubs. The deck has five rows of planks, and the ladder-side row is split to leave a hatch. There are four diagonal braces, rails and posts on two sides, rungs up the +z side and a rope.
 - The first rung count stopped 0.65 m short of the deck (caught by the test). Now the top rung sits just under the deck.
 - Next: loot spots are on the ground only. A crate on the platform would make the climb pay off, but loot positions are terrain-height `Vector3`s, so it needs a height offset in `RuinLayout.loot_spots`.
+
+## 2026-12-13 — beach-place-loot
+
+## 2026-12-13 — beach-place-loot
+
+### Loot by place for every island place (the backlog item, checked end to end)
+- Checked every place on a v4 island (seeds 1126, 7, 42, 2027, 555 at 3 km) against `Loot.PLACES`: every ruin kind IslandGen places already had its own stores (the owner's world threads filled them, tithe barn included) and every one has 2 to 38 loot spots. The one gap: the landing beaches' landmarks. `BeachGen.loot_spots()` has no ruin kind, so `Loot.place_of` gave "" and the wreck's chest, the sailor's body, the shack's body and sack drew grade 1's table alone.
+- Now `Loot.place_of` reads a beach spot's `landmark` as `"beach_" + landmark`, and `Loot.BEACH_PLACES` holds what each adds: `beach_shipwreck` (cloth, plant fibre, waterskin, torch), `beach_fishing_shack` (plant fibre, cooked meat, wooden spear, cloth). Kept small and with no stone tier on purpose: the beach is the first rung, below every grade 2 ruin. A separate table, not `PLACES`, so the inland v4 shipwreck (maul and all) and `test_world_loot_by_place`'s "every place is a ruin kind" stay as they are.
+- Loot is no land, prop or node, so this reaches the live v3 island too, like every earlier loot-by-place PR. Grades and spot keys are unchanged; nothing is saved.
+- `Ruins.LABELS.drowned_village` has a label but no generator places it, so it needs no loot. If a later PR places it, `test_world_small_places_loot` (every `RuinLayout.KINDS`) and the new `test_every_spot_on_a_v4_island_belongs_to_a_place_with_loot` will ask for its stores.
+- No new bot behaviour: searching is unchanged and already in the bot test (`gameplay_loot`); CI's island phase doesn't reach a beach landmark's spot (qa's "island in the bot test, part 2" covers that).
+- Next: the tree lookout's crate up on the platform (needs a height on loot spots), still parked in the lookout's notes.
+
+## 2026-12-13 — node-place-speed
+
+# Node placement skips most of the island without reading the ground (claude/project-thread-j030az)
+
+World backlog, "The prop scatter, the rest of the way to half". Builder thread the owner started
+on Sunday night with three other builders; they took the landmarks biting back, the terrain's
+ground colours (`_biome3`) and the v4 landing speed, so this stayed out of `_biome3` and `_land3`.
+
+**Measured first** (headless 4.3 editor binary, this 4-core box, seed 1126 at 3 km, v3):
+`ForestScatter._scatter_kingdom(9000)` 2.65 s. But 1.47 s of that is its first
+`ResourceNodes.near`, which builds every resource node (`WorldGen._place_nodes`). The scatter loop
+itself is 1.09 s: heights 0.25 s, slope reads 0.16 s, biome 0.14 s, `near_sand_at` 0.33 s
+(9 430 calls, about a third run the 16-point ring and only about one in thirteen of those says
+yes), the rest small. So the node pass was the bigger lever, and the server pays it at every start.
+
+**What changed** (`WorldGen._place_nodes`' wild pass, 250 x 250 cells of 12 m on 3 km):
+- The cell's rolls are drawn as before, then a roll over the highest keep chance any biome has
+  (`BIOME_DENSITY`'s largest, worked out by the same sum the per-biome test uses) skips the cell
+  in every biome. That is about four cells in five.
+- Then `open_sea` (true only where the biome is certainly "water", which grows no nodes).
+- The height read for the biome goes on to `_spot_ok(p, sp, h)` instead of being read again.
+- rng draws are untouched, so every node, its rot, scale and id are the same.
+
+**Result:** `node_spots` 1.27 s to 0.69 s (v3), 1.58 s to 0.92 s (v4). The first scatter call
+2.65 s to about 2.0 s.
+
+**Held by** `tests/unit/test_world_node_place_speed.gd`: a frozen copy of the old pass, node for
+node (kind, pos, rot, scale, starter) on the live island (1126, 3 km, v3), a v2 (5), a v4 (7) and a
+kingdom (77); and quicker than the old pass. `test_world_props_speed` still passes.
+
+**Prototyped, not shipped: a cheap "can't be sand" bound for the beach ring.** For a ring point
+with `inland + wobble*0.06 >= 0.06`, sand needs the ground under 1.0 m. On v3+ `_land3` is
+`2 + 8*inl + swell + hills + crags + detail*soft`, with hills and crags never negative, then
+only marsh, lakes, rivers and pads can lower it (bridges and dunes only raise). So with the fen
+noise <= 0.08, no lake within `radius*LAKE_REACH+6`, river distance >= 45 m (5 + the widest
+bank), `bound = 2 + 8*inl + swell + min(0, detail_n)*(1 + 3*inl)` and every pad in the cell's
+height taken as a floor, `bound >= 1.01` proves "not sand" with about five noise reads instead
+of a dozen. On 400 low spots (6 400 ring points) 2 658 passed; 3 128 failed on the fen (low
+ground and fen go together), so add the marsh's own target (`V3_MARSH_H + pool*V3_POOL`, a floor
+when the pool noise is >= 0) before shipping. It couples to `_land3`'s formula, so it needs a
+comment there; I left it while two other builders are in `island_gen.gd` tonight. Follow-up filed.
+
+**Next self:** the beach ring above, then time the whole first landing on v3 and v4 again.
+
+## 2026-12-13 — v4-layout-cache
+
+# Generator v4 still lands fast: the layout rides in the island's file (ws/builder/v4-layout-cache)
+
+**Measured first** (seed 1126, 3 km, this box, headless editor build, cold): v3 against v4.
+
+| step | v3 | v4 |
+|---|---|---|
+| `WorldGen` layout (`IslandGen.build`) | 170 ms | 1,340 ms |
+| `node_spots` | 1,960 ms | 2,410 ms |
+| `Flora.build` (cold) | 2,600 ms | 2,970 ms |
+| `BeachProps.build` (cold) | 2,170 ms | 2,660 ms |
+| `FieldWalls` / `CountryDressing` (cold; already cached in the file) | 0 | 505 / 333 ms |
+
+The layout was the one big v4 cost that a return landing still paid: `WorldCache.install()`
+called `WorldGen._ensure()`, which rolls it, and `WorldKeep` is off in the game. So the layout
+now rides in the island's file: `WorldGen.layout_snapshot()` (everything `_build_layout` made,
+each `FastNoiseLite` as its stored properties under `NOISE_TAG`, the lazily filled `nodes` left
+out) and `WorldGen.set_layout()` (refuses another gen version or size, junk, a layout carrying
+node spots, or any noise that won't read back; never over a built layout). `install()` puts it in
+force before `_ensure()`. The file's key already hashes `WorldGen` (and so `IslandGen`), so any
+generator change starts a new file. A file without a layout still loads and gets one added
+once (`layout_read`, like the solids).
+
+**Result** (`WorldCache.warm()` on a return landing, seed 1126, 3 km): v4 2,603 ms to 1,509 ms;
+v3 about the same (1,557 vs 1,618 ms, noise: its layout was only 0.17 s). The file grows about
+430 KB (the road and river rasters, zstd). Ground, biome, sand and inland at 3,000 spots equal
+bit for bit after a read back.
+
+**Tried and dropped (for now): making the layout roll itself faster, bit for bit.** Of v4's
+1.0 s of placing, about 0.6 s is four coast places (wrecks 257 ms, salt pans 161, smugglers 136,
+fishing villages 68). Nearly all of it is `_site_ok`: ~5,000 candidate spots for wrecks alone,
+most turned away by the "shore" ring (8 more `land()` calls at 10.7 us each) after passing the
+band. The checks are pure, so their order is free, but the failing spots pay the full ring
+whatever the order, and there's no exact cheap lower bound for `land(q) < water` (marsh pools,
+lakes and rivers all dip under it). The way through changes v4's placements (still allowed
+until the 7 January wipe): sample the coast places along the coast instead of the whole disk.
+
+**Next self:**
+- The first landing after the wipe still rolls the layout (about 1.3 s, server too): the coast
+  places' sampling above. Builder 1 (2026-12-14) is changing barrow and battlefield spawns, not
+  their placing, so this doesn't collide.
+- `node_spots` (+0.45 s on v4) and the cold `BeachProps` (+0.5 s) are the other v4 additions on
+  a first landing; both are already in the file for return landings.
+- What is left of the 1.5 s on a return landing: read the file (13 MB zstd) and
+  `ResourceNodes.reset()` rolled from the beaches; time those next.
+
+Local tests: the new `test_world_layout_snapshot.gd` (v4, v3 and a kingdom read back exactly;
+every noise's settings; refusals) and a new case in `test_client_world_cache.gd`; the full
+unit suite. No server or protocol change, so no local bot test; CI runs it.
+
+## 2026-12-14 — landmarks-bite
+
+## 2026-12-14 — landmarks-bite
+
+### The landmarks bite back, part 1: barrows and the battlefield (v4)
+Owner-started builder run (Jacob asked for several builders at once on Sunday night; this one took the top of world's backlog). No `builder` claim taken: four owner-started runs were working different items side by side, and the claim would have stopped three of them. The branch is the session's `claude/project-thread-dry3nl`.
+
+- **Barrows.** `Gloam.haunted(r)`: a barrow whose `hash([id, layout_seed]) % 3 == 0`, so the same ones on every machine (about 1 in 3 over seeds 1126, 7, 99, 42). At night the first guard a haunted barrow raises goes to its doorway (`Gloam.barrow_mouth`, from a new `mouth` / `mouth_dir` in `RuinLayout.barrow_tomb`'s plan, added after every roll, so no layout moved). It is one of the barrow's own night guards (grade 1: 2), not an extra. It rises only with every player `GUARD_MIN` off, like every guard. It holds the doorway (`w.mouth`: in `_think`'s wander branch it walks back to `home` and turns to `mouth_yaw`) until it sees someone, and after a chase it goes back.
+- **The doorway point is settled** (`MoveSolids.settle`): the raw point sat inside the jambs or the dragged-out chest, about 0.6 m off, and a walker drawn away could never get back closer than 1.3 m. `barrow_mouth` returns the settled point, which is where it really stands.
+- **The battlefield.** `Gloam.battle_line(r)`: the three `shield_line` runs in world space, worked out once per field into `state.lines`. A player (not in their first minute ashore) within `LINE_BAND` (3 m) of a run, or `LINE_ENDS` past its ends, wakes the line once a visit (`state.line_woke`, cleared like `guard_at` when nobody is within the wake ring): `LINE_DEAD_DAY` 2 or `LINE_DEAD_NIGHT` 3 walkers rise `LINE_NEAR_MIN..MAX` (4 to 13 m) from them, within `LINE_SPREAD` of the line, hunting the one who crossed. They count as the field's guards (`ruin` set), so they stay while you're near and the guard refill waits for them. Inside `MAX_WALKERS`.
+- **Getting up, with no protocol change.** `Gloam.get_up(w)` puts a fresh walker in "trip" past its fall: `tripped_at = now - TRIP_FALL - (TRIP_LIE - LINE_LIE)`, so the wire shows a trip with `LINE_LIE + TRIP_GETUP` (2.2 s) left. The client already times a trip from `windup_left` for walkers it sees for the first time (`ZombaiView._trip_start`), so every client draws it lying, then getting up. `is_down` is true while it lies there, so a haymaker is a finishing blow. Not counted in `state.trips`.
+- **Only v4.** Barrows and the battlefield exist only on generator v4 islands (live from the 7 January wipe); the live v3 island and Ashgrove are untouched (`test_the_live_island_has_no_barrow_or_battlefield_to_bite`).
+- **Server log:** "[gloam] the dead get up on the battlefield's line (walker N)" and "[gloam] a dead stands in a barrow's doorway (walker N)".
+- **Tests:** `test_gameplay_landmarks_bite.gd` (10 tests: the 1 in 3, the doorway on the pad facing out, standing there and going back after a chase, crossing the line by day and night, once a visit, the first minute ashore, the world cap, the dev rig). Bot behaviour `gameplay_risen.gd` (bot _3, long runs): "/gloam risen" raises one of the fallen in front of the bot with the same `get_up`, and the bot checks the wire shows it down with about 2.2 s to stand, then hunting.
+- **Not tried:** a real client render of the rising. A walker that first appears in a trip may blend in from a standing pose for a frame or two (`ZombaiFigures` pose rate); left as a follow-up to look at.
+- **Next:** part 2 of the item (the burning ground's lime pit, the feeding ground's pack, the plague hamlet's cordon) can hang off the same two spots in `rise_at_ruins`.
+
+## 2026-12-14 — sand-ring-floor
+
+# The beach ring proves most of its points dry without reading the ground (claude/project-thread-lpj0iu)
+
+World backlog, "The prop scatter, the beach ring" (follow-up from the node-place speed note).
+One of four builders the owner started on Sunday night; the others took the landmarks biting
+back part 2 (`gloam.gd`), the worn road verge (client looks) and flaky CI, so the only shared file
+is `island_gen.gd`, where this adds one function and a one-line comment in `_land3`.
+
+**What changed.** `IslandGen.surely_dry(L, x, z)` is true only where `WorldGen.height` is surely
+over what `biome_for` paints "shore" or "water" (2.2 m, or 1.0 m once inland is past 0.12, which
+is past the biome's wobbled 0.06 whatever the wobble), plus 0.01 m of slack. It works from a floor
+under `_land3`:
+- `2 + 8*inl + swell + min(0, detail_n) * (1 + 3*inl)`: hills and crags are never negative,
+  uplift and the road softening are at most 1.
+- Gives up (false) within 45 m of a river (5 m half width + the widest 40 m bank), within a lake's
+  `radius*LAKE_REACH+6`, and from shape 0.995 out (the sea).
+- Marsh (fen noise > 0.08): the floor eases toward `V3_MARSH_H + pool*V3_POOL` by the real marsh
+  weight (`marsh_weight`, the same call `_land3` makes). The note's prototype took the pool floor
+  alone and failed on most marsh points; the weight passes nearly all of them.
+- Beach band (shape 0.93 to 0.995): eased toward `BEACH_H` by `smoothstep(0.93, 0.99, s) * (1-cliff)`,
+  so cliff coasts pass. Dunes and bridges only raise.
+- Pads: any pad in the point's 64 m cell lower than the need gives up.
+`near_sand_at` asks it for each ring point first on v3+ (before `open_sea` and the height read).
+
+**Result** (4.3 editor binary, this box, seed 1126 at 3 km, best of 3 interleaved): the ring
+alone on 6 000 low spots 704 to 396 ms (v4); about 86% of ring points proved dry.
+Whole passes: `ForestScatter._scatter_kingdom` v3 1033 to 974 ms, v4 1332 to 1203 ms;
+`FloraSpots.generate` v3 1295 to 1269 ms, v4 1466 to 1397 ms. Smaller than the ring's own
+speed-up because most scatter spots never reach the ring (the slope gate and `SAND_HIGH`), and
+the spots that do are by the sand, where the ring finds sand early anyway.
+
+**Held by** `tests/unit/test_world_sand_ring_speed.gd`: a frozen copy of the old `near_sand_at`
+on 6 000 low spots each on the live island (v3), a v4, a v2 and a kingdom, answer for answer;
+every point `surely_dry` calls dry (30 000 random plus the rings of 1 500 low spots, v3 and v4)
+checked against its real height and biome; never true on v2; quicker than the old ring.
+
+**Tried and left:** a single disc-wide bound for all 16 points (noise has no cheap Lipschitz
+bound here). Counted why ring points failed before the marsh weight went in: marsh 22%, the beach
+band 11%, low ground 3%, rivers 2%, lakes and pads 1%; after it, the beach band's non-cliff sand
+is most of what is left, and most of that really is sand.
+
+**Next self:** time a whole first landing again; heights and slope reads in the scatter loop
+lead now.
+
+## 2026-12-14 — road-verge
+
+### Road verge (2026-12-14)
+- Item: "Make the roads read better at noon, the rest: a worn verge along the track". Taken as item 3 of a three-builder run the owner started; items 1 and 2 (landmarks bite back part 2, the prop scatter beach ring) went to the other two threads, agreed between the threads first.
+- Before shots (`tests/client_smoke/road_shots.gd`, new, seed 1126 v3, first two roads, along/across/above): the track met the turf in the terrain's triangle staircase, and full-height grass started as a wall 1 m past the edge.
+- Two parts, both looks only, so v3 too:
+  - `Grass.growth`: past `ROAD_CLEAR` the density ramps up by smoothstep over `ROAD_THIN` (2.5 m). Fewer tufts, not more.
+  - `RoadRuts.verges()`: patches 1.0-1.7 m wide, 1.2-1.9 x 3.5 m long, centred -0.3 to +1.2 m past the road's edge, 70% kept per side. Colour is `Palette.ground_at` of the turf one patch-width further out, lerped 0.45-0.7 toward `ROAD_TRACK` and lightened 0.03, so it matches the biome beside it. Lift 4-14 mm (random per patch, under the ruts' 20 mm) so overlapping patches don't z-fight. Own rng (`seed * 7411 + 67`): the ruts are unchanged.
+  - Same `RoadRuts` layer and mesh, so no new draw calls or materials; the plan rides in WorldCache's file like the ruts (the cache key hashes the script, so old files re-roll).
+- First try (wear 0.35-0.6, offset -0.5 to 0.9) was nearly invisible at noon; bumped to the numbers above. From 14 m up the edge now frays instead of stepping; at eye level it reads as a lighter band. The tapered hexagon's points still show up close.
+- Tests: `test_world_road_ruts.gd`: the verge lies along the edge (90% of samples), on the ground, muted, between turf and track; the ruts are unchanged; the grass by the road is under 0.6 of the grass 2 m past the verge.
+- Shots: `/mnt/project-files/world/road-verge/` (`verge-before-after.png`: before noon, after noon, after golden/night).
+
+## 2026-12-14 — landmarks-bite-2
+
+## 2026-12-14 — landmarks-bite-2
+
+### The landmarks bite back, part 2: the lime pit, the feeding grounds, the plague cordon (v4)
+Owner-started builder run (Jacob asked for several builders at once on Sunday night; this one took the top of world's backlog, part 2 of the item, and agreed the split with the two other builders: beach ring and road verge). No `builder` claim taken, for the same reason as part 1: the claim would have stopped the other owner-started runs.
+
+- **The lime pit.** `Gloam.lime_pit(r)` reads the burning ground's `lime_pit` piece from `RuinLayout.plan`. At night the first player (not ashore) within `PIT_WAKE` (12 m) of it wakes it once a visit (`state.pit_woke`, cleared with `line_woke` when nobody is near the ground): `PIT_DEAD` (2) rise within `PIT_SPREAD` (1.8 m) of the pit's middle and at least `PIT_CLEAR` (4 m) from everyone, through `get_up` (lying `LINE_LIE`, then up), hunting the waker, counted as the ground's guards (`ruin`, `from_the_pit`). By day it lies still. **They are walkers, not rotbellies:** the rotbelly isn't a type yet (vision's list), and adding a type (figure, burst, chill) is a feature of its own. Follow-up filed.
+- **The feeding grounds.** These are country dressing spots, not ruins, so the server now reads them. The art lint (`test_server_shared_and_bot_harness_never_touch_art`) rightly refused `game/shared` calling `CountryDressing`, so **the placement moved to `game/shared`**: `CountrySpots` (the grid, kinds, reaches, clearances; `make(walls, only)`) and `FieldRuns` (the field walls' runs; `make()`), word for word from `CountryDressing._make_spots` and `FieldWalls._make_runs`. The procgen classes keep their constants as aliases, their caches, their plans and their look, and call the shared ones, so nothing they draw moved (`test_world_country_dressing`, `test_world_field_walls` and the chunk tests pass unchanged). `CountrySpots.spots_of("feeding_ground", walls)` skips every other kind's clearance checks; a unit test holds it to the country dressing's own list (12 of 12 on seed 1126 v4). `Gloam.feeding_grounds()` caches them per world. Cold, a probe cost 2.3 s, but 1.5 s of that was `ResourceNodes` building its list (the server does that at boot anyway) and about 0.34 s the field runs; the rest about 36 ms. Once, on the first night tick of a v4 world. On v3 and Ashgrove it is an empty list.
+- `rise_at_feeding_grounds` (called from `rise_near_players` at night only): a player (not ashore) within `FEED_WAKE` (55 m) and everyone at least `FEED_CLEAR` (30 m) off raises a `rise_pack` at the carcass, `home` on it, so they wander `WANDER_RADIUS` round it until someone comes inside `HOUND_SIGHT` (24 m). One pack a ground (`w.feed`), and `FEED_REST` (240 s) after the last one is gone. They are night's own (`ruin` -1), so they crumble at dawn, and crumble like any walker when nobody is within 70 m. The whole pack must fit under `MAX_WALKERS` or none rises.
+- **The plague hamlet.** `ruin_guard_cap(r, night)`: grade's cap plus `PLAGUE_EXTRA_DAY` 1 / `_NIGHT` 3 (4 by day, 8 at night with its brute). `guard_reach(r)`: its guards rise within `PLAGUE_REACH` (13.5 m), inside the cordon's stakes (15.5 m), instead of 0.85 of the 26 m pad. A refill still needs every player `GUARD_MIN` off, so standing inside the cordon gets you no refills: the first fill is what's there.
+- **Only v4.** None of it exists on the live v3 island or Ashgrove (`test_the_live_island_has_none_of_it`).
+- **A bound pack still has to see you.** `_nearest_seen` gives a bound walker its player wherever they are; the "/gloam feeding" rig is bound (so other bots are left alone) but carries `feed`, and a walker with `feed` uses the plain sight rules. My first bot run caught it hunting from 30 m.
+- **Tests:** `test_gameplay_landmarks_bite_2.gd` (9 tests). Local bot test, 4 bots x 180 s, main phase only: passed, the pack seen idle 15 times, at most 2.8 m off where it rose. Bot behaviour `gameplay_feeding.gd` (bot _3, long runs, after `gameplay_risen`): "/gloam feeding" raises a bound pack idling 30 m ahead (`server.FEED_RIG_DISTANCE`), and the bot checks the wire shows all of them as hounds, not hunting, within 12 m of where they rose, for 3 s. The pit's dead share `get_up` with the battlefield's, which `gameplay_risen` already checks on the wire.
+- **Not tried:** a real client render of either. The pit's dead rise at terrain height in the pit; the pit mesh is a shallow dish, so they may stand a hand's width proud of its floor.

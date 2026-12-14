@@ -1,2 +1,0 @@
-- On the new islands coming with the January wipe, the old battlefield isn't just shields and graves any more: cross its line and the fallen climb up out of the grass to meet you. Put one down while it's still getting up, if you're quick.
-- One barrow in three has someone standing in its broken doorway at night, staring out over the heath. You'll see it before you reach the grave goods.

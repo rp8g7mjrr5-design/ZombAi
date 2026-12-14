@@ -3920,3 +3920,285 @@ server's `/gloam` status line for the walker when it fails, so we see its state.
 
 **Didn't do:** the other layers (follow-up filed with the numbers). `Chunks.plan` makes the
 scatter forest, road ruts, field walls and country dressing the same small change each.
+
+## 2026-12-13 — scatter-chunks-cache
+
+# The scatter forest's chunks come back from the island's file (ws/builder/scatter-chunks-cache)
+
+Basics 3, "the rest of the draw in about a second". Builder, 2026-12-13.
+
+**Picked because:** no playtest bugs, `main` green, no builder PRs open and no open owner PRs.
+The load is still on the brief's list of unfinished basics, and the client backlog's top item
+named the scatter forest as the next layer, biggest first among those outside the owner's
+world-thread files (road ruts, field walls and country dressing are theirs; their branches
+pushed since 2026-12-10 touch `loot.gd`, `ruin_kit.gd`, `island_gen.gd`, `gloam.gd`,
+`zombai_view.gd`, never `world_builder.gd`, `world_cache.gd` or `chunks.gd`). It is on the live
+v3 island, so players feel it today.
+
+**Measured first** (headless, this box, seed 1126 at 3 km, v3, the forest already rolled):
+`WorldBuilder._props()` 218-240 ms over four builds, about 115 ms of it `scatter_layout()`
+(every trunk, crown lobe, pine tier and rock of 1,800 items) and the rest splitting and filling
+chunk buffers.
+
+**What changed:**
+- `WorldBuilder.scatter_plan()` is `Chunks.plan` per scatter layer; `scatter_world_plan()`
+  memoises it and makes it again if the config or the rolled forest changed. `Props.scatter()`
+  hands out a *copy*, so the identity check is against `ForestScatter._cache` (the first try
+  compared copies and re-planned every call; caught by the "planned once a world" check).
+- `set_scatter_world_plan` takes a plan from the file only if every layer is whole and holds
+  exactly as many parts as `scatter_counts(Props.scatter())` says (ash 1 trunk + 2 lobes, pine
+  1 + 3 tiers, snag 2 trunks, rock 1), a count, not a re-roll.
+- `WorldCache` keeps it as `scatter_chunks` under the solids' key (`WorldSolids` already
+  reaches `WorldBuilder`). No `FORMAT` bump: a file from before is read and gets the forest
+  added once (`scatter_read`), like the flora and node chunks.
+
+**Result** (same box and seed): `_props()` 218-240 ms before; from the plan 82 ms on the first
+build of the session (mesh bakes and materials warming) and 35-36 ms after. So about 0.15-0.2 s
+off every return landing; first landings unchanged (planning costs what the old build did).
+
+**Tests:** `test_client_scatter_chunks.gd` (the plan draws exactly the old split, counts match
+the layout, a re-roll plans again, cut-short plans refused). The file round trip went into
+`test_client_flora_chunks`' existing one instead of a second 1050 m island roll: as its own
+test it cost 18 s of unit time, folded in it costs about nothing.
+
+**Next self:** the remaining big costs are `TerrainStream.make` (about 195 ms, not a chunk
+layer, would need its own cache of heights or meshes) and the owner's world-thread layers. The
+35 ms left in `_props()` is mostly `scatter_meshes()` (four `Emberlight.bake` calls) and
+`Props.scatter()`'s 1,800-entry copy; not worth chasing.
+
+## 2026-12-13 — rut-chunks-cache
+
+# The roads' cart ruts come back from the island's file (ws/builder/road-ruts-cache)
+
+Basics 3, "the rest of the draw in about a second". Builder, 2026-12-13 (17:07 run).
+
+**Picked because:** no playtest bugs, `main` green, no builder PRs open, no open owner PRs (only
+the integrator's #625). The client backlog's top item names road ruts as the next layer after
+the scatter forest (#627). Road ruts are a file the owner's world thread works in, so I checked
+it is quiet: every non-`ws/` branch pushed since 2026-12-10 (hay meadows, bell pits, tar kilns,
+blows land, legged, compass camp, winded walk) leaves `road_ruts.gd` alone, and its last change
+on `main` was #580 on 2026-12-10. Road ruts draw on v3, so the live island gets the gain today.
+`TerrainStream.make` (about 195 ms) is bigger but not a chunk layer; it needs its own cache.
+
+**Measured first** (headless, this box, seed 1126 at 3 km, v3): `RoadRuts.build()` 133-140 ms
+warm, of it `instances()` about 118-125 ms (4,952 strips, each a height lookup or three plus
+`_strip`'s bend splits) and the rest `Chunks.plan` and nodes. 208 chunks.
+
+**What changed:**
+- `RoadRuts.plan()` is `Chunks.plan(LAYER, instances())`; `world_plan()` memoises it per
+  `WorldGen.config()` (the ruts come from the config alone: roads, bridges, ground, water), and
+  `build()` draws it with `Chunks.build_planned`, the same nodes as before.
+- `set_world_plan` takes a plan from the file only if `Chunks.plan_ok` and it has strips exactly
+  when the world has roads. No count check like the forest's: counting the strips means laying
+  them, which is the cost. The file's solids key already covers the code (`WorldSolids` reaches
+  `WorldBuilder`, which names `RoadRuts`) and the config is in the file name.
+- `WorldCache` keeps it as `rut_chunks` beside the other chunk plans, `ruts_read` flags it. No
+  `FORMAT` bump: older files are read and get the ruts added once.
+
+**Result** (same box and seed): 128-134 ms planning, 1-2 ms from the plan (headless; a real
+renderer uploads the same 208 buffers it did before). So about 0.13 s off every return landing;
+first landings unchanged.
+
+**Tests:** `test_client_rut_chunks.gd` (the plan draws exactly the old split, no shadows still,
+planned once a world, a new config plans again, Ashgrove's empty plan, bad plans refused); the
+file round trip rides in `test_client_flora_chunks`' existing 1050 m island (1,632 strips there).
+Full unit suite locally: 2255 passed. Client-only, nothing on screen changes, so no bot test run
+locally; CI runs the full one and the smoke test.
+
+**Next self:** left on a return landing (seed 1126, 3 km): `TerrainStream.make` about 195 ms
+(heights or meshes would need their own cache; measure how much is `WorldGen.height` vs mesh
+building first). On v4 only: `FieldWalls.build` about 400 ms and `CountryDressing.build` about
+230 ms, the same `Chunks.plan` treatment, owner's world-thread files, check it is quiet first.
+
+## 2026-12-13 — wall-chunks-cache
+
+# The field walls come back from the island's file (ws/builder/wall-chunks-cache)
+
+Basics 3, "the rest of the draw in about a second". Builder, 2026-12-13 (21:07 run).
+
+**Picked because:** no playtest bugs, `main` green, no builder PRs open, no open owner PRs (only
+the integrator's #625, test-only). The client backlog's top item names `FieldWalls.build` (about
+400 ms on v4) as the biggest chunk layer left. Owner's world-thread files: every non-`ws/` branch
+pushed since 2026-12-10 (tar kiln, bell pits, blows land, legged, compass camp, winded walk) leaves
+`field_walls.gd` alone; its last change on `main` was #581 (2026-12-10). It only draws on v4, so
+the gain lands with the 7 January wipe, not today; `TerrainStream.make` (about 195 ms, live on v3)
+is next and needs measuring first (heights vs mesh building), which wouldn't fit beside this.
+
+**Measured first** (headless, this box, seed 1126 at 3 km, v4): `runs()` 233 ms (walking every
+kept field edge, a dozen ground looks per probe), `layout()` about 100-120 ms (7,929 stones,
+1,401 hedge clumps), `Chunks.plan` 10 ms. The first `build()` in a fresh process also showed
+0.45-1.3 s of one-off node and mesh set-up that a real landing has already paid elsewhere, so
+I don't count it.
+
+**What changed:**
+- `FieldWalls.plan()` is `{"runs": runs(), "FieldWalls": Chunks.plan, "Hedges": Chunks.plan}`;
+  `world_plan()` memoises it per `WorldGen.config()`, and `build()` draws it with
+  `Chunks.build_planned` (the same nodes, and still no node for an empty layer).
+- The runs ride in the plan because `CountryDressing` keeps its scatter off them:
+  `set_world_plan` installs them into `runs()`'s cache too, so the dressing doesn't walk the
+  fields again on a return landing either.
+- `plan_fits`: both layers `Chunks.plan_ok`, every run a wall or hedge between two Vector2s, no
+  runs on a world below v4, and no stones when there are no runs. No count check (counting means
+  laying); the file's solids key covers the code (`WorldSolids` reaches `WorldBuilder`, which
+  names `FieldWalls`) and the config is in the file name.
+- `WorldCache` keeps it as `wall_chunks`, `walls_read` flags it. No `FORMAT` bump: older files
+  are read and get the walls added once. On v2/v3 the plan is empty and still read.
+
+**Result** (same box and seed, plan round-tripped through `var_to_bytes`): `FieldWalls.build()`
+2 ms from the plan, `runs()` 0 ms after. So about 0.35 s off every return landing on a v4 island;
+first landings unchanged.
+
+**Tests:** `test_client_wall_chunks.gd` (the plan draws exactly the old split per layer, planned
+once a world, the runs ride along, v3 plans nothing, bad plans refused, and a v4 1050 m island's
+file round trip including an older file without walls). `test_client_flora_chunks` now forgets
+the walls too and checks the (empty, v2) plan is read. Full unit suite locally: 2259 passed.
+Client-only, nothing on screen changes, so no bot test locally; CI runs the full one and smoke.
+
+**Next self:** left on a return landing: `TerrainStream.make` about 195 ms on v3 (measure
+`WorldGen.height` vs mesh building first, then cache whichever costs), and on v4
+`CountryDressing.build` about 230 ms (minus the field walk this saves; measure again), the same
+`Chunks.plan` treatment, owner's world-thread file, check it is quiet first.
+
+## 2026-12-13 — country-chunks-cache
+
+# The country dressing comes back from the island's file (ws/builder/country-chunks-cache)
+
+Basics 3, "the rest of the draw in about a second". Builder, 2026-12-13 (17:07 extra run).
+
+**Picked because:** no playtest bugs, `main` green (its last red, ee978c5, was the Zombai grab
+check the integrator's #625 fixes), no builder PRs open. The owner's open PRs are the crouch
+(#631) and the basics run bot (#632), and claude/project-thread-39jwzl (move solids) is pushed:
+none touch `country_dressing.gd` or `world_cache.gd`, and the owner's world-thread branches all
+merged by 2026-12-10 (`country_dressing.gd` last changed in #584). The client backlog's top item
+names `CountryDressing.build` (about 230 ms on v4) as the last chunk layer; it follows the field
+walls' pattern exactly, so it fits a run. `TerrainStream.make` (live on v3) is next but needs a
+measure of heights against mesh building first.
+
+**What changed:**
+- `CountryDressing.layout()` is the old build's instances by layer; `plan()` is
+  `{"spots": spots(), "layers": {layer: Chunks.plan}}`; `world_plan()` memoises it per
+  `WorldGen.config()`, and `build()` draws it with `Chunks.build_planned` (the same nodes: one
+  per layer that has parts, sorted, as before).
+- The spots ride in the plan, so `spots()` after a return landing doesn't roll the cells again.
+- `plan_fits`: every layer one of `LAYERS` (new const: the five `Country*` layers the parts can
+  land in) with `Chunks.plan_ok`, every spot a known kind with a Vector2 pos, float yaw, int seed;
+  nothing on a world below v4; spots and layers both empty or both not.
+- `WorldCache` keeps it as `country_chunks` (after the walls in `roll()` and `install()`, since
+  the dressing keeps off the walls' runs), `country_read` flags it. No `FORMAT` bump: older files
+  are read and get the dressing added once. The file's solids key covers the code
+  (`WorldSolids` reaches `WorldBuilder`, which names `CountryDressing`); `CountryDressing` is not
+  in the rolls hash (now checked in `test_client_world_cache`).
+
+**Result** (headless, this box, seed 1126 at 3 km, v4, walls planned first, plan round-tripped
+through `var_to_bytes`, 448 spots, 318 KB uncompressed): the old path (roll spots, dress, chunk)
+286 ms; `build()` from the plan 9 ms. The first `build()` in a fresh process again showed about
+0.68 s of one-off mesh set-up a real landing pays elsewhere; not counted. First landings
+unchanged; the gain lands with the 7 January wipe (v4 only).
+
+**Tests:** `test_client_country_chunks.gd` (the plan draws exactly the old split per layer,
+planned once a world, spots ride along, v3 plans nothing, eight kinds of bad plan refused, and a
+v4 1050 m island's file round trip including an older file without the dressing). The flora and
+wall chunk tests now forget the dressing too; the flora one checks its (empty, v2) plan is read.
+Client-only, nothing on screen changes, so no bot test locally; CI runs the full one and smoke.
+
+**Next self:** on a return landing the chunk layers are all cached now. Left: `TerrainStream.make`
+about 195 ms on v3 (measure `WorldGen.height` vs mesh building first, then cache whichever
+costs). Then measure a whole return landing end to end on v3 and v4 to see what else is left of
+"about a second".
+
+## 2026-12-13 — ground-colours-quick
+
+# The ground's colours work out quicker (claude/project-thread-7nm7q3)
+
+Client's follow-up "The terrain's ground colours, the rest of `TerrainStream.make`" (Basics 3,
+the draw in about a second). Owner's thread, Sunday night run with three other builders (they
+took world's "landmarks bite back", the prop scatter and v4's landing speed; we agreed
+`IslandGen._biome3` and `sand_margin` were mine).
+
+**Measured first** (headless 4.3 editor binary, seed 1126 at 3 km, 20 000 random spots):
+`Palette.ground_at` 8.7 us a spot on v3, of which `_biome3` 3.8 us, `IslandGen.sand_margin`
+1.6 us (it works out `shape()` again for the beach fringe), `road_wear` 1.0 us.
+
+**What changed** (`game/shared/island_gen.gd`, the same answer everywhere, held by a test):
+- `_biome3` works out `shape()` and `_mount()` once (it asked for `inland()` twice on the main
+  path and both again on the marsh-shore path), reads the uplift and `hill_weight` inline the way
+  `_land3` does, asks for the uplift only where `mount > 0.25` (the only place it is read), and
+  asks `marsh_weight` only where the fen noise is over 0.08 (below that it is 0 by its first
+  smoothstep, so the answer can't change).
+- `sand_margin` returns 1 before `shape()` when `min(low, (h - 2.2) / 0.8) >= 1`: `coast` is the
+  max of that and the inland term, so the clamp is 1 whatever the inland term is.
+
+**Result:** `_biome3` 3.8 to 2.4 us, `sand_margin` 1.6 to 0.9 us, `ground_at` 8.7 to 6.3 us.
+`TerrainStream.make` at (200, -300): v3 155 to 126 ms, v4 164 to 134 ms (best of 3 each).
+
+**Tests:** `test_world_biome_speed.gd` holds `_biome3` and `sand_margin` to frozen copies at
+20 000 spots on three v3 and two v4 islands (real ground plus heights around the shore and snow
+thresholds), checks the spots reach every land biome and the sand's fringe, and that the new
+code is quicker. A mutation (marsh 0.35 to 0.36) fails it. Full unit suite passed locally (2304).
+Nothing on screen moves and no server path changes behaviour, so no local bot test; CI runs it.
+
+**Note:** `IslandGen` is hashed into the island cache key (`WorldCache.sources()`), so a
+player's cached island is rolled again once after this lands, unless the release's baked rolls
+already cover it.
+
+**Next self:** what is left of `ground_at` is `road_wear` (about 1 us, `WorldGen.road_distance`)
+and the cover noises. Then time a whole return landing on v3 and v4 again to see what is left
+of the second; heights (`_land3`) are now the biggest single piece of `make`.
+
+## 2026-12-14 — terrain-near-shared
+
+# The terrain near you builds a fifth faster (ws/builder/terrain-near-shared)
+
+Basics 3, "the rest of the draw in about a second", the `TerrainStream.make` part. Builder,
+2026-12-14 (morning run).
+
+**Picked because:** no playtest bugs, `main` green, no builder PRs open (only the integrator's
+#625, test-only). Owner branches pushed in the last 3 days (crouch, solid nodes, basics run,
+ruin walls, blows land) are all merged and none touch `terrain_mesh.gd` or `terrain_stream.gd`.
+The client backlog's top item names `TerrainStream.make` (about 195 ms, live on v3) next, with
+"measure heights against mesh building first".
+
+**Measured first** (headless editor binary, 4 cores, seed 1126 at 3 km, v3, 19 chunks within
+`NEAR`): `make` 172 ms. Heights alone (21 x 21 per chunk, 441 `Terrain.height`) 68 ms. The rest
+is the mesh, and most of that is `Palette.ground_at` per triangle (512 a chunk), about half of
+which is `WorldGen.biome_for` (`IslandGen._biome3`). `SurfaceTool` itself (adds, normals, commit)
+is about 9 ms for the lot. So: heights about 40%, ground colours about 45%, GDScript overhead the
+rest. Caching in the island's file doesn't fit: the chunks near you depend on where you land
+(a returning player's saved spot), and the whole island's terrain would be tens of MB.
+
+**Tried and dropped: the near chunks on every core.** `TerrainStream.arrays_for` built the first
+chunk on the main thread (to make the lazy tables) and the rest as a `WorkerThreadPool` group
+task: 172 ms to 158 ms only. A bare test showed why: on this Godot 4.3 editor binary, a pure
+GDScript loop (`x += sin(j)`) on 4 pool threads took 700+ ms against 195 ms on one thread, and
+even one extra `Thread` beside the main thread made both slower than running them one after the
+other. Whatever the lock is (the debug build's script bookkeeping, perhaps), it may not exist in
+the release export the players run, but I can't measure that here, so I didn't ship it. Follow-up
+filed to measure on a release export before trying threads again.
+
+**What changed** (bit for bit the same ground, held by a test):
+- `TerrainMesh.chunk_arrays` takes an optional `shared` Dictionary (grid point in cells from the
+  world's corner -> height) and the chunk's corner grid point `at`. Chunks built together read
+  and fill it, so a height along a shared edge (and in the AO margin) is worked out once. The
+  spots are whole metres from whole-metre corners, so a neighbour asks for exactly the same
+  `x, z` and gets exactly the same height. Without `shared` it is the old loop, so the stream's
+  own thread is untouched (no unbounded dictionary on a thread that runs all session).
+- The triangles read corner positions from one `PackedVector3Array` and their baked light by
+  index (`_tri_at`), instead of a lambda making a small `[Vector3, float]` Array for every corner
+  of every triangle. Same vertices, colours and order: the AO value goes through the same
+  float32 -> float -> `Color` path as before.
+- `TerrainStream.make` builds both the near chunks (island) and the whole small world
+  (Ashgrove, same order) through `_add_built`, sharing one dictionary.
+
+**Result:** `make` 172 ms to about 140 ms on this box (19 chunks); the unit test's nine chunks
+by spawn 78 ms to 61 ms. Heights asked for vs worked out: about a quarter fewer.
+
+**Tests:** `test_client_terrain_build.gd`: a frozen copy of the old `chunk_arrays` and `_tri`;
+vertices, normals and colours equal bit for bit on v3 and v4 (spawn, beach, inland, sea) and
+Ashgrove (plus a 5-cell chunk); every chunk near spawn built with sharing equals one built alone,
+and the sharing really shares; the nine-chunk build is quicker than the old one.
+`test_world_terrain_stream` still passes (order, counts, streamed = direct). Client-only, nothing
+on screen moves, so no bot test locally; CI runs the full one and the smoke test.
+
+**Next self:** the ground colours are the biggest piece left in `make` (follow-up in the backlog
+note: `_biome3` works `shape()` out twice; inline it like `_land3`, held to a frozen copy). After
+that, time a whole return landing on v3 and v4 again to see what is left of the second.

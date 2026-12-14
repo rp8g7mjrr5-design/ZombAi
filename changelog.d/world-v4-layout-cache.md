@@ -1,1 +1,0 @@
-- **Wash up on the new island a second sooner:** the next island (from the 7 January wipe) has forty-odd kinds of new places, and working out where they all go cost over a second every time you joined. Your saved copy of the island now keeps that too, so a return landing goes from about 2.6 s to 1.5 s of setup.
