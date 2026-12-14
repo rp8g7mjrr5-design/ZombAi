@@ -36,14 +36,15 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##           (c2s_place("cook")) and eats the cooked meat, its hunger going up.
 ## Each step's time from washing up is stat "steps" (seconds), reported by the bot test in the
 ## fun report. Steps the game can't play end to end yet are listed in PENDING and reported as
-## such: the first night. Add them here as they land (qa backlog, "The basics run").
+## such: none today. The first night is its own leg on a restarted server at dusk:
+## qa_basics_night.gd (run_bot_test.run_basics_night).
 ##
 ## The bot walks in straight lines like the other island bots, and when it stops gaining ground
 ## (a wall, a rock, a tree) it steps round to one side, then the other, as a player would.
 ## Knocked down, the run is over: a fresh player with a club should beat one guard.
 
 const STEPS := ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot", "camp", "eat", "bow", "hunt", "cook"]
-const PENDING := ["night"]
+const PENDING := []
 const PICKAXE := "wooden_pickaxe"
 const WEAPON := "wooden_club"
 const BOW := "short_bow"
