@@ -112,6 +112,7 @@ const KICK_RIG_DISTANCE := 1.7
 ## away, just past where it senses you behind it (Gloam.SIGHT_BEHIND) and in bare hands' reach
 ## for the next few tenths of a second.
 const HITCH_RIG_DISTANCE := 1.3
+const FEED_RIG_DISTANCE := 30.0 ## "/gloam feeding": past a hound's sight (Gloam.HOUND_SIGHT 24 m), inside the view range
 const LEGS_RIG_DISTANCE := 15.0 ## "/gloam legs": far enough off for a bot to see it come and loose a snap shot
 const CROSSED_RIG_WINDUP := 2.0 ## "/gloam crossed": the grab's windup, slow enough for a bot's late dodge over the wire
 const CROSSED_RIG_BEHIND := 0.9 ## ... and the second stands this far behind you
@@ -3827,6 +3828,19 @@ func gloam_command(id: int, arg: String) -> String:
 		dist = HITCH_RIG_DISTANCE
 	if word == "legs":
 		dist = LEGS_RIG_DISTANCE
+	if word == "feeding":
+		# "/gloam feeding" (bots, dev servers): a feeding ground's pack (Gloam.rise_at_feeding_grounds),
+		# bound to you, idling FEED_RIG_DISTANCE in front: past a hound's sight, so they wander
+		# round the spot unaware until you come closer. "/gloam rest" lays them to rest.
+		var at := Vector3(pos.x + sin(yaw) * FEED_RIG_DISTANCE, 0.0, pos.z + cos(yaw) * FEED_RIG_DISTANCE)
+		var fids := Gloam.rise_pack(gloam, at, now_seconds(), [], id)
+		for hid in fids:
+			var h := Gloam.get_by_id(gloam, int(hid))
+			h.home = Vector3(at.x, h.pos.y, at.z) # they wander round the carcass
+			h.feed = -1 # a rigged ground: no real feeding ground's rest is kept for it
+		s.gloam_pack = fids
+		s.gloam_summoned = -1
+		return "A pack of %d hounds idles %d m in front of you (walkers %s)." % [fids.size(), roundi(FEED_RIG_DISTANCE), ", ".join(PackedStringArray(fids.map(func(i): return str(i))))]
 	if word == "pack":
 		# "/gloam pack" (bots, dev servers): a pack of Gloam.HOUND_PACK hounds bound to you rises
 		# SUMMON_DISTANCE in front, for "/gloam fell" (the cowed pack). They count as one

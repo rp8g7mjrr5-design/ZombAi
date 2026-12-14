@@ -310,6 +310,30 @@ const LINE_SPREAD := 1.2 ## metres either side of the line they lie (the shields
 const LINE_NEAR_MIN := 4.0
 const LINE_NEAR_MAX := 13.0
 const LINE_LIE := 0.8 ## seconds still lying when they come into view, then TRIP_GETUP to stand
+## The burning ground's lime pit (v4): the dead they limed there climb out at night. The first
+## player (not in their first minute ashore) within PIT_WAKE of the pit wakes it once a visit:
+## PIT_DEAD of them rise in the pit, PIT_SPREAD of its middle and at least PIT_CLEAR from
+## everyone, down and getting up like the battlefield's fallen, hunting the one who came close.
+## They count as the ground's guards. Walkers for now: rotbellies once that type exists.
+const PIT_DEAD := 2
+const PIT_WAKE := 12.0
+const PIT_SPREAD := 1.8
+const PIT_CLEAR := 4.0
+## The forest's feeding grounds (CountrySpots' "feeding_ground", v4): the sign means what it
+## says. At night a hound pack idles at one (wandering round the carcass) once a player (not
+## ashore) comes within FEED_WAKE, rising while everyone is at least FEED_CLEAR off (out of
+## sight of the carcass, so you come over the rise and see them there). One pack a ground at a
+## time; after one is put down or crumbles, FEED_REST seconds before the next. Night's own: gone
+## at dawn.
+const FEED_WAKE := 55.0
+const FEED_CLEAR := 30.0
+const FEED_REST := 240.0
+## The plague hamlet (v4): its cordon was put up to keep the dead in, and it did. Its guards rise
+## inside the cordon (PLAGUE_REACH of the middle, inside RuinLayout.PLAGUE_CORDON) and it keeps
+## PLAGUE_EXTRA_DAY / _NIGHT more than its grade alone.
+const PLAGUE_REACH := 13.5
+const PLAGUE_EXTRA_DAY := 1
+const PLAGUE_EXTRA_NIGHT := 3
 ## Washing ashore: a player's first minute about their landing is quiet (in_grace).
 const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to after a knock-down)
 const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
@@ -971,7 +995,7 @@ static func _dart_gap(w: Dictionary, now: float) -> float:
 ## ahead (sight_of), only those within SIGHT_BEHIND behind it (sees), anyone at all for a
 ## bound test walker.
 static func _nearest_seen(w: Dictionary, players: Array, night: bool) -> Dictionary:
-	if int(w.bound) >= 0:
+	if int(w.bound) >= 0 and not w.has("feed"): # (a "/gloam feeding" pack is bound but must still see you)
 		return _nearest(w.pos, players, INF)
 	var best: Dictionary = {}
 	var best_d := INF
@@ -1652,6 +1676,8 @@ static func _guards_near(w: Dictionary, pos: Vector3) -> bool:
 static func rise_near_players(state: Dictionary, players: Array, now: float, night: bool, rounds: Dictionary = {}) -> Array:
 	var rng: RandomNumberGenerator = state.rng
 	var risen: Array = rise_at_ruins(state, players, now, night, Ruins.all())
+	if night:
+		risen.append_array(rise_at_feeding_grounds(state, players, now, feeding_grounds()))
 	var n := int(rounds.get("round", 0)) if night else 0
 	var wave := n > 0 and bool(rounds.get("wave", false))
 	var every := RISE_EVERY_WAVE if wave else (RISE_EVERY_NIGHT if night else RISE_EVERY_DAY)
@@ -1774,11 +1800,13 @@ static func rise_at_ruins(state: Dictionary, players: Array, now: float, night: 
 		awake[key] = true
 		if str(r.get("kind", "")) == "old_battlefield":
 			risen.append_array(rise_on_the_line(state, r, players, now, night))
+		if night and str(r.get("kind", "")) == "burning_ground":
+			risen.append_array(rise_from_the_pit(state, r, players, now))
 		var fresh: bool = not state.guard_at.has(key)
 		if not fresh and now < float(state.guard_at[key]):
 			continue
 		state.guard_at[key] = now + every
-		var want := guard_cap(int(r.grade), night) - guards_of(state, key)
+		var want := ruin_guard_cap(r, night) - guards_of(state, key)
 		for i in (want if fresh else mini(want, 1)):
 			if count(state) >= MAX_WALKERS:
 				break
@@ -1804,11 +1832,29 @@ static func rise_at_ruins(state: Dictionary, players: Array, now: float, night: 
 	for key in state.guard_at.keys():
 		if not awake.has(key):
 			state.guard_at.erase(key)
-	var lines: Dictionary = state.get("line_woke", {})
-	for key in lines.keys():
-		if not awake.has(key):
-			lines.erase(key) # nobody near the field: its dead lie down again for the next visit
+	for woke in ["line_woke", "pit_woke"]:
+		var lines: Dictionary = state.get(woke, {})
+		for key in lines.keys():
+			if not awake.has(key):
+				lines.erase(key) # nobody near the field (or the pit): its dead lie down again for the next visit
 	return risen
+
+
+## How many guards ruin `r` keeps: guard_cap by its grade, and a plague hamlet's cordon holds
+## PLAGUE_EXTRA_DAY / _NIGHT more.
+static func ruin_guard_cap(r: Dictionary, night: bool) -> int:
+	var n := guard_cap(int(r.grade), night)
+	if str(r.get("kind", "")) == "plague_hamlet":
+		n += PLAGUE_EXTRA_NIGHT if night else PLAGUE_EXTRA_DAY
+	return n
+
+
+## How far from ruin `r`'s middle its guards rise: GUARD_PAD of its pad, or inside the plague
+## hamlet's cordon (PLAGUE_REACH).
+static func guard_reach(r: Dictionary) -> float:
+	if str(r.get("kind", "")) == "plague_hamlet":
+		return minf(PLAGUE_REACH, float(r.radius) * GUARD_PAD)
+	return float(r.radius) * GUARD_PAD
 
 
 ## --- The landmarks bite back (generator v4) ---
@@ -1958,13 +2004,148 @@ static func get_up(w: Dictionary, now: float, toward: Vector3) -> void:
 	w.was_drawn = false
 
 
+## Burning ground `r`'s lime pit in the world, or Vector3.INF for a ruin that has none.
+static func lime_pit(r: Dictionary) -> Vector3:
+	if str(r.get("kind", "")) != "burning_ground":
+		return Vector3.INF
+	for piece in RuinLayout.plan(r).get("pieces", []):
+		if str(piece.piece) == "lime_pit":
+			return RuinLayout.to_world(r, piece.pos)
+	return Vector3.INF
+
+
+## At night the first player within PIT_WAKE of burning ground `r`'s lime pit wakes it (once a
+## visit; `pit_woke`): up to PIT_DEAD of the limed dead rise in the pit, down and getting up
+## (get_up), hunting them, counted as the ground's guards. Inside MAX_WALKERS. Returns their ids.
+static func rise_from_the_pit(state: Dictionary, r: Dictionary, players: Array, now: float) -> Array:
+	var risen: Array = []
+	if not state.has("pit_woke"):
+		state.pit_woke = {}
+	var key := int(r.id)
+	if state.pit_woke.has(key):
+		return risen
+	if not state.has("pits"):
+		state.pits = {}
+	if not state.pits.has(key):
+		state.pits[key] = lime_pit(r) # the plan, worked out once per ground
+	var pit: Vector3 = state.pits[key]
+	if pit == Vector3.INF:
+		return risen
+	var waker := {}
+	for p in players:
+		if not ashore(p) and _flat(p.pos).distance_to(_flat(pit)) <= PIT_WAKE:
+			waker = p
+			break
+	if waker.is_empty():
+		return risen
+	state.pit_woke[key] = now
+	var rng: RandomNumberGenerator = state.rng
+	var sp := WorldGen.spawn_point()
+	for k in PIT_DEAD:
+		if count(state) >= MAX_WALKERS:
+			break
+		var spot := Vector3.INF
+		for attempt in 16:
+			var at := _flat(pit) + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * PIT_SPREAD
+			if not good_ground(at.x, at.y) or BuildPieces.warded(at.x, at.y):
+				continue
+			if Vector2(at.x - sp.x, at.y - sp.z).length() < SAFE_RADIUS:
+				continue
+			var crowded := false
+			for p in players:
+				if _flat(p.pos).distance_to(at) < PIT_CLEAR:
+					crowded = true
+					break
+			for w in state.walkers:
+				if _flat(w.pos).distance_to(at) < SEPARATE * 1.5:
+					crowded = true
+					break
+			if not crowded:
+				spot = Vector3(at.x, Terrain.height(at.x, at.y), at.y)
+				break
+		if spot == Vector3.INF:
+			continue
+		var w := rise(state, spot, now, -1, "walker")
+		w.ruin = key
+		w.ruin_pos = r.pos
+		w.wake = float(r.radius) + GUARD_WAKE
+		w.home = Vector3(r.pos.x, w.pos.y, r.pos.z).lerp(w.pos, 0.5)
+		get_up(w, now, waker.pos) # clawing up out of the lime
+		w.prey = int(waker.id)
+		w.target = waker.pos
+		w.from_the_pit = true
+		risen.append(int(w.id))
+	return risen
+
+
+## Every feeding ground on this world (CountrySpots' "feeding_ground" spots, which every client
+## draws as a stripped carcass; v4 islands only) as world positions. Worked out once per world.
+static var _feeds: Array = []
+static var _feeds_key := ""
+
+static func feeding_grounds() -> Array:
+	var key := str(WorldGen.config())
+	if key != _feeds_key:
+		_feeds = []
+		for s in CountrySpots.spots_of("feeding_ground", FieldRuns.make()):
+			_feeds.append(Vector3(s.pos.x, Terrain.height(s.pos.x, s.pos.y), s.pos.y))
+		_feeds_key = key
+	return _feeds
+
+
+## At night a hound pack idles at every feeding ground in `feeds` (world positions) a player
+## (not ashore) is within FEED_WAKE of: it rises there while everyone is FEED_CLEAR off, one
+## pack a ground at a time and FEED_REST after the last one went, and wanders round the carcass
+## until it sees someone. Inside MAX_WALKERS (the whole pack fits or none rises). Returns the
+## new hounds' ids.
+static func rise_at_feeding_grounds(state: Dictionary, players: Array, now: float, feeds: Array) -> Array:
+	var risen: Array = []
+	if not state.has("feed_rest"):
+		state.feed_rest = {}
+	var held := {}
+	for w in state.walkers:
+		if w.has("feed"):
+			held[int(w.feed)] = true
+	for i in feeds.size():
+		var f: Vector3 = feeds[i]
+		if held.has(i):
+			state.feed_rest[i] = now + FEED_REST # the rest starts once its pack is gone
+			continue
+		if now < float(state.feed_rest.get(i, -INF)):
+			continue
+		var near := false
+		var clear := true
+		for p in players:
+			var d := _flat(p.pos).distance_to(_flat(f))
+			if d <= FEED_WAKE and not ashore(p):
+				near = true
+			if d < FEED_CLEAR:
+				clear = false
+		if not near or not clear:
+			continue
+		if count(state) + HOUND_PACK > MAX_WALKERS or not good_ground(f.x, f.z) or BuildPieces.warded(f.x, f.z):
+			continue
+		var sp := WorldGen.spawn_point()
+		if Vector2(f.x - sp.x, f.z - sp.z).length() < SAFE_RADIUS:
+			continue
+		var ids := rise_pack(state, f, now, [], -1)
+		for id in ids:
+			var w := get_by_id(state, int(id))
+			w.feed = i
+			w.home = f # it idles round the carcass
+			w.yaw = state.rng.randf() * TAU
+		risen.append_array(ids)
+		state.feed_rest[i] = now + FEED_REST
+	return risen
+
+
 ## A place on ruin `r`'s pad for a guard to rise, at least GUARD_MIN from every player, or
 ## Vector3.INF if none was found in a few tries.
 static func guard_spot(r: Dictionary, players: Array, rng: RandomNumberGenerator) -> Vector3:
 	var sp := WorldGen.spawn_point()
 	for attempt in 12:
 		var a := rng.randf() * TAU
-		var d := sqrt(rng.randf()) * float(r.radius) * GUARD_PAD
+		var d := sqrt(rng.randf()) * guard_reach(r)
 		var x: float = r.pos.x + cos(a) * d
 		var z: float = r.pos.z + sin(a) * d
 		if Vector2(x - sp.x, z - sp.z).length() < SAFE_RADIUS or not good_ground(x, z) or near_landing(x, z, players):
