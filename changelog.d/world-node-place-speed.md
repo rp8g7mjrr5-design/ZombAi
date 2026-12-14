@@ -1,0 +1,1 @@
+- **Quicker first landing on a new island:** working out where every tree, stone and scrub patch grows now skips most of the island without reading the ground, so the first time you wash up on an island (and every server start) is about half a second quicker. Every node is exactly where it was.
