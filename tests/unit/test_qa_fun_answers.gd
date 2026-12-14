@@ -22,6 +22,7 @@ const ANSWERS := {
 	"c2s_pack_drop": ["pack_layout_changed"],
 	"c2s_dodge": ["dodged"],
 	"c2s_block": ["block_changed"],
+	"c2s_crouch": ["crouch_changed"],
 	"c2s_hand": ["hands_changed"],
 	"c2s_hand_set": ["hands_changed"],
 	"c2s_build": ["place_result"],

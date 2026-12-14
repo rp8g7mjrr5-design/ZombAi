@@ -328,10 +328,15 @@ static func near_sand_at(x: float, z: float, h: float, hx: float, hz: float, r: 
 		return false
 	if _sandy(x, z, h):
 		return true
+	# On version 3+ islands most ring points are proved dry from a floor under the land, without
+	# reading their height (IslandGen.surely_dry): the same answer, fewer noise reads.
+	var floor_ok := _gen >= ISLAND_HILLS
 	for ring: float in [0.5, 1.0]:
 		var n: int = 6 if ring < 1.0 else 10
 		for i in n:
 			var q: Vector2 = Vector2(x, z) + Vector2.from_angle(TAU * (float(i) + 0.5 * ring) / n) * r * ring
+			if floor_ok and IslandGen.surely_dry(_L, q.x, q.y):
+				continue
 			if open_sea(q.x, q.y) or _sandy(q.x, q.y, height(q.x, q.y)):
 				return true
 	return false
@@ -543,6 +548,82 @@ static func _ensure() -> void:
 	_build_layout()
 	_building = false
 	WorldKeep.store("layout", config(), _L)
+
+
+## The layout as plain data (no objects), for the client's island file (WorldCache): what
+## `_build_layout` made, each noise as its settings. Generator v4's places made the layout
+## about 1.3 s of every landing on a 3 km island (v3: 0.17 s), so a return landing reads it
+## back with `set_layout` instead. Only what the build made goes in: what fills in lazily
+## afterwards (the node spots, LAZY_KEYS) rides in the file under its own key.
+static func layout_snapshot() -> Dictionary:
+	_ensure()
+	var out := {}
+	for k in _L:
+		if LAZY_KEYS.has(k):
+			continue
+		var v: Variant = _L[k]
+		if v is FastNoiseLite:
+			out[k] = {NOISE_TAG: _noise_settings(v)}
+		elif v is Object:
+			return {} # nothing else in a layout is an object today; never write one we can't read back
+		else:
+			out[k] = v
+	return out
+
+
+## True once this world's layout is built (or read back).
+static func has_layout() -> bool:
+	return not _L.is_empty()
+
+
+## Puts a `layout_snapshot` back as this world's layout, if none is built yet. False (nothing
+## changed) when the data isn't a layout for the world in force now. The caller makes sure it
+## is this world's and this code's (WorldCache keys its file by both).
+static func set_layout(data: Variant) -> bool:
+	if not _L.is_empty() or not data is Dictionary:
+		return false
+	var d: Dictionary = data
+	if d.is_empty() or d.get("v") != _gen or not d.get("half") is float or not is_equal_approx(float(d.half), half_size()):
+		return false
+	var L := {}
+	for k in d:
+		var v: Variant = d[k]
+		if LAZY_KEYS.has(k):
+			return false
+		if v is Dictionary and (v as Dictionary).has(NOISE_TAG):
+			v = _noise_from(v[NOISE_TAG])
+			if v == null:
+				return false
+		L[k] = v
+	_L = L
+	WorldKeep.store("layout", config(), _L)
+	return true
+
+
+const NOISE_TAG := "__noise" ## marks a noise's settings in a layout snapshot
+const LAZY_KEYS := ["nodes"] ## filled into a layout on first use, not by _build_layout
+
+
+## Every stored setting of a noise (seed, frequency, octaves, and the rest at their values).
+static func _noise_settings(n: FastNoiseLite) -> Dictionary:
+	var out := {}
+	for p in n.get_property_list():
+		var name: String = p.name
+		if p.usage & PROPERTY_USAGE_STORAGE and not name.begins_with("resource_") and name != "script":
+			out[name] = n.get(name)
+	return out
+
+
+static func _noise_from(settings: Variant) -> FastNoiseLite:
+	if not settings is Dictionary:
+		return null
+	var n := FastNoiseLite.new()
+	for name in settings:
+		var v: Variant = settings[name]
+		if v is Object:
+			return null
+		n.set(name, v)
+	return n
 
 
 static func _noise(seed_off: int, freq: float, octaves: int) -> FastNoiseLite:
@@ -962,18 +1043,28 @@ static func _place_nodes() -> Array:
 	var half := half_size()
 	var step := 12.0
 	var cells := int(_size / step)
+	# The highest keep chance any biome has, worked out by the same sum as the test below: a
+	# roll over it is skipped in every biome, so most cells (about four in five) are decided
+	# without reading the ground. The rolls are all drawn first, so the rng, the spots and the
+	# node ids stay exactly what they were (test_world_node_place_speed holds them).
+	var most := 0.0
+	for b in BIOME_DENSITY:
+		most = maxf(most, BIOME_DENSITY[b] * step * step / 1000000.0)
 	for gz in cells:
 		for gx in cells:
 			var p := Vector2(-half + (gx + rng.randf()) * step, -half + (gz + rng.randf()) * step)
 			var roll := rng.randf()
 			var pick := rng.randf()
-			var biome := biome_at(p.x, p.y)
+			if roll > most or open_sea(p.x, p.y):
+				continue # kept in no biome, or certainly open sea ("water" grows no nodes)
+			var h := height(p.x, p.y)
+			var biome := biome_for(p.x, p.y, h)
 			if not BIOME_DENSITY.has(biome):
 				continue
 			# spots per cell = density per km² * cell area
 			if roll > BIOME_DENSITY[biome] * step * step / 1000000.0:
 				continue
-			if not _spot_ok(p, sp):
+			if not _spot_ok(p, sp, h):
 				continue
 			var kind := _pick_kind(BIOME_NODES[biome], pick)
 			if kind == "" or _crowded(grid, p):
@@ -1049,7 +1140,8 @@ static func _ungrid(grid: Dictionary, p: Vector2) -> void:
 	cell.erase(p)
 
 
-static func _spot_ok(p: Vector2, sp: Vector2) -> bool:
+## `h` is the ground's height at p when the caller has already read it (NAN: read it here).
+static func _spot_ok(p: Vector2, sp: Vector2, h: float = NAN) -> bool:
 	var half := half_size()
 	if maxf(absf(p.x), absf(p.y)) > half - 8.0:
 		return false
@@ -1066,7 +1158,8 @@ static func _spot_ok(p: Vector2, sp: Vector2) -> bool:
 	for s in _L.ruins:
 		if p.distance_to(Vector2(s.pos.x, s.pos.z)) < s.radius + 6.0:
 			return false
-	var h := height(p.x, p.y)
+	if is_nan(h):
+		h = height(p.x, p.y)
 	return h > KINGDOM_WATER + 1.0 and h < SNOW_LINE
 
 

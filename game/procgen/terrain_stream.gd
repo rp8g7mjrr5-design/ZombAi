@@ -48,20 +48,33 @@ static func make(start: Variant = null) -> TerrainStream:
 	t.material = TerrainMesh.material()
 	t._half = WorldGen.half_size()
 	t._n = int(ceil(WorldGen.size_m() / SPAN))
+	# The chunks built here, together, share the heights along their edges (about a quarter
+	# fewer to work out), so the start costs a landing less; the ground is the same as one
+	# chunk at a time (test_client_terrain_build).
+	var shared := {}
 	if t._n * t._n <= WHOLE_MAX:
 		var z := -t._half
 		while z < t._half:
 			var x := -t._half
 			while x < t._half:
-				t._add(Vector2i(int(round((x + t._half) / SPAN)), int(round((z + t._half) / SPAN))), TerrainMesh.build_chunk(x, z))
+				t._add_built(Vector2i(int(round((x + t._half) / SPAN)), int(round((z + t._half) / SPAN))), shared)
 				x += SPAN
 			z += SPAN
 		return t
 	t.streaming = true
 	var at: Vector3 = start if start is Vector3 else WorldGen.spawn_point()
 	for c in t.cells_within(at, NEAR):
-		t._add(c, TerrainMesh.build_chunk(t.corner(c).x, t.corner(c).y))
+		t._add_built(c, shared)
 	return t
+
+
+## Builds chunk `c` now, on this thread, sharing heights through `shared` (see make), and puts
+## it in the world.
+func _add_built(c: Vector2i, shared: Dictionary) -> MeshInstance3D:
+	var k := corner(c)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, TerrainMesh.chunk_arrays(k.x, k.y, TerrainMesh.CHUNK_CELLS, TerrainMesh.CELL, shared, c * TerrainMesh.CHUNK_CELLS))
+	return _add(c, mesh)
 
 
 ## The world corner (x, z) of chunk `c`.

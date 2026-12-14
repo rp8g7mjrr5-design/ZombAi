@@ -32,7 +32,21 @@ class_name WorldCache
 ## ride under the same key: they are drawing too, and `SOLIDS_ROOTS` reaches `NodeProps` and
 ## `Chunks`. A file without them (from before) is kept, and they are added once. So are the
 ## flora's (`Flora.world_plan`, birches, palms, reeds and every wildflower, about 0.2 s on a 3 km
-## island): `WorldSolids` reaches `Flora` too.
+## island): `WorldSolids` reaches `Flora` too. And the scatter forest's
+## (`WorldBuilder.scatter_world_plan`, every trunk, crown and rock, about 0.2 s on a 3 km island):
+## `WorldSolids` reaches `WorldBuilder` for the scatter's shapes. And the roads' cart ruts
+## (`RoadRuts.world_plan`, about 5,000 strips laid on the ground, about 0.13 s on a 3 km island):
+## `WorldBuilder` reaches `RoadRuts`. And v4's field walls and hedgerows
+## (`FieldWalls.world_plan`, every field edge walked and about 9,000 stones and clumps, about
+## 0.35 s on a 3 km v4 island, with the runs CountryDressing reads): `WorldBuilder` reaches
+## `FieldWalls`. And v4's country dressing (`CountryDressing.world_plan`, every cell rolled over
+## the ground and each haycock, stone and barrow dressed on it, about 0.2 s on a 3 km v4 island):
+## `WorldBuilder` reaches `CountryDressing`.
+##
+## The island's layout itself (`WorldGen.layout_snapshot`: its lakes, rivers, roads, every
+## place and its pad) rides in the file too. Generator v4's forty-odd places took it from
+## about 0.17 s to about 1.3 s of every landing on a 3 km island, rolled before anything else
+## could be read. It is WorldGen's own roll, so `ROOTS` already hashes it into the key.
 
 const DIR := "user://world_cache"
 const FORMAT := 3 ## bump when what goes in the file changes shape
@@ -49,6 +63,11 @@ static var dir := DIR ## tests point it at a scratch folder
 static var solids_read := false ## the last load_file() also gave back the camera's solids
 static var chunks_read := false ## ...and the resource nodes' chunk buffers
 static var flora_read := false ## ...and the flora's
+static var scatter_read := false ## ...and the scatter forest's
+static var ruts_read := false ## ...and the cart ruts'
+static var walls_read := false ## ...and the field walls'
+static var country_read := false ## ...and the country dressing's
+static var layout_read := false ## ...and the island's layout (so it wasn't rolled at all)
 
 
 static func enabled() -> bool:
@@ -194,10 +213,14 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if not solids_read or not chunks_read or not flora_read:
+		if not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
+			WorldBuilder.scatter_world_plan()
+			RoadRuts.world_plan()
+			FieldWalls.world_plan()
+			CountryDressing.world_plan()
 			save_file()
 		return "file"
 	roll()
@@ -218,6 +241,10 @@ static func roll() -> void:
 	FloraParts.world_ranked()
 	NodeProps.world_plan()
 	Flora.world_plan()
+	WorldBuilder.scatter_world_plan()
+	RoadRuts.world_plan()
+	FieldWalls.world_plan()
+	CountryDressing.world_plan() # after the walls: it keeps off their runs
 	WorldSolids.all()
 
 
@@ -226,6 +253,7 @@ static func snapshot() -> Dictionary:
 	return {
 		"format": FORMAT,
 		"config": WorldGen.config(),
+		"layout": WorldGen.layout_snapshot(),
 		"node_spots": WorldGen.node_spots(),
 		"beaches": BeachGen.all(),
 		"props": Props.scatter(),
@@ -237,6 +265,10 @@ static func snapshot() -> Dictionary:
 		"solids": WorldSolids.all(),
 		"node_chunks": NodeProps.world_plan(),
 		"flora_chunks": Flora.world_plan(),
+		"scatter_chunks": WorldBuilder.scatter_world_plan(),
+		"rut_chunks": RoadRuts.world_plan(),
+		"wall_chunks": FieldWalls.world_plan(),
+		"country_chunks": CountryDressing.world_plan(),
 	}
 
 
@@ -255,6 +287,10 @@ static func install(data: Variant) -> bool:
 	if int(d.get("format", -1)) != FORMAT or d.get("config") != WorldGen.config():
 		return false
 	var cfg := WorldGen.config()
+	# The layout first (about 1.3 s on a 3 km v4 island), so nothing below rolls it. A file
+	# without one (or one this world can't use) still holds a good island: it is rolled as before.
+	var lay: Variant = d.get("layout")
+	layout_read = lay is Dictionary and not (lay as Dictionary).is_empty() and (WorldGen.set_layout(lay) or WorldGen.has_layout())
 	WorldGen._ensure()
 	WorldGen._L.nodes = d.node_spots # where resource nodes may stand: the slowest roll of all
 	BeachGen._beaches = d.beaches
@@ -277,14 +313,27 @@ static func install(data: Variant) -> bool:
 	chunks_read = solids_read and NodeProps.set_world_plan(d.get("node_chunks"))
 	# The flora's chunk buffers (0.2 s), the same way.
 	flora_read = solids_read and Flora.set_world_plan(d.get("flora_chunks"))
+	# The scatter forest's chunk buffers (0.2 s), the same way.
+	scatter_read = solids_read and WorldBuilder.set_scatter_world_plan(d.get("scatter_chunks"))
+	# The roads' cart ruts (0.13 s), the same way.
+	ruts_read = solids_read and RoadRuts.set_world_plan(d.get("rut_chunks"))
+	# v4's field walls and hedgerows (0.35 s), the same way.
+	walls_read = solids_read and FieldWalls.set_world_plan(d.get("wall_chunks"))
+	# v4's country dressing (0.2 s), the same way; after the walls, whose runs it keeps off.
+	country_read = solids_read and CountryDressing.set_world_plan(d.get("country_chunks"))
 	return true
 
 
 ## Reads this world's file into the caches. False when there is none or it won't do.
 static func load_file() -> bool:
+	layout_read = false
 	solids_read = false
 	chunks_read = false
 	flora_read = false
+	scatter_read = false
+	ruts_read = false
+	walls_read = false
+	country_read = false
 	var p := path()
 	if not FileAccess.file_exists(p):
 		return false

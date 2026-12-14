@@ -45,6 +45,23 @@ func test_second_visit_reads_the_same_world_back() -> void:
 	_end()
 
 
+func test_the_islands_layout_comes_back_from_the_file() -> void:
+	# World, generator v4 still lands fast: the layout (lakes, rivers, roads, every place) was
+	# rolled on every landing before anything could be read, about 1.3 s on a 3 km v4 island.
+	_begin()
+	_landed()
+	var rolled: Dictionary = _kept.snapshot.layout
+	check(not rolled.is_empty() and (rolled.ruins as Array).size() > 0, "the file keeps the island's layout")
+	WorldKeep.clear() # the unit runner keeps layouts in memory; a game never does
+	_forget()
+	check(not WorldGen.has_layout(), "forgotten")
+	check_eq(WorldCache.warm(), "file", "second visit reads the file")
+	check(WorldCache.layout_read, "and the layout came with it")
+	check(WorldGen.layout_snapshot() == rolled, "the layout comes back exactly as rolled")
+	check(WorldGen.node_spots() == _kept.snapshot.node_spots, "and the node spots with it")
+	_end()
+
+
 func test_the_cameras_solids_come_back_from_the_file() -> void:
 	# Basics 3, the rest of the draw in about a second: WorldSolids took about 0.3 s of every
 	# landing on a big island; now the second landing reads them back with the island.
@@ -258,7 +275,7 @@ func test_every_script_the_rolls_reach_is_hashed() -> void:
 	check(not src.has(named["GameConfig"]), "GameConfig is not island-rolling code")
 	# Nor does the drawing: Flora's build lives apart from its roll (FloraParts), so a shader,
 	# chunking, ruin or sound change keeps everyone's island (client follow-up from #326).
-	for c in ["Flora", "Chunks", "Emberlight", "SurfaceTex", "RuinKit", "FieldWalls", "MillSails", "Sfx", "NodeProps"]:
+	for c in ["Flora", "Chunks", "Emberlight", "SurfaceTex", "RuinKit", "FieldWalls", "CountryDressing", "MillSails", "Sfx", "NodeProps"]:
 		check(not src.has(named[c]), "%s draws, it rolls nothing: not hashed" % c)
 	# And the closure is closed: every script any hashed one names or preloads is hashed too.
 	var loads := RegEx.create_from_string("load\\(\\s*\"(res://[^\"]+\\.gd)\"")

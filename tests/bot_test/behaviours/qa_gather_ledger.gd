@@ -103,6 +103,7 @@ var _pair_after := "" ## leader of a group: what the press after the shared gath
 var _pair_after_empty := false ## leader: had this client seen the node emptied before that press
 var _nodes_seen := false
 var _others_pos := {} ## peer -> position, from snapshots
+var _others_still := {} ## peer -> bot.elapsed when it last moved (PAIR_STILL: has it arrived?)
 
 
 func setup(net: Node) -> void:
@@ -113,7 +114,8 @@ func setup(net: Node) -> void:
 	net.gather_ended.connect(_on_ended)
 	net.player_left.connect(func(id: int):
 		_channels.erase(id)
-		_others_pos.erase(id))
+		_others_pos.erase(id)
+		_others_still.erase(id))
 	net.player_joined.connect(_on_joined)
 	var args: Dictionary = bot.args if "args" in bot else {}
 	if args.has("gather-probe"):
@@ -148,7 +150,10 @@ func on_snapshot(_tick: int, entries: Array) -> void:
 	while i + 4 < entries.size():
 		var id := int(entries[i])
 		if id != int(bot.my_id):
-			_others_pos[id] = Vector3(entries[i + 1], entries[i + 2], entries[i + 3])
+			var p := Vector3(entries[i + 1], entries[i + 2], entries[i + 3])
+			if not _others_pos.has(id) or (_others_pos[id] as Vector3).distance_to(p) > 0.05:
+				_others_still[id] = bot.elapsed
+			_others_pos[id] = p
 		i += 5
 
 
@@ -156,6 +161,7 @@ func on_login(reconnect: bool, character: Dictionary) -> void:
 	_channels.clear()
 	_empty.clear()
 	_others_pos.clear()
+	_others_still.clear()
 	_nodes_seen = false
 	if _pair != Pair.OFF and _pair != Pair.DONE and reconnect:
 		fail("pair: reconnected before the shared gather was done (state %s)" % Pair.keys()[_pair])
@@ -302,7 +308,7 @@ func on_play(delta: float) -> void:
 			if bot.elapsed - _probe_since > WALK_TIMEOUT:
 				fail("probe: could not walk to node %d (%.1f m left)" % [_probe_node, flat.length()])
 				_probe = Probe.DONE
-			elif flat.length() > STOP_AT:
+			elif flat.length() > maxf(STOP_AT, MoveSolids.node_reach(ResourceNodes.get_by_id(_probe_node))):
 				bot.move = flat.normalized()
 				bot.yaw = atan2(bot.move.x, bot.move.y)
 			else:
@@ -350,7 +356,7 @@ func _play_pair(delta: float) -> void:
 					_pair_leader_pos = at
 					_pair_leader_still_since = bot.elapsed
 				elif bot.elapsed - _pair_leader_still_since >= PAIR_STILL:
-					var id := GatherLedger.node_at(at, STOP_AT + 0.6)
+					var id := GatherLedger.node_at(at, ResourceNodes.GATHER_RANGE) # the leader stands at its trunk's or rock's side
 					if id >= 0 and not _empty.has(id):
 						_pair_node = id
 						_pair = Pair.GOTO
@@ -364,7 +370,7 @@ func _play_pair(delta: float) -> void:
 			if bot.elapsed - _pair_since > WALK_TIMEOUT:
 				fail("pair: could not walk to node %d (%.1f m left)" % [_pair_node, flat.length()])
 				_pair = Pair.DONE
-			elif flat.length() > STOP_AT:
+			elif flat.length() > maxf(STOP_AT, MoveSolids.node_reach(ResourceNodes.get_by_id(_pair_node))):
 				bot.move = flat.normalized()
 				bot.yaw = atan2(bot.move.x, bot.move.y)
 			else:
@@ -377,9 +383,16 @@ func _play_pair(delta: float) -> void:
 			var partners_in_reach := 0
 			for peer in _others_pos:
 				var p: Vector3 = _others_pos[peer]
-				if Vector2(p.x - node_pos.x, p.z - node_pos.z).length() <= ResourceNodes.GATHER_RANGE - 0.3:
+				if Vector2(p.x - node_pos.x, p.z - node_pos.z).length() <= ResourceNodes.GATHER_RANGE - 0.3 \
+						and bot.elapsed - float(_others_still.get(peer, bot.elapsed)) >= PAIR_STILL:
 					partners_in_reach += 1
-			if partners_in_reach >= _pair_size - 1:
+			# Everyone starts once everyone has arrived: each partner in reach and standing still
+			# for PAIR_STILL, and we too. Counting one still walking in (it crosses the reach line
+			# before it stops at the node) let the first two start a 2 s gather while the third
+			# was still walking: it began after they had finished, and the group of three never
+			# gathered together (CI 2026-12-13 and 12-14, three runs: "never saw 3 players
+			# gathering node 6 at the same time", the third seeing one end where the others saw three).
+			if partners_in_reach >= _pair_size - 1 and bot.elapsed - _pair_since >= PAIR_STILL:
 				_pair = Pair.START
 				_share_logging = true
 				_pair_next = bot.elapsed + SETTLE

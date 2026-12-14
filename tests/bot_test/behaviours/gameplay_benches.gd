@@ -19,6 +19,11 @@ const FIRST_DELAY := 25.0
 const QUIET_BEFORE := 20.0
 const ANSWER_TIMEOUT := 4.0
 const WALK_ON := 3.0
+## After "This land is claimed by someone else.": a builder bot's claim is CLAIM_RADIUS (30 m) or
+## more round its stone, far past a few seconds' wander, so walk straight for spawn (no claim
+## covers it, BuildPieces.CLAIM_SPAWN) this long before the next try. CI 2026-12-14 (PR 635's
+## run): eight wandering tries all stayed on the claim and the bench never went down.
+const CLAIM_WALK := 4.0
 const MAX_TRIES := 8
 const PLACED := "A workbench stands in front of you (workbench "
 const NO_ITEM_START := "You have no workbench to set down."
@@ -34,6 +39,9 @@ var _tries := 0
 var _bench := -1
 var _last_list: Array = []
 var _await_relogin := false
+var _walk_home := false ## the last refusal was a claim: the walk on heads for spawn
+var _walk_dir := Vector2.ZERO ## any other spot refusal: the walk on keeps one heading
+var claim_walks := 0
 var _relogin_at := 0.0
 var refused_no_item := 0
 var placed := 0
@@ -93,6 +101,16 @@ func on_play(_delta: float) -> void:
 		return
 	if _holding and bot.elapsed >= _next_at:
 		bot.move = Vector2.ZERO
+	elif _holding and _sent_at < 0.0 and _step == Step.BENCH and _tries > 0:
+		# Walking on after a spot refusal (the bot's own wander turns only every few seconds, so
+		# it often stood still through the whole WALK_ON).
+		var home := Vector2(GameConfig.SPAWN_POINT.x - bot.my_pos.x, GameConfig.SPAWN_POINT.z - bot.my_pos.z)
+		if _walk_home:
+			bot.move = home.normalized() if home.length() > 2.0 else Vector2.ZERO
+		else:
+			bot.move = _walk_dir
+		if bot.move != Vector2.ZERO:
+			bot.yaw = atan2(bot.move.x, bot.move.y)
 	if bot.elapsed < _next_at:
 		return
 	if _sent_at >= 0.0:
@@ -149,7 +167,12 @@ func _on_system(text: String) -> void:
 						fail("no spot for a workbench after %d tries (last: %s)" % [_tries, text])
 						_release(Step.DONE)
 						return
-					_next_at = bot.elapsed + WALK_ON
+					_walk_home = key == "claimed"
+					if _walk_home:
+						claim_walks += 1
+					var a: float = bot.rng.randf() * TAU
+					_walk_dir = Vector2(cos(a), sin(a))
+					_next_at = bot.elapsed + (CLAIM_WALK if _walk_home else WALK_ON)
 					return
 
 
@@ -176,6 +199,7 @@ func on_finish() -> void:
 	stat("near_ok", near_ok)
 	stat("back_after_login", back_after_login)
 	stat("spot_refusals", spot_refusals)
+	stat("claim_walks", claim_walks)
 	stat("skipped", skipped)
 	if _me and skipped == 0 and placed == 0:
 		fail("never set a workbench down (step %s)" % Step.keys()[_step])

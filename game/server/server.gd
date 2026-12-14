@@ -112,6 +112,7 @@ const KICK_RIG_DISTANCE := 1.7
 ## away, just past where it senses you behind it (Gloam.SIGHT_BEHIND) and in bare hands' reach
 ## for the next few tenths of a second.
 const HITCH_RIG_DISTANCE := 1.3
+const FEED_RIG_DISTANCE := 30.0 ## "/gloam feeding": past a hound's sight (Gloam.HOUND_SIGHT 24 m), inside the view range
 const LEGS_RIG_DISTANCE := 15.0 ## "/gloam legs": far enough off for a bot to see it come and loose a snap shot
 const CROSSED_RIG_WINDUP := 2.0 ## "/gloam crossed": the grab's windup, slow enough for a bot's late dodge over the wire
 const CROSSED_RIG_BEHIND := 0.9 ## ... and the second stands this far behind you
@@ -181,6 +182,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.pack_drop_requested.connect(_on_pack_drop)
 	net.dodge_requested.connect(_on_dodge)
 	net.block_requested.connect(_on_block)
+	net.crouch_requested.connect(_on_crouch)
 	net.hand_requested.connect(_on_hand)
 	net.hand_set_requested.connect(_on_hand_set)
 	net.build_requested.connect(_on_build)
@@ -203,6 +205,7 @@ func use_world(cfg: Dictionary) -> void:
 	WorldGen.apply(cfg)
 	ResourceNodes.reset()
 	gathering = Gathering.new_state()
+	MoveSolids.set_nodes_down([]) # every node starts live, trunk and rock in the way
 	wildlife = Wildlife.new_state()
 	gloam = Gloam.new_state()
 	campfires = Campfires.new_state()
@@ -496,6 +499,8 @@ func gloam_players() -> Array:
 		if not s.logged_in:
 			continue
 		var p := {"id": id, "pos": CharacterData.position(s.character)}
+		if bool(s.get("crouch", false)):
+			p.crouch = true # v28: the dead a crouch fools see you less far (Crouch.sight_share)
 		if in_ashore_grace(id, now):
 			p.ashore = s.ashore_pos
 		elif is_finite(float(s.get("ashore_at", -INF))):
@@ -1680,6 +1685,11 @@ func _tick_gloam(now: float) -> Dictionary:
 	for wid in risen:
 		if _walker_kind(int(wid)) == "sprinter":
 			print("[gloam] a sprinter rose (walker %d)" % int(wid))
+		var rw := Gloam.get_by_id(gloam, int(wid))
+		if bool(rw.get("from_the_line", false)):
+			print("[gloam] the dead get up on the battlefield's line (walker %d)" % int(wid))
+		elif bool(rw.get("mouth", false)):
+			print("[gloam] a dead stands in a barrow's doorway (walker %d)" % int(wid))
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
 	for b in r.bashes:
@@ -1984,6 +1994,8 @@ func _on_input(id: int, seq: int, move: Vector2, yaw: float) -> void:
 	s.move = Movement.limit_for_facing(move, float(s.yaw))
 	if Guard.is_up(s.get("guard", {})):
 		s.move = Guard.limit_move(s.move) # a guard is held at a walk (Guard.SPEED)
+	if bool(s.get("crouch", false)):
+		s.move = Crouch.limit_move(s.move) # crouched, you creep (Crouch.SPEED)
 
 
 func _on_chat(id: int, text: String) -> void:
@@ -2120,6 +2132,14 @@ func _on_block(id: int, raised: bool) -> void:
 	if raised and not _play_allowed(id, "_last_block"):
 		return
 	block_request(id, raised)
+
+
+## c2s_crouch(down): C held or let go (protocol v28). Standing up is never rate limited, so a
+## quick tap can't leave you stuck low; going down shares the play gap.
+func _on_crouch(id: int, down: bool) -> void:
+	if down and not _play_allowed(id, "_last_crouch"):
+		return
+	crouch_request(id, down)
 
 
 ## c2s_set_look(look): the character-creation window saved a look (protocol v8).
@@ -2459,6 +2479,7 @@ func _respawn_nodes(now: float) -> Array:
 ## hears s2c_node_state(node, depleted) so their world shows it (NodeProps.set_depleted):
 ## a node is a landmark, and players far away plan their route by it.
 func _node_changed(node_id: int, depleted: bool, respawn: float = 0.0) -> void:
+	MoveSolids.set_node_down(node_id, depleted) # a stump or rubble is stepped over; regrown, in the way again
 	if depleted:
 		print("[gather] node %d depleted for %ds" % [node_id, int(respawn)])
 	for other in sessions:
@@ -2485,6 +2506,8 @@ func _send_world_state(id: int) -> void:
 	for pid in sessions: # v23: what everyone already here holds
 		if pid != id and sessions[pid].logged_in:
 			_send(id, "s2c_held", [pid, held_of(pid), ""])
+			if bool(sessions[pid].get("crouch", false)):
+				_send(id, "s2c_crouch", [pid, true]) # v28: who is already crouched
 	_send_wear(id) # v20: how worn your tools and weapons are
 	sessions[id].inv_dirty = false
 
@@ -3051,6 +3074,7 @@ func knock_down(id: int) -> void:
 	s.swing = {}
 	s.dodge = {}
 	_lower_guard(id)
+	_stand_up(id) # you come to on your feet (the client asks again if C is still held)
 	s.knocked_down_at = now_seconds()
 	s.knockdowns = int(s.get("knockdowns", 0)) + 1
 	came_ashore(id) # you come to somewhere quiet, not into the same walkers
@@ -3366,6 +3390,42 @@ func block_request(id: int, raised: bool) -> Dictionary:
 	for other in players_in_view(CharacterData.position(s.character)):
 		_send(other, "s2c_block", [id, true, 0.0, ""])
 	return {"ok": true, "reason": ""}
+
+
+## Crouch or stand player `id` (c2s_crouch, protocol v28; Crouch). Standing always goes. Going
+## down is refused (Crouch.check: "dead") with s2c_crouch(id, false) to the croucher alone;
+## otherwise the move you already had slows to a creep and everyone in view, the croucher too,
+## gets s2c_crouch(id, true). Crouching again changes nothing and says nothing. A crouch doesn't
+## stop a gather or a swing: you can work and fight low. Returns {ok, reason}.
+func crouch_request(id: int, down: bool) -> Dictionary:
+	if not sessions.has(id) or not sessions[id].logged_in:
+		return {}
+	var s: Dictionary = sessions[id]
+	if not down:
+		_stand_up(id)
+		return {"ok": true, "reason": ""}
+	if bool(s.get("crouch", false)):
+		return {"ok": true, "reason": ""}
+	var why := Crouch.check(vitals_of(id))
+	if why != "":
+		_send(id, "s2c_crouch", [id, false])
+		return {"ok": false, "reason": why}
+	s.crouch = true
+	s.crouches = int(s.get("crouches", 0)) + 1
+	s.move = Crouch.limit_move(s.get("move", Vector2.ZERO))
+	for other in players_in_view(CharacterData.position(s.character)):
+		_send(other, "s2c_crouch", [id, true])
+	return {"ok": true, "reason": ""}
+
+
+## Stands player `id` up if they are crouched, and tells everyone in view (s2c_crouch false).
+func _stand_up(id: int) -> void:
+	var s: Dictionary = sessions.get(id, {})
+	if s.is_empty() or not bool(s.get("crouch", false)):
+		return
+	s.crouch = false
+	for other in players_in_view(CharacterData.position(s.character)):
+		_send(other, "s2c_crouch", [id, false])
 
 
 ## Drops player `id`'s guard if it is up, and tells everyone in view (s2c_block raised false).
@@ -3768,6 +3828,19 @@ func gloam_command(id: int, arg: String) -> String:
 		dist = HITCH_RIG_DISTANCE
 	if word == "legs":
 		dist = LEGS_RIG_DISTANCE
+	if word == "feeding":
+		# "/gloam feeding" (bots, dev servers): a feeding ground's pack (Gloam.rise_at_feeding_grounds),
+		# bound to you, idling FEED_RIG_DISTANCE in front: past a hound's sight, so they wander
+		# round the spot unaware until you come closer. "/gloam rest" lays them to rest.
+		var at := Vector3(pos.x + sin(yaw) * FEED_RIG_DISTANCE, 0.0, pos.z + cos(yaw) * FEED_RIG_DISTANCE)
+		var fids := Gloam.rise_pack(gloam, at, now_seconds(), [], id)
+		for hid in fids:
+			var h := Gloam.get_by_id(gloam, int(hid))
+			h.home = Vector3(at.x, h.pos.y, at.z) # they wander round the carcass
+			h.feed = -1 # a rigged ground: no real feeding ground's rest is kept for it
+		s.gloam_pack = fids
+		s.gloam_summoned = -1
+		return "A pack of %d hounds idles %d m in front of you (walkers %s)." % [fids.size(), roundi(FEED_RIG_DISTANCE), ", ".join(PackedStringArray(fids.map(func(i): return str(i))))]
 	if word == "pack":
 		# "/gloam pack" (bots, dev servers): a pack of Gloam.HOUND_PACK hounds bound to you rises
 		# SUMMON_DISTANCE in front, for "/gloam fell" (the cowed pack). They count as one
@@ -3809,6 +3882,12 @@ func gloam_command(id: int, arg: String) -> String:
 		w.buried_until = float(w.until)
 		w.prey = id
 		return "A brute rises %.1f m in front of you, its fists in the dirt (walker %d)." % [dist, int(w.id)]
+	if word == "risen":
+		# "/gloam risen" (bots, dev servers): one of the battlefield's fallen gets up in front of
+		# you (Gloam.get_up): down on the ground for Gloam.LINE_LIE, then up and after you.
+		Gloam.get_up(w, now_seconds(), pos)
+		w.prey = id
+		return "A Zombai gets up off the ground %d m in front of you (walker %d)." % [roundi(dist), int(w.id)]
 	if word == "kick":
 		# "/gloam kick" (bots, dev servers): a crawler rises at your feet and comes on, for a
 		# light jab to knock back (Gloam.strike's kick, CRAWLER_KICK).

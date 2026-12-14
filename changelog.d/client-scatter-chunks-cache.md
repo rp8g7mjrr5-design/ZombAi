@@ -1,0 +1,1 @@
+- Coming back to the island is quicker again: the forest's trees and rocks are now kept with the rest of the island on your machine, so they're drawn in a blink instead of laid out from scratch (about a fifth of a second off every return landing on the big island).

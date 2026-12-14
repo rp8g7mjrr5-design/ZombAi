@@ -150,6 +150,12 @@ signal pieces_changed(entries: PackedFloat32Array)
 signal chest_requested(peer_id: int, op: String, item: String, n: int)
 signal chest_changed(chest_id: int, items: Dictionary)
 
+# --- protocol v28, carried by Net/Play: the crouch (Crouch) ---
+## peer_id holds C (true) or lets it go (false).
+signal crouch_requested(peer_id: int, down: bool)
+## peer_id crouched (true) or stood up (false): to them and to everyone in view.
+signal crouch_changed(peer_id: int, down: bool)
+
 var last_ack_seq := -1
 var play: Node
 

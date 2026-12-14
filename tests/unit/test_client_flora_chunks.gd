@@ -80,17 +80,33 @@ func test_the_flora_chunks_come_back_from_the_file() -> void:
 	_forget()
 	check_eq(WorldCache.warm(), "rolled", "first landing rolls the island")
 	var planned := Flora.world_plan().duplicate(true)
+	var forest := WorldBuilder.scatter_world_plan().duplicate(true)
+	var ruts := RoadRuts.world_plan().duplicate(true)
+	check(Chunks.plan_count(ruts) > 0, "(this island has rutted roads)")
 	_forget()
 	check_eq(WorldCache.warm(), "file", "second landing reads the file")
 	check(WorldCache.flora_read, "and the flora's chunks came with it")
 	check(Flora.world_plan() == planned, "exactly as planned")
 	check(Flora.chunk_plan() == planned, "and they are the very chunks a fresh plan gives")
+	# The scatter forest's chunks ride in the same file (test_client_scatter_chunks).
+	check(WorldCache.scatter_read, "and the scatter forest's chunks came with it")
+	check(WorldBuilder.scatter_world_plan() == forest, "the forest exactly as planned")
+	check(WorldBuilder.scatter_plan() == forest, "and the very chunks a fresh plan gives")
+	# The roads' cart ruts too (test_client_rut_chunks).
+	check(WorldCache.ruts_read, "and the cart ruts' chunks came with it")
+	check(RoadRuts.world_plan() == ruts, "the ruts exactly as planned")
+	check(RoadRuts.plan() == ruts, "and the very chunks a fresh plan gives")
+	# And v4's field walls (none on this v2 island: an empty plan, read like any other).
+	check(WorldCache.walls_read, "and the field walls' (empty) plan came with it")
+	check(WorldCache.country_read, "and the country dressing's (empty) plan too")
 	# A file from before the flora was kept (every player's file today) still gives the island;
 	# the flora is planned fresh and written back once.
 	var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
 	var data: Dictionary = f.get_var(false)
 	f.close()
 	data.erase("flora_chunks")
+	data.erase("scatter_chunks")
+	data.erase("rut_chunks")
 	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
 	f.store_var(data, false)
 	f.close()
@@ -99,8 +115,15 @@ func test_the_flora_chunks_come_back_from_the_file() -> void:
 	check(WorldCache.chunks_read, "and the resource nodes' chunks")
 	check(not WorldCache.flora_read, "but there was no flora in it")
 	check(Flora.world_plan() == planned, "so it is planned fresh")
+	check(not WorldCache.scatter_read, "nor any forest")
+	check(WorldBuilder.scatter_world_plan() == forest, "so the forest is planned fresh too")
+	check(not WorldCache.ruts_read, "nor any ruts")
+	check(RoadRuts.world_plan() == ruts, "so the ruts are planned fresh too")
 	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	check((f.get_var(false) as Dictionary).get("flora_chunks") == planned, "and written back, so the next landing reads it")
+	var back: Dictionary = f.get_var(false)
+	check(back.get("flora_chunks") == planned, "and written back, so the next landing reads it")
+	check(back.get("scatter_chunks") == forest, "the forest too")
+	check(back.get("rut_chunks") == ruts, "and the ruts")
 	f.close()
 	_end()
 
@@ -131,6 +154,12 @@ func _forget() -> void:
 	WorldSolids.reset()
 	NodeProps.reset_world_plan()
 	Flora.reset_world_plan()
+	WorldBuilder.reset_scatter_world_plan()
+	RoadRuts.reset_world_plan()
+	FieldWalls.reset_world_plan()
+	FieldWalls._cache_key = ""
+	CountryDressing.reset_world_plan()
+	CountryDressing._cache_key = ""
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version))
 

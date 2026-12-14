@@ -2057,3 +2057,100 @@ fixed first. The other qa items need a feature to be useful; this one was costin
 **Next self:** the Dockerfile's `apt-get update` (server image) uses the Debian base image's own
 sources only, so it doesn't have this problem. If the setup-godot download ever flakes the same
 way, give it the same retry.
+
+## 2026-12-12 — bow-screen
+
+**Main went red on the bow round (ws/builder/bow-screen).** Builder, 2026-12-12.
+
+What failed: `main` at #621 (beach palms) failed the Bot tests job with one problem,
+`bot95054_2: [gameplay_bow] 1 arrows struck our walker but it never went down`. #621's own PR
+run was green and the palms are nowhere near Ashgrove, so it is not the palms. The stats:
+`far_hits=1 ambush_downs=1` (the ambush round was fine), then the hunting round `hits=1
+knocked_into=1 shots_seen=6 arrows_spent=5 cut_short=0 walled_shots=0`: the first full draw
+shoved our walker back into the pair's second, then four more shots struck nothing the bot
+counts.
+
+Cause (read from the code; the bot artifact host is blocked from this session, so no server
+log): a bow has `max_targets` 1 and `Weapons.targets_hit` takes the nearest on the line. While
+our walker reels from the shove, the second (also hunting us, a step behind) closes past it
+and takes every arrow aimed at ours. `_on_struck` ignored strikes that did not name our walker,
+so those shots looked like misses and the round ran out at MAX_SHOTS.
+
+Fix: `took_for_ours(ids, walker, partner)` tells a screened shot apart; it is counted
+(`screened` stat) and given back, up to `SCREEN_SPARES` (2) per round, and the round also ends
+at the last arrow (FAR_SHOTS 3 + MAX_SHOTS 5 + 2 spares = ARCHERY_ARROWS 10, held by
+`test_bot_bow_screen`). A walker still screened to the last arrow is reported, not failed. The
+real checks (two full draws down a walker, the shove, the knock-into, arrows spent) are
+untouched.
+
+Not tried: aiming at the second when it is nearer. That would test a different thing (the
+round is about our walker's two-arrow down); revisit only if `screened` shows up a lot in CI.
+
+Next self: if `screened` > 0 is common in CI logs, have "/gloam pair" put the second a step
+further back, or have the bot step sideways after the knock-into to clear the line.
+
+## 2026-12-12 — unit-time
+
+**The Unit job outgrew its 20 minutes (ws/builder/unit-time).** Builder, 2026-12-12.
+
+What grew: not one test. The suite times each test now (`[unit] ms` marker, read by
+`UnitLog`; the runner prints any test over 1 s and the 15 slowest files), and locally (4 cores,
+no Postgres) it was 647 s of test time, 11m06 wall, spread thin: the island tests each paid
+2 to 5 s because every `WorldGen.configure` threw the layout away (and its lazily rolled node
+spots, 1.3 s on a 3 km island), and `MoveSolids` rolled the island's trunks (1.1 s), boulders
+(1.3 s) and wall grid again after every `WorldGen.reset()` in between. The solid-trees and
+-boulders PRs made every island test that moves a body pay for those, which is the 12 → 15 →
+20+ minute creep.
+
+Fix: `WorldKeep` (`game/shared/world_keep.gd`) keeps the last few worlds' layout and
+`MoveSolids` rolls by config. It is **off in the game** (`WorldKeep.worlds` 0: a server lives
+on one world, so nothing changes for players or the server); `run_all.gd`'s child turns it on
+(4 worlds). After: 445 s of test time, 7m46 wall, all 2229 green. CI's runner was about 1.5x
+slower than this box, so expect the unit step around 11 to 12 minutes.
+
+Why kept rolls are safe: they are pure functions of the config. `test_qa_world_keep` rolls a
+v4 island fresh twice (nothing kept) and compares layout bits, nodes, ruins, trunks, boulders
+and walls, so the dozens of "same seed, same X" tests that now read a kept roll can't hide a
+roll that leaks state between worlds. Callers that write into `_L` (world_cache's node spots)
+write the same values, so sharing `_L` by reference is fine.
+
+Didn't try: sharding the unit run over the runner's cores. It would cut more, but tests share
+`user://` (world cache files) and Postgres, so it needs per-shard data dirs first.
+
+Next (in the backlog note): `test_client_world_cache` (56 s, each test rolls and writes a whole
+island) and `test_client_real_body` (34 s, sculpting every body option) are the biggest left.
+
+## 2026-12-12 — unit-trim
+
+**The slowest unit files, trimmed (ws/builder/unit-trim).** Builder, 2026-12-12.
+
+Picked because CI's "Unit, protocol, ops and server image" job was still 15.5 min on #622
+(timeout 20) and every builder PR adds tests; this was qa's follow-up from the unit-time PR, and
+nothing in `docs/playtest.md` or a red `main` came first. Local times, 4 cores, one file at a time
+unless noted:
+
+- `test_client_world_cache` 63 s to 43 s. Every test rolled seed 5's 1.5 km island from cold
+  (about 4.6 s: props 1.1, flora 0.8, coast 0.6, layouts 0.4, spots 0.3, solids 0.3). Now
+  `_landed()` rolls it once per run (checking the first visit rolls and saves), keeps the file's
+  bytes and what was in memory in a static `_kept`, and later tests write those bytes back and
+  read them (`warm()` = "file"). The broken-file and off tests roll with the island already in
+  memory: the fallback path is the same code, and the cold roll is covered by `_landed()`'s first
+  call. "Only the newest files are kept" waits for the next whole second before saving, because
+  `get_modified_time` is in seconds and the old files were written just before.
+- **Tried and dropped:** rolling a smaller island (1100 m, just over `MIN_SIZE_M`) for the tests
+  that must roll. The roll costs the same at 1010, 1100 or 1500 m (the counts are fixed, not per
+  area), so it bought nothing.
+- `test_client_real_body` 41 s to 31 s. The wince test re-sculpted the look's near body (about
+  6 s) after the dressing test had built it and thrown it away. It now runs right after the
+  dressing test, which keeps the bodies and drops only the materials
+  (`RealBody.forget_materials()`, split out of `forget()`, same behaviour for every other caller).
+  The two near-budget tests (13 s and 10 s) sculpt four different near bodies and are left alone.
+- `test_gameplay_solid_beach` (47 s in the full run, the new slowest) to about 30 s alone. The
+  reach check's 121 x 121 grid read the ground height for every cell; it now reads it only where
+  a box is near (outside a box's corner circle plus the body radius nothing can touch it, so the
+  answer is identical). "Every landmark kind stands in the way" checked `MoveSolids.all()` on all
+  five islands, rolling each whole forest's trunks and boulders; it now checks the join on the
+  first island only (the join code is the same everywhere; the per-island beach solids are still
+  checked on all five).
+
+Full suite locally: 536 s of test time to 512 s (these three files 122 s to 99 s in the full run), 2244 tests green. Smaller than the files alone suggest, because in the full run the islands they rolled were often already kept by `WorldKeep`. CI should land about 30 to 40 s quicker.
