@@ -218,6 +218,54 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+# The server's own line when it saves a player who left (Server._on_peer_disconnected, and at a
+# clean stop for anyone still in): "[server] NAME (peer N) left, saved at (x, y, z)".
+SAVED_RE = re.compile(r"\[server\] (\S+) \(peer \d+\) left, saved at \(([-+\deE.]+), ([-+\deE.]+), ([-+\deE.]+)\)")
+LOGIN_RE = re.compile(r"\[server\] (\S+) logged in as peer \d+")
+# How far the server may have moved a bot between its last snapshot and the save: something
+# that appears where it stands (another bot's bench, a node coming back) pushes it out of the
+# way, a few tenths of a metre (CI 2026-12-14, main red: saved 0.18 m from the bot's last view).
+# Past this the bot and the server disagree about where it was, which is a desync, not a race.
+SAVE_DRIFT_MAX = 1.0
+
+
+def server_saves(log_text: str) -> dict:
+    """Each player's position as the server saved it when they last left: {name: [x, y, z]}. A
+    player whose last login has no "left" line after it (still in when the server stopped, which
+    saves without a line) is left out, so an earlier session's save is never taken for the last."""
+    out = {}
+    for line in log_text.splitlines():
+        m = SAVED_RE.search(line)
+        if m:
+            out[m.group(1)] = [float(m.group(2)), float(m.group(3)), float(m.group(4))]
+            continue
+        m = LOGIN_RE.search(line)
+        if m:
+            out.pop(m.group(1), None)
+    return out
+
+
+def save_targets(expected: dict, saves: dict) -> tuple:
+    """The positions the store must hold: the server's own save line where it logged one (what it
+    really had when the bot left), else the bot's last view. Returns (expected, problems, notes):
+    a save more than SAVE_DRIFT_MAX from the bot's last view is a problem (a desync); a smaller
+    gap is a note."""
+    out, problems, notes = {}, [], []
+    for name, entry in expected.items():
+        entry = dict(entry)
+        seen = entry["pos"]
+        saved = saves.get(name)
+        if saved is not None:
+            gap = sum((a - b) ** 2 for a, b in zip(seen, saved)) ** 0.5
+            if gap > SAVE_DRIFT_MAX:
+                problems.append(f"{name} last saw itself at {seen} but the server saved it at {saved} ({gap:.2f} m apart)")
+            elif gap > 0.05:
+                notes.append(f"{name} was moved {gap:.2f} m after its last snapshot (saved at {saved})")
+            entry["pos"] = saved
+        out[name] = entry
+    return out, problems, notes
+
+
 def scan_log(path: Path, label: str) -> list:
     problems = []
     for line in path.read_text(errors="replace").splitlines():
@@ -1148,6 +1196,10 @@ def main() -> int:
 
     # Data-loss check: boot storage in a fresh process and compare saved positions.
     if expected:
+        expected, drift_problems, drift_notes = save_targets(expected, server_saves(server_log.read_text(errors="replace")))
+        problems += drift_problems
+        for n in drift_notes:
+            print(f"[bot-test] save: {n}")
         exp_file = work / "expected.json"
         exp_file.write_text(json.dumps(expected))
         vlog = work / "verify.log"

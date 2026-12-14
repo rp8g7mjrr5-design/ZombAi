@@ -80,6 +80,7 @@ const V3_MOUNT := Vector2(16.0, 46.0) ## the heart: its base lift, and its crags
 const V3_MARSH_H := 1.0 ## the marsh floor's mean height above the water
 const V3_POOL := 2.4 ## how deep the pool noise cuts (anything under the water is a pool)
 const V3_MARSH_NEAR := Vector2(30.0, 160.0) ## metres from a river or lake where marsh fades out
+const DRY_SLACK := 0.01 ## metres of room surely_dry leaves for rounding
 const V3_SITE_SLACK := 0.28 ## a site's pad may sit on ground this much (x its radius) more uneven than v2's
 
 ## The location pool (the map plan, 2026-11-26). Each entry:
@@ -502,6 +503,7 @@ static func marsh_at(L: Dictionary, x: float, z: float) -> float:
 
 
 static func _land3(L: Dictionary, x: float, z: float) -> float:
+	# surely_dry() works from a floor under this sum: keep it true when this changes.
 	# shape(), cliff(), _mount(), hill_weight() and WorldGen._uplift() inline, shape and cliff
 	# sharing the one angle from the centre: the same sums in the same order, so the same land
 	# to the last bit (test_world_land_speed holds it), only fewer calls.
@@ -565,6 +567,72 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 			h = lerpf(h, maxf(h, br.x), br.y)
 	return h
 
+
+## True only where version 3+ ground (x, z) is certainly not beach sand, water nor open sea:
+## WorldGen.height there is surely over what biome_for paints "shore" or "water". Found from a
+## floor under `_land3` (plus the pads) with about five noise reads instead of a dozen, for the
+## beach ring that keeps trees off the sand (WorldGen.near_sand_at), which asks it tens of
+## thousands of times while an island is built. False says nothing; a true is always right
+## (test_world_sand_ring_speed holds the ring to a frozen copy). It leans on how `_land3` is
+## summed: hills, crags, dunes and bridges never lower the land, and only the marsh, the beach
+## band, the sea, lakes, rivers and pads can pull it down. Change `_land3` and
+## check this still holds.
+static func surely_dry(L: Dictionary, x: float, z: float) -> bool:
+	if int(L.get("v", 2)) < 3:
+		return false
+	var p := Vector2(x, z) - (L.center as Vector2)
+	var a := p.angle()
+	var half: float = L.half
+	var radius: float = L.radius
+	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
+	if s >= 0.995:
+		return false # the sea starts pulling the land down here
+	var inl := 1.0 - s
+	# biome_for: "shore" or "water" needs the ground under 2.2 m, or under 1 m once the wobbled
+	# inland is past 0.06 (inl 0.12 is past it whatever the wobble).
+	var need := WorldGen.KINGDOM_WATER + 1.0 if inl >= 0.12 else WorldGen.SAND_TOP
+	need += DRY_SLACK
+	if WorldGen._sample(L.river_d, x, z) < WorldGen.RIVER_HALF_WIDTH + 40.0:
+		return false # a river's bank (40 m at most) may cut it down to the bed
+	for l in L.lakes:
+		if Vector2(x, z).distance_to(l.center) < float(l.radius) * LAKE_REACH + 6.0:
+			return false
+	# 2 + rise + swell + hills + crags + detail: hills and crags are never below 0, and the detail
+	# is at worst its noise times (1 + 3 * inl) (uplift is at most 1, the road softening at most 1).
+	var swell: float = (L.swell as FastNoiseLite).get_noise_2d(x, z) * lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, inl))
+	var dn: float = (L.detail as FastNoiseLite).get_noise_2d(x, z)
+	var low := 2.0 + V3_BASE_RISE * inl + swell + minf(dn, 0.0) * (1.0 + 3.0 * inl)
+	if low < need:
+		return false
+	# A marsh eases the land toward its pools' floor by its weight, as in _land3.
+	if (L.fen as FastNoiseLite).get_noise_2d(x, z) > 0.08:
+		var floor_h := V3_MARSH_H + (L.pool as FastNoiseLite).get_noise_2d(x, z) * V3_POOL
+		if floor_h < need:
+			var mount := _mount(L, x, z)
+			var wet := marsh_weight(L, x, z, inl, hill_weight(L, x, z, inl, mount), mount)
+			low = lerpf(low, floor_h, smoothstep(0.0, 0.7, wet))
+			if low < need:
+				return false
+		else:
+			low = minf(low, floor_h) # high enough whatever the weight
+	# The beach band eases it toward the beach's height, unless the coast is a cliff (the dunes
+	# only add to it, and the sea is further out).
+	if s > 0.93:
+		var c := smoothstep(0.18, 0.45, _ang(L.cliff_n, a))
+		if lerpf(low, BEACH_H, smoothstep(0.93, 0.99, s) * (1.0 - c)) < need:
+			return false
+	# Bridges only raise the land; a pad eases it toward its own height.
+	if L.has("pad_grid"):
+		var cell := Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL)))
+		for i in L.pad_grid.get(cell, []):
+			if float(L.pads[i].h) < need:
+				return false
+	else:
+		for pad in L.pads:
+			if float(pad.h) < need:
+				return false
+	return true
 
 ## Version 3's biomes. Water, shore and snow as version 2; then the crags (stone hills), the
 ## marsh, the pine hills, and the lowland by moisture: meadow ("farmland") by the sea, broadleaf

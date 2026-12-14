@@ -28,6 +28,7 @@ const SWING_TIMEOUT := 3.0
 
 const TURN_SETTLE := 0.4 ## s after turning to open ground before the summon (an input or two)
 const OPEN_AHEAD := 9.0 ## metres of open ground wanted in front: it rises 7 m out
+const PEAK_WINDOW := 0.6 ## s of wire (three 5 Hz sends) a peak_speed sample spans at least
 
 enum Step { WAIT, SUMMON, SWIPE, FIGHT, STATUS, DONE }
 
@@ -54,6 +55,12 @@ var skipped := 0
 var kind_seen := "" ## the kind s2c_gloam gave our walker
 var windup_seen := false
 var closing_speed := 0.0 ## m/s from first sighting to the swipe going up
+## The fastest it covered ground while hunting, over any PEAK_WINDOW or more of the wire (m/s).
+## The average above counts every moment it was held up on the way in: a stumble into another
+## bot's walker (Gloam's tangle), a step round a solid, the weave. CI 2026-12-14 (PR 639's run)
+## failed "closed at 2.0 m/s" on a sprinter that had been held; at full stride it is 5 m/s.
+var peak_speed := 0.0
+var _hunt_track: Array = [] ## [bot.elapsed, Vector2] on the wire while it hunts, unbroken
 var widest_turn := 0.0 ## degrees: the furthest one haymaker turned from the last one (the first from the summoning facing)
 
 
@@ -257,6 +264,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if _first_seen_at < 0.0:
 			_first_seen_at = bot.elapsed
 			_first_dist = d
+		_track_hunt(str(w.state))
 		if str(w.state) == "grab" and float(w.windup_left) > 0.0 and _windup_at < 0.0:
 			windup_seen = true
 			_windup_at = bot.elapsed
@@ -288,11 +296,38 @@ func clear_heading(yaw: float) -> float:
 	return yaw
 
 
+func _track_hunt(state: String) -> void:
+	if state not in ["hunt", "drawn"] or _windup_at >= 0.0:
+		_hunt_track.clear()
+		return
+	_hunt_track.append([bot.elapsed, _seen_at])
+	peak_speed = maxf(peak_speed, peak_over(_hunt_track, PEAK_WINDOW))
+	while _hunt_track.size() > 12:
+		_hunt_track.pop_front()
+
+
+## The fastest flat speed between the last sample of `track` ([t, Vector2] each, oldest first)
+## and any earlier one at least `window` seconds before it (0 with none that far back).
+static func peak_over(track: Array, window: float) -> float:
+	if track.size() < 2:
+		return 0.0
+	var last: Array = track[track.size() - 1]
+	var best := 0.0
+	for i in range(track.size() - 2, -1, -1):
+		var dt: float = float(last[0]) - float(track[i][0])
+		if dt < window:
+			continue
+		best = maxf(best, (last[1] as Vector2).distance_to(track[i][1] as Vector2) / dt)
+		break
+	return best
+
+
 func on_finish() -> void:
 	stat("summoned", summoned)
 	stat("kind_seen", kind_seen)
 	stat("windup_seen", windup_seen)
 	stat("closing_speed", snappedf(closing_speed, 0.01))
+	stat("peak_speed", snappedf(peak_speed, 0.01))
 	stat("swipes", swipes)
 	stat("swings", swings)
 	stat("widest_turn", snappedf(widest_turn, 0.1))
@@ -304,7 +339,7 @@ func on_finish() -> void:
 		fail("our sprinter came over the wire as %s" % (kind_seen if kind_seen != "" else "nothing"))
 	if swipes > 0 and not windup_seen:
 		fail("sprinter %d swiped without its windup ever showing" % _walker)
-	if windup_seen and closing_speed > 0.0 and closing_speed <= Gloam.NIGHT_SPEED:
-		fail("sprinter %d closed at %.1f m/s, no faster than a walker" % [_walker, closing_speed])
+	if windup_seen and closing_speed > 0.0 and closing_speed <= Gloam.NIGHT_SPEED and peak_speed <= Gloam.NIGHT_SPEED:
+		fail("sprinter %d closed at %.1f m/s (%.1f at its fastest), no faster than a walker" % [_walker, closing_speed, peak_speed])
 	if downs == 0:
 		fail("summoned a sprinter and never put it down")

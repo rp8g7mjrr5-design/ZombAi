@@ -43,6 +43,7 @@ const BUILD_MS := 1.5 ## milliseconds a frame may spend building cells once the 
 const WATER_CLEAR := 1.0 ## metres above the water before grass grows (shores stay silt)
 const MAX_SLOPE := 0.45 ## 1 - normal.y: steeper ground is rock and earth
 const ROAD_CLEAR := 1.0 ## metres beyond a kingdom road's edge
+const ROAD_THIN := 2.5 ## metres past ROAD_CLEAR the trodden verge's grass grows back to full over
 const TUFT_W := 0.55
 const TUFT_H := 0.5
 const FLOATS := 20 ## per instance in the MultiMesh buffer: 12 transform + 4 colour + 4 custom (rank)
@@ -202,11 +203,15 @@ static func growth(x: float, z: float, h: float, slope: float) -> float:
 			return DUNE_DENSITY * Palette.dune_weight(x, z, h) * steep
 		if not BIOME_DENSITY.has(b):
 			return 0.0
-		if WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + ROAD_CLEAR:
+		var road := WorldGen.road_distance(x, z) - WorldGen.ROAD_HALF_WIDTH
+		if road < ROAD_CLEAR:
 			return 0.0
 		if RuinLayout.is_bare(x, z):
 			return 0.0 # a town's streets, market place and floors
-		return float(BIOME_DENSITY[b]) * steep
+		# The worn verge: walked on and grazed by every passing beast, the grass by a road comes
+		# back thin and then full, so the track's edge is a soft fringe, not a hard wall of tufts.
+		var verge := smoothstep(ROAD_CLEAR, ROAD_CLEAR + ROAD_THIN, road)
+		return float(BIOME_DENSITY[b]) * steep * verge
 	if h > FloraParts.FOREST_MAX:
 		return 0.0
 	var forest := smoothstep(FloraParts.FOREST_MIN - 1.0, FloraParts.FOREST_MIN + 1.0, h)
