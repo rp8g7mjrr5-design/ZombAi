@@ -105,8 +105,14 @@ func on_play(_delta: float) -> void:
 		# Walking on after a spot refusal (the bot's own wander turns only every few seconds, so
 		# it often stood still through the whole WALK_ON).
 		var home := Vector2(GameConfig.SPAWN_POINT.x - bot.my_pos.x, GameConfig.SPAWN_POINT.z - bot.my_pos.z)
-		if _walk_home:
-			bot.move = home.normalized() if home.length() > 2.0 else Vector2.ZERO
+		if _walk_home and home.length() > 2.0:
+			bot.move = home.normalized()
+		elif _walk_home:
+			# At spawn: face a fresh heading each try. A claim's stone keeps CLAIM_SPAWN (32 m) off
+			# spawn but its land reaches CLAIM_RADIUS (30 m), so a bench set down past spawn on the
+			# line we walked in can still land on it (CI 2026-12-14, PR 651: 7 walks home, 8 refusals).
+			bot.move = Vector2.ZERO
+			bot.yaw = home_facing(_walk_dir)
 		else:
 			bot.move = _walk_dir
 		if bot.move != Vector2.ZERO:
@@ -174,6 +180,11 @@ func _on_system(text: String) -> void:
 					_walk_dir = Vector2(cos(a), sin(a))
 					_next_at = bot.elapsed + (CLAIM_WALK if _walk_home else WALK_ON)
 					return
+
+
+## The yaw to face at spawn after a claim refusal: the try's random heading (a new one each try).
+static func home_facing(walk_dir: Vector2) -> float:
+	return atan2(walk_dir.x, walk_dir.y)
 
 
 func _check_seen() -> void:

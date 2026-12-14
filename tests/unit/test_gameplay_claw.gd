@@ -100,3 +100,12 @@ func test_a_committed_grab_keeps_its_line() -> void:
 	Gloam.step(g, [me], [], 0.8, 0.05, true)
 	check_near(float(w.yaw), 0.0, 0.01, "committed: it keeps lunging where you were")
 	check_eq(Dodge.CLOSE_CALL, Gloam.GRAB_COMMIT, "the commit is the close call's window")
+
+
+func test_the_bot_owes_a_claw_only_on_the_line() -> void:
+	var Claw := preload("res://tests/bot_test/behaviours/gameplay_claw.gd")
+	var first := {"x": 0.0, "z": 0.0, "yaw": 0.0}
+	check(Claw.on_claw_line(first, {"x": 0.0, "z": 2.2}), "the rig's second, 2.2 m on its line")
+	check(not Claw.on_claw_line(first, {"x": 0.0, "z": Gloam.blow_reach("walker") + Gloam.CLAW_EXTRA + 0.3}), "shoved past its reach")
+	check(not Claw.on_claw_line(first, {"x": 2.0, "z": 0.3}), "shoved off its line")
+	check(not Claw.on_claw_line(first, {"x": 0.0, "z": -1.0}), "behind it")
