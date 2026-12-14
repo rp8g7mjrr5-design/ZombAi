@@ -1252,6 +1252,92 @@ static func _wet_sand_gap(L: Dictionary, p: Vector2, reach: float) -> float:
 	return best
 
 
+## The spots by the sea (fishing villages, wrecks, salt pans, smugglers' caches) draw their
+## candidates from the whole island and keep one only if `_wet_sand_gap` finds the sea's wet
+## sand within `reach`. Most candidates lie far inland, and `_site_ok`'s shore ring spent about
+## 0.4 s of every v4 landing turning them away, eight land reads each. `_surely_off_sea` turns
+## them away first, from a ceiling on `shape` over the whole disc of `reach` round p: true only
+## where no point within `reach` can reach the wet sand's 0.975, so it never turns away a spot
+## the old checks kept, and every rng draw and every place stays bit for bit as it was
+## (test_world_sea_spots_speed). False says nothing. It leans on how `shape` is summed (the
+## coast noise round the centre, the bays noise, the square's edge); change `shape` and check
+## this still holds. SEA_SKIP off is the old way, for that test.
+static var SEA_SKIP := true
+const WET_SHAPE := 0.975 ## the outline shape where `_wet_sand_gap` meets the wet sand
+const COAST_BINS := 2048 ## angle bins in `_coast_floor`'s table
+## A ceiling on how steep one octave of FastNoiseLite's smooth simplex gets at frequency 1
+## (measured: 4.7 over two million points on forty seeds; 6 leaves room).
+const NOISE_SLOPE := 6.0
+
+
+## A ceiling on how fast `n` changes per unit of its input: each octave's slope at most
+## NOISE_SLOPE times its frequency, weighted as the fractal sums them (a fractal is scaled by
+## one over the sum of its octaves' amplitudes).
+static func noise_slope(n: FastNoiseLite) -> float:
+	if n.fractal_type == FastNoiseLite.FRACTAL_NONE:
+		return NOISE_SLOPE * n.frequency
+	var amp := 1.0
+	var freq := 1.0
+	var amps := 0.0
+	var sum := 0.0
+	for i in n.fractal_octaves:
+		amps += amp
+		sum += amp * freq
+		amp *= n.fractal_gain
+		freq *= n.fractal_lacunarity
+	return NOISE_SLOPE * n.frequency * sum / amps
+
+
+## A floor under the coast noise (`_ang(L.coast_n, a)`) in each of COAST_BINS equal angle bins
+## from -PI: the least of its reads at both ends and the middle, less the most it can dip
+## between them (a quarter bin of arc on the noise's circle of radius 1.4, at its slope).
+static func _coast_floor(L: Dictionary) -> PackedFloat32Array:
+	var n: FastNoiseLite = L.coast_n
+	var w := TAU / COAST_BINS
+	var dip := noise_slope(n) * 1.4 * w * 0.25
+	var out := PackedFloat32Array()
+	out.resize(COAST_BINS)
+	var prev := _ang(n, -PI)
+	for i in COAST_BINS:
+		var a := -PI + w * i
+		var mid := _ang(n, a + w * 0.5)
+		var nxt := _ang(n, a + w)
+		out[i] = minf(prev, minf(mid, nxt)) - dip
+		prev = nxt
+	return out
+
+
+## True only if no point within `reach` of p has an outline `shape` of WET_SHAPE or more, so
+## `_wet_sand_gap(L, p, reach)` is surely `reach`: the far end of the disc from the centre, over
+## the least the island's radius can be on the disc (the coast noise's floor across the disc's
+## angles, the bays noise's read at p less its slope times `reach`), and the square's edge.
+## `coast` is `_coast_floor(L)`.
+static func _surely_off_sea(L: Dictionary, coast: PackedFloat32Array, p: Vector2, reach: float) -> bool:
+	if not SEA_SKIP:
+		return false
+	var half: float = L.half
+	if (maxf(absf(p.x), absf(p.y)) + reach) / half / 0.95 >= WET_SHAPE - 1e-4:
+		return false
+	var o := p - (L.center as Vector2)
+	var far := o.length()
+	if far <= reach:
+		return false
+	var span := asin(reach / far)
+	var w := TAU / COAST_BINS
+	var a := o.angle()
+	var lo := int(floor((a - span + PI) / w)) - 1
+	var hi := int(floor((a + span + PI) / w)) + 1
+	var least := INF
+	for i in range(lo, hi + 1):
+		least = minf(least, coast[posmod(i, COAST_BINS)])
+	var bays: FastNoiseLite = L.bays
+	var b := bays.get_noise_2d(p.x, p.y) - noise_slope(bays) * reach
+	var r: float = L.radius * (1.0 + 0.26 * least) + half * 0.08 * b
+	if r <= 1.0:
+		return false
+	return (far + reach) / r < WET_SHAPE - 1e-4
+
+
 static func _place_fishing_villages(L: Dictionary, seed: int, size: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed * 3571 + 89
@@ -1260,6 +1346,7 @@ static func _place_fishing_villages(L: Dictionary, seed: int, size: float) -> vo
 	var band: Array = FISHING_VILLAGE.band
 	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
 	var reach := r + 60.0
+	var coast := _coast_floor(L)
 	var id: int = L.ruins.size()
 	for n in want:
 		# Of FISHING_LOOK spots by the sea, the one standing furthest back from the wet sand, so
@@ -1274,6 +1361,8 @@ static func _place_fishing_villages(L: Dictionary, seed: int, size: float) -> vo
 			var inl := inland(L, p.x, p.y)
 			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
 				continue
+			if _surely_off_sea(L, coast, p, reach):
+				continue # nowhere near the sea: the checks below would turn it away
 			if not _site_ok(L, p, r, 2, "shore", [], spacing):
 				continue
 			var wet := _wet_sand_gap(L, p, reach)
@@ -1766,6 +1855,7 @@ static func _place_wrecks(L: Dictionary, seed: int, size: float) -> void:
 	var band: Array = WRECK.band
 	var spacing := SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
 	var reach := r + 60.0
+	var coast := _coast_floor(L)
 	var id: int = L.ruins.size()
 	for n in want:
 		# Of WRECK_LOOK spots by the sea, the one nearest the wet sand that still leaves the pad
@@ -1785,6 +1875,8 @@ static func _place_wrecks(L: Dictionary, seed: int, size: float) -> void:
 				var inl := inland(L, p.x, p.y)
 				if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
 					continue
+				if _surely_off_sea(L, coast, p, reach):
+					continue # nowhere near the sea: the checks below would turn it away
 				if not _site_ok(L, p, r, 2, "shore", ground, spacing):
 					continue
 				var wet := _wet_sand_gap(L, p, reach)
@@ -1919,6 +2011,7 @@ static func _place_salt_pans(L: Dictionary, seed: int, size: float) -> void:
 	var band: Array = SALT_PANS.band
 	var spacing := SALT_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
 	var reach := r + 60.0
+	var coast := _coast_floor(L)
 	for n in want:
 		var best := Vector2.INF
 		var best_wet := INF
@@ -1930,6 +2023,8 @@ static func _place_salt_pans(L: Dictionary, seed: int, size: float) -> void:
 			var inl := inland(L, p.x, p.y)
 			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
 				continue
+			if _surely_off_sea(L, coast, p, reach):
+				continue # nowhere near the sea: the checks below would turn it away
 			if WorldGen._sample(L.road_d, p.x, p.y) < r + 3.0:
 				continue
 			if not _site_ok(L, p, r, int(SALT_PANS.grade), "shore", [], spacing):
@@ -2118,6 +2213,7 @@ static func _place_smugglers(L: Dictionary, seed: int, size: float) -> void:
 	var band: Array = SMUGGLERS.band
 	var spacing := SMUGGLERS_SPACING * SPACING * clampf(size / SIZE_DEFAULT, 0.6, 1.0)
 	var reach := r + 60.0
+	var coast := _coast_floor(L)
 	for n in want:
 		var best := Vector2.INF
 		var best_road := -INF
@@ -2129,6 +2225,8 @@ static func _place_smugglers(L: Dictionary, seed: int, size: float) -> void:
 			var inl := inland(L, p.x, p.y)
 			if inl < float(band[0]) or inl > float(band[1]) or p.distance_to(L.spawn) < 150.0:
 				continue
+			if _surely_off_sea(L, coast, p, reach):
+				continue # nowhere near the sea: the checks below would turn it away
 			var road := WorldGen._sample(L.road_d, p.x, p.y)
 			if road < r + 20.0:
 				continue
