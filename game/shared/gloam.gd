@@ -290,6 +290,26 @@ const GUARD_MIN := 18.0 ## a guard rises at least this far from every player (be
 const GUARD_PAD := 0.85 ## guards rise inside this fraction of the pad's radius
 const GUARD_EVERY_DAY := 60.0 ## seconds between refills of one ruin's guards
 const GUARD_EVERY_NIGHT := 20.0
+## The landmarks bite back (generator v4, Basics 4). One barrow in BARROW_HAUNT keeps a risen
+## dead in its broken doorway at night (haunted): the first of its night guards rises there,
+## standing still and facing out (RuinLayout's barrow `mouth`), so you see it from the heath
+## before you reach the grave goods. It holds the doorway until it sees you; after a chase it
+## goes back to it.
+const BARROW_HAUNT := 3
+## The old battlefield's dead lie among the shields on its line (the `shield_line` pieces) and
+## get up when you cross it: a player within LINE_BAND of a run of the line (either side, along
+## its width plus LINE_ENDS) wakes LINE_DEAD_DAY / LINE_DEAD_NIGHT of them, LINE_NEAR_MIN to
+## LINE_NEAR_MAX from you along the line, already down and getting up (a trip past its fall,
+## LINE_LIE left lying), so they read as the fallen rising, not walkers popping in. Once a
+## visit: the line rests again once nobody is near the field (like the guards' wake).
+const LINE_DEAD_DAY := 2
+const LINE_DEAD_NIGHT := 3
+const LINE_BAND := 3.0
+const LINE_ENDS := 1.0
+const LINE_SPREAD := 1.2 ## metres either side of the line they lie (the shields lean and lie in about that)
+const LINE_NEAR_MIN := 4.0
+const LINE_NEAR_MAX := 13.0
+const LINE_LIE := 0.8 ## seconds still lying when they come into view, then TRIP_GETUP to stand
 ## Washing ashore: a player's first minute about their landing is quiet (in_grace).
 const ASHORE_GRACE := 60.0 ## seconds after washing up (a login, or coming to after a knock-down)
 const ASHORE_RADIUS := 40.0 ## ... while within this of where they came ashore (like SAFE_RADIUS)
@@ -854,6 +874,12 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 		w.state = "wander" # nothing here: it lingers where the noise was (a guard goes home)
 		if int(w.get("ruin", -1)) < 0:
 			w.home = w.pos
+	if str(w.state) == "wander" and bool(w.get("mouth", false)):
+		w.target = w.home # the barrow's dead holds its doorway
+		if _flat(w.pos).distance_to(_flat(w.home)) < 0.35:
+			w.target = w.pos
+			w.yaw = float(w.get("mouth_yaw", w.yaw)) # back in the doorway, it looks out again
+		return
 	if str(w.state) == "wander" and now >= float(w.until):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash([int(w.id), int(now * 10.0)])
@@ -1746,6 +1772,8 @@ static func rise_at_ruins(state: Dictionary, players: Array, now: float, night: 
 			continue
 		var key := int(r.id)
 		awake[key] = true
+		if str(r.get("kind", "")) == "old_battlefield":
+			risen.append_array(rise_on_the_line(state, r, players, now, night))
 		var fresh: bool = not state.guard_at.has(key)
 		if not fresh and now < float(state.guard_at[key]):
 			continue
@@ -1754,7 +1782,9 @@ static func rise_at_ruins(state: Dictionary, players: Array, now: float, night: 
 		for i in (want if fresh else mini(want, 1)):
 			if count(state) >= MAX_WALKERS:
 				break
-			var spot := guard_spot(r, players, state.rng)
+			# A haunted barrow's first night guard rises in its doorway (BARROW_HAUNT).
+			var mouth := _free_mouth(state, r, players) if night and haunted(r) else {}
+			var spot: Vector3 = mouth.pos if not mouth.is_empty() else guard_spot(r, players, state.rng)
 			if spot == Vector3.INF:
 				break
 			# A grim ruin's night guard includes one brute (BRUTE_GRADE), the first to rise.
@@ -1765,11 +1795,167 @@ static func rise_at_ruins(state: Dictionary, players: Array, now: float, night: 
 			w.wake = float(r.radius) + GUARD_WAKE
 			w.home = Vector3(r.pos.x, w.pos.y, r.pos.z).lerp(w.pos, 0.5) # wanders the heart of its ruin
 			w.yaw = state.rng.randf() * TAU
+			if not mouth.is_empty():
+				w.home = w.pos
+				w.yaw = float(mouth.yaw)
+				w.mouth_yaw = float(mouth.yaw)
+				w.mouth = true # holds the doorway (_think: it stands, it doesn't wander)
 			risen.append(int(w.id))
 	for key in state.guard_at.keys():
 		if not awake.has(key):
 			state.guard_at.erase(key)
+	var lines: Dictionary = state.get("line_woke", {})
+	for key in lines.keys():
+		if not awake.has(key):
+			lines.erase(key) # nobody near the field: its dead lie down again for the next visit
 	return risen
+
+
+## --- The landmarks bite back (generator v4) ---
+
+## Whether ruin `r` is a barrow that keeps a risen dead in its doorway at night: one barrow in
+## BARROW_HAUNT, the same ones on every machine and every restart (from the site alone).
+static func haunted(r: Dictionary) -> bool:
+	if str(r.get("kind", "")) != "barrow_tomb":
+		return false
+	return posmod(hash([int(r.id), int(r.get("layout_seed", 0))]), BARROW_HAUNT) == 0
+
+
+## Barrow `r`'s doorway in the world: {pos, yaw} (yaw facing out of the mound), or {} for a
+## ruin that isn't a barrow.
+static func barrow_mouth(r: Dictionary) -> Dictionary:
+	if str(r.get("kind", "")) != "barrow_tomb":
+		return {}
+	var plan := RuinLayout.plan(r)
+	if not plan.has("mouth"):
+		return {}
+	var dir: Vector2 = (plan.mouth_dir as Vector2).rotated(-float(r.get("rot", 0.0)))
+	var at := RuinLayout.to_world(r, plan.mouth)
+	at = MoveSolids.settle(at, at.y, MoveSolids.WALKER_RADIUS) # clear of the jambs and the dragged-out chest
+	return {"pos": at, "yaw": atan2(dir.x, dir.y)}
+
+
+## The doorway of haunted barrow `r` if nobody holds it yet and it may rise there now (every
+## player GUARD_MIN off, good ground), else {}.
+static func _free_mouth(state: Dictionary, r: Dictionary, players: Array) -> Dictionary:
+	for w in state.walkers:
+		if int(w.get("ruin", -1)) == int(r.id) and bool(w.get("mouth", false)):
+			return {}
+	var m := barrow_mouth(r)
+	if m.is_empty() or not good_ground(m.pos.x, m.pos.z):
+		return {}
+	for p in players:
+		if _flat(p.pos).distance_to(_flat(m.pos)) < GUARD_MIN:
+			return {}
+	return m
+
+
+## The old battlefield `r`'s line in the world: one {from, to} segment per run of shields.
+static func battle_line(r: Dictionary) -> Array:
+	var out: Array = []
+	if str(r.get("kind", "")) != "old_battlefield":
+		return out
+	for piece in RuinLayout.plan(r).get("pieces", []):
+		if str(piece.piece) != "shield_line":
+			continue
+		var half := Vector2(float(piece.width) * 0.5, 0.0).rotated(-float(piece.rot))
+		var a := RuinLayout.to_world(r, (piece.pos as Vector2) - half)
+		var b := RuinLayout.to_world(r, (piece.pos as Vector2) + half)
+		out.append({"from": Vector2(a.x, a.z), "to": Vector2(b.x, b.z)})
+	return out
+
+
+## Whether `pos` is on the line (within LINE_BAND of a run, LINE_ENDS past its ends).
+static func on_the_line(line: Array, pos: Vector3) -> bool:
+	var p := _flat(pos)
+	for seg in line:
+		var a: Vector2 = seg.from
+		var b: Vector2 = seg.to
+		var along := (b - a).normalized()
+		var t := (p - a).dot(along)
+		if t < -LINE_ENDS or t > a.distance_to(b) + LINE_ENDS:
+			continue
+		if absf((p - a).dot(along.orthogonal())) <= LINE_BAND:
+			return true
+	return false
+
+
+## The first player on battlefield `r`'s line wakes its dead (once a visit; `line_woke`): up to
+## LINE_DEAD_DAY / _NIGHT rise among the shields LINE_NEAR_MIN..LINE_NEAR_MAX from them, down
+## and getting up (see LINE_LIE), hunting them, counted as the field's guards. Inside
+## MAX_WALKERS. Returns their ids.
+static func rise_on_the_line(state: Dictionary, r: Dictionary, players: Array, now: float, night: bool) -> Array:
+	var risen: Array = []
+	if not state.has("line_woke"):
+		state.line_woke = {}
+	var key := int(r.id)
+	if state.line_woke.has(key):
+		return risen
+	if not state.has("lines"):
+		state.lines = {}
+	if not state.lines.has(key):
+		state.lines[key] = battle_line(r) # the plan, worked out once per field
+	var line: Array = state.lines[key]
+	var waker := {}
+	for p in players:
+		if not ashore(p) and on_the_line(line, p.pos):
+			waker = p
+			break
+	if waker.is_empty() or line.is_empty():
+		return risen
+	state.line_woke[key] = now
+	var rng: RandomNumberGenerator = state.rng
+	var sp := WorldGen.spawn_point()
+	for k in (LINE_DEAD_NIGHT if night else LINE_DEAD_DAY):
+		if count(state) >= MAX_WALKERS:
+			break
+		var spot := Vector3.INF
+		for attempt in 16:
+			var seg: Dictionary = line[rng.randi() % line.size()]
+			var a: Vector2 = seg.from
+			var b: Vector2 = seg.to
+			var at := a.lerp(b, rng.randf()) + (b - a).normalized().orthogonal() * rng.randf_range(-LINE_SPREAD, LINE_SPREAD)
+			var d := at.distance_to(_flat(waker.pos))
+			if d < LINE_NEAR_MIN or d > LINE_NEAR_MAX or not good_ground(at.x, at.y) or BuildPieces.warded(at.x, at.y):
+				continue
+			if Vector2(at.x - sp.x, at.y - sp.z).length() < SAFE_RADIUS:
+				continue
+			var crowded := false
+			for p in players:
+				if _flat(p.pos).distance_to(at) < LINE_NEAR_MIN:
+					crowded = true
+					break
+			for w in state.walkers:
+				if _flat(w.pos).distance_to(at) < SEPARATE * 1.5:
+					crowded = true
+					break
+			if not crowded:
+				spot = Vector3(at.x, Terrain.height(at.x, at.y), at.y)
+				break
+		if spot == Vector3.INF:
+			continue
+		var w := rise(state, spot, now, -1, "walker")
+		w.ruin = key
+		w.ruin_pos = r.pos
+		w.wake = float(r.radius) + GUARD_WAKE
+		w.home = Vector3(r.pos.x, w.pos.y, r.pos.z).lerp(w.pos, 0.5)
+		get_up(w, now, waker.pos)
+		w.prey = int(waker.id) # it got up for you
+		w.target = waker.pos
+		w.from_the_line = true
+		risen.append(int(w.id))
+	return risen
+
+
+## Walker `w` is one of the fallen getting up at `now`: down on the ground (a trip past its
+## fall, LINE_LIE still to lie, then TRIP_GETUP to stand), turned towards `toward`. On the
+## wire it is a trip with that much left, so every client draws it lying and getting up.
+static func get_up(w: Dictionary, now: float, toward: Vector3) -> void:
+	w.yaw = _yaw_to(w.pos, toward)
+	w.state = "trip"
+	w.tripped_at = now - TRIP_FALL - (TRIP_LIE - LINE_LIE)
+	w.until = float(w.tripped_at) + TRIP_SECONDS
+	w.was_drawn = false
 
 
 ## A place on ruin `r`'s pad for a guard to rise, at least GUARD_MIN from every player, or
