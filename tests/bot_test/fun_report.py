@@ -95,10 +95,11 @@ def night_summary(bots: int, tally: dict, defence: dict) -> dict:
     return out
 
 
-# The basics run's steps in the order a new player plays them (qa_basics_run.gd STEPS), and the
-# ones the game can't play end to end yet (its PENDING), reported as such.
-BASICS_STEPS = ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot", "camp", "eat"]
-BASICS_PENDING = ["cook", "night"]
+# The basics run's steps in the order a new player plays them (qa_basics_run.gd STEPS, then the
+# first night's qa_basics_night.gd NIGHT_STEPS), and the ones the game can't play end to end yet
+# (qa_basics_run.gd PENDING), reported as such.
+BASICS_STEPS = ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot", "camp", "eat", "fire", "night"]
+BASICS_PENDING = ["cook"]
 
 
 def basics_summary(row: dict) -> dict:

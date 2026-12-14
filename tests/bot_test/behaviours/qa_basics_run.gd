@@ -26,15 +26,15 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## Each step's time from washing up is stat "steps" (seconds), reported by the bot test in the
 ## fun report. Steps the game can't play end to end yet are listed in PENDING and reported as
 ## such: cooking meat at the fire (meat needs a hunt, and a grazer by day bolts before a club's
-## reach, so it waits for a bow in the bot) and the first night. Add them here as they land (qa
-## backlog, "The basics run").
+## reach, so it waits for a bow in the bot). Add them here as they land (qa backlog, "The basics
+## run"). The first night is its own leg on a restarted server at dusk: qa_basics_night.gd.
 ##
 ## The bot walks in straight lines like the other island bots, and when it stops gaining ground
 ## (a wall, a rock, a tree) it steps round to one side, then the other, as a player would.
 ## Knocked down, the run is over: a fresh player with a club should beat one guard.
 
 const STEPS := ["look", "ashore", "pickaxe", "weapon", "ruin", "fight", "loot", "camp", "eat"]
-const PENDING := ["cook", "night"]
+const PENDING := ["cook"]
 const PICKAXE := "wooden_pickaxe"
 const WEAPON := "wooden_club"
 const CAMP := ["workbench", "campfire"] ## made and set down in this order (the fire at the bench)

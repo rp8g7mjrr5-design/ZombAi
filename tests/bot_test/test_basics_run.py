@@ -9,12 +9,14 @@ import fun_report  # noqa: E402
 import run_bot_test as r  # noqa: E402
 
 BEHAVIOUR = Path(__file__).resolve().parent / "behaviours" / "qa_basics_run.gd"
+NIGHT = Path(__file__).resolve().parent / "behaviours" / "qa_basics_night.gd"
 
 
 def full_row(**over) -> dict:
     row = {"steps": {"look": 0.4, "ashore": 0.5, "pickaxe": 21.3, "weapon": 25.0, "ruin": 70.2,
-                     "fight": 78.9, "loot": 84.1, "camp": 140.6, "eat": 151.2},
-           "pending": ["cook", "night"], "stopped_at": "", "why": "", "downs": 1, "detours": 3}
+                     "fight": 78.9, "loot": 84.1, "camp": 140.6, "eat": 151.2,
+                     "fire": 190.4, "night": 361.0},
+           "pending": ["cook"], "stopped_at": "", "why": "", "downs": 1, "detours": 3}
     row.update(over)
     return row
 
@@ -23,8 +25,9 @@ class BasicsRun(unittest.TestCase):
     def test_steps_match_the_behaviour(self):
         text = BEHAVIOUR.read_text()
         steps = re.search(r"const STEPS := \[(.*?)\]", text).group(1)
+        night = re.search(r"const NIGHT_STEPS := \[(.*?)\]", NIGHT.read_text()).group(1)
         pending = re.search(r"const PENDING := \[(.*?)\]", text).group(1)
-        self.assertEqual([s.strip().strip('"') for s in steps.split(",")], fun_report.BASICS_STEPS)
+        self.assertEqual([s.strip().strip('"') for s in (steps + "," + night).split(",")], fun_report.BASICS_STEPS)
         self.assertEqual([s.strip().strip('"') for s in pending.split(",")], fun_report.BASICS_PENDING)
 
     def test_a_full_run_passes(self):
@@ -62,7 +65,8 @@ class BasicsRun(unittest.TestCase):
         s = fun_report.summarise(rows)
         s["basics"] = b
         self.assertIn("basics run: look 0.4 s, ashore 0.5 s, pickaxe 21.3 s, weapon 25 s, ruin 70.2 s, "
-                      "fight 78.9 s, loot 84.1 s, camp 140.6 s, eat 151.2 s; not played yet: cook, night", fun_report.table(rows, s))
+                      "fight 78.9 s, loot 84.1 s, camp 140.6 s, eat 151.2 s, fire 190.4 s, night 361 s; "
+                      "not played yet: cook", fun_report.table(rows, s))
         short = fun_report.basics_summary({"steps": {"look": 0.5}, "stopped_at": "ashore"})
         self.assertIsNone(short["steps"]["loot"])
         self.assertIn("eat never", fun_report.table(rows, dict(s, basics=short)))
@@ -84,6 +88,41 @@ class BasicsRun(unittest.TestCase):
         # Needs: FULL_AT 95 refuses a meal; LOW_AT 50 would nag the player-facing hunger line.
         self.assertGreaterEqual(r.BASICS_HUNGER, 50)
         self.assertLess(r.BASICS_HUNGER + 10, 95)  # berries give 10
+
+    def test_the_night_leg_comes_just_before_nightfall(self):
+        # The night leg's clock: BASICS_DUSK_LEAD seconds of dusk before WorldClock.NIGHT_START,
+        # still after DUSK_START (0.70), so the fire is lit in the gloaming, not by day.
+        start = r.BASICS_NIGHT_AT_FRACTION
+        self.assertGreater(start, 0.70)
+        self.assertAlmostEqual((r.NIGHT_START - start) * r.DAY_SECONDS, r.BASICS_DUSK_LEAD, places=3)
+        # It plays the dusk, all of round 1's wave and the lull's clear-up (qa_basics_night.LULL_CLEAR).
+        lull_clear = float(re.search(r"const LULL_CLEAR := ([\d.]+)", NIGHT.read_text()).group(1))
+        self.assertGreater(r.BASICS_NIGHT_PLAY, r.BASICS_DUSK_LEAD + r.ROUND_WAVE + lull_clear)
+
+    def test_the_night_merges_into_the_day(self):
+        row = full_row()
+        del row["steps"]["fire"]
+        del row["steps"]["night"]
+        r.merge_night(row, {"steps": {"fire": 40.0, "night": 210.5}, "downs": 4, "came": 4, "at_fire_left": 0})
+        self.assertEqual(row["steps"]["fire"], 191.2)
+        self.assertEqual(row["steps"]["night"], 361.7)
+        self.assertEqual(row["first_night"]["downs"], 4)
+        self.assertEqual(r.basics_problems(row), [])
+
+    def test_a_lost_night_fails_and_says_why(self):
+        row = full_row()
+        del row["steps"]["fire"]
+        del row["steps"]["night"]
+        r.merge_night(row, {"steps": {"fire": 40.0}, "why": "knocked down during the night step"})
+        probs = r.basics_problems(row)
+        self.assertTrue(any("never got to night" in p and "knocked down" in p for p in probs), probs)
+
+    def test_the_night_log(self):
+        ok = ("[server] gloam: on: walkers rise\n"
+              "[gloam] night round 1: the dead are rising (3 about each player, 150s)\n"
+              "[gloam] night round 1 is over: a lull (90s)\n")
+        self.assertEqual(r.basics_night_log_problems(ok), [])
+        self.assertEqual(len(r.basics_night_log_problems(ok.splitlines()[0] + "\n")), 2)
 
     def test_the_live_island(self):
         self.assertEqual(r.BASICS_WORLD, "1126:3:3000")

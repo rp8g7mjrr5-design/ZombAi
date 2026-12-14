@@ -93,7 +93,11 @@ beach, makes a wooden pickaxe and a wooden club, takes the club in hand, walks t
 ruin, puts down a Zombai there, searches a loot spot until one pays out, then makes camp (a
 workbench and a lit campfire) and eats (the server starts new characters a little hungry,
 --hunger-start, test only). Every step must be played, in order; their times go in the fun
-report ("basics run" line). Cooking meat and the first night are listed there as not yet played. Skip it with --no-basics.
+report ("basics run" line). Then the first night (part 3): the basics server stops and a new one
+starts on the same save just before nightfall, and the same bot (qa_basics_night) comes back by
+its camp, makes and lights a campfire at its bench in the dusk, and lives through round 1's wave
+by its fire, putting down every walker that comes to the ring, into the lull ("fire" and "night"
+in the same line). Cooking meat is listed there as not yet played. Skip it with --no-basics.
 
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
@@ -210,6 +214,15 @@ BASICS_WORLD = "1126:3:3000"
 BASICS_PLAY = 320.0
 BASICS_HUNGER = 60
 BASICS_AT_FRACTION = 0.40
+# The basics run, part 3, the first night: once the day leg has eaten, the basics server stops and
+# a new one starts on the same save with the clock this many seconds before nightfall (time to
+# boot, log in, gather for a campfire and light it at the bench in the dusk), and the same bot
+# (behaviour qa_basics_night, one login) comes back by its camp and lives through round 1 of the
+# night by its fire: the wave (ROUND_WAVE), into the lull with every walker that came put down.
+# How long it may play: the dusk, the wave, up to qa_basics_night.LULL_CLEAR of lull, and slack.
+BASICS_DUSK_LEAD = 65.0
+BASICS_NIGHT_AT_FRACTION = (NIGHT_START - BASICS_DUSK_LEAD / DAY_SECONDS) % 1.0
+BASICS_NIGHT_PLAY = BASICS_DUSK_LEAD + ROUND_WAVE + 30.0 + 25.0
 
 REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / "game"
@@ -967,11 +980,84 @@ def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_
           f"placed={row.get('placed')} place_refusals={row.get('place_refusals')} ate={row.get('ate')!r} "
           f"hunger={row.get('hunger')} "
           f"refusals={row.get('refusals')} why={row.get('why')!r}")
+    if not r.get("failures") and "eat" in (row.get("steps") or {}):
+        problems += run_basics_night(env, transport, d, name, row)
     if not r.get("failures"):
         problems += basics_problems(row)
     if basics_out is not None:
         basics_out.update(fun_report.basics_summary(row))
     return [f"basics: {p}" for p in problems]
+
+
+def basics_night_log_problems(text: str) -> list:
+    """What the first night's server log must say: walkers on, and round 1's wave come and gone."""
+    problems = []
+    if "[server] gloam: on" not in text:
+        problems.append("the night server did not start with walkers rising")
+    if not re.search(r"^\[gloam\] night round 1: the dead are rising", text, re.M):
+        problems.append("round 1's wave never started")
+    if not re.search(r"^\[gloam\] night round 1 is over: a lull", text, re.M):
+        problems.append("round 1's wave never turned to a lull")
+    return problems
+
+
+def merge_night(row: dict, night_row: dict) -> None:
+    """Puts the night leg's steps into the day row as seconds played since washing up: the day's
+    "eat" plus seconds into the night leg (the jump to dusk isn't play). Its stats go under "first_night"."""
+    steps = row.setdefault("steps", {})
+    eat = float(steps.get("eat") or 0.0)
+    for k, v in (night_row.get("steps") or {}).items():
+        steps[k] = round(eat + float(v), 1)
+    if night_row.get("why") and not row.get("why"):
+        row["why"] = night_row["why"]
+    row["first_night"] = {k: night_row.get(k) for k in ("downs", "came", "seen", "calls", "at_fire_left", "swings", "struck",
+                                                    "fire_before_wave", "gathers", "place_refusals")}
+
+
+def run_basics_night(base_env: dict, transport: str, d: Path, name: str, row: dict) -> list:
+    """The basics run, part 3: the day's bot back on the same save at dusk, through round 1 by its fire."""
+    port = free_port()
+    stop_file = d / "stop_night"
+    env = dict(base_env)
+    env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(d / "data")})
+    log = d / "server_night.log"
+    offset = night_clock_offset(time.time(), BASICS_NIGHT_AT_FRACTION)
+    server = start_server(env, log, f"--world={BASICS_WORLD}", "--dev-commands=0", "--gloam=1",
+                          f"--clock-offset={offset:.0f}")
+    if server is None:
+        return ["the first night's server did not start"]
+    deadline = time.time() + 60.0
+    while "resource nodes:" not in log.read_text(errors="replace") and time.time() < deadline:
+        time.sleep(0.5)
+    result, blog = d / f"{name}_night.json", d / f"{name}_night.log"
+    cmd = bot_cmd(name, port, transport, BASICS_NIGHT_PLAY, result, "--only-behaviour=qa_basics_night",
+                  "--basics-night", "--single-login")
+    p = subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env)
+    problems = []
+    try:
+        p.wait(timeout=BASICS_NIGHT_PLAY + 90)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        problems.append(f"{name} (night): hung and was killed")
+    problems += stop_server(server, log, stop_file, "first night's server")
+    problems += island_log_problems(log.read_text(errors="replace"), BASICS_WORLD)
+    problems += scan_log(blog, f"{name} (night)")
+    try:
+        r = json.loads(result.read_text())
+    except (OSError, ValueError):
+        return problems + [f"{name} (night): no result file"]
+    problems += [f"{name} (night): {f}" for f in r.get("failures", [])]
+    night_row = r.get("stats", {}).get("behaviours", {}).get("qa_basics_night", {})
+    print(f"[bot-test] basics run {name}, the first night: steps={night_row.get('steps')} "
+          f"gathers={night_row.get('gathers')} place_refusals={night_row.get('place_refusals')} "
+          f"fire_before_wave={night_row.get('fire_before_wave')} came={night_row.get('came')} "
+          f"seen={night_row.get('seen')} nearest_seen={night_row.get('nearest_seen')} calls={night_row.get('calls')} "
+          f"downs={night_row.get('downs')} swings={night_row.get('swings')} struck={night_row.get('struck')} "
+          f"at_fire_left={night_row.get('at_fire_left')} why={night_row.get('why')!r}")
+    if "night" in (night_row.get("steps") or {}):
+        problems += basics_night_log_problems(log.read_text(errors="replace"))
+    merge_night(row, night_row)
+    return problems
 
 
 def main() -> int:
