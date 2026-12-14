@@ -43,6 +43,7 @@ class FakeNet:
 	signal attack_refused(kind: String, reason: String)
 	signal place_result(item: String, ok: bool, reason: String, text: String)
 	signal system_message(text: String)
+	signal needs_changed(needs: Dictionary)
 
 
 var _made: Array = []
@@ -157,3 +158,118 @@ func test_spots_nearest_first() -> void:
 	check_eq(sorted[0].pos, Vector3(2, 0, 0))
 	check_eq(sorted[2].pos, Vector3(10, 0, 0))
 	check_eq(Basics.landing_distance(Vector3(3, 9, 4), [Vector2(100, 100), Vector2(0, 0)]), 5.0, "flat metres to the nearest landing")
+
+
+func test_the_camp_needs_wood_and_stone_and_the_fire_comes_at_the_bench() -> void:
+	var want := {}
+	for recipe in Basics.CAMP:
+		for item in Crafting.RECIPES[recipe].needs:
+			want[item] = int(want.get(item, 0)) + int(Crafting.RECIPES[recipe].needs[item])
+	check_eq(Basics.camp_short({}, {}), want, "an empty pack is short the bench and the fire")
+	check_eq(Basics.camp_short(want, {}), {}, "enough for both: nothing short")
+	check_eq(Basics.camp_short({}, {"workbench": true}), Crafting.RECIPES["campfire"].needs,
+		"the bench set down: only the fire's parts")
+	check_eq(Basics.camp_short({"campfire": 1}, {"workbench": true}), {}, "both made: nothing short")
+	check(not bool(Crafting.RECIPES["workbench"].bench), "the workbench is made in your hands")
+	check(bool(Crafting.RECIPES["campfire"].bench), "the campfire is made at a bench")
+	check(Benches.PLACE_DISTANCE < Crafting.BENCH_RANGE, "standing where we set the bench down, we craft at it")
+	check(Benches.PLACE_DISTANCE + Campfires.PLACE_DISTANCE >= Benches.FIRE_CLEARANCE,
+		"turned round, the fire goes down clear of the bench")
+	check(Campfires.WARM_RADIUS > Campfires.PLACE_DISTANCE, "and we stand in its warmth (where a cook works)")
+
+
+func test_gathers_only_what_it_can() -> void:
+	var stone := {}
+	var scrub := {}
+	for n in ResourceNodes.all():
+		if stone.is_empty() and n.kind == "stone" and int(n.get("tier", 1)) == 1:
+			stone = n
+		if scrub.is_empty() and n.kind == "scrub":
+			scrub = n
+	check(not stone.is_empty() and not scrub.is_empty(), "the test world has stone and scrub")
+	check(not Basics.node_gives(stone, {"stone": 2}, {}), "bare hands can't break rock")
+	check(Basics.node_gives(stone, {"stone": 2}, {Basics.PICKAXE: 1}), "the wooden pickaxe can")
+	check(not Basics.node_gives(stone, {"ash_wood": 2}, {Basics.PICKAXE: 1}), "stone is no use when wood is short")
+	check(Basics.node_gives(scrub, {"berries": 1}, {}), "scrub gives berries with its fibre")
+	check(not Basics.node_gives({}, {"berries": 1}, {}), "no node, nothing")
+
+
+func test_eats_whatever_food_it_has() -> void:
+	check(not Basics.has_food({}), "an empty pack has nothing to eat")
+	check(not Basics.has_food({"plant_fibre": 4, Basics.WEAPON: 1}), "fibre and a club are not food")
+	for food in Needs.EAT_ORDER:
+		check(Basics.has_food({food: 1}), "%s is food" % food)
+
+
+func test_eats_and_waits_for_the_hunger_to_go_up() -> void:
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	bot.elapsed = 100.0
+	b.step = "eat"
+	net.needs_changed.emit({"hunger": 60, "thirst": 98})
+	net.inventory_changed.emit({"berries": 2})
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["eat"]], "food in the pack: the F key's eat")
+	net.place_result.emit("eat", true, "", "You eat berries.")
+	check_eq(b.step, "eat", "the yes alone is not the meal")
+	net.needs_changed.emit({"hunger": 70, "thirst": 98})
+	b.on_play(0.1)
+	check(b.times.has("eat"), "hunger went up: the meal is timed")
+	check_eq(b.step, "done", "and the run is over")
+	check(bot.failures.is_empty(), "no failures: %s" % [bot.failures])
+	_free_fakes()
+
+
+func test_a_full_character_cannot_eat_and_says_why() -> void:
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	bot.elapsed = 100.0
+	b.step = "eat"
+	net.needs_changed.emit({"hunger": 100, "thirst": 100})
+	net.inventory_changed.emit({"berries": 1})
+	b.on_play(0.1)
+	net.place_result.emit("eat", false, "full", "You're not hungry.")
+	check_eq(b.step, "done", "a refused meal ends the run")
+	check(str(b.why).contains("hunger-start"), "and points at the server flag: %s" % b.why)
+	_free_fakes()
+
+
+func test_a_refused_spot_turns_and_tries_again() -> void:
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	bot.elapsed = 100.0
+	b.step = "camp"
+	net.inventory_changed.emit({"workbench": 1, "ash_wood": 2, "pine_wood": 2, "stone": 4})
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["workbench"]], "the bench in the pack: set it down")
+	var yaw: float = bot.yaw
+	net.place_result.emit("workbench", false, "node", "Not on top of something you could gather.")
+	check(absf(angle_difference(yaw, bot.yaw)) > 1.0, "a refused spot turns the bot")
+	check(not b.placed.has("workbench"), "and nothing is set down")
+	bot.elapsed += Basics.PLACE_SETTLE + 0.1
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_place", ["workbench"]], "then it tries again")
+	net.place_result.emit("workbench", true, "", "")
+	check(b.placed.has("workbench"), "set down")
+	net.inventory_changed.emit({"ash_wood": 2, "pine_wood": 2, "stone": 4})
+	b.on_play(0.1)
+	check_eq(bot.sent.back(), ["c2s_craft", ["campfire"]], "then the fire is made at the bench")
+	_free_fakes()
+
+
+func test_a_new_character_can_start_hungry_only_by_flag() -> void:
+	var Server := load("res://server/server.gd")
+	check_eq(Server.parse_hunger_start({}), -1.0, "unset: new characters start full, as on Railway")
+	check_eq(Server.parse_hunger_start({"hunger-start": "60"}), 60.0, "--hunger-start=60")
+	check_eq(Server.parse_hunger_start({"hunger-start": "500"}), Needs.MAX, "clamped to full")
+	check_eq(Server.parse_hunger_start({"hunger-start": true}), -1.0, "a bare flag is no number")
+	check_eq(Server.parse_hunger_start({"hunger-start": "lots"}), -1.0, "junk is off")

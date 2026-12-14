@@ -90,9 +90,10 @@ the live island (BASICS_WORLD) with dev commands off, the Zombai out (--gloam=1)
 late morning, and one fresh bot (behaviour qa_basics_run, one login) plays a new player's first
 hour with nothing but the keys a player presses: it picks a look, washes up, pulls wood off the
 beach, makes a wooden pickaxe and a wooden club, takes the club in hand, walks to the nearest
-ruin, puts down a Zombai there and searches a loot spot until one pays out. Every step must be
-played, in order; their times go in the fun report ("basics run" line). Cooking and eating and
-the first night are listed there as not yet played. Skip it with --no-basics.
+ruin, puts down a Zombai there, searches a loot spot until one pays out, then makes camp (a
+workbench and a lit campfire) and eats (the server starts new characters a little hungry,
+--hunger-start, test only). Every step must be played, in order; their times go in the fun
+report ("basics run" line). Cooking meat and the first night are listed there as not yet played. Skip it with --no-basics.
 
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
@@ -198,12 +199,16 @@ NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL
 # The basics run (qa, "The basics run: one end-to-end bot"): one fresh bot plays a new player's
 # first hour on the live island (generator v3) with the Zombai out and the ruins guarded, by day:
 # a look, washed up, a wooden pickaxe, a club in hand, the nearest ruin, its guard put down, a
-# loot spot searched. Every step's time goes in the fun report. How long it may play (the
+# loot spot searched, a camp made (a workbench and a lit campfire) and a first meal eaten. Every
+# step's time goes in the fun report. How long it may play (the
 # farthest landing is about 420 m from its nearest ruin, 70 to 100 s of walking and stepping round;
-# the bot logs out as soon as it is done), and the clock it runs at (late morning, so it stays light
+# the camp's gathering, about 90 s more; the bot logs out as soon as it is done), the hunger a
+# fresh character starts at (a little hungry, so the meal is not refused as full), and the clock
+# it runs at (late morning, so it stays light
 # the whole run).
 BASICS_WORLD = "1126:3:3000"
-BASICS_PLAY = 200.0
+BASICS_PLAY = 320.0
+BASICS_HUNGER = 60
 BASICS_AT_FRACTION = 0.40
 
 REPO = Path(__file__).resolve().parents[2]
@@ -930,7 +935,7 @@ def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_
     log = d / "server.log"
     offset = night_clock_offset(time.time(), BASICS_AT_FRACTION)
     server = start_server(env, log, f"--world={BASICS_WORLD}", "--dev-commands=0", "--gloam=1",
-                          f"--clock-offset={offset:.0f}")
+                          f"--clock-offset={offset:.0f}", f"--hunger-start={BASICS_HUNGER}")
     if server is None:
         return ["basics: server did not start"]
     deadline = time.time() + 60.0
@@ -959,6 +964,8 @@ def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_
     print(f"[bot-test] basics run {name}: ruin={row.get('ruin')} steps={row.get('steps')} "
           f"gathers={row.get('gathers')} detours={row.get('detours')} swings={row.get('swings')} "
           f"struck={row.get('struck')} downs={row.get('downs')} found={row.get('found')!r} "
+          f"placed={row.get('placed')} place_refusals={row.get('place_refusals')} ate={row.get('ate')!r} "
+          f"hunger={row.get('hunger')} "
           f"refusals={row.get('refusals')} why={row.get('why')!r}")
     if not r.get("failures"):
         problems += basics_problems(row)

@@ -68,6 +68,10 @@ var max_players := 0
 ## dev command raises one bound to its caller either way. On the wire since v10, not saved.
 var gloam := Gloam.new_state()
 var gloam_on := false
+## Test only (the bot test's basics run, which must be able to eat in its first minutes): a new
+## character starts at this much hunger, not full. -1 (the default) is off. A command-line flag
+## only, with no environment variable, so it can never be set on Railway.
+var hunger_start := -1.0
 var _round_said := "" ## the last night round _say_round logged, "round:wave"
 ## Placed campfires (Phase 2 build-ahead, Campfires): set down from the pack (place_request,
 ## through c2s_place from protocol v9, or the /place and /kindle dev commands), burn out on
@@ -140,6 +144,9 @@ func start(p_net: Node, args: Dictionary) -> void:
 	dev_commands = dev[0]
 	max_players = parse_max_players(CliArgs.setting(args, "max-players", "MAX_PLAYERS", ""))
 	gloam_on = parse_gloam(args)
+	hunger_start = parse_hunger_start(args)
+	if hunger_start >= 0.0:
+		print("[server] test only: new characters start at hunger %d" % int(hunger_start))
 	print("[server] player cap: %s" % (str(max_players) if max_players > 0 else "none"))
 	print("[server] dev commands: %s (%s)" % ["on" if dev_commands else "off", dev[1]])
 	var data_dir := CliArgs.setting(args, "data-dir", "AIMMO_DATA_DIR", OS.get_user_data_dir())
@@ -300,6 +307,17 @@ func _broadcast_system(text: String) -> void:
 ## Whether walkers rise on their own: `--gloam` (or `--gloam=0/1`) wins, then AIMMO_GLOAM
 ## (0/false/off turns them off). Unset is on (the Zombai are in the game, 2026-11-25). `env`
 ## is a name -> value lookup, for tests.
+## --hunger-start=N (test only, never an environment variable): the hunger a new character
+## starts at, clamped to 0..Needs.MAX; -1 when unset or not a number.
+static func parse_hunger_start(args: Dictionary) -> float:
+	if not args.has("hunger-start"):
+		return -1.0
+	var v := str(args["hunger-start"]).strip_edges()
+	if not v.is_valid_float():
+		return -1.0
+	return clampf(v.to_float(), 0.0, Needs.MAX)
+
+
 static func parse_gloam(args: Dictionary, env: Callable = Callable(OS, "get_environment")) -> bool:
 	if args.has("gloam"):
 		var v = args["gloam"]
@@ -1898,6 +1916,8 @@ func _on_login(id: int, protocol: int, username: String, password: String) -> vo
 	if washed and not store.save_character(ch):
 		push_error("[server] could not save %s after the wipe: %s" % [ch.name, store.last_error])
 	place_on_this_world(ch)
+	if is_new and hunger_start >= 0.0:
+		Needs.set_hunger(ch, hunger_start) # test only (--hunger-start): a fresh bot can eat
 	s.character = ch
 	_restore_bench(ch) # before the world state goes out, so the newcomer gets their own bench too
 	_relayout(ch) # an older save gets its grid places here (PackGrid)
