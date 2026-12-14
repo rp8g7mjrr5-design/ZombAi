@@ -1684,6 +1684,11 @@ func _tick_gloam(now: float) -> Dictionary:
 	for wid in risen:
 		if _walker_kind(int(wid)) == "sprinter":
 			print("[gloam] a sprinter rose (walker %d)" % int(wid))
+		var rw := Gloam.get_by_id(gloam, int(wid))
+		if bool(rw.get("from_the_line", false)):
+			print("[gloam] the dead get up on the battlefield's line (walker %d)" % int(wid))
+		elif bool(rw.get("mouth", false)):
+			print("[gloam] a dead stands in a barrow's doorway (walker %d)" % int(wid))
 	var r := Gloam.step(gloam, players, gloam_fires(), now, GameConfig.TICK_DT, night)
 	r.risen = risen
 	for b in r.bashes:
@@ -3863,6 +3868,12 @@ func gloam_command(id: int, arg: String) -> String:
 		w.buried_until = float(w.until)
 		w.prey = id
 		return "A brute rises %.1f m in front of you, its fists in the dirt (walker %d)." % [dist, int(w.id)]
+	if word == "risen":
+		# "/gloam risen" (bots, dev servers): one of the battlefield's fallen gets up in front of
+		# you (Gloam.get_up): down on the ground for Gloam.LINE_LIE, then up and after you.
+		Gloam.get_up(w, now_seconds(), pos)
+		w.prey = id
+		return "A Zombai gets up off the ground %d m in front of you (walker %d)." % [roundi(dist), int(w.id)]
 	if word == "kick":
 		# "/gloam kick" (bots, dev servers): a crawler rises at your feet and comes on, for a
 		# light jab to knock back (Gloam.strike's kick, CRAWLER_KICK).

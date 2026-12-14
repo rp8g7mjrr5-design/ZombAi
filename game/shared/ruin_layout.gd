@@ -1345,7 +1345,10 @@ static func barrow_tomb(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> D
 		{"kind": "chest", "pos": _hut_at(Vector2.ZERO, rot, Vector2(minf(mouth + 0.6, 4.0), rng.randf_range(-0.3, 0.3))), "rot": rot + PI * 0.5 + rng.randf_range(-0.3, 0.3)},
 		{"kind": "body", "pos": _hut_at(Vector2.ZERO, rot, Vector2(rng.randf_range(0.0, 1.8), side * rng.randf_range(2.6, 3.0))), "rot": rng.randf() * TAU},
 	]
-	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot) + [{"pos": _hut_at(Vector2.ZERO, rot, Vector2(mouth + 0.8, 0.0)), "rot": rot, "half": Vector2(1.4, 1.6)}]}
+	# `mouth`: where a risen dead stands in the doorway (one barrow in three, at night:
+	# Gloam.haunted), and `mouth_dir`, the way it faces, out of the mound (both on the pad).
+	return {"pieces": pieces, "loot": loot, "bare": _find_clearing(rot) + [{"pos": _hut_at(Vector2.ZERO, rot, Vector2(mouth + 0.8, 0.0)), "rot": rot, "half": Vector2(1.4, 1.6)}],
+		"mouth": _hut_at(Vector2.ZERO, rot, Vector2(mouth + 0.3, 0.0)), "mouth_dir": _house_side(Vector2(1.0, 0.0), rot)}
 
 
 ## A lone grave (a small find, v4): one grave out on its own, dug open from below, the spade
