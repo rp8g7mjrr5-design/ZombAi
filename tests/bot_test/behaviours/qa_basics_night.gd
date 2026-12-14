@@ -45,6 +45,14 @@ const LULL_CLEAR := 30.0 ## seconds of lull to put down what is still at the fir
 ## seconds (a swing is a noise of Gloam.NOISE_RADIUS, hit or miss), then goes back to its fire.
 const CALL_OUT := 4.0
 const CALL_EVERY := 5.0
+## A walker that rose or wandered past NOISE_RADIUS of that step never hears the call (CI
+## 2026-12-14: 30 calls, the nearest walker 57.7 m off, none came). So the bot goes out as far as
+## it takes to stand CALL_REACH from the nearest one, up to CALL_OUT_MAX from its fire, and
+## heads back to the fire as soon as one is within CALL_BACK of it (just past SIGHT_NIGHT): the
+## next call, from nearer the fire, pulls it in the rest of the way.
+const CALL_REACH := Gloam.NOISE_RADIUS - 6.0
+const CALL_OUT_MAX := 24.0
+const CALL_BACK := Gloam.SIGHT_NIGHT + 2.0
 
 var _camp := Vector3.INF ## where we logged in (where the day leg logged out)
 var _benches: Array = [] ## the last s2c_benches, [{id, pos, rot}]
@@ -225,8 +233,14 @@ func _call_them_in() -> void:
 	if w.is_empty():
 		_walk_to(_fire, FIRE_HOLD)
 		return
-	var to := Vector2(float(w.x) - _fire.x, float(w.z) - _fire.z).normalized()
-	var spot := _fire + Vector3(to.x, 0.0, to.y) * CALL_OUT
+	var off := Vector2(float(w.x) - _fire.x, float(w.z) - _fire.z)
+	var to := off.normalized()
+	var out_m := call_out(off.length())
+	var me_off := Vector2(bot.my_pos.x - _fire.x, bot.my_pos.z - _fire.z).length()
+	if me_off > CALL_OUT + 1.0 and _walker_m(w) <= CALL_BACK:
+		_walk_to(_fire, FIRE_HOLD) # it has heard us and is close: back to the fire to meet it
+		return
+	var spot := _fire + Vector3(to.x, 0.0, to.y) * out_m
 	if not _walk_to(spot, 0.6):
 		return
 	bot.yaw = atan2(to.x, to.y)
@@ -236,6 +250,12 @@ func _call_them_in() -> void:
 	_swing_sent_at = bot.elapsed
 	calls += 1
 	bot.send_play("c2s_attack", ["light", bot.yaw])
+
+
+## How far from our fire to stand to call a walker `walker_m` from it: close enough that a swing's
+## noise reaches it (CALL_REACH), at least CALL_OUT, and never past CALL_OUT_MAX.
+static func call_out(walker_m: float) -> float:
+	return clampf(walker_m - CALL_REACH, CALL_OUT, CALL_OUT_MAX)
 
 
 ## The nearest walker to our fire on the wire (any distance), noting every one seen, or {}.

@@ -1,0 +1,1 @@
+- Behind the scenes: two of our automatic playtests stopped failing at random. The first-night test bot now walks out far enough for its shout to be heard when the dead keep their distance from its fire, and the dodge-into-a-second-Zombai check only expects the claw when the second one really stood on the lunge's line. Fewer false alarms means fixes reach you sooner.

@@ -9,6 +9,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      stumbling too within CLAW_WATCH: the first's lunge clawed it (Gloam.CLAW_EXTRA);
 ##   4. "/gloam rest".
 ## A dodge the wire put out of the window (no overreach), or a login too short, is counted, not failed.
+## So is a lunge whose second wasn't on its line on the last wire before it (off_line: shoved
+## aside by a third walker or a solid; CI 2026-12-14 failed once on such a lunge): the claw is
+## only owed to one within Gloam.blow_reach + CLAW_EXTRA and inside CLAW_ARC of the lunge.
 
 const MY_SUFFIX := "_2"
 const LONG_RUN := 120.0
@@ -31,11 +34,14 @@ var _face := 0.0
 var _dodge_at := -1.0
 var _dodged := false
 var _lunged_at := -1.0
+var _on_line := true ## on the last wire before the lunge, the second stood where the claw reaches
 var summoned := 0
 var dodges := 0
 var overreached := 0
 var clawed := 0
 var off_window := 0 ## the first didn't overreach (the dodge missed the window over the wire): counted
+var off_line := 0 ## the first overreached but the second wasn't on its line on the wire: counted
+var _was := {} ## walker id -> its last wire entry, for the first and the second
 var rested := 0
 var skipped := 0
 
@@ -103,7 +109,10 @@ func on_play(_delta: float) -> void:
 				_dodged = true
 				dodges += 1
 				bot.send_play("c2s_dodge", [Dodge.heading(Vector2(cos(_face), -sin(_face)), _face)]) # square to our facing: out from between them
-			if _lunged_at >= 0.0 and bot.elapsed - _lunged_at > CLAW_WATCH:
+			if _lunged_at >= 0.0 and bot.elapsed - _lunged_at > CLAW_WATCH and not _on_line:
+				off_line += 1
+				_rest()
+			elif _lunged_at >= 0.0 and bot.elapsed - _lunged_at > CLAW_WATCH:
 				fail("walker %d overreached past us but walker %d on its line never stumbled" % [_first, _second])
 				_rest()
 			elif _lunged_at < 0.0 and bot.elapsed - _risen_at > WATCH:
@@ -138,6 +147,8 @@ func _on_system(text: String) -> void:
 		_dodge_at = -1.0
 		_dodged = false
 		_lunged_at = -1.0
+		_on_line = true
+		_was = {}
 		_step = Step.WATCH
 	elif _step == Step.REST:
 		if text.contains("crumbles") or text.begins_with("Your walker") or text.begins_with("No walker"):
@@ -156,10 +167,20 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			elif str(w.state) == "stumble" and _lunged_at < 0.0 and _dodged:
 				_lunged_at = bot.elapsed
 				overreached += 1
+				_on_line = _was.has(_first) and _was.has(_second) and on_claw_line(_was[_first], _was[_second])
 		elif wid == _second and str(w.state) == "stumble" and _dodged:
 			clawed += 1
 			_rest()
 			return
+
+
+## Whether `second` (a wire entry) stands where `first`'s lunge claws (Gloam._claw): within its
+## blow reach plus CLAW_EXTRA, inside CLAW_ARC of its facing.
+static func on_claw_line(first: Dictionary, second: Dictionary) -> bool:
+	var off := Vector2(float(second.x) - float(first.x), float(second.z) - float(first.z))
+	var facing := Vector2(sin(float(first.yaw)), cos(float(first.yaw)))
+	return off.length() <= Gloam.blow_reach("walker") + Gloam.CLAW_EXTRA \
+		and absf(facing.angle_to(off)) <= Gloam.CLAW_ARC
 
 
 func on_finish() -> void:
@@ -168,5 +189,6 @@ func on_finish() -> void:
 	stat("overreached", overreached)
 	stat("clawed", clawed)
 	stat("off_window", off_window)
+	stat("off_line", off_line)
 	stat("rested", rested)
 	stat("skipped", skipped)
