@@ -463,3 +463,14 @@ func c2s_crouch(down: bool) -> void:
 @rpc("authority", "call_remote", "reliable")
 func s2c_crouch(peer_id: int, down: bool) -> void:
 	_net().crouch_changed.emit(peer_id, down)
+
+
+# --- protocol v29: the aimed swing (only the brain) ---
+
+## A swing like c2s_attack, with where the reticle points: the camera's `pitch` (+ looks up)
+## and the shoulder it sits over (`side`, +1 right, -1 left). Where the blow lands on a Zombai
+## (Gloam.zone_of) comes from it: only a blow to the head puts one down. The answers are
+## c2s_attack's.
+@rpc("any_peer", "call_remote", "reliable")
+func c2s_attack_aimed(kind: String, yaw: float, pitch: float, side: float) -> void:
+	_net().attack_aimed_requested.emit(_sender(), kind, yaw, pitch, side)

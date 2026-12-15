@@ -156,6 +156,10 @@ signal crouch_requested(peer_id: int, down: bool)
 ## peer_id crouched (true) or stood up (false): to them and to everyone in view.
 signal crouch_changed(peer_id: int, down: bool)
 
+# --- protocol v29, carried by Net/Play: the aimed swing (only the brain, Gloam.zone_of) ---
+## peer_id swings `kind` facing `yaw`, the camera at `pitch` over the `side` shoulder.
+signal attack_aimed_requested(peer_id: int, kind: String, yaw: float, pitch: float, side: float)
+
 var last_ack_seq := -1
 var play: Node
 

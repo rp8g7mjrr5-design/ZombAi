@@ -332,13 +332,16 @@ static func parts(st: Dictionary) -> Array:
 ## The figure for `st` as plain arrays: {verts, normals (flat, one per face), colors (linear),
 ## bones, weights}, one colour per part with a little shade toward the feet. Pure: no
 ## renderer, safe headless.
-static func geometry(st: Dictionary) -> Dictionary:
+## `only`: just the parts on these bones (piece_mesh), every part when empty.
+static func geometry(st: Dictionary, only: Array = []) -> Dictionary:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var bone_ids := PackedInt32Array()
 	var weights := PackedFloat32Array()
 	for p in parts(st):
+		if not only.is_empty() and not only.has(p[0]):
+			continue
 		var bi := AvatarSkeleton.index_of(p[0])
 		var a: Array = p[1]
 		var pv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
@@ -416,6 +419,38 @@ static func build(display_name: String, appearance_seed: int, is_self: bool, loo
 	tag.modulate = Palette.NAME_TAG_SELF if is_self else Palette.NAME_TAG
 	root.add_child(tag)
 	return root
+
+
+## The bones below `bone` and `bone` itself (a forearm and its hand, a shin and its foot).
+static func below(bone: String) -> Array:
+	var out: Array = [bone]
+	var all := AvatarSkeleton.bones()
+	for b in all:
+		if int(b.parent) >= 0 and out.has(all[int(b.parent)].name):
+			out.append(b.name)
+	return out
+
+
+## A piece of figure `st` that came off at `bone` (a Zombai's forearm or shin: ZombaiFigures),
+## as a plain mesh, its own clothes and flesh, with the joint it came off at as the origin.
+## `shade` darkens it (the near Zombai figures read darker than their carved far ones).
+static func piece_mesh(st: Dictionary, bone: String, shade: float = 1.0) -> ArrayMesh:
+	var geo := geometry(st, below(bone))
+	var at := AvatarSkeleton.world_rest(bone)
+	var verts: PackedVector3Array = geo.verts
+	for i in verts.size():
+		verts[i] -= at
+	var colors: PackedColorArray = geo.colors
+	for i in colors.size():
+		colors[i] = Color(colors[i].r * shade, colors[i].g * shade, colors[i].b * shade, 1.0)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = geo.normals
+	arr[Mesh.ARRAY_COLOR] = colors
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 
 ## Walker body `variant` (ZombaiFigures builds each once and shares it).

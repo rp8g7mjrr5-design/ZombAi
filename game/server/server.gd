@@ -187,6 +187,7 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.craft_requested.connect(_on_craft)
 	net.unstuck_requested.connect(_on_unstuck)
 	net.attack_requested.connect(_on_attack)
+	net.attack_aimed_requested.connect(_on_attack_aimed)
 	net.look_requested.connect(_on_set_look)
 	net.place_requested.connect(_on_place)
 	net.pack_move_requested.connect(_on_pack_move)
@@ -2143,6 +2144,14 @@ func _on_attack(id: int, kind: String, yaw: float) -> void:
 	attack_request(id, kind, yaw)
 
 
+## c2s_attack_aimed(kind, yaw, pitch, side): a swing with the reticle's aim (protocol v29), so
+## the blow lands where it was aimed on a Zombai (Gloam.zone_of: only the head puts one down).
+func _on_attack_aimed(id: int, kind: String, yaw: float, pitch: float, side: float) -> void:
+	if not _play_allowed(id, "_last_attack"):
+		return
+	attack_request(id, kind, yaw, pitch, side)
+
+
 ## c2s_dodge(yaw): a dodge (protocol v16).
 func _on_dodge(id: int, yaw: float) -> void:
 	if not _play_allowed(id, "_last_dodge"):
@@ -3281,7 +3290,9 @@ func _on_hand_set(id: int, slot: int, item: String) -> void:
 ## gather is lost to a stray click. Otherwise the stamina is spent (Weapons.stamina_cost),
 ## you turn to face `yaw`, and everyone in view gets s2c_swing; the blow lands Weapons.hit_at later
 ## in _tick_swings. Returns {ok, reason}.
-func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
+## `pitch` and `side` (c2s_attack_aimed) are the camera's aim: where the blow lands on a Zombai
+## (Gloam.zone_of). NAN (a plain c2s_attack: bots, dev rigs) strikes the whole body, as before.
+func attack_request(id: int, kind: String, yaw: float, pitch: float = NAN, side: float = 1.0) -> Dictionary:
 	if not sessions.has(id) or not sessions[id].logged_in:
 		return {}
 	var s: Dictionary = sessions[id]
@@ -3306,7 +3317,8 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 	s.yaw = yaw
 	_lower_guard(id) # a swing drops the guard (Guard: it never locks you in)
 	s.swing = {"weapon": weapon, "kind": kind, "yaw": yaw, "started": now,
-		"lands_at": now + Weapons.hit_at(weapon, kind), "done_at": now + Weapons.swing_seconds(weapon, kind), "landed": false}
+		"lands_at": now + Weapons.hit_at(weapon, kind), "done_at": now + Weapons.swing_seconds(weapon, kind), "landed": false,
+		"pitch": pitch, "side": clampf(side, -1.0, 1.0) if is_finite(side) else 1.0}
 	s.swings = int(s.get("swings", 0)) + 1
 	_send_vitals_if_changed(id)
 	var secs := Weapons.swing_seconds(weapon, kind)
@@ -3537,7 +3549,14 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	for wid in walkers:
 		var bolts_before := int(gloam.get("bolts", 0))
 		var fell_at: Vector3 = Gloam.get_by_id(gloam, int(wid)).get("pos", pos)
-		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
+		var pitch := float(sw.get("pitch", NAN))
+		var zone := Gloam.zone_of(Gloam.get_by_id(gloam, int(wid)), pos, float(sw.yaw), pitch, float(sw.get("side", 1.0)), now) if is_finite(pitch) else ""
+		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger, zone)
+		if str(r.get("severed", "")) != "":
+			s.severed = int(s.get("severed", 0)) + 1
+			print("[gloam] %s took walker %d's %s off" % [s.character.name, int(wid), Gloam.zone_label(str(r.severed))])
+		elif zone == "head" and bool(r.get("down", false)):
+			s.head_downs = int(s.get("head_downs", 0)) + 1
 		if int(gloam.get("bolts", 0)) > bolts_before:
 			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
 		if int(r.get("rescued", -1)) >= 0:

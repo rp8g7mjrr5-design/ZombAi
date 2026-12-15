@@ -849,7 +849,9 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 		if bool(attack.cancel_gather) and str(op.get("op", "")) != "cancel":
 			net.play.c2s_gather_cancel.rpc_id(1)
 		var swing_yaw := ActionCamera.facing_yaw(cam.move_yaw())
-		net.play.c2s_attack.rpc_id(1, str(attack.kind), swing_yaw) # face where the camera looks, like c2s_input
+		# Face where the camera looks, like c2s_input, and aim where the reticle points: only a
+		# blow to the head puts a Zombai down (Gloam.zone_of, protocol v29).
+		net.play.c2s_attack_aimed.rpc_id(1, str(attack.kind), swing_yaw, cam.pitch, signf(cam.side_eased) if cam.side_eased != 0.0 else 1.0)
 		_attack_sent_at = _now()
 		if avatars.has(my_id):
 			avatars[my_id].yaw = swing_yaw # turn into the blow now, not the old heading

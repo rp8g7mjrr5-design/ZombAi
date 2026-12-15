@@ -18,7 +18,16 @@ class_name Gloam
 ##   haymaker only jolts it, so with empty hands stepping back is the answer (qa's night runs,
 ##   2026-11-25: four haymakers used to stun-lock a walker before its grab ever closed).
 ## - **Goes down to a few blows**: KINDS.walker.hp is more than a grazer's (12), three spear
-##   haymakers or about five bare-handed swings.
+##   haymakers or about five bare-handed swings, **to the head** (below).
+## - **Only the brain** (owner, 2026-12-15: "zombai only die if you attack the brain. it would
+##   be cool if zombies arms and legs could come off and they crawl"). A swing carries where the
+##   reticle points (c2s_attack_aimed: the camera's pitch and shoulder) and zone_of says where
+##   it lands: the head, the chest, an arm, a leg (or, on one down on the ground, its head or
+##   its back). On BRAIN_KINDS only the head takes health, HEAD_MULT as hard; other blows still
+##   rock it, break its grab and knock it over. Blows on a limb add up to limb_hp and take it
+##   off: each arm lost takes ARM_LOST_BLOW off its grab (with none it only bites), a leg lost
+##   drops it and it comes up a crawler. The hounds are whole-body; so is a swing with no aim
+##   (strike's zone "": bots, dev rigs).
 ## - **Ember keeps them wary.** A walker never comes within FIRE_KEEPAWAY of a lit fire (the
 ##   server passes campfires and torches once players can place them; none yet).
 ## - **Only where someone is.** Walkers rise only near online players, outside the Spawn
@@ -135,7 +144,7 @@ const KINDS := {
 	# staggers it (steady); its slam crushes a held guard (crush).
 	"brute": {"label": "Brute", "hp": 110.0, "radius": 0.6, "grab_damage": 30.0,
 		"windup": 1.3, "start": 1.9, "reach": 2.6, "recover": 2.0, "poise": 1000.0,
-		"steady": true, "crush": true},
+		"steady": true, "crush": true, "tall": 1.16},
 	# The crawler (see the header): a walker whose legs went in a bad fall. Its blow is a
 	# lunge for your ankles; any heavy breaks it.
 	"crawler": {"label": "Crawler", "hp": 30.0, "radius": 0.45, "grab_damage": 10.0,
@@ -431,6 +440,38 @@ const HOUND_BOLT_SECONDS := 5.0
 ## down after a trip, or a crawler) hits this many times as hard.
 const GROUND_HEAVY := 2.0
 
+## Only the brain (see the header, owner 2026-12-15). Where a blow lands (zone_of): the aim's
+## height on the body from the swinger's camera pitch, and its side from where the aim line
+## crosses it. The aim line runs through the action camera's pivot (ActionCamera.PIVOT_HEIGHT
+## above the feet, SHOULDER to the side), which is where the reticle points.
+const AIM_PIVOT := 1.65 ## ActionCamera.PIVOT_HEIGHT (a unit test keeps them equal)
+const AIM_SHOULDER := 0.6 ## ActionCamera.SHOULDER
+const AIM_PITCH_MIN := -1.25 ## ActionCamera.PITCH_MIN / PITCH_MAX: a pitch past these is clamped
+const AIM_PITCH_MAX := 0.85
+## The bands of a standing body, metres above its feet (times KINDS' "tall"): the head from
+## HEAD_FROM up (anything over the shoulders is the head: generous, so a blow aimed at the head
+## lands there), the legs below LEGS_TO, and between them the trunk: an arm if the line crosses
+## more than TRUNK_HALF off its middle, else the chest.
+const HEAD_FROM := 1.4
+const LEGS_TO := 0.8
+const TRUNK_HALF := 0.12
+## One down on the ground (is_down: a trip, a crawler) is all low: a blow aimed under DOWN_HEAD
+## comes down on its head, one aimed higher only lands across its back.
+const DOWN_HEAD := 0.9
+## A blow to the head hits this much harder: the brain is the only kill, and a good one ends it.
+const HEAD_MULT := 1.5
+## A limb comes off once the blows on it pass this share of the kind's hp (an arm, a leg).
+const ARM_SHARE := 0.4
+const LEG_SHARE := 0.5
+## Each arm it has lost takes this share off its blow; with both gone it only bites.
+const ARM_LOST_BLOW := 0.35
+## The kinds the brain rule covers (the hounds are dogs: they still go down to any blow).
+const BRAIN_KINDS := ["walker", "sprinter", "brute", "crawler"]
+## The zones, and the bit each limb sets in a walker's `limbs` (the ones it has lost; s2c_gloam
+## carries it, WIRE_STRIDE). Left and right are the walker's own.
+const ZONES := ["head", "chest", "back", "arm_l", "arm_r", "leg_l", "leg_r"]
+const LIMB_BITS := {"arm_l": 1, "arm_r": 2, "leg_l": 4, "leg_r": 8}
+
 ## The crawler (see the header).
 const CRAWLER_SPEED := 1.0 ## m/s, day or night: a slow drag, but it never stops coming
 const CRAWL_HP := 0.5 ## a walker trips into a crawler only at or under this share of its health ...
@@ -637,7 +678,7 @@ static func crushes(kind: String) -> bool:
 ## Whether kind is the night's own and crumbles at dawn (sprinters and brutes in the open; a
 ## ruin's guard stays with its ruin).
 static func of_the_night(w: Dictionary) -> bool:
-	return str(w.kind) in ["sprinter", "brute", "hound"] and int(w.bound) < 0 and int(w.get("ruin", -1)) < 0
+	return str(w.get("was", w.kind)) in ["sprinter", "brute", "hound"] and int(w.bound) < 0 and int(w.get("ruin", -1)) < 0
 
 
 ## How far off walker `w` notices someone.
@@ -823,6 +864,8 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 				w.ringed = false
 				w.dart_at = now + _dart_gap(w, now)
 			if str(w.state) == "trip" and bool(w.get("crawl", false)):
+				if not w.has("was"):
+					w.was = str(w.kind) # a sprinter or brute on the ground is still the night's
 				w.kind = "crawler" # its legs are gone: it never gets up, it drags itself on
 				w.erase("crawl")
 			w.state = "hunt" if int(w.prey) >= 0 else ("drawn" if bool(w.get("was_drawn", false)) else "wander")
@@ -846,7 +889,7 @@ static func _think(w: Dictionary, players: Array, now: float, night: bool, out: 
 			if not prey.is_empty() and _flat(w.pos).distance_to(_flat(prey.pos)) <= blow_reach(str(w.kind)) \
 					and BuildPieces.between(w.pos, prey.pos) < 0:
 				w.grabs = int(w.grabs) + 1
-				out.grabs.append({"walker": int(w.id), "player": int(prey.id), "damage": grab_damage(str(w.kind))})
+				out.grabs.append({"walker": int(w.id), "player": int(prey.id), "damage": blow_damage(w)})
 			else:
 				out.missed.append(int(w.id))
 			return
@@ -1446,12 +1489,116 @@ static func id_of_key(key: Variant) -> int:
 	return s.substr(1).to_int()
 
 
+## How tall kind stands against a walker (the bands of zone_of scale with it).
+static func tall(kind: String) -> float:
+	return float(_kind(kind).get("tall", 1.0))
+
+
+## Where a blow lands on walker `w` (one of ZONES), swung by a player whose feet are at `from`,
+## facing `yaw`, with the camera at `pitch` (ActionCamera's: + looks up) over the `side`
+## shoulder (+1 right, -1 left): the reticle's line, from the camera's pivot, at the walker.
+## Standing: the head (HEAD_FROM up), a leg (under LEGS_TO), else an arm on the side the line
+## crosses, or the chest when it crosses the middle (TRUNK_HALF). Down on the ground
+## (is_down): the head when the blow comes in low (DOWN_HEAD), else across its back.
+static func zone_of(w: Dictionary, from: Vector3, yaw: float, pitch: float, side: float, now: float) -> String:
+	var fwd := Vector2(sin(yaw), cos(yaw))
+	var right := Vector2(-cos(yaw), sin(yaw)) # yaw's forward is +z at 0, so its right is -x
+	var origin := _flat(from) + right * AIM_SHOULDER * clampf(side, -1.0, 1.0)
+	var off := _flat(w.pos) - origin
+	var along := maxf(off.dot(fwd), 0.0)
+	var p := clampf(pitch, AIM_PITCH_MIN, AIM_PITCH_MAX) if is_finite(pitch) else 0.0
+	var h := from.y + AIM_PIVOT + tan(p) * along - float((w.pos as Vector3).y)
+	if is_down(w, now):
+		return "head" if h < DOWN_HEAD else "back"
+	h /= tall(str(w.kind))
+	if h >= HEAD_FROM:
+		return "head"
+	# Where the line crosses it, from its middle, and which of its own sides that is.
+	var cross := -off.dot(right)
+	var its_left := Vector2(cos(float(w.yaw)), -sin(float(w.yaw)))
+	var left := (right * cross).dot(its_left) > 0.0
+	if h < LEGS_TO:
+		return "leg_l" if left else "leg_r"
+	if absf(cross) <= TRUNK_HALF:
+		return "chest"
+	return "arm_l" if left else "arm_r"
+
+
+## "left arm" for "arm_l" (logs and the dev command).
+static func zone_label(zone: String) -> String:
+	var side := " left" if zone.ends_with("_l") else (" right" if zone.ends_with("_r") else "")
+	return (side + " " + zone.get_slice("_", 0)).strip_edges()
+
+
+## The limb zones (LIMB_BITS) set in `bits`, in ZONES order.
+static func limbs_in(bits: int) -> Array:
+	var out: Array = []
+	for z in ZONES:
+		if LIMB_BITS.has(z) and bits & int(LIMB_BITS[z]) != 0:
+			out.append(z)
+	return out
+
+
+## The limbs walker `w` has lost (LIMB_BITS), 0 for none.
+static func limbs_of(w: Dictionary) -> int:
+	return int(w.get("limbs", 0))
+
+
+static func has_lost(w: Dictionary, zone: String) -> bool:
+	return limbs_of(w) & int(LIMB_BITS.get(zone, 0)) != 0
+
+
+## How many arms walker `w` has lost (0, 1 or 2).
+static func arms_lost(w: Dictionary) -> int:
+	return int(has_lost(w, "arm_l")) + int(has_lost(w, "arm_r"))
+
+
+## What walker `w`'s blow does: its kind's grab_damage, less ARM_LOST_BLOW for each arm gone.
+static func blow_damage(w: Dictionary) -> float:
+	return grab_damage(str(w.kind)) * (1.0 - ARM_LOST_BLOW * float(arms_lost(w)))
+
+
+## How much a limb in `zone` takes before it comes off, for kind.
+static func limb_hp(kind: String, zone: String) -> float:
+	return max_hp(kind) * (LEG_SHARE if zone.begins_with("leg") else ARM_SHARE)
+
+
+## A blow of `damage` lands on walker `w`'s limb `zone`. Once the blows there pass limb_hp, the
+## limb comes off: an arm takes ARM_LOST_BLOW off its blow (with both gone it can only bite),
+## a leg takes it off its feet: it goes over (a trip) and comes up a
+## crawler. Returns whether it came off.
+static func _wound(state: Dictionary, w: Dictionary, zone: String, damage: float, now: float) -> bool:
+	if has_lost(w, zone) or str(w.kind) == "crawler":
+		return false
+	if not w.has("wounds"):
+		w.wounds = {}
+	w.wounds[zone] = float(w.wounds.get(zone, 0.0)) + maxf(damage, 0.0)
+	if float(w.wounds[zone]) < limb_hp(str(w.kind), zone):
+		return false
+	w.limbs = limbs_of(w) | int(LIMB_BITS[zone])
+	state.severed = int(state.get("severed", 0)) + 1
+	if zone.begins_with("leg"):
+		# On one leg it can't stand: over it goes, and it drags itself on (_think).
+		w.was_drawn = str(w.state) == "drawn"
+		w.state = "trip"
+		w.tripped_at = now
+		w.until = now + TRIP_SECONDS
+		w.darting = false
+		w.erase("staggered_at")
+		_will_crawl(w, now)
+		state.trips = int(state.get("trips", 0)) + 1
+	return true
+
+
 ## A blow of `damage` from player `by` standing at `from` lands on walker `id`. A heavy blow
 ## (`stagger`) staggers it; in a grab's windup only one of at least BREAK_POISE does, and
 ## breaks the grab (a weaker one leaves the grab coming). Any blow turns it on whoever
 ## struck it. A heavy blow on one that is down hits GROUND_HEAVY as hard. At 0 hp it is gone.
 ## Returns {down: bool, broke_grab: bool, grounded: bool, swatted: bool, ...} or {} for an unknown id.
-static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool) -> Dictionary:
+## `zone` (zone_of, ZONES) is where it landed: on the brain kinds only a blow to the head takes
+## health, and a limb's blows take the limb ("severed" names it). "" is the whole body (a
+## swing with no aim: bots and the dev rigs), as before the brain rule.
+static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool, zone: String = "") -> Dictionary:
 	var w := get_by_id(state, id)
 	if w.is_empty():
 		return {}
@@ -1467,6 +1614,19 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif riposte:
 		damage *= RIPOSTE # it's reeling from your parry
 		state.ripostes = int(state.get("ripostes", 0)) + 1
+	# Only the brain (owner, 2026-12-15): with a zone, a blow anywhere but the head takes no
+	# health; on a limb it wounds it until it comes off. A blow to the head hits HEAD_MULT as hard.
+	var brain := zone != "" and str(w.kind) in BRAIN_KINDS
+	var severed := false
+	var was_winding := str(w.state) == "grab" and now < float(w.get("grab_at", -INF))
+	var force := damage # how hard it was hit, wherever: a body blow still breaks a grab (poise)
+	if brain and zone != "head":
+		if LIMB_BITS.has(zone):
+			severed = _wound(state, w, zone, damage, now)
+		damage = 0.0
+	elif brain:
+		damage *= HEAD_MULT
+		state.head_blows = int(state.get("head_blows", 0)) + 1
 	w.hp = maxf(float(w.hp) - maxf(damage, 0.0), 0.0)
 	if float(w.hp) <= 0.0:
 		state.walkers.erase(w)
@@ -1477,7 +1637,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		if str(w.kind) == "hound":
 			_cow_pack(state, w, now)
 		var faltered: Array = _falter(state, w, by, now) if stagger and str(w.kind) != "hound" else []
-		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte, "faltered": faltered}
+		return {"down": true, "broke_grab": false, "grounded": grounded, "ambush": ambush, "riposte": riposte, "faltered": faltered, "zone": zone}
 	var broke := false
 	var swat := false
 	var felled := false
@@ -1490,12 +1650,15 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	var winding := str(w.state) == "grab" and now < float(w.grab_at)
 	# The rescue: winding up on someone else, any haymaker pulls it off them (not a brute).
 	var rescue := winding and stagger and was_after >= 0 and was_after != by and not steady(str(w.kind))
-	if str(w.state) == "trip":
+	if severed and zone.begins_with("leg"):
+		broke = was_winding # its leg went from under it: it's going over (_wound), the grab with it
+		felled = true
+	elif str(w.state) == "trip":
 		pass # on the ground: it takes the blow where it lies and gets up in its own time
 	elif str(w.state) == "stumble" and stagger:
 		w.steady_until = -INF
 		stumble(state, w, now, true) # caught off balance: a heavy blow puts it over
-	elif stagger and winding and damage < poise(str(w.kind)) and not rescue:
+	elif stagger and winding and force < poise(str(w.kind)) and not rescue:
 		pass # bare hands (or any blow on a brute): it shrugs the haymaker off and the blow still comes
 	elif stagger and steady(str(w.kind)) and str(w.state) == "recover" and now < float(w.get("buried_until", -INF)):
 		if now - float(w.get("staggered_at", -INF)) <= FOLLOW_UP:
@@ -1578,7 +1741,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"] and now >= float(w.get("bolting_until", -INF)):
 		w.state = "hunt"
 		w.target = from
-	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled, "floored": floored, "checked": check}
+	return {"down": false, "broke_grab": broke, "grounded": grounded, "ambush": ambush, "riposte": riposte, "rescued": was_after if rescue and broke else -1, "swatted": swat, "kicked": kick, "felled": felled, "floored": floored, "checked": check, "zone": zone, "severed": zone if severed else ""}
 
 
 ## They falter: walker `fallen` was just put down by a heavy blow from player `by`; the others
@@ -2204,23 +2367,27 @@ static func summon(state: Dictionary, id: int, pos: Vector3, yaw: float, now: fl
 	return w
 
 
-## --- On the wire (protocol v10; the kind since v21) ---
+## --- On the wire (protocol v10; the kind since v21; the lost limbs in it since v29) ---
 
-## Values per walker in to_wire / s2c_gloam: [id, x, z, yaw, state_index, windup_left, kind_index].
+## Values per walker in to_wire / s2c_gloam: [id, x, z, yaw, state_index, windup_left, kind].
 const WIRE_STRIDE := 7
+## The kind value carries the lost limbs too (v29): KIND_ORDER index + WIRE_LIMBS * limbs
+## (LIMB_BITS), so the stride stays 7. A v28 client reads a walker with a limb gone as an
+## unknown kind (a plain walker), but v29 turns those away at login anyway.
+const WIRE_LIMBS := 100 ## past any kind index (an unknown kind still reads as a walker)
 
 
 ## Every walker within `radius` of `pos` (flat distance), in id order, as s2c_gloam carries
-## them: [id, x, z, yaw, STATES index, windup_left, KIND_ORDER index]. windup_left is the
-## seconds until a raised grab or swipe closes (state "grab"), else 0, so the client can draw
-## the telegraph in time.
+## them: [id, x, z, yaw, STATES index, windup_left, kind]. windup_left is the seconds until a
+## raised grab or swipe closes (state "grab"), else 0, so the client can draw the telegraph in
+## time. kind: its KIND_ORDER index plus WIRE_LIMBS times the limbs it has lost (LIMB_BITS).
 static func to_wire_near(state: Dictionary, pos: Vector3, radius: float, now: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var here := _flat(pos)
 	for w in state.walkers:
 		if float(w.hp) > 0.0 and _flat(w.pos).distance_to(here) <= radius:
 			out.append_array(PackedFloat32Array([float(w.id), w.pos.x, w.pos.z, float(w.yaw),
-				float(STATES.find(str(w.state))), windup_left(w, now), float(kind_index(str(w.kind)))]))
+				float(STATES.find(str(w.state))), windup_left(w, now), float(kind_index(str(w.kind)) + WIRE_LIMBS * limbs_of(w))]))
 	return out
 
 
@@ -2235,16 +2402,17 @@ static func windup_left(w: Dictionary, now: float) -> float:
 	return maxf(0.0, float(w.get("grab_at", now)) - now)
 
 
-## to_wire's flat array back into [{id, x, z, yaw, state, windup_left, kind}] (client and bots).
+## to_wire's flat array back into [{id, x, z, yaw, state, windup_left, kind, limbs}] (client and bots).
 static func from_wire(entries: PackedFloat32Array) -> Array:
 	var out: Array = []
 	var i := 0
 	while i + WIRE_STRIDE <= entries.size():
 		var si := int(entries[i + 4])
-		var ki := int(entries[i + 6])
+		var ki := posmod(int(entries[i + 6]), WIRE_LIMBS)
+		var limbs := int(entries[i + 6]) / WIRE_LIMBS if entries[i + 6] >= 0.0 else 0
 		out.append({"id": int(entries[i]), "x": entries[i + 1], "z": entries[i + 2], "yaw": entries[i + 3],
 			"state": STATES[si] if si >= 0 and si < STATES.size() else "wander", "windup_left": entries[i + 5],
-			"kind": KIND_ORDER[ki] if ki >= 0 and ki < KIND_ORDER.size() else "walker"})
+			"kind": KIND_ORDER[ki] if ki >= 0 and ki < KIND_ORDER.size() else "walker", "limbs": limbs})
 		i += WIRE_STRIDE
 	return out
 

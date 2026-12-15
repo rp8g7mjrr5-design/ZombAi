@@ -39,6 +39,7 @@ var windups := 0 ## raised grabs seen since the last clear()
 var downs := 0 ## walkers seen put down since the last clear()
 var bolts := 0 ## hounds seen turn tail, the last of a broken pack (Gloam.HOUND_BOLT_DOWNS)
 var kicks := 0 ## crawlers seen kicked back by a jab (Gloam.CRAWLER_KICK)
+var severs := 0 ## limbs seen come off (Gloam.LIMB_BITS on the wire, protocol v29)
 var swats := 0 ## hounds seen swatted off their bite (Gloam.HOUND_SWAT)
 var checks := 0 ## sprinters seen checked off their swipe by a jab (Gloam.SPRINTER_CHECK)
 var hitches := 0 ## walkers seen knocked back a step by a jab (Gloam.JAB_HITCH)
@@ -65,7 +66,7 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		if not walkers.has(id):
 			walkers[id] = {"from": target, "to": target, "from_yaw": yaw, "to_yaw": yaw, "since": now,
 				"state": st, "windup_left": float(w.windup_left), "windup_at": now, "flinch_at": -INF, "stagger_at": -INF,
-				"kind": str(w.kind), "trip_at": _trip_start(st, float(w.windup_left), now)}
+				"kind": str(w.kind), "trip_at": _trip_start(st, float(w.windup_left), now), "limbs": int(w.get("limbs", 0))}
 			if st == "stagger":
 				walkers[id].stagger_at = now # came into view reeling (a follow-through is on)
 			events.append({"id": id, "event": "appear"})
@@ -117,6 +118,12 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 			c.windup_at = now
 		c.state = st
 		c.kind = str(w.kind) # a walker that lost its legs comes up a crawler
+		# Only the brain (protocol v29): a limb it has just lost comes off on screen now.
+		var limbs := int(w.get("limbs", 0))
+		for z in Gloam.limbs_in(limbs & ~int(c.get("limbs", 0))):
+			severs += 1
+			events.append({"id": id, "event": "sever", "limb": z})
+		c.limbs = limbs
 	for id in walkers.keys():
 		if not seen.has(id):
 			walkers.erase(id)
@@ -147,7 +154,7 @@ func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0
 		if downed.has(raw) or downed.has(id):
 			var t := since_trip(id, now)
 			var prone := state(id) == "trip" and t >= Gloam.TRIP_FALL * 0.6 and t < Gloam.TRIP_FALL + Gloam.TRIP_LIE + Gloam.TRIP_GETUP * 0.5
-			fallen[id] = {"pos": position(id, now), "yaw": facing(id, now), "since": after, "prone": prone, "held_until": after}
+			fallen[id] = {"pos": position(id, now), "yaw": facing(id, now), "since": after, "prone": prone, "held_until": after, "limbs": limbs(id)}
 			walkers.erase(id)
 			downs += 1
 			events.append({"id": id, "event": "down"})
@@ -379,6 +386,14 @@ func grounded_in_swing(from: Vector3, yaw: float, weapon: String, now: float) ->
 		if grounded(id, now) and Weapons.in_swing(from, yaw, position(id, now), Gloam.radius(kind(id)), weapon, "heavy"):
 			return true
 	return false
+
+
+## The limbs walker `id` has lost (Gloam.LIMB_BITS), 0 for none or an unknown id; a body
+## put down keeps them.
+func limbs(id: int) -> int:
+	if fallen.has(id):
+		return int(fallen[id].get("limbs", 0))
+	return int(walkers.get(id, {}).get("limbs", 0))
 
 
 ## Walker `id`'s kind ("walker", "sprinter": protocol v21; "brute"), "walker" if unknown.
