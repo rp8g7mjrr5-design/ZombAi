@@ -453,6 +453,27 @@ func test_a_file_without_the_movement_solids_keeps_the_island_and_adds_them_once
 	_end()
 
 
+func test_a_file_with_the_solids_unpacked_keeps_them_and_packs_them_once() -> void:
+	# Basics 3, a quicker return landing: the solids are kept as flat packed arrays since
+	# 2026-12-15. A file from before holds them as an Array of Dictionaries: still taken (the
+	# camera's solids are the same), and written back packed once.
+	_begin()
+	_landed()
+	var built: Array = _kept.solids
+	var data: Dictionary = WorldCache.read_data(WorldCache.path())
+	check(data.solids is Dictionary and data.solids.pos is PackedVector3Array, "the file keeps the solids packed")
+	data.solids = built.duplicate(true)
+	check(WorldCache.write_data(WorldCache.path(), data), "a file from before is written")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the island is read from it")
+	check(WorldCache.solids_read and WorldCache.solids_old, "with its solids, in the older shape")
+	check(WorldSolids.all() == built, "the very solids built")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the next landing reads it again")
+	check(WorldCache.solids_read and not WorldCache.solids_old, "packed now: it was written back once")
+	check(WorldSolids.all() == built, "and the solids are still the very ones built")
+	_end()
+
 ## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it
 ## (and checks that a first visit rolls and saves); later calls write the same bytes back and
 ## read them, which is what a second landing does.

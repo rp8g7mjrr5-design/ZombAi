@@ -1,0 +1,5 @@
+Done (part): "Basics 3, the rest of a return landing", the biggest piece of the file's Variant decode (claude/project-thread-k6yxdg)
+The camera's solids (`WorldSolids`, 25,000 Dictionaries, about 65 ms to decode plus 37 ms to file) ride in the file as packed arrays with their grid; a return landing reads the file about 110 ms quicker.
+
+Follow-ups:
+- [ ] **Basics 3, the rest of the return landing's decode** (follow-up from the packed solids): what is left of the file's Variant decode on a v4 3 km island, best of three on a 4-core box: `node_layout` about 59 ms (its `slots`, 4,093 Dictionaries of String pairs, 38 ms; its `layers`, Arrays of [Transform3D, Transform3D] pairs, 23 ms), `coast` 17 ms (19,778 {layer, xform, color}), `move_solids` 15 ms and `flora_ranked` 12 ms. Pack them the way `WorldSolids.packed()` did (the reader keeps the packed arrays and makes a Dictionary only when asked), then `MoveSolids.all`'s last 75 ms. Time with `tools/time_return_landing.gd` and a baked `world_rolls_id.txt` (from source, `install()` works the solids' hash out again, about 0.3 s that a release never pays). *Fun: you're swinging an axe the moment you land.*

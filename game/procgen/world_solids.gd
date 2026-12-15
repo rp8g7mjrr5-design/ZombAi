@@ -32,10 +32,14 @@ const CELL_SIZE := 0.8 ## metres: a landmark part is cut into cells about this l
 const MAX_SPLIT := 16 ## cells per axis at most (a 13 m keel: 16 cells of 0.8 m)
 const MIN_PART := 0.3 ## metres: landmark parts smaller than this every way (a rope, a boot) get none
 
-static var _all: Array = []
+static var _all: Array = [] ## every solid; null where a packed list (set_packed) hasn't made it yet
 static var _built_for: Dictionary = {} ## the WorldGen config `_all` was built for
-static var _grid: Dictionary = {}
+static var _grid: Dictionary = {} ## cell -> indices into `_all`, in order
+static var _pos := PackedVector3Array() ## each solid's pos, so near() makes only the solids it finds
+static var _reach := PackedFloat64Array() ## and its reach
 static var _max_reach := 0.0
+static var _packed: Dictionary = {} ## the packed list set_packed took (kept to write back as is), else {}
+static var _unmade := 0 ## nulls left in `_all`
 static var _verts: Dictionary = {} # mesh instance id -> PackedVector3Array (unique vertices)
 static var _profiles: Dictionary = {} # mesh instance id -> [r_xz, y_min, y_max]
 static var _boxes: Dictionary = {} # mesh instance id -> AABB of its vertices
@@ -47,6 +51,11 @@ static var _bench_solids: Array = []
 static func all() -> Array:
 	if _all.is_empty() or _built_for != WorldGen.config():
 		_build()
+	if _unmade > 0:
+		for i in _all.size():
+			if _all[i] == null:
+				_all[i] = _make(i)
+		_unmade = 0
 	return _all
 
 
@@ -61,10 +70,11 @@ static func near(pos: Vector3, radius: float) -> Array:
 	var c1 := _cell(pos.x + reach, pos.z + reach)
 	for cx in range(c0.x, c1.x + 1):
 		for cz in range(c0.y, c1.y + 1):
-			for s in _grid.get(Vector2i(cx, cz), []):
-				var d := Vector2(s.pos.x - pos.x, s.pos.z - pos.z).length()
-				if d <= radius + s.reach:
-					out.append(s)
+			for i in _grid.get(Vector2i(cx, cz), []):
+				var at := _pos[i]
+				var d := Vector2(at.x - pos.x, at.z - pos.z).length()
+				if d <= radius + _reach[i]:
+					out.append(_solid(i))
 	return out
 
 
@@ -78,6 +88,13 @@ static func near_placed(pos: Vector3, radius: float) -> Array:
 	return out
 
 
+## Builds the solids if they aren't built for the world in force yet, without making a packed
+## list's solids into Dictionaries the way all() does (the draw's last step, WorldBuilder.build).
+static func ensure() -> void:
+	if not is_built():
+		_build()
+
+
 ## True when all() is already built for the world in force (from the roll or the island cache).
 static func is_built() -> bool:
 	return not _all.is_empty() and _built_for == WorldGen.config()
@@ -86,20 +103,152 @@ static func is_built() -> bool:
 ## Takes a list all() built before for the world in force now (WorldCache keeps it with the
 ## island, so a landing skips the 0.3 s build): the same solids, filed in the same grid.
 static func set_all(solids: Array) -> void:
+	_clear()
 	_built_for = WorldGen.config()
-	_all = []
-	_grid = {}
-	_max_reach = 0.0
 	for s in solids:
 		_add(s)
 
 
+## The solids as flat packed arrays, what the island file keeps (WorldCache). An Array of
+## 25,000 Dictionaries was the slowest piece of the file to read back (about 65 ms of a 3 km v4
+## island's landing, then 37 ms more filing them in the grid); these read in about a
+## millisecond, the grid comes with them, and a solid is only made a Dictionary when the camera
+## first comes near it (near) or someone asks for every one (all).
+##   {n, kinds, kind, sources, source, pos, reach, col_at, cols, grid_keys, grid_at, grid_ids, max_reach}
+## kinds/sources: the distinct names, kind/source: each solid's index into them; col_at: where
+## each solid's columns start in cols (five floats a column, n + 1 entries); grid_*: the cells
+## near() reads, their x/z pairs and where each cell's solid indices start in grid_ids.
+static func packed() -> Dictionary:
+	if not _packed.is_empty() and _built_for == WorldGen.config():
+		return _packed
+	var list := all()
+	var kinds := PackedStringArray()
+	var sources := PackedStringArray()
+	var kind := PackedInt32Array()
+	var source := PackedInt32Array()
+	var pos := PackedVector3Array()
+	var reach := PackedFloat64Array()
+	var col_at := PackedInt32Array([0])
+	var cols := PackedFloat64Array()
+	var ncols := 0
+	for s in list:
+		var k := kinds.find(str(s.kind))
+		if k < 0:
+			kinds.append(str(s.kind))
+			k = kinds.size() - 1
+		kind.append(k)
+		var src := sources.find(str(s.source))
+		if src < 0:
+			sources.append(str(s.source))
+			src = sources.size() - 1
+		source.append(src)
+		pos.append(s.pos)
+		reach.append(s.reach)
+		for c in s.columns:
+			for j in 5:
+				cols.append(c[j])
+			ncols += 1
+		col_at.append(ncols)
+	var grid_keys := PackedInt32Array()
+	var grid_at := PackedInt32Array([0])
+	var grid_ids := PackedInt32Array()
+	for cell in _grid:
+		grid_keys.append(cell.x)
+		grid_keys.append(cell.y)
+		grid_ids.append_array(PackedInt32Array(_grid[cell]))
+		grid_at.append(grid_ids.size())
+	return {"n": list.size(), "kinds": kinds, "kind": kind, "sources": sources, "source": source,
+		"pos": pos, "reach": reach, "col_at": col_at, "cols": cols, "grid_keys": grid_keys,
+		"grid_at": grid_at, "grid_ids": grid_ids, "max_reach": _max_reach}
+
+
+## Takes a packed list (packed) built before for the world in force now. False, and nothing
+## changed, unless it is whole: every array there, of its type and the lengths that fit.
+static func set_packed(p: Variant) -> bool:
+	if not _fits(p):
+		return false
+	_clear()
+	_built_for = WorldGen.config()
+	_packed = p
+	var n: int = p.n
+	_all.resize(n) # nulls: each made on first ask (_solid)
+	_unmade = n
+	_pos = p.pos
+	_reach = p.reach
+	_max_reach = p.max_reach
+	var keys: PackedInt32Array = p.grid_keys
+	var at: PackedInt32Array = p.grid_at
+	var ids: PackedInt32Array = p.grid_ids
+	for c in at.size() - 1:
+		_grid[Vector2i(keys[c * 2], keys[c * 2 + 1])] = Array(ids.slice(at[c], at[c + 1]))
+	return true
+
+
+static func _fits(p: Variant) -> bool:
+	if not p is Dictionary:
+		return false
+	var types := {"n": TYPE_INT, "kinds": TYPE_PACKED_STRING_ARRAY, "kind": TYPE_PACKED_INT32_ARRAY,
+		"sources": TYPE_PACKED_STRING_ARRAY, "source": TYPE_PACKED_INT32_ARRAY, "pos": TYPE_PACKED_VECTOR3_ARRAY,
+		"reach": TYPE_PACKED_FLOAT64_ARRAY, "col_at": TYPE_PACKED_INT32_ARRAY, "cols": TYPE_PACKED_FLOAT64_ARRAY,
+		"grid_keys": TYPE_PACKED_INT32_ARRAY, "grid_at": TYPE_PACKED_INT32_ARRAY, "grid_ids": TYPE_PACKED_INT32_ARRAY,
+		"max_reach": TYPE_FLOAT}
+	for k in types:
+		if typeof(p.get(k)) != types[k]:
+			return false
+	var n: int = p.n
+	if n <= 0 or p.kind.size() != n or p.source.size() != n or p.pos.size() != n or p.reach.size() != n:
+		return false
+	var col_at: PackedInt32Array = p.col_at
+	if col_at.size() != n + 1 or col_at[0] != 0 or col_at[n] * 5 != p.cols.size():
+		return false
+	for i in n:
+		if col_at[i + 1] < col_at[i] or p.kind[i] < 0 or p.kind[i] >= p.kinds.size() or p.source[i] < 0 or p.source[i] >= p.sources.size():
+			return false
+	var at: PackedInt32Array = p.grid_at
+	if at.size() < 1 or p.grid_keys.size() != (at.size() - 1) * 2 or at[0] != 0 or at[at.size() - 1] != p.grid_ids.size():
+		return false
+	for c in at.size() - 1:
+		if at[c + 1] < at[c]:
+			return false
+	for i in p.grid_ids:
+		if i < 0 or i >= n:
+			return false
+	return true
+
+
+## Solid `i` of `_all`, made from the packed list the first time it is asked for.
+static func _solid(i: int) -> Dictionary:
+	var s: Variant = _all[i]
+	if s == null:
+		s = _make(i)
+		_all[i] = s
+		_unmade -= 1
+	return s
+
+
+static func _make(i: int) -> Dictionary:
+	var cols: PackedFloat64Array = _packed.cols
+	var columns: Array = []
+	for c in range(_packed.col_at[i], _packed.col_at[i + 1]):
+		columns.append([cols[c * 5], cols[c * 5 + 1], cols[c * 5 + 2], cols[c * 5 + 3], cols[c * 5 + 4]])
+	return {"kind": _packed.kinds[_packed.kind[i]], "source": _packed.sources[_packed.source[i]],
+		"pos": _pos[i], "reach": _reach[i], "columns": columns}
+
+
 ## Forgets the built solids (tests), so the next all() builds them again.
 static func reset() -> void:
-	_all = []
+	_clear()
 	_built_for = {}
+
+
+static func _clear() -> void:
+	_all = []
 	_grid = {}
+	_pos = PackedVector3Array()
+	_reach = PackedFloat64Array()
 	_max_reach = 0.0
+	_packed = {}
+	_unmade = 0
 
 
 ## The solids of every workbench players set down (Benches.placed, which the client keeps from
@@ -214,18 +363,18 @@ static func _cell(x: float, z: float) -> Vector2i:
 
 static func _add(s: Dictionary) -> void:
 	_all.append(s)
+	_pos.append(s.pos)
+	_reach.append(s.reach)
 	_max_reach = maxf(_max_reach, s.reach)
 	var k := _cell(s.pos.x, s.pos.z)
 	if not _grid.has(k):
 		_grid[k] = []
-	_grid[k].append(s)
+	_grid[k].append(_all.size() - 1)
 
 
 static func _build() -> void:
+	_clear()
 	_built_for = WorldGen.config()
-	_all = []
-	_grid = {}
-	_max_reach = 0.0
 	var scatter_meshes := WorldBuilder.scatter_meshes()
 	var items := Props.scatter()
 	var per_item := WorldBuilder.scatter_parts(items)

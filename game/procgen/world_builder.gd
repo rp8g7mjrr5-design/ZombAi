@@ -49,7 +49,7 @@ static func build() -> Node3D:
 	root.add_child(ranges)
 	root.set_meta("range_scale", Chunks.quality_range_scale())
 	dn.apply(DayNight.now_fraction()) # light the lamps and leaves now that they exist
-	WorldSolids.all() # the camera's decoration solids now, not on the first camera frame (a big island reads them from WorldCache)
+	WorldSolids.ensure() # the camera's decoration solids now, not on the first camera frame (a big island reads them from WorldCache)
 	return root
 
 

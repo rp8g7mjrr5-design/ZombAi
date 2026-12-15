@@ -75,6 +75,7 @@ static var walls_read := false ## ...and the field walls'
 static var country_read := false ## ...and the country dressing's
 static var ruins_read := false ## ...and the ruins' and bridges'
 static var moves_read := false ## ...and the ruins' and nodes' movement solids (MoveSolids)
+static var solids_old := false ## ...but as the older Array of Dictionaries (written back packed)
 static var layout_read := false ## ...and the island's layout (so it wasn't rolled at all)
 static var read_old := false ## the last read_data() read a file in the older, slower wrapping
 
@@ -222,7 +223,7 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if read_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not ruins_read or not moves_read:
+		if read_old or solids_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not ruins_read or not moves_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
@@ -274,7 +275,7 @@ static func snapshot() -> Dictionary:
 		"node_layout": NodeParts.world_layout(),
 		"flora_ranked": FloraParts.world_ranked(),
 		"solids_id": solids_id(),
-		"solids": WorldSolids.all(),
+		"solids": WorldSolids.packed(), # flat arrays: as an Array of Dictionaries it was the slowest piece to read
 		"node_chunks": NodeProps.world_plan(),
 		"flora_chunks": Flora.world_plan(),
 		"scatter_chunks": WorldBuilder.scatter_world_plan(),
@@ -320,9 +321,17 @@ static func install(data: Variant) -> bool:
 	FloraParts.set_world_ranked(d.flora_ranked) # every wildflower stood on its ground (0.25 s)
 	# The camera's solids, only if this build makes them the same way (a file from before they
 	# were kept, or from a build that changed them, is still a good island: they're built anew).
-	solids_read = d.get("solids") is Array and d.get("solids_id") == solids_id()
-	if solids_read:
-		WorldSolids.set_all(d.solids) # every tree, wall and hull the camera keeps out of (0.3 s)
+	# Packed since 2026-12-15 (WorldSolids.packed); a file from before holds them as an Array of
+	# Dictionaries, still taken, and written back packed once (solids_old).
+	solids_read = false
+	solids_old = false
+	if d.get("solids_id") == solids_id():
+		if d.get("solids") is Array:
+			WorldSolids.set_all(d.solids) # every tree, wall and hull the camera keeps out of (0.3 s)
+			solids_read = true
+			solids_old = true
+		else:
+			solids_read = WorldSolids.set_packed(d.get("solids"))
 	# The resource nodes' chunk buffers (0.2 s), under the same key as the solids.
 	chunks_read = solids_read and NodeProps.set_world_plan(d.get("node_chunks"))
 	# The flora's chunk buffers (0.2 s), the same way.
@@ -347,6 +356,7 @@ static func install(data: Variant) -> bool:
 static func load_file() -> bool:
 	layout_read = false
 	solids_read = false
+	solids_old = false
 	chunks_read = false
 	flora_read = false
 	scatter_read = false
