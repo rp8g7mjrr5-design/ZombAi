@@ -57,9 +57,14 @@ const SETTLE := 2.0 ## after the login answer, before the first press (s2c_world
 const ECHO_TIMEOUT := 4.0
 const ASHORE_M := 40.0 ## washed up this close to a landing
 const DRY_MARGIN := 0.05
-const SEARCH_RADII := [40.0, 80.0, 140.0]
+## The nearest wanted node within the first of these that has one. The last two are for the
+## sparse beaches: v4's east landing (1361, 273 on seed 1126) has only three scrub within 140 m,
+## one of them wet, so a run that washed up there ran out of plant fibre before the bow
+## (PR #671's bot test, run tag 69131); five lie within 220 m and six within 320 m.
+const SEARCH_RADII := [40.0, 80.0, 140.0, 220.0, 320.0]
 const GATHER_STOP := 1.3 ## metres from a node's centre (ResourceNodes.GATHER_RANGE is more)
-const NODE_WALK_TIMEOUT := 25.0
+const NODE_WALK_TIMEOUT := 25.0 ## at least this long to reach a node; a far one gets longer (_walk_allowance)
+const WALK_SLACK := 1.6 ## times the straight walk at WALK_SPEED, for detours round what's in the way
 const ANSWER_TIMEOUT := 4.0
 const END_SLACK := 3.0
 const RETRY_SOON := 0.8
@@ -126,6 +131,7 @@ var _look_sent_at := -1.0
 # Gathering (the wood step)
 var _target := -1
 var _target_since := 0.0
+var _target_allowed := NODE_WALK_TIMEOUT ## seconds this target may take to reach
 var _pressed_at := -1.0
 var _gather_until := -1.0
 var _next_press := 0.0
@@ -382,12 +388,14 @@ func _gather_for(short: Dictionary) -> bool:
 		return false
 	if _target >= 0 and not _wants(ResourceNodes.get_by_id(_target)):
 		_target = -1
-	if _target < 0 or bot.elapsed - _target_since > NODE_WALK_TIMEOUT:
+	if _target < 0 or bot.elapsed - _target_since > _target_allowed:
 		if _target >= 0:
 			refusals["unreachable"] = int(refusals.get("unreachable", 0)) + 1
 			_drop_target()
 		_target = _pick_node()
 		_target_since = bot.elapsed
+		if _target >= 0:
+			_target_allowed = walk_allowance(bot.my_pos, ResourceNodes.get_by_id(_target).pos)
 		if _target < 0:
 			_stop("nothing left in reach to gather (short %s)" % short)
 			return false
@@ -426,6 +434,13 @@ static func node_gives(n: Dictionary, short: Dictionary, pack: Dictionary) -> bo
 		if short.has(str(extra)):
 			return true
 	return false
+
+
+## How long a walk from `from` to `to` may take before the node counts as unreachable: never
+## under NODE_WALK_TIMEOUT, and WALK_SLACK times the straight walk for a far one.
+static func walk_allowance(from: Vector3, to: Vector3) -> float:
+	var d := Vector2(to.x - from.x, to.z - from.z).length()
+	return maxf(NODE_WALK_TIMEOUT, d / GameConfig.WALK_SPEED * WALK_SLACK)
 
 
 func _pick_node() -> int:
@@ -1229,7 +1244,7 @@ static func first_missing(done: Dictionary, left_out: Dictionary = {}) -> String
 	return ""
 
 
-func _dry(p: Vector3) -> bool:
+static func _dry(p: Vector3) -> bool:
 	return Terrain.height(p.x, p.z) >= Terrain.water_level() + DRY_MARGIN
 
 
