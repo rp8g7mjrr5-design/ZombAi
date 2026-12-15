@@ -1,0 +1,2 @@
+Done: "Keep `main` green and CI quick", the first part: main's red run 49487764254 (`gameplay_gloam` on bot_3, "walker 18 still standing after 10 haymakers", then falter, risen and feeding with no answer) (ws/builder/gloam-aim)
+The haymakers aimed down the /gloam line and whiffed a walker 1.5 m off it; they aim at the wire's walker now, and a failed fight lays its walker to rest so later rigs aren't answered with its status.

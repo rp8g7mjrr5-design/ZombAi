@@ -59,6 +59,11 @@ const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_
 const PARRY_TRIES := 3
 const STAGGER_WITHIN := 1.0 ## from the parry to s2c_gloam showing our walker reel
 const CLOTH_WITHIN := 3.0 ## from the put-down to the cloth's toast and pack
+## The fight aims each haymaker at where the wire last showed our walker (CI 2026-12-15, run
+## 49487764254: ten haymakers swung down the /gloam line missed a walker 1.5 m off it, as
+## bare hands sweep only Weapons "arc" 70 degrees), and steps in when it stands past reach.
+const IN_REACH_SLACK := 0.15 ## step in when the wire puts it further than reach + radius - this
+const STEP_LIMIT := 4.0 ## seconds of stepping in before the fight counts as skipped
 
 enum Step { WAIT, SUMMON, GRAB, DODGE, BLOCK, PARRY, FIGHT, STATUS, DONE }
 
@@ -73,6 +78,9 @@ var _summoned_at := 0.0
 var _swinging := false
 var _swing_sent_at := 0.0
 var _since_check := 0
+var _step_from := -1.0 ## when we began stepping in toward our walker; -1 = not stepping
+var stepped_in := 0 ## times the fight walked up to our walker before a haymaker
+var laid_to_rest := 0 ## "/gloam rest" sent because we gave up with our walker still standing
 var summoned := 0
 var grabs := 0
 var swings := 0
@@ -141,7 +149,7 @@ func on_login(reconnect: bool, _character: Dictionary) -> void:
 	_hp = -1
 	if _step != Step.WAIT and _step != Step.DONE:
 		skipped += 1 # logged out mid-fight: the walker crumbled with us
-		_release(Step.DONE)
+		_release(Step.DONE, false)
 	if not reconnect:
 		_step = Step.WAIT if _me else Step.DONE
 	elif _me and _step == Step.WAIT:
@@ -169,7 +177,16 @@ func _others_done() -> bool:
 	return g == null or g.ready_to_lend()
 
 
-func _release(next: Step) -> void:
+## `rest`: when we give up with our walker still standing, lay it to rest ("/gloam rest"), or
+## it stays bound to us and every later /gloam rig on this bot is answered with its status
+## line, not its own (CI 2026-12-15: gameplay_falter, gameplay_risen and gameplay_feeding all
+## failed with "no answer" behind one failed fight).
+func _release(next: Step, rest: bool = true) -> void:
+	if rest and next == Step.DONE and _walker >= 0 and _down_at < 0.0 \
+			and not _step in [Step.WAIT, Step.SUMMON, Step.DONE]:
+		laid_to_rest += 1
+		bot.send_command("/gloam rest")
+	_step_from = -1.0
 	_step = next
 	_sent_at = -1.0
 	_swinging = false
@@ -264,9 +281,27 @@ func on_play(_delta: float) -> void:
 				return
 			if _since_check >= SWINGS_PER_CHECK or swings >= MAX_SWINGS:
 				_since_check = 0
+				_step_from = -1.0
 				_step = Step.STATUS
 				_send("/gloam status")
 				return
+			if _seen_at.is_finite():
+				var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+				_face = haymaker_yaw(me, _seen_at, _face)
+				bot.yaw = _face
+				if past_reach(me, _seen_at):
+					var to := _seen_at - me
+					# Past reach (a dodge, a shove or its own step took it off): walk up first.
+					if _step_from < 0.0:
+						_step_from = bot.elapsed
+						stepped_in += 1
+					elif bot.elapsed - _step_from > STEP_LIMIT:
+						skipped += 1 # never got back to it: the fight wasn't tested, counted
+						_release(Step.DONE)
+						return
+					bot.move = to.normalized()
+					return
+			_step_from = -1.0
 			_swinging = true
 			_swing_sent_at = bot.elapsed
 			bot.send_play("c2s_attack", ["heavy", _face])
@@ -274,6 +309,18 @@ func on_play(_delta: float) -> void:
 			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
 				fail("no answer to /gloam status")
 				_release(Step.DONE)
+
+
+## The yaw that puts our walker, last seen at `seen`, in the middle of a haymaker's arc from
+## `me`; `fallback` when it stands on top of us (any facing hits it there, Weapons.in_swing).
+static func haymaker_yaw(me: Vector2, seen: Vector2, fallback: float) -> float:
+	var to := seen - me
+	return atan2(to.x, to.y) if to.length() > 0.3 else fallback
+
+
+## True when our walker at `seen` stands too far from `me` for a bare-handed haymaker to land.
+static func past_reach(me: Vector2, seen: Vector2) -> bool:
+	return me.distance_to(seen) > Weapons.reach(Weapons.FISTS, "heavy") + Gloam.radius("walker") - IN_REACH_SLACK
 
 
 func _send(line: String) -> void:
@@ -532,6 +579,8 @@ func on_finish() -> void:
 	stat("skipped", skipped)
 	stat("stuck", stuck)
 	stat("refusals", refusals)
+	stat("stepped_in", stepped_in)
+	stat("laid_to_rest", laid_to_rest)
 	stat("wire_seen", wire_seen)
 	stat("dodges", dodges)
 	stat("grabs_dodged", grabs_dodged)

@@ -1,0 +1,1 @@
+- Behind the scenes: our test bot now swings at the walker where it actually stands, not where it first rose, so a flaky check that held up fixes for everyone no longer cries wolf.
