@@ -16,6 +16,11 @@ func _init() -> void:
 	var size := float(OS.get_environment("SIZE")) if OS.get_environment("SIZE") != "" else 3000.0
 	WorldGen.configure(seed, size, gv)
 	print("first landing, seed %d, %d m, v%d" % [seed, size, gv])
+	# What the client already did at launch, behind the login screen (client.start), so it is not
+	# timed as part of a landing: naming Quality here compiles it and RealBody with this script
+	# (about 0.8 s headless). Left to the first chunked build (Chunks.quality_range_scale loads
+	# Quality), it was timed as that build's "first draw" (builder note 2026-12-15 first-draw).
+	Quality.use(Quality.MEDIUM)
 	var t0 := Time.get_ticks_usec()
 	_t("layout (_ensure)", func(): WorldGen._ensure())
 	_t("node_spots", func(): WorldGen.node_spots())

@@ -3,15 +3,29 @@ extends CanvasLayer
 ## "Washing ashore": a plain dark screen over the few seconds the client builds a big world
 ## (an island server's s2c_world, about 6 s for 3 km), so joining never looks like a freeze or
 ## a crash. Drawn once before the build starts (RenderingServer.force_draw: the build holds the
-## main thread), then fades out over the first moments on the new ground.
+## main thread), then held over the new world's first draw and faded out over the first
+## moments on the new ground.
+##
+## The hold: the first frame that draws a new island is a long one (every shader and buffer
+## the island brings, about 2 s in software GL; builder note 2026-12-15 first-draw), and the
+## frame before it carries the whole build in its delta. Fading by raw delta, the cover was
+## gone in one step before the world had drawn, so you watched a frozen "Washing ashore" and
+## then the island popped in with no fade at all. Now the cover stays full until the world
+## has drawn (HOLD_FRAMES), and the fade steps at most MAX_STEP a frame, so it always plays.
 ## Grounded and quiet (art bible 0, 11): no spinner, no tip text, one line in the HUD's colours.
 
 const TEXT := "Washing ashore"
 const FADE := 0.6 ## seconds to fade out once the world is built
+## Frames the cover stays full after `done()`: the one whose delta is the build, and the one
+## that draws the new world for the first time (its shaders and buffers).
+const HOLD_FRAMES := 2
+## The longest step the fade takes in one frame (s), so a hitch never skips the fade.
+const MAX_STEP := 0.1
 
 var _bg: ColorRect
 var _label: Label
 var _fading := 0.0
+var _hold := 0 ## frames left before the fade starts
 
 
 func _init() -> void:
@@ -34,6 +48,7 @@ func _init() -> void:
 ## Shows the cover and draws one frame now, before a long build on the main thread.
 func show_now() -> void:
 	_fading = 0.0
+	_hold = 0
 	_bg.modulate.a = 1.0
 	visible = true
 	if DisplayServer.get_name() != "headless":
@@ -44,12 +59,16 @@ func show_now() -> void:
 func done() -> void:
 	if visible:
 		_fading = FADE
+		_hold = HOLD_FRAMES
 
 
 func _process(delta: float) -> void:
 	if _fading <= 0.0:
 		return
-	_fading = maxf(0.0, _fading - delta)
+	if _hold > 0:
+		_hold -= 1
+		return
+	_fading = maxf(0.0, _fading - minf(delta, MAX_STEP))
 	_bg.modulate.a = _fading / FADE
 	if _fading <= 0.0:
 		visible = false
