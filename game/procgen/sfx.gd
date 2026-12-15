@@ -230,6 +230,45 @@ static func footstep(variant: int) -> AudioStreamWAV:
 	return wav
 
 
+## A brute's footfall (client backlog, the brute's footfalls): a heavy body's weight landing on
+## one leg. A deep, soft sub thump (about 45 Hz, falling a little as the ground takes it) under
+## a short dull crunch of low noise, about a third of a second. Felt more than heard, so a brute
+## coming up behind you is a slow thud, thud you hear before you turn round. Each variant has
+## its own noise and a slightly different weight, so a lumber never sounds like a loop.
+const BRUTE_STEP_VARIANTS := 3
+const BRUTE_STEP_LENGTH := 0.34
+
+
+static func brute_step(variant: int) -> AudioStreamWAV:
+	var v_i := posmod(variant, BRUTE_STEP_VARIANTS)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9100 + v_i
+	var base := 44.0 + 4.0 * v_i # Hz
+	var data := PackedByteArray()
+	var lp := 0.0
+	var lp2 := 0.0
+	var ph := 0.0
+	var n := int(RATE * BRUTE_STEP_LENGTH)
+	for i in n:
+		var t := float(i) / RATE
+		ph += TAU * base * (1.0 - 0.25 * minf(t / 0.2, 1.0)) / RATE # the pitch sags as the turf gives
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp += (noise - lp) * 0.08
+		lp2 += (lp - lp2) * 0.12
+		var v := sin(ph) * minf(1.0, t * 300.0) * exp(-t * 13.0)
+		v += lp2 * 5.0 * minf(1.0, t * 500.0) * exp(-t * 30.0) # the crunch under the heel
+		var fade := clampf((BRUTE_STEP_LENGTH - t) / 0.04, 0.0, 1.0) # no click at the end
+		var s16 := int(clampf(v * fade * 0.55, -1.0, 1.0) * 32767.0)
+		data.append(s16 & 0xFF)
+		data.append((s16 >> 8) & 0xFF)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
 ## A step through marsh water (Wade): a soft low plop as the foot goes in, then a wet slosh of
 ## low-passed noise with a little burble as it drags out. Longer and duller than the turf
 ## step, so a wade is heard as well as felt. Same variants, peak about the turf step's.
