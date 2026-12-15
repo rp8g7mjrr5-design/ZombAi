@@ -3000,7 +3000,7 @@ func loot_command(id: int, arg: String) -> String:
 	if arg.strip_edges().to_lower() == "refill":
 		loot = Loot.new_state()
 		return "Every loot spot is full again."
-	var spot := Loot.nearest(loot_spots, CharacterData.position(s.character), INF)
+	var spot := Loot.nearest(loot_spots, CharacterData.position(s.character), INF, false)
 	if spot.is_empty():
 		spot = {"ruin_id": -1, "index": 0, "kind": "chest", "pos": Vector3.ZERO}
 	var k := Loot.key(spot) if int(spot.ruin_id) >= 0 else "test:0"

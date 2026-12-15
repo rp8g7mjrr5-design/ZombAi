@@ -1,0 +1,2 @@
+- No more searching crates through walls: a crate, chest, sack or body behind a wall is out of reach until you find your way round to its side, and the "Search" prompt only shows when you could really lay a hand on it. Your own chests work the same way, so nobody opens your chest through your hut wall.
+- You can now duck under the slumped upper floor in a half-fallen townhouse, so the crate in there is reachable on foot instead of only through the wall.
