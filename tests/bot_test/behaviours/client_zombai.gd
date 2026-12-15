@@ -68,9 +68,10 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if str(e.event) == "windup":
 			_windups += 1
 	# Count the server's raised grabs after the view has had the update: a grab that comes
-	# within STAGGER_HOLD of a swat or a check is held back as a late packet (the view keeps
-	# "recover" or "stagger"), and its arms come up on the next update instead. Count it then,
-	# as the view does, so a fresh grab right after a swat isn't one missed and one extra.
+	# within STAGGER_HOLD of a swat or a check with no more windup left than the last one seen
+	# is held back as a late packet (the view keeps "recover" or "stagger"); a fresh grab (more
+	# left, ZombaiView.FRESH_GRAB) shows at once. Count a held one when the view raises it, as
+	# the view does, so it isn't one missed and one extra.
 	for id in sent:
 		var w: Dictionary = sent[id]
 		var st := str(w.state)

@@ -123,3 +123,26 @@ func test_dev_command_rigs_a_biting_hound() -> void:
 	check_eq(int(w.prey), 1, "on us")
 	check(float(w.grab_at) > 100.0 + Gloam.windup_seconds("hound"), "slower than a real bite")
 	srv.free()
+
+
+func test_the_client_raises_a_fresh_bite_right_after_a_swat() -> void:
+	# The client guesses the swat from its own view; if the server's bite had already closed, a
+	# new bite can come inside STAGGER_HOLD. Its windup_left is more than the old bite's last
+	# (one bite's only falls: s2c_gloam is ordered), so its telegraph shows at once.
+	var v := ZombaiView.new()
+	v.feed(_wire(7, "grab", 0.1), 1.0)
+	v.struck("light", [7], [], 1.05)
+	check_eq(v.state(7), "recover", "swatted on the frame")
+	var events := v.feed(_wire(7, "grab", 0.35), 1.2)
+	check_eq(v.state(7), "grab", "a fresh bite isn't held back as a late packet")
+	check(events.any(func(e): return str(e.event) == "windup"), "its telegraph plays on this update")
+	check_eq(v.windups, 2, "both bites counted")
+	check(absf(v.windup(7, 1.2) - (1.0 - 0.35 / Gloam.windup_seconds("hound"))) < 0.01, "timed from the fresh bite")
+
+
+func test_a_late_bite_just_under_the_last_is_still_held() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire(7, "grab", 0.5), 1.0)
+	v.struck("light", [7], [], 1.05)
+	v.feed(_wire(7, "grab", 0.5 + ZombaiView.FRESH_GRAB * 0.5), 1.2)
+	check_eq(v.state(7), "recover", "no rise past FRESH_GRAB: still the old bite, held off")

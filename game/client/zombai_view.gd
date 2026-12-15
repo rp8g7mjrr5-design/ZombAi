@@ -25,6 +25,13 @@ const FLINCH_SECONDS := 0.25 ## a struck walker jerks for this long
 ## is not, so an update sent just before the blow can arrive after it): for this long an
 ## update that still says it is walking doesn't cancel the stagger and restart it.
 const STAGGER_HOLD := 0.35
+## A late packet or a fresh grab? Inside STAGGER_HOLD of a swat or a check, a "grab" could be an
+## update sent before the blow (the bite or swipe that is already off) or a new grab the server
+## really raised (the client guessed the swat or check from its own view, and the server's grab
+## may have closed already). s2c_gloam is unreliable_ordered, so one grab's windup_left only
+## falls from update to update: a "grab" with more than this left than the last one seen is a
+## new grab, and its arms come up at once (a death you can always see coming).
+const FRESH_GRAB := 0.05
 
 ## A stumble or a trip ("stumble", "trip": the clumsy dead, Gloam.stumble) carries its seconds
 ## left in windup_left, so the fall and the get-up are timed to the server's: `trip_at` is when
@@ -87,10 +94,12 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		if str(c.state) == "stagger" and not st in ["stagger", "grab", "stumble", "trip"] and now - float(c.stagger_at) < STAGGER_HOLD:
 			st = "stagger"
 		# A late update from before a swat still shows the bite winding up: it's off.
-		if str(c.state) == "recover" and st == "grab" and now - float(c.get("swat_at", -INF)) < STAGGER_HOLD:
+		if str(c.state) == "recover" and st == "grab" and now - float(c.get("swat_at", -INF)) < STAGGER_HOLD \
+				and not _fresh_grab(c, float(w.windup_left)):
 			st = "recover"
 		# A late update from before a check still shows the swipe winding up: it's off.
-		if str(c.state) == "stagger" and st == "grab" and now - float(c.get("check_at", -INF)) < STAGGER_HOLD:
+		if str(c.state) == "stagger" and st == "grab" and now - float(c.get("check_at", -INF)) < STAGGER_HOLD \
+				and not _fresh_grab(c, float(w.windup_left)):
 			st = "stagger"
 		# A late update from before a follow-through still shows it reeling: it's going over.
 		if str(c.state) == "trip" and st != "trip" and now - float(c.get("felled_at", -INF)) < STAGGER_HOLD:
@@ -122,6 +131,12 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 			walkers.erase(id)
 			events.append({"id": id, "event": "leave"})
 	return events
+
+
+## True when a "grab" with `left` seconds to go is a new grab, not a late update of the one last
+## seen (c.windup_left, set by the last "grab" this walker showed): see FRESH_GRAB.
+static func _fresh_grab(c: Dictionary, left: float) -> bool:
+	return left > float(c.get("windup_left", INF)) + FRESH_GRAB
 
 
 ## s2c_gloam_hits: a blow landed on `ids`; `downed` went down for good. Returns the moments,
