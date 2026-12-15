@@ -1,0 +1,1 @@
+- The dead that rise on the old battlefield and in the lime pit no longer thud like something falling over when you first see them. They stir with a low groan as they start to get up, so you hear the ground's dead coming before they stand.
