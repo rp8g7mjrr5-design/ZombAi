@@ -1,0 +1,1 @@
+- Swat a hound off its bite or check a sprinter's swipe, and if it comes straight back at you, you see its next lunge wind up the moment it starts, never a beat late.

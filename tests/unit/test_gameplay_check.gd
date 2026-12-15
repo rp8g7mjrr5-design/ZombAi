@@ -86,6 +86,16 @@ func test_the_client_shows_the_check_on_the_frame() -> void:
 	check_eq(v.state(4), "hunt", "a running one only flinches")
 
 
+func test_a_fresh_swipe_after_a_check_shows_on_its_first_update() -> void:
+	var v := ZombaiView.new()
+	v.feed(PackedFloat32Array([3, 0, 0, 0, Gloam.STATES.find("grab"), 0.2, Gloam.KIND_ORDER.find("sprinter")]), 1.0)
+	v.struck("light", [3], [], 1.05, 0.1)
+	var before := v.windups
+	v.feed(PackedFloat32Array([3, 0, 0, 0, Gloam.STATES.find("grab"), Gloam.windup_seconds("sprinter"), Gloam.KIND_ORDER.find("sprinter")]), 1.4)
+	check_eq(v.state(3), "grab", "a swipe that started after the check shows at once")
+	check_eq(v.windups, before + 1, "its warning is never one update late")
+
+
 func test_dev_command_rigs_a_swiping_sprinter() -> void:
 	var srv: Node = ServerScript.new()
 	srv.test_now = 100.0

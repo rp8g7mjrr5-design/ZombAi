@@ -87,6 +87,29 @@ func test_the_client_breaks_the_bite_off_on_the_frame() -> void:
 	check_eq(v.state(7), "recover", "the server agrees")
 
 
+func test_a_fresh_bite_after_a_swat_shows_on_its_first_update() -> void:
+	# The swat's hit-stop and a late reliable hits packet can put a new bite inside the hold:
+	# its telegraph must still show on the update that brings it (a death you can see coming).
+	var v := ZombaiView.new()
+	v.feed(_wire(7, "grab", 0.3), 1.0)
+	v.struck("light", [7], [], 1.05, 0.1)
+	var before := v.windups
+	var events := v.feed(_wire(7, "grab", Gloam.windup_seconds("hound") - 0.05), 1.35)
+	check_eq(v.state(7), "grab", "a bite that started after the swat shows at once")
+	check_eq(v.windups, before + 1, "counted as it arrives, not one update late")
+	check(events.any(func(e): return str(e.event) == "windup"), "with its warning")
+	check(v.windup(7, 1.35) > 0.0 and v.windup(7, 1.35) < 0.3, "timed from the new bite's start")
+
+
+func test_a_late_bite_update_after_a_swat_still_holds() -> void:
+	# The same moment, but the update is about the bite the swat broke off (sent before it).
+	var v := ZombaiView.new()
+	v.feed(_wire(7, "grab", 0.3), 1.0)
+	v.struck("light", [7], [], 1.05, 0.1)
+	v.feed(_wire(7, "grab", 0.2), 1.35)
+	check_eq(v.state(7), "recover", "the broken bite doesn't flash back up")
+
+
 func test_the_client_rocks_a_biting_hound_back_on_a_heavy() -> void:
 	var v := ZombaiView.new()
 	v.feed(_wire(7, "grab", 0.3), 1.0)

@@ -86,11 +86,14 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 		# the telegraph always shows (a death you can see coming).
 		if str(c.state) == "stagger" and not st in ["stagger", "grab", "stumble", "trip"] and now - float(c.stagger_at) < STAGGER_HOLD:
 			st = "stagger"
-		# A late update from before a swat still shows the bite winding up: it's off.
-		if str(c.state) == "recover" and st == "grab" and now - float(c.get("swat_at", -INF)) < STAGGER_HOLD:
+		# A late update from before a swat still shows the bite winding up: it's off. A fresh
+		# grab (started after the swat) always shows at once, though (_fresh_grab).
+		if str(c.state) == "recover" and st == "grab" and now - float(c.get("swat_at", -INF)) < STAGGER_HOLD \
+				and not _fresh_grab(c, float(w.windup_left), str(w.kind), now):
 			st = "recover"
 		# A late update from before a check still shows the swipe winding up: it's off.
-		if str(c.state) == "stagger" and st == "grab" and now - float(c.get("check_at", -INF)) < STAGGER_HOLD:
+		if str(c.state) == "stagger" and st == "grab" and now - float(c.get("check_at", -INF)) < STAGGER_HOLD \
+				and not _fresh_grab(c, float(w.windup_left), str(w.kind), now):
 			st = "stagger"
 		# A late update from before a follow-through still shows it reeling: it's going over.
 		if str(c.state) == "trip" and st != "trip" and now - float(c.get("felled_at", -INF)) < STAGGER_HOLD:
@@ -122,6 +125,23 @@ func feed(entries: PackedFloat32Array, now: float) -> Array:
 			walkers.erase(id)
 			events.append({"id": id, "event": "leave"})
 	return events
+
+
+## Whether a "grab" that arrives just after a swat or a check is a new grab rather than a late
+## update about the one the blow broke off. Each grab update carries its windup left, so it says
+## when its grab started: now - (windup - windup_left). The broken grab's start is known from its
+## last update before the blow (windup_at, windup_left: the blow left them as they were). A late
+## update about that grab starts within a packet's lateness of it; a new one can't start until
+## the swat or check is over (Gloam.HOUND_SWAT, Gloam.SPRINTER_CHECK: half a second), so a start
+## more than FRESH_GRAB_GAP later is a new grab and its telegraph shows on this update, never late.
+const FRESH_GRAB_GAP := 0.25 ## more than one 5 Hz send of jitter, less than a swat or a check
+
+
+func _fresh_grab(c: Dictionary, windup_left: float, kind: String, now: float) -> bool:
+	var full := Gloam.windup_seconds(kind)
+	var started := now - (full - windup_left)
+	var broken := float(c.windup_at) - (full - float(c.windup_left))
+	return started - broken > FRESH_GRAB_GAP
 
 
 ## s2c_gloam_hits: a blow landed on `ids`; `downed` went down for good. Returns the moments,
