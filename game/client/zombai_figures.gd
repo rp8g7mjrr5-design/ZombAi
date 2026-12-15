@@ -59,6 +59,20 @@ const BACK_NEAR := 5.0
 ## They falter (Gloam.FALTER_SECONDS): one that reels with no blow on it (its packmate just went
 ## down to your haymaker) gives a short grunt, so the beat is heard as well as seen.
 const FALTER_GRUNT_PITCH := 1.2
+## The brute's footfalls (client backlog): each time its weight comes down on a leg (its lumber
+## sinks deepest at STEP_PHASES of the stride, ZombaiBody.lumber) a low thud (Sfx.brute_step)
+## and a small puff of dust from under that foot, gone in about half a second (art bible
+## section 10: a whisper, not a show). Only while it is walking (STEP_MIN_SPEED), never in the
+## water (Wade). You hear one coming before you turn round.
+const STEP_PHASES := [0.25, 0.75] ## stride phases its weight lands: left, then right
+const STEP_MIN_SPEED := 0.25 ## m/s: slower than this it is standing, not stepping
+const STEP_DB := -3.0
+const STEP_HEAR := 40.0 ## m: about how far a brute's tread carries
+const STEP_FOOT := 0.22 ## m off its centre line (before its scale) that each foot lands
+const STEP_DUST := 4 ## clods a footfall
+const STEP_DUST_POOL := 24
+const STEP_DUST_LIFE := 0.55
+const STEP_STATES := ["wander", "drawn", "hunt", "wary"] ## on its feet and going somewhere
 const QUAKE_PITCH := 0.3 ## the quake's thump: the slam's, deeper
 const QUAKE_HEAR := 0.5 ## s after a slam that a figure going down counts as thrown by it (the wire's slack)
 const FALTER_UNSTRUCK := 0.3 ## s: struck this recently, its reel is the blow's (it has its own sounds)
@@ -73,6 +87,11 @@ var _keens: Array = [] ## AudioStreamWAV per Sfx keen variant (the sprinter's cr
 var _thud: AudioStreamWAV
 var _slams: Array = [] ## brute slams that hit the ground lately: {pos, yaw, at, f} (the quake)
 var _tripped: Array = [] ## where figures went down this frame
+var _steps: Array = [] ## AudioStreamWAV per Sfx.brute_step variant
+var _dust: MultiMesh ## the footfalls' dust clods, pooled (STEP_DUST_POOL)
+var _puffs: Array = [] ## {slot, origin: Vector3, vel: Vector3, born: float}
+var _next_puff := 0
+var footfalls := 0 ## brute footfalls played (tests)
 var quakes := 0 ## quakes heard (tests)
 var ear_pos := Vector3.INF ## where you stand (the client sets it each frame; INF: no back cues)
 var ear_forward := Vector3.ZERO ## where the camera looks
@@ -106,6 +125,9 @@ func setup() -> void:
 		_keens.append(Sfx.keen(v))
 	_rasp = Sfx.rasp()
 	_thud = Sfx.thwack()
+	for v in Sfx.BRUTE_STEP_VARIANTS:
+		_steps.append(Sfx.brute_step(v))
+	_dust = _dust_layer()
 
 
 ## The pose a walker should be in this frame, before blending: pure, for tests.
@@ -203,6 +225,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			else (ZombaiBody.CRAWL_PULLS_PER_METRE if f.kind == "crawler" else ZombaiBody.strides_per_metre(float(f.speed)))
 		if f.kind == "hound":
 			spm = 1.0 / HoundBody.STRIDE
+		var was_phase := float(f.phase)
 		f.phase = fposmod(float(f.phase) + moved * spm, 1.0)
 		f.t = float(f.t) + delta
 		f.last = pos
@@ -226,6 +249,10 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		if st in Gloam.UNAWARE and f.kind in TWITCHERS:
 			ZombaiBody.twitch(drawn_pose, float(f.t), id, sd) # a dead nerve firing, now and then
 		AvatarAnimator.apply_pose(f.sk, _on_ground(f, drawn_pose, st, pos, node.rotation.y, node.scale.y, delta))
+		if f.kind == "brute" and st in STEP_STATES and float(f.speed) >= STEP_MIN_SPEED:
+			var side := footfall(was_phase, float(f.phase))
+			if side != 0:
+				_footfall(f, id, pos, node.rotation.y, side, now)
 		if falters(str(f.get("st", st)), st, view.since_flinch(id, now)) and f.kind != "brute":
 			_say(f, _groans[posmod(id + 2, _groans.size())], FALTER_GRUNT_PITCH * (1.25 if f.kind == "sprinter" else 1.0), -5.0)
 			f.falter_grunts = int(f.get("falter_grunts", 0)) + 1
@@ -252,6 +279,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		_figs[id] = f
 		drawn += 1
 	_shake(now)
+	_step_dust(now)
 	for id in _figs.keys():
 		if not live.has(id):
 			_drop(id)
@@ -508,11 +536,19 @@ func _make(id: int, kind: String, pos: Vector3, now: float) -> Dictionary:
 	voice.max_distance = hear_range(kind)
 	voice.position = Vector3(0.0, 1.5, 0.0)
 	node.add_child(voice)
+	var feet: AudioStreamPlayer3D = null
+	if kind == "brute":
+		feet = AudioStreamPlayer3D.new() # its own player: a footfall never cuts off a groan
+		feet.name = "Feet"
+		feet.unit_size = 6.0
+		feet.max_distance = STEP_HEAR
+		feet.position = Vector3(0.0, 0.1, 0.0)
+		node.add_child(feet)
 	add_child(node)
 	# A sprinter cries out almost as soon as it's in range, often before it's out of the dark.
 	var first := 0.3 + fposmod(float(id) * 0.71, 1.0) * 0.5 if kind == "sprinter" else 1.0 + fposmod(float(id) * 0.71, 1.0) * 4.0
 	return {"node": node, "sk": sk, "voice": voice, "last": pos, "phase": fposmod(float(id) * 0.37, 1.0),
-		"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + first, "thudded": false, "kind": kind}
+		"speed": 0.0, "t": float(id) * 1.3, "pose": {}, "groan_at": now + first, "thudded": false, "kind": kind, "feet": feet}
 
 
 ## Its feet onto the turf, tilted to the slope, the hips sunk so the lower one reaches (the
@@ -573,7 +609,97 @@ func live_nodes() -> int:
 	return _figs.size()
 
 
+## Whether a stride going from phase `prev` to `cur` (0..1, forwards by less than half a
+## stride) lands a foot: -1 the left (STEP_PHASES[0]), 1 the right, 0 none.
+static func footfall(prev: float, cur: float) -> int:
+	var step := fposmod(cur - prev, 1.0)
+	if step <= 0.0 or step >= 0.5:
+		return 0
+	for i in STEP_PHASES.size():
+		var d := fposmod(float(STEP_PHASES[i]) - prev, 1.0)
+		if d > 0.0 and d <= step:
+			return -1 if i == 0 else 1
+	return 0
+
+
+## Where one footfall clod is `age` seconds after the foot came down, and how big: low and
+## outward, settling as it goes. Scale 0 once it's done.
+static func step_dust_xform(origin: Vector3, vel: Vector3, age: float) -> Transform3D:
+	if age < 0.0 or age >= STEP_DUST_LIFE:
+		return Transform3D(Basis().scaled(Vector3.ZERO), origin)
+	var k := age / STEP_DUST_LIFE
+	var pos := origin + vel * age * (1.0 - 0.5 * k)
+	var s := 0.3 * sin(PI * sqrt(k))
+	return Transform3D(Basis().scaled(Vector3(s, s * 0.6, s)), pos)
+
+
+## A brute's foot comes down on `side` (-1 left, 1 right): the thud from its feet and a puff of
+## dust from under that foot (not in the water).
+func _footfall(f: Dictionary, id: int, pos: Vector3, yaw: float, side: int, now: float) -> void:
+	footfalls += 1
+	var feet: AudioStreamPlayer3D = f.get("feet")
+	if feet != null and is_instance_valid(feet) and feet.is_inside_tree() and not _steps.is_empty():
+		feet.stream = _steps[posmod(id + footfalls, _steps.size())]
+		feet.pitch_scale = 0.94 + 0.12 * fposmod(float(id) * 0.37 + float(footfalls) * 0.29, 1.0)
+		feet.volume_db = STEP_DB
+		feet.play()
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var foot := pos + right * float(side) * STEP_FOOT * BRUTE_SCALE.x
+	if Wade.wading(foot):
+		return
+	for i in STEP_DUST:
+		var a := yaw + TAU * (float(i) + 0.5 * float(side)) / float(STEP_DUST)
+		var vel := Vector3(sin(a), 0.0, cos(a)) * 0.9 + Vector3(0.0, 0.3 + 0.08 * float(i), 0.0)
+		var slot := _next_puff
+		_next_puff = (_next_puff + 1) % STEP_DUST_POOL
+		_puffs = _puffs.filter(func(p): return int(p.slot) != slot)
+		_puffs.append({"slot": slot, "origin": foot + Vector3(0.0, 0.06, 0.0), "vel": vel, "born": now})
+
+
+func live_puffs() -> int:
+	return _puffs.size()
+
+
+func _dust_layer() -> MultiMesh:
+	var clod := SphereMesh.new()
+	clod.radius = 0.5
+	clod.height = 0.7
+	clod.radial_segments = 5
+	clod.rings = 3
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = Emberlight.paint(clod, Palette.SAND.lerp(Palette.HAZE, 0.65), 0.25)
+	mm.instance_count = STEP_DUST_POOL
+	for i in STEP_DUST_POOL:
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "StepDust"
+	mmi.multimesh = mm
+	mmi.material_override = Emberlight.material("solid")
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visible = false
+	add_child(mmi)
+	return mm
+
+
+func _step_dust(now: float) -> void:
+	if _dust == null:
+		return
+	var keep: Array = []
+	for p in _puffs:
+		var age: float = now - float(p.born)
+		_dust.set_instance_transform(int(p.slot), step_dust_xform(p.origin, p.vel, age))
+		if age < STEP_DUST_LIFE:
+			keep.append(p)
+	_puffs = keep
+	var mmi := get_node_or_null("StepDust") as MultiMeshInstance3D
+	if mmi != null and mmi.visible != not _puffs.is_empty():
+		mmi.visible = not _puffs.is_empty()
+
+
 ## Forget everyone (logout, disconnect).
 func clear() -> void:
 	for id in _figs.keys():
 		_drop(id)
+	_puffs.clear()
+	_step_dust(0.0)
