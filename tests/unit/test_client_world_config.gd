@@ -52,7 +52,8 @@ func test_an_island_server_gets_its_island() -> void:
 	check(ms < 15000, "built in %d ms" % ms)
 	check(c.shore_cover != null and c.shore_cover.get_parent() == c, "the island got the washing-ashore cover")
 	check(c.shore_cover._fading > 0.0, "which fades out once the ground is built")
-	c.shore_cover._process(1.0)
+	for i in ShoreCover.HOLD_FRAMES + 10: # held over the first draw, then the fade's steps
+		c.shore_cover._process(1.0)
 	check(not c.shore_cover.is_covering(), "and is gone after the fade")
 	print("[test] island world built in %d ms" % ms)
 	terrain.finish()
