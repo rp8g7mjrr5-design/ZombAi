@@ -64,6 +64,22 @@ const QUAKE_HEAR := 0.5 ## s after a slam that a figure going down counts as thr
 const FALTER_UNSTRUCK := 0.3 ## s: struck this recently, its reel is the blow's (it has its own sounds)
 const BACK_ANGLE := 1.9 ## rad (about 110 degrees) off the camera's forward
 const BACK_GAP := 2.5
+## Only the brain (owner, 2026-12-15): a limb that comes off (Gloam.LIMB_BITS on the wire). The
+## figure keeps a stump: the bone below the elbow or the knee shrinks to nothing (GONE), and the
+## piece itself, the walker's own forearm or shin in its own rags, is flung off the body, drops
+## and lies in the grass a while, then sinks away like a body. No gore: the dead are dry ash.
+const LIMB_BONES := {"arm_l": "LeftLowerArm", "arm_r": "RightLowerArm", "leg_l": "LeftLowerLeg", "leg_r": "RightLowerLeg"}
+const GONE := Vector3(0.001, 0.001, 0.001)
+const PIECE_FLING := 1.5 ## m/s out from the body
+const PIECE_HOP := 1.6 ## m/s up
+const PIECE_SPIN := 7.0 ## rad/s as it tumbles
+const PIECE_GRAVITY := 9.8
+const PIECE_SETTLE := 0.15 ## s to roll flat once it lands
+const PIECE_LIE := 12.0 ## s it lies there
+const PIECE_SINK := 2.5 ## s to sink away
+const PIECE_MAX := 16 ## pieces lying about at once, at most (the oldest goes first)
+const SEVER_PITCH := 0.8 ## the crack of it coming off: Sfx.crack, lower
+const PIECE_SHADE := 0.5 ## the carved piece darkened to sit with the near figure's own flesh and rags
 
 var _meshes: Array = [] ## ArrayMesh per ZombaiBody variant
 var _brute_meshes := {} ## variant -> the brute's far ArrayMesh (Carved.brute_mesh), built when one first shows
@@ -71,6 +87,10 @@ var _groans: Array = [] ## AudioStreamWAV per Sfx groan variant
 var _rasp: AudioStreamWAV
 var _keens: Array = [] ## AudioStreamWAV per Sfx keen variant (the sprinter's cry)
 var _thud: AudioStreamWAV
+var _crack: AudioStreamWAV
+var _pieces: Array = [] ## limbs lying about: {node, vel, spin, at, landed_at, ground_y, flat}
+var _piece_meshes := {} ## "<kind>/<variant>/<bone>" -> ArrayMesh (Carved.piece_mesh), built when first needed
+var severs := 0 ## limbs seen come off (tests)
 var _slams: Array = [] ## brute slams that hit the ground lately: {pos, yaw, at, f} (the quake)
 var _tripped: Array = [] ## where figures went down this frame
 var quakes := 0 ## quakes heard (tests)
@@ -106,6 +126,7 @@ func setup() -> void:
 		_keens.append(Sfx.keen(v))
 	_rasp = Sfx.rasp()
 	_thud = Sfx.thwack()
+	_crack = Sfx.crack()
 
 
 ## The pose a walker should be in this frame, before blending: pure, for tests.
@@ -197,8 +218,9 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		# Short dragging steps, as many a metre as the legs' gait needs for a planted foot to
 		# hold still on the ground (no skating, at a day shuffle or a night hunt).
 		# A sprinter lopes on its longer legs at a run's cadence.
-		if f.kind == "walker" and view.has(id) and view.kind(id) == "crawler":
-			f.kind = "crawler" # it lost its legs in a fall: the same body, dragging itself now
+		if f.kind in ["walker", "sprinter", "brute"] and view.has(id) and view.kind(id) == "crawler":
+			f.kind = "crawler" # it lost its legs (a fall, or a blow): the same body, dragging itself now
+		show_limbs(f, view.limbs(id))
 		var spm := SprinterBody.strides_per_metre(float(f.speed)) if f.kind == "sprinter" \
 			else (ZombaiBody.CRAWL_PULLS_PER_METRE if f.kind == "crawler" else ZombaiBody.strides_per_metre(float(f.speed)))
 		if f.kind == "hound":
@@ -255,6 +277,7 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 	for id in _figs.keys():
 		if not live.has(id):
 			_drop(id)
+	_step_pieces(now, delta)
 
 
 ## Where a Zombai at `pos` facing `yaw` would look among `targets` (travellers' feet): the
@@ -367,6 +390,11 @@ func play_events(events: Array, view: ZombaiView, now: float) -> int:
 				# A hound turned off its bite (Gloam.HOUND_SWAT): a short yelp, its cry pitched up.
 				_say(f, _keens[posmod(int(e.id), _keens.size())], HOUND_YELP_PITCH, -3.0)
 				f.groan_at = now + _next_groan(int(e.id), "recover", f.t, "sprinter")
+				n += 1
+			"sever":
+				# A limb comes off (Gloam.LIMB_BITS): a dry crack, and the piece flies.
+				_say(f, _crack, SEVER_PITCH, 3.0)
+				fling(f, int(e.id), str(e.get("limb", "")), now)
 				n += 1
 			"stumble", "trip":
 				# A grunt as its feet go (a groan cut short, pitched up), on the next groan's clock.
@@ -568,6 +596,108 @@ func _drop(id: int) -> void:
 	poses.erase(id)
 
 
+## Figure `f` without the limbs in `bits` (Gloam.LIMB_BITS): each lost one's lower bone shrinks
+## to nothing (GONE), leaving a stump. The animator sets only rotations and positions, so the
+## scale holds. Returns how many it took off now.
+static func show_limbs(f: Dictionary, bits: int) -> int:
+	var sk: Skeleton3D = f.get("sk", null)
+	var shown := int(f.get("limbs", 0))
+	if sk == null or bits & ~shown == 0:
+		return 0
+	var n := 0
+	for z in Gloam.limbs_in(bits & ~shown):
+		var bi := sk.find_bone(str(LIMB_BONES[z]))
+		if bi >= 0:
+			sk.set_bone_pose_scale(bi, GONE)
+			n += 1
+	f.limbs = bits | shown
+	return n
+
+
+## The mesh of walker `id`'s limb that came off at `bone` (kind's own build and rags).
+func _piece_mesh(kind: String, id: int, bone: String) -> ArrayMesh:
+	var v := ZombaiBody.variant_of(id)
+	var key := "%s/%d/%s" % ["brute" if kind == "brute" else "walker", v, bone]
+	if not _piece_meshes.has(key):
+		var st := Carved.brute_style(v) if kind == "brute" else Carved.zombai_style(v)
+		_piece_meshes[key] = Carved.piece_mesh(st, bone, PIECE_SHADE)
+	return _piece_meshes[key]
+
+
+## Walker `id`'s `limb` (a Gloam.LIMB_BITS zone) comes off figure `f`: its piece is flung from
+## where the limb is now, out and up, tumbling. Returns the piece's node (null for a hound or
+## a figure not in the world).
+func fling(f: Dictionary, id: int, limb: String, now: float) -> Node3D:
+	var sk: Skeleton3D = f.get("sk", null)
+	if sk == null or not LIMB_BONES.has(limb) or not sk.is_inside_tree():
+		return null
+	var bone := str(LIMB_BONES[limb])
+	var bi := sk.find_bone(bone)
+	if bi < 0:
+		return null
+	var at := sk.global_transform * sk.get_bone_global_pose(bi)
+	var body: Node3D = f.node
+	var mi := MeshInstance3D.new()
+	mi.name = "Limb"
+	mi.mesh = _piece_mesh(str(f.kind), id, bone)
+	mi.material_override = Carved.material()
+	var piece := Node3D.new()
+	piece.add_child(mi)
+	add_child(piece)
+	piece.global_transform = Transform3D(at.basis.orthonormalized().scaled(body.scale), at.origin)
+	var out := Vector3(at.origin.x - body.global_position.x, 0.0, at.origin.z - body.global_position.z)
+	out = out.normalized() if out.length() > 0.01 else Vector3(sin(float(id)), 0.0, cos(float(id)))
+	var spin_axis := out.cross(Vector3.UP).normalized()
+	_pieces.append({"node": piece, "vel": out * PIECE_FLING + Vector3.UP * PIECE_HOP, "spin": spin_axis,
+		"at": now, "landed_at": -1.0, "scale": body.scale})
+	while _pieces.size() > PIECE_MAX:
+		var old: Dictionary = _pieces.pop_front()
+		if is_instance_valid(old.node):
+			(old.node as Node3D).queue_free()
+	severs += 1
+	return piece
+
+
+## The limbs lying about: tumbling through the air, rolling flat where they land, lying there
+## PIECE_LIE, then sinking away over PIECE_SINK.
+func _step_pieces(now: float, delta: float) -> void:
+	var keep: Array = []
+	for p in _pieces:
+		var node: Node3D = p.node
+		if not is_instance_valid(node):
+			continue
+		if float(p.landed_at) < 0.0:
+			p.vel = (p.vel as Vector3) + Vector3.DOWN * PIECE_GRAVITY * delta
+			var pos := node.global_position + (p.vel as Vector3) * delta
+			var g := float(ground.call(pos.x, pos.z)) if ground.is_valid() else 0.0
+			node.global_position = pos
+			node.global_rotate(p.spin, PIECE_SPIN * delta)
+			if pos.y <= g + 0.05 and (p.vel as Vector3).y < 0.0:
+				p.landed_at = now
+				p.ground_y = g
+				p.from = node.global_transform.basis.get_rotation_quaternion()
+				# Flat on the turf, lying the way it was flung.
+				var dir := Vector3((p.vel as Vector3).x, 0.0, (p.vel as Vector3).z)
+				var yaw := atan2(dir.x, dir.z) if dir.length() > 0.01 else 0.0
+				p.flat = Basis.from_euler(Vector3(0.0, yaw, 0.0)) * Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0))
+		else:
+			var t := now - float(p.landed_at)
+			var k := clampf(t / PIECE_SETTLE, 0.0, 1.0)
+			var q: Quaternion = (p.from as Quaternion).slerp((p.flat as Basis).get_rotation_quaternion(), k)
+			var sink := clampf((t - PIECE_LIE) / PIECE_SINK, 0.0, 1.0) * 0.3
+			node.global_transform = Transform3D(Basis(q).scaled(p.scale), Vector3(node.global_position.x, float(p.ground_y) + 0.05 - sink, node.global_position.z))
+			if t >= PIECE_LIE + PIECE_SINK:
+				node.queue_free()
+				continue
+		keep.append(p)
+	_pieces = keep
+
+
+## Limbs lying about right now (tests: they go, and never more than PIECE_MAX).
+func pieces() -> int:
+	return _pieces.size()
+
+
 ## How many walker nodes exist right now (tests: nothing leaks as walkers come and go).
 func live_nodes() -> int:
 	return _figs.size()
@@ -577,3 +707,7 @@ func live_nodes() -> int:
 func clear() -> void:
 	for id in _figs.keys():
 		_drop(id)
+	for p in _pieces:
+		if is_instance_valid(p.node):
+			(p.node as Node3D).queue_free()
+	_pieces.clear()

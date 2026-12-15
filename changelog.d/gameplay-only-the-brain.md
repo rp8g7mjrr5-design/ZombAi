@@ -1,0 +1,2 @@
+- **Aim for the head.** The Zombai now go down only to a blow to the brain. Lift the reticle to its head and one good maul swing ends it; blows to the chest still rock it, break its grab and knock it over, but it keeps coming.
+- **Arms and legs come off.** Hack at a limb and it drops off at the elbow or the knee. A Zombai with one arm grabs weaker, one with none can only bite, and one that loses a leg falls and drags itself after you, its head low and open for the finish. (The hounds are still just dogs: any blow counts.)

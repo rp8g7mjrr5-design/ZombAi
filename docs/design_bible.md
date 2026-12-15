@@ -325,6 +325,22 @@ then later metal. Never its names, recipes grid, blocks or look; "Inspired by, n
   trickles back to half health. Food, cooking, splints, water and the like follow this pattern:
   plain things from the land, made by hand or at a station.
 
+### 12. Only the brain (owner direction, 2026-12-15)
+The owner: "I want the game to be harder in a way. zombai only die if you attack the brain. it
+would be cool if zombies arms and legs could come off and they crawl." So:
+- **Only a blow to the head puts a Zombai down** (walkers, sprinters, brutes and crawlers; the
+  hounds are dogs and still go down to any blow). Where a blow lands is where the reticle
+  points when it lands (`Gloam.zone_of`): the camera's pitch sets the height on the body, the
+  side the line crosses picks the arm or leg. A head blow hits half again as hard, so aiming
+  pays at once; chest blows still rock it, break a grab and knock it over, but never kill.
+- **Arms and legs come off.** Enough blows on one limb take it off at the elbow or the knee: the
+  piece, in its own rags, falls in the grass, and the stump stays. Each arm lost takes about a
+  third off its grab; with both gone it can only bite. A leg lost drops it, and it drags
+  itself after you as a crawler, its head now low and open.
+- **No gore.** The dead are dry grey ash (art bible): a crack and a falling limb, never blood.
+- Still a clean fight (direction 10): no text says where you hit; the limb flying, the crack and
+  the kill tell you.
+
 ### Studio intro (owner direction, 2026-11-23)
 The owner supplied the **Budda Games** intro video and asked for it to replace Godot's boot
 splash. It is the studio's own logo, so it is the one owner-supplied asset in the client and an
@@ -421,6 +437,7 @@ The goal is survival, with no story endgame (owner, 2026-11-24).
 - Database changes are add-only migrations. Every stored field has a default in `CharacterData` so old saves always load.
 
 ## Revision history
+- **Week 04 (2026-12-15, only the brain):** The owner asked for the game to be "harder in a way": Zombai die only to a blow to the brain, and their arms and legs come off, a legless one crawling. Added direction 12. We read "the brain" as the head zone of the reticle's aim (the camera pitch already exists, so aiming is a skill you have, not a new control), made a head blow 1.5 times as hard so the skill pays at once, and kept every other blow useful (it rocks, breaks grabs, takes limbs) so a missed aim is never wasted time. The hounds stay whole-body: aiming at a dog darting round you is no fun. A swing with no aim (bots, old dev rigs) still strikes the whole body.
 - **Week 03 (2026-12-07, weight-based dodging):** The owner: "What if we based our dodge by our weight ... I also want to make the combat fun." Direction 4's dodge now depends on your load: every item weighs something (`Burden`), and a light pack rolls far and cheap, a medium one keeps the old dash, a heavy haul hops short, costs more and recovers slower. We tie it to what you carry rather than to armour picked once, so it changes through a trip (set out nimble, walk home heavy) and the pack window says which you are. Every kind still clears a raised grab, so a heavy pack is a cost, never a death you couldn't see coming. Added the close call: dodge in a grab's last 0.35 s and, when it closes on air, 60% of the dodge's stamina comes back with a slap of hands on nothing, so reading the moment pays.
 - **Week 02 (2026-12-05, characters that move polished):** The owner asked how to make the characters "fully polished", was given an ordered list (merge the detail pass, gear that swings, feet and head, materials, wear and variety, faces, the Zombai) and said "do what we need to do". The second and third steps land with the detail pass: art bible section 3's animation paragraph gains how the body sits in the world (hanging gear on springs of its own, feet on the slope, a turning step, a head that looks). Materials, wear, faces and the Zombai pass stay on the client backlog in that order.
 - **Week 02 (2026-12-03, character detail):** The owner, with a screenshot of their traveller: "our character needs more detail. everything looks to smooth and our arms look connected weird to our belt." Direction 7 is unchanged; art bible section 3 gains how the realistic figures keep their layers apart (sleeves meshed on their own, nothing at the waist riding an arm, each layer shadowed by the one over it, a cowl that sits on the shoulders) and the detail painted per pixel by garment (seams, stitching, laces, eyelets, patches, weave), inside the same triangle budget. Shown the first pass, the owner said "it still needs more": bracers, shin wraps, a knife on the hip and a second pouch were added, cloth shows uneven dye and grime at game-camera distance, and the near budget rose from 26,000 to 30,000 triangles a figure to pay for them.

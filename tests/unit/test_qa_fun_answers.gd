@@ -16,6 +16,7 @@ const ANSWERS := {
 	"c2s_craft": ["craft_result"],
 	"c2s_unstuck": ["unstuck_result"],
 	"c2s_attack": ["swing_begun", "attack_refused"],
+	"c2s_attack_aimed": ["swing_begun", "attack_refused"],
 	"c2s_set_look": ["look_changed"],
 	"c2s_place": ["place_result"],
 	"c2s_pack_move": ["pack_layout_changed"],
