@@ -29,9 +29,9 @@ func test_a_risen_walker_is_drawn_lying_from_its_first_frame() -> void:
 	figs.sync(view, 10.0, 0.016)
 	var first: Dictionary = figs.poses[7]
 	var standing := ZombaiFigures.pose_for("hunt", 0.0, 0.0, 0.0, 0.0, INF, INF, INF, 0.0)
-	var root_y := (first.get("root", Vector3.ZERO) as Vector3).y
+	var root_y := (first.get("root_pos", Vector3.ZERO) as Vector3).y
 	check(root_y < -0.3, "its first frame is down on the ground (root %.2f)" % root_y)
-	check(root_y < (standing.get("root", Vector3.ZERO) as Vector3).y - 0.3, "far below a stander: no blend in from standing")
+	check(root_y < (standing.get("root_pos", Vector3.ZERO) as Vector3).y - 0.3, "far below a stander: no blend in from standing")
 	figs.clear()
 	figs.free()
 
