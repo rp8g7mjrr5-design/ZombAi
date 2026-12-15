@@ -80,13 +80,15 @@ static func generate() -> Array:
 	mask.seed = _world_seed() + SEED_OFFSET + 3
 	mask.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	mask.frequency = 0.018
-	# The meadow mask is the cheapest look, so it goes first: most of the land is no meadow.
+	# The meadow mask is the cheapest look, so it goes first, before the ground is read: most of
+	# the land is no meadow. On a v3+ island a spot the hills and moisture make a wood can't be
+	# a field at any height (WorldGen.wood_or_field), so it skips the read too.
+	var meadow_spot := func(x: float, z: float) -> bool:
+		return mask.get_noise_2d(x, z) > 0.15 and WorldGen.wood_or_field(x, z) != "wood"
 	var meadow := func(x: float, z: float, y: float) -> bool:
-		if mask.get_noise_2d(x, z) <= 0.15:
-			return false
 		return _is_kingdom_field(x, z, y) if k else _grass_band(x, z, y)
 	_scatter(out, "flowers", int(FLOWER_PATCHES * n), SEED_OFFSET + 2, blockers, meadow,
-		_gentle(0.5) if k else _is_grassland)
+		_gentle(0.5) if k else _is_grassland, meadow_spot)
 	if WorldGen.is_island():
 		_place_palms(out, blockers) # appended last, so every other spot is where it was
 	if WorldGen.gen_version() >= WorldGen.ISLAND_HILLS:
@@ -114,11 +116,12 @@ static func _world_seed() -> int:
 
 ## Scatter `count` spots of `kind`. `ground(x, z, y)` is the cheap test of the spot's own
 ## height and biome; `fits(x, z, y, slope)` the full one, asked only once `ground` passed
-## (so it may assume it). The looks run cheapest and most-often-failing first: on a 3 km
+## (so it may assume it). `spot(x, z)`, if given, is a look that needs no ground at all, asked
+## before the height is read. The looks run cheapest and most-often-failing first: on a 3 km
 ## island two in five tries land in the sea, and the old order asked the road and every ruin
 ## before it found out. The order never changes which spots grow, only how fast (same RNG
-## draws, same tests; `test_world_flora_speed.gd` holds it to the old order).
-static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blockers: _Grid, ground: Callable, fits: Callable) -> void:
+## draws, same tests; `test_world_flora_speed.gd` and `test_world_forest_rolls.gd` hold it).
+static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blockers: _Grid, ground: Callable, fits: Callable, spot := Callable()) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _world_seed() + seed_offset
 	var h := WorldGen.half_size() - 4.0
@@ -140,6 +143,8 @@ static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blo
 			continue
 		if WorldGen.open_sea(x, z):
 			continue # no flora grows in the open sea (every `ground` says no to water)
+		if spot.is_valid() and not spot.call(x, z):
+			continue
 		var y := Terrain.height(x, z)
 		if not ground.call(x, z, y):
 			continue
