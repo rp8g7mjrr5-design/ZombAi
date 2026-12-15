@@ -1,0 +1,1 @@
+- Behind the scenes: the walk back for your sack is now played on the island itself every test run. A test traveller is put down by a ruin's guard, wakes a short walk off, waits for the Zombai to drift off the sack, and takes their things back.

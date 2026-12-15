@@ -99,6 +99,14 @@ its camp, makes and lights a campfire at its bench in the dusk, and lives throug
 by its fire, putting down every walker that comes to the ring, into the lull ("fire" and "night"
 in the same line). Cooking meat is listed there as not yet played. Skip it with --no-basics.
 
+Alongside the basics run, the walk back on the island (gameplay, basics 2 "the sack on the island
+in the bot test"): one more server on the same island with the Zombai out by day, and one bot
+(behaviour gameplay_island_sack, one login) saved before it starts on its own beach landing with
+wood and stone and nothing in its hands (seed_armed.gd --world). It walks to the nearest Quiet
+ruin, draws the first Zombai it meets off the ruin and lets it knock it down, must come to on dry
+ground outside any ruin a short walk off, walks back (waiting out a Zombai over the sack), opens
+its sack and its pack must grow. Skip it with --no-island-fall.
+
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
 WebSocket runs the bytes per second to and from each player, measured on the wire with `ss`.
@@ -225,6 +233,15 @@ BASICS_AT_FRACTION = 0.40
 BASICS_DUSK_LEAD = 65.0
 BASICS_NIGHT_AT_FRACTION = (NIGHT_START - BASICS_DUSK_LEAD / DAY_SECONDS) % 1.0
 BASICS_NIGHT_PLAY = BASICS_DUSK_LEAD + ROUND_WAVE + 30.0 + 25.0
+# The walk back on the island (gameplay, basics 2 "the sack on the island in the bot test"): a
+# server on the basics run's island (BASICS_WORLD) with the Zombai out, at the basics run's late
+# morning, side by side with it. One bot, saved on its own beach landing with this in its pack and
+# nothing in hand, falls to the first Zombai it meets at its nearest Quiet ruin and walks back for
+# its sack. How long it may play: the walk out (up to about 600 m, 100 to 140 s with stepping
+# round), drawing it off and the grabs (about 30 s), the come-to and the walk back (up to 220 m to
+# a landing, about 40 s), a wait for a Zombai over the sack, and the search.
+ISLAND_FALL_CARRY = NIGHT_FALL_CARRY
+ISLAND_FALL_PLAY = 330.0
 
 REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / "game"
@@ -383,14 +400,17 @@ def seed_veteran(env: dict, work: Path, name: str):
 
 
 def seed_armed(env: dict, work: Path, name: str, weapon: str, worn_left: int = 0,
-               spare: str = "", spare_left: int = 0, carry: str = "") -> list:
+               spare: str = "", spare_left: int = 0, carry: str = "", world: str = "") -> list:
     """Saves the night phase's armed bot (one `weapon`, held) before the night server starts,
     `worn_left` landed blows from breaking when above 0, and with a cracked `spare` (`spare_left`
-    uses from breaking) and the parts to repair it when `spare` is given."""
+    uses from breaking) and the parts to repair it when `spare` is given. With `world` (an island
+    spec) the character is new on that island, on its own beach landing."""
     log = work / f"seed_armed_{name}.log"
     extra = [f"--spare={spare}", f"--spare-left={spare_left}"] if spare else []
     if carry:
         extra.append(f"--carry={carry}")
+    if world:
+        extra.append(f"--world={world}")
     r = subprocess.run([GODOT, "--headless", "--path", str(GAME), "-s", "tests/bot_test/seed_armed.gd", "--",
                         f"--name={name}", f"--password=pw-{name}", f"--weapon={weapon}", f"--worn-left={worn_left}",
                         *extra],
@@ -996,6 +1016,84 @@ def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_
     return [f"basics: {p}" for p in problems]
 
 
+def island_fall_problems(row: dict) -> list:
+    """The island fall bot's verdict beyond its own failures (gameplay_island_sack's "sack" stat):
+    it was knocked down and took its sack back. The behaviour itself fails a missing s2c_sack, a
+    come-to in a ruin, in the water or too far off, a refused or unanswered search, and a pack that
+    didn't grow."""
+    sk = row.get("sack")
+    if not sk:
+        return ["the island fall bot reported no sack story"]
+    if int(sk.get("fell", 0)) == 0:
+        return [f"never knocked down (ruin {sk.get('ruin')!r}, met {sk.get('met')!r}, lured {sk.get('lured_m')} m, "
+                f"ended at the {sk.get('step')!r} step)"]
+    if int(sk.get("fetched", 0)) == 0:
+        return [f"fell {sk.get('fell')} times (first at {sk.get('fell_at')} s) but never took its sack back "
+                f"(came to {sk.get('came_to_m')} m off, walk {sk.get('walk_secs')} s, waited {sk.get('waited_secs')} s "
+                f"for a Zombai over it, opened {sk.get('opened')}, ended at the {sk.get('step')!r} step)"]
+    return []
+
+
+def start_island_fall(base_env: dict, transport: str, work: Path, run_tag: str) -> dict:
+    """Starts the island fall phase (its server and bot) and returns what finish_island_fall needs;
+    {"problems": [...]} alone if it could not start."""
+    d = work / "island_fall"
+    d.mkdir()
+    port = free_port()
+    stop_file = d / "stop"
+    env = dict(base_env)
+    env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(d / "data")})
+    name = f"bot{run_tag}_fall"
+    problems = seed_armed(env, d, name, "fists", carry=ISLAND_FALL_CARRY, world=BASICS_WORLD)
+    if problems:
+        return {"problems": [f"island fall: {p}" for p in problems]}
+    log = d / "server.log"
+    offset = night_clock_offset(time.time(), BASICS_AT_FRACTION)
+    server = start_server(env, log, f"--world={BASICS_WORLD}", "--dev-commands=0", "--gloam=1",
+                          f"--clock-offset={offset:.0f}")
+    if server is None:
+        return {"problems": ["island fall: server did not start"]}
+    deadline = time.time() + 60.0
+    while "resource nodes:" not in log.read_text(errors="replace") and time.time() < deadline:
+        time.sleep(0.5)
+    result, blog = d / f"{name}.json", d / f"{name}.log"
+    cmd = bot_cmd(name, port, transport, ISLAND_FALL_PLAY, result, "--only-behaviour=gameplay_island_sack",
+                  "--island-fall", "--single-login")
+    bot = subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env)
+    return {"problems": [], "server": server, "bot": bot, "log": log, "blog": blog, "result": result,
+            "stop_file": stop_file, "name": name}
+
+
+def finish_island_fall(h: dict) -> list:
+    """Waits for the island fall bot, stops its server and gives the phase's verdict."""
+    problems = list(h.get("problems", []))
+    if "bot" not in h:
+        return problems
+    name = h["name"]
+    found = []
+    try:
+        h["bot"].wait(timeout=ISLAND_FALL_PLAY + 90)
+    except subprocess.TimeoutExpired:
+        h["bot"].kill()
+        found.append(f"{name}: hung and was killed")
+    found += stop_server(h["server"], h["log"], h["stop_file"], "island fall server")
+    found += island_log_problems(h["log"].read_text(errors="replace"), BASICS_WORLD)
+    found += scan_log(h["blog"], name)
+    try:
+        r = json.loads(h["result"].read_text())
+    except (OSError, ValueError):
+        return problems + [f"island fall: {p}" for p in found + [f"{name}: no result file"]]
+    found += [f"{name}: {f}" for f in r.get("failures", [])]
+    row = r.get("stats", {}).get("behaviours", {}).get("gameplay_island_sack", {})
+    falls = re.findall(r"^\[combat\] .* was knocked down at .*$", h["log"].read_text(errors="replace"), re.M)
+    print(f"[bot-test] island fall {name}: sack={json.dumps(row.get('sack'))} detours={row.get('detours')}")
+    for line in falls[:3]:
+        print(f"[bot-test]   {line}")
+    if not r.get("failures"):
+        found += island_fall_problems(row)
+    return problems + [f"island fall: {p}" for p in found]
+
+
 def basics_night_log_problems(text: str) -> list:
     """What the first night's server log must say: walkers on, and round 1's wave come and gone."""
     problems = []
@@ -1087,6 +1185,8 @@ def main() -> int:
     ap.add_argument("--no-night", action="store_true", help="skip the night phase (walkers rising on their own)")
     ap.add_argument("--no-island", action="store_true", help="skip the island phase (the generated islands)")
     ap.add_argument("--no-basics", action="store_true", help="skip the basics run (one bot's first hour, end to end)")
+    ap.add_argument("--no-island-fall", action="store_true",
+                    help="skip the island fall (a bot knocked down at a ruin walks back for its sack)")
     a = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="aimmo-bot-test-"))
@@ -1321,8 +1421,21 @@ def main() -> int:
     if a.duration >= gather_report.LONG_RUN and not a.no_island:
         problems += run_island(env, a.transport, work, run_tag)
     basics = {}  # filled by the basics run: its step times go in the fun report
+    # The island fall plays side by side with the basics run's day; its own thread stops its server
+    # as soon as its bot is done, so the basics night has the runner to itself.
+    fall_found = []
+    fall = None
+    if a.duration >= gather_report.LONG_RUN and not a.no_island_fall:
+        h = start_island_fall(env, a.transport, work, run_tag)
+        fall = threading.Thread(target=lambda: fall_found.extend(finish_island_fall(h)), daemon=True)
+        fall.start()
     if a.duration >= gather_report.LONG_RUN and not a.no_basics:
         problems += run_basics(env, a.transport, work, run_tag, basics)
+    if fall is not None:
+        fall.join(timeout=ISLAND_FALL_PLAY + 180)
+        if fall.is_alive():
+            fall_found.append("island fall: never finished")
+        problems += fall_found
 
     if fun_rows:
         summary = fun_report.summarise(fun_rows)
