@@ -65,3 +65,25 @@ func test_after_the_windup_closed_there_is_nothing_to_rescue() -> void:
 	w.until = 2.0
 	var r := Gloam.strike(g, int(w.id), ME, _here() + Vector3(1.3, 0, 0), 1.0, Weapons.damage(Weapons.FISTS, "heavy"), true)
 	check_eq(int(r.rescued), -1, "too late: no rescue")
+
+
+func test_a_blow_of_ours_first_turns_it_on_us_so_the_haymaker_meets_poise() -> void:
+	# CI flake on main (2026-12-15): "a fists haymaker landed on walker 26 reaching for someone
+	# else, but it never reeled (still recover)". Any blow from us before the haymaker turns the
+	# walker on us, so its grab is on us and bare hands meet its poise: the bot counts that as
+	# `meddled` instead of failing.
+	var g := Gloam.new_state()
+	var w := _reaching_for(g, FRIEND)
+	Gloam.strike(g, int(w.id), ME, _here() + Vector3(1.3, 0, 0), 0.2, Weapons.damage(Weapons.FISTS, "light"), false)
+	check_eq(int(w.prey), ME, "a jab turns it on us")
+	var r := Gloam.strike(g, int(w.id), ME, _here() + Vector3(1.3, 0, 0), 0.4, Weapons.damage(Weapons.FISTS, "heavy"), true)
+	check_eq(int(r.rescued), -1, "no rescue: the grab is on us now")
+	check_eq(str(w.state), "grab", "poise holds")
+
+
+func test_the_rescue_rig_leaves_time_for_a_haymaker() -> void:
+	var Rescue: GDScript = load("res://tests/bot_test/behaviours/gameplay_rescue.gd")
+	var Srv: GDScript = load("res://server/server.gd")
+	var needs: float = Rescue.needs_for(Weapons.hit_at(Weapons.FISTS, "heavy"))
+	check(needs > Weapons.hit_at(Weapons.FISTS, "heavy"), "the bot waits for more windup than its own")
+	check(float(Srv.RESCUE_RIG_WINDUP) > needs * 2.0, "the rig's windup leaves room for a swing and a retry (%.2f s vs %.2f s)" % [Srv.RESCUE_RIG_WINDUP, needs])
