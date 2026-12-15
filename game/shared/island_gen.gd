@@ -637,6 +637,157 @@ static func surely_dry(L: Dictionary, x: float, z: float, above := NAN) -> bool:
 				return false
 	return true
 
+
+## The beach ring's shared bounds (WorldGen._sand_within): what surely_dry works out once per
+## point that is nearly the same across a small disc, worked out once for the whole disc of
+## `reach` metres round (x, z), each at its worst over the disc. Then `surely_dry_disc` can prove
+## the whole disc dry from one read of each noise at its centre, and `surely_dry_in` a single
+## point of it from its own swell, detail and fen alone, instead of surely_dry's coast, bays,
+## river, lakes and pads again for each of the ring's 16 points. Empty where the disc can't share
+## them (by the sea, a river's bank, a lake's shore, a low pad, the island's heart, or before
+## version 3): the ring then asks surely_dry point by point, as before.
+## [need, inland least, inland most, swell weight least, swell weight most, beach band's pull,
+##  a marsh's nearness to water at most, a marsh's inland band at most]
+## Every bound holds at every point of the disc and leans the same way as surely_dry's floor, so a
+## true from either means that ground is surely over the sand: the ring's answers stay the same
+## (test_world_beach_ring_disc holds them to the point-by-point ring and reads the ground under
+## every proof). In a fen these weigh the marsh where surely_dry stops at the pools' floor, so now
+## and then they prove a point surely_dry can't (one ring point in a v3 landing). It leans on how `_land3` is
+## summed, like surely_dry: change either and check this still holds. DISC_SKIP off is the old
+## ring, for that test and for timing.
+static var DISC_SKIP := true
+static func ring_bounds(L: Dictionary, x: float, z: float, reach: float) -> PackedFloat64Array:
+	var none := PackedFloat64Array()
+	if not DISC_SKIP or int(L.get("v", 2)) < 3:
+		return none
+	var o := Vector2(x, z) - (L.center as Vector2)
+	var far := o.length()
+	if far <= reach * 2.0:
+		return none # at the island's heart the disc's angles span too much (and no sand there)
+	# A river's bank or a lake's shore near the disc: leave it to surely_dry. The river field is
+	# sampled from a 4 m raster, so give it a cell's room on top of the disc.
+	var rd := WorldGen._sample(L.river_d, x, z)
+	if rd < WorldGen.RIVER_HALF_WIDTH + 40.0 + reach * 1.5 + WorldGen.RASTER_CELL:
+		return none
+	for l in L.lakes:
+		if Vector2(x, z).distance_to(l.center) < float(l.radius) * LAKE_REACH + 6.0 + reach:
+			return none
+	var half: float = L.half
+	var radius: float = L.radius
+	# The outline: shape's least and most over the disc, from the coast noise across the disc's
+	# angles (`_ang` reads it on a circle of 1.4) and the bays noise across its width.
+	# The least uses the coast's floor table (`_coast_floor`, as `_surely_off_sea`), which is far
+	# tighter than the noise's slope; the most only sets how far inland the disc may reach.
+	var a := o.angle()
+	var span := asin(reach / far)
+	var coast_n: FastNoiseLite = L.coast_n
+	var coast := _coast_floor_of(L)
+	var w := TAU / COAST_BINS
+	var least := INF
+	for i in range(int(floor((a - span + PI) / w)) - 1, int(floor((a + span + PI) / w)) + 2):
+		least = minf(least, coast[posmod(i, COAST_BINS)])
+	var most := _ang(coast_n, a) + noise_slope(coast_n) * 1.4 * span
+	var bays: FastNoiseLite = L.bays
+	var bn := bays.get_noise_2d(x, z)
+	var db := noise_slope(bays) * reach
+	var r_lo: float = radius * (1.0 + 0.26 * least) + half * 0.08 * (bn - db)
+	var r_hi: float = radius * (1.0 + 0.26 * most) + half * 0.08 * (bn + db)
+	if r_lo <= 1.0:
+		return none
+	var box := maxf(absf(x), absf(z))
+	var s_hi := maxf((far + reach) / r_lo, (box + reach) / half / 0.95)
+	if s_hi >= 0.995:
+		return none # the sea may start pulling the land down within the disc
+	var s_lo := maxf((far - reach) / r_hi, maxf(box - reach, 0.0) / half / 0.95)
+	var inl_lo := 1.0 - s_hi
+	var inl_hi := clampf(1.0 - s_lo, 0.0, 1.0)
+	# The highest bar any point of the disc sets (surely_dry: 1 m once inland is past 0.12).
+	var need := WorldGen.KINGDOM_WATER + 1.0 if inl_lo >= 0.12 else WorldGen.SAND_TOP
+	need += DRY_SLACK
+	# Every pad on a cell the disc touches.
+	if L.has("pad_grid"):
+		var c0 := Vector2i(int(floor((x - reach) / WorldGen.PAD_CELL)), int(floor((z - reach) / WorldGen.PAD_CELL)))
+		var c1 := Vector2i(int(floor((x + reach) / WorldGen.PAD_CELL)), int(floor((z + reach) / WorldGen.PAD_CELL)))
+		for cx in range(c0.x, c1.x + 1):
+			for cz in range(c0.y, c1.y + 1):
+				for i in L.pad_grid.get(Vector2i(cx, cz), []):
+					if float(L.pads[i].h) < need:
+						return none
+	else:
+		for pad in L.pads:
+			if float(pad.h) < need:
+				return none
+	# The beach band, eased most where the cliff noise is lowest across the disc.
+	var pull := 0.0
+	if s_hi > 0.93:
+		var cliff_n: FastNoiseLite = L.cliff_n
+		var c := smoothstep(0.18, 0.45, _ang(cliff_n, a) - noise_slope(cliff_n) * 1.4 * span)
+		pull = smoothstep(0.93, 0.99, s_hi) * (1.0 - c)
+	# marsh_weight's most over the disc but for the fen itself: how near water (the least distance
+	# to a river or a lake's edge) and how far inland it lies.
+	var d := rd - reach * 1.5 - WorldGen.RASTER_CELL
+	for l in L.lakes:
+		d = minf(d, Vector2(x, z).distance_to(l.center) - reach - float(l.radius))
+	var near := 1.0 - smoothstep(V3_MARSH_NEAR.x, V3_MARSH_NEAR.y, d)
+	var dh := (Vector2(x, z).distance_to(L.heart) + reach) / (radius * HEART_REACH) # _mount's least
+	var band := smoothstep(0.07, 0.14, inl_hi) * (1.0 - smoothstep(0.45, 0.62, inl_lo)) * (1.0 - smoothstep(0.0, 1.0, 1.0 - dh))
+	var out := PackedFloat64Array()
+	out.append_array([need, inl_lo, inl_hi, lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, inl_lo)),
+		lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, inl_hi)), pull, near, band])
+	return out
+
+
+## surely_dry's floor from a disc's shared bounds `b` (ring_bounds), the swell and detail noise
+## there (at their least) and, where the fen noise `f` (at its most) may make a marsh, the pools'
+## floor (at its least): false where it isn't over the bar. A marsh eases the land toward the
+## pools' floor by at most marsh_weight's most (the fen's, times the disc's nearness and band).
+static func _floor_over(b: PackedFloat64Array, sw: float, dn: float, f: float, marsh_floor: float) -> bool:
+	var need := b[0]
+	var low := 2.0 + V3_BASE_RISE * b[1] + sw * (b[3] if sw >= 0.0 else b[4]) + minf(dn, 0.0) * (1.0 + 3.0 * b[2])
+	if low < need:
+		return false
+	if f > 0.08:
+		if marsh_floor < need:
+			var wet := smoothstep(0.08, 0.30, f) * maxf(b[6], smoothstep(0.30, 0.45, f) * 0.85) * b[7]
+			low = lerpf(low, marsh_floor, smoothstep(0.0, 0.7, wet))
+			if low < need:
+				return false
+		else:
+			low = minf(low, marsh_floor)
+	return b[5] <= 0.0 or lerpf(low, BEACH_H, b[5]) >= need
+
+
+## True only where no point within `reach` of (x, z) can be beach sand, water or open sea, from
+## the disc's bounds `b` (ring_bounds, for the same disc) and one read of the swell, detail and
+## fen (and pool) noises at its centre, less (or plus) the most they can move across it
+## (`noise_slope`). False says nothing: the ring then looks point by point.
+static func surely_dry_disc(L: Dictionary, x: float, z: float, reach: float, b: PackedFloat64Array) -> bool:
+	if b.is_empty():
+		return false
+	var marsh_floor := 0.0
+	var fen: FastNoiseLite = L.fen
+	var f := fen.get_noise_2d(x, z) + noise_slope(fen) * reach
+	if f > 0.08:
+		var pool: FastNoiseLite = L.pool
+		marsh_floor = V3_MARSH_H + maxf(pool.get_noise_2d(x, z) - noise_slope(pool) * reach, -1.0) * V3_POOL
+	var swell_n: FastNoiseLite = L.swell
+	var detail_n: FastNoiseLite = L.detail
+	return _floor_over(b, swell_n.get_noise_2d(x, z) - noise_slope(swell_n) * reach,
+		detail_n.get_noise_2d(x, z) - noise_slope(detail_n) * reach, f, marsh_floor)
+
+
+## surely_dry for one point (x, z) of a disc whose shared bounds are `b` (ring_bounds): its own
+## swell, detail and fen reads (and its pool's, in a fen). Every point says false when `b` is
+## empty; surely_dry then decides it. A true is always right.
+static func surely_dry_in(L: Dictionary, b: PackedFloat64Array, x: float, z: float) -> bool:
+	if b.is_empty():
+		return false
+	var marsh_floor := 0.0
+	var f: float = (L.fen as FastNoiseLite).get_noise_2d(x, z)
+	if f > 0.08:
+		marsh_floor = V3_MARSH_H + (L.pool as FastNoiseLite).get_noise_2d(x, z) * V3_POOL
+	return _floor_over(b, (L.swell as FastNoiseLite).get_noise_2d(x, z), (L.detail as FastNoiseLite).get_noise_2d(x, z), f, marsh_floor)
+
 ## Version 3's biomes. Water, shore and snow as version 2; then the crags (stone hills), the
 ## marsh, the pine hills, and the lowland by moisture: meadow ("farmland") by the sea, broadleaf
 ## forest in the damp, moor further in.
@@ -1324,6 +1475,20 @@ static func noise_slope(n: FastNoiseLite) -> float:
 		amp *= n.fractal_gain
 		freq *= n.fractal_lacunarity
 	return NOISE_SLOPE * n.frequency * sum / amps
+
+
+## `_coast_floor(L)`, made once per island layout and kept while the same layout is asked (the
+## beach ring asks for it thousands of times while an island is built). Kept here, not in `L`,
+## so the layout snapshot and the island file never change shape.
+static var _coast_floor_L: Dictionary = {}
+static var _coast_floor_n: FastNoiseLite = null
+static var _coast_floor_tab := PackedFloat32Array()
+static func _coast_floor_of(L: Dictionary) -> PackedFloat32Array:
+	if not is_same(L, _coast_floor_L) or not is_same(L.coast_n, _coast_floor_n) or _coast_floor_tab.is_empty():
+		_coast_floor_tab = _coast_floor(L)
+		_coast_floor_L = L
+		_coast_floor_n = L.coast_n
+	return _coast_floor_tab
 
 
 ## A floor under the coast noise (`_ang(L.coast_n, a)`) in each of COAST_BINS equal angle bins

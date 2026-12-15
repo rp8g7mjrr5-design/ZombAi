@@ -1,0 +1,1 @@
+- Washing ashore is a touch quicker again: the trees, rocks and flowers by the beach check for sand with far fewer looks at the ground, so the island's dressing finds its places about a tenth of a second sooner. Every tree still stands exactly where it did.
