@@ -54,8 +54,11 @@ const CALL_EVERY := 5.0
 ## this (2026-12-14: came=7, then knocked down) went out to 24 m and turned back at 16 m.
 ## Calls stop once one has come to the fire: the night is tested, and CI's runs that called all
 ## wave long (came=7) ended knocked down with the seventh. It holds its fire after that.
+## CALL_OUT_MAX was 18 m: main's run on #651 and #652's run (2026-12-14) called 30 times with the
+## nearest walker 47.2 m from the fire, 29 m from the bot, past a swing's noise, and none came.
+## Out to 28 m a call reaches one 49 m off; _defend still fights one on us where we stand.
 const CALL_REACH := Gloam.NOISE_RADIUS - 4.0
-const CALL_OUT_MAX := 18.0
+const CALL_OUT_MAX := 28.0
 const CALL_BACK := Gloam.SIGHT_NIGHT + 4.0
 
 var _camp := Vector3.INF ## where we logged in (where the day leg logged out)

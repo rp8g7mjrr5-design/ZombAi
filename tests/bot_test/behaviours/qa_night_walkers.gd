@@ -67,6 +67,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 
 const POST_RADIUS := 55.0
 const POST_SLACK := 3.0
+const POST_TURN := TAU / 36.0 ## a blocked bearing turns this much at a time (10 degrees)
+const POST_TURNS := 36
+const WALK_STEP := 0.25 ## metres a step when post_for walks the line (a tick's walk is about 0.3)
 const HUNT_RANGE := 45.0
 const CALL_EVERY := 4.0
 ## Swing once the walker's centre is this close: bare-hand reach plus its body, less slack.
@@ -196,10 +199,34 @@ func setup(net: Node) -> void:
 	_defence_turn = first_defence(str(bot.bot_name))
 
 
-## Where bot `bot_name` stands its watch: its own bearing, POST_RADIUS from spawn.
+## Where bot `bot_name` stands its watch: its own bearing, POST_RADIUS from spawn. The bot walks
+## there in a straight line, so a bearing whose line runs into a solid (Spawn Meadow's bench, a
+## trunk or an outcrop since they turned solid, #634) is turned POST_TURN at a time until the walk
+## is clear: a bot held at the bench stood 3 m from spawn all night, where nothing may rise
+## (main's red run 49393945215, 2026-12-14: all four posts on one bearing, all four "no walker").
 static func post_for(bot_name: String) -> Vector2:
 	var a := float(hash(bot_name) % 3600) / 3600.0 * TAU
-	return Vector2(GameConfig.SPAWN_POINT.x, GameConfig.SPAWN_POINT.z) + Vector2(cos(a), sin(a)) * POST_RADIUS
+	var sp := Vector2(GameConfig.SPAWN_POINT.x, GameConfig.SPAWN_POINT.z)
+	for turn in POST_TURNS:
+		var b := a + float(turn) * POST_TURN
+		var post := sp + Vector2(cos(b), sin(b)) * POST_RADIUS
+		if walk_reaches(sp, post):
+			return post
+	return sp + Vector2(cos(a), sin(a)) * POST_RADIUS
+
+
+## Whether a body walking straight from `from` toward `to` (as on_play steers: the flat line to
+## the post, pushed out of solids the way the server moves it) gets within POST_SLACK of it.
+static func walk_reaches(from: Vector2, to: Vector2) -> bool:
+	var p := Vector3(from.x, 0.0, from.y)
+	var steps := ceili(from.distance_to(to) / WALK_STEP) * 2
+	for i in steps:
+		var left := to - Vector2(p.x, p.z)
+		if left.length() <= POST_SLACK:
+			return true
+		var d := left.normalized() * WALK_STEP
+		p = MoveSolids.push_out(Vector3(p.x + d.x, p.y, p.z + d.y))
+	return to.distance_to(Vector2(p.x, p.z)) <= POST_SLACK
 
 
 ## The nearest walker in `walkers` (from_wire entries) within `radius` of `pos`, or {}.

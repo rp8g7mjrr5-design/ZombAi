@@ -88,6 +88,26 @@ func test_posts_are_where_walkers_may_rise() -> void:
 	check_eq(seen.size(), 4, "four bots, four posts")
 
 
+## main's red run 49393945215 (2026-12-14): bots named bot82775_night1..4 drew bearings of about
+## 328 degrees, straight through Spawn Meadow's bench, and stood against it all night 3 m from
+## spawn, where nothing may rise. Every bearing's post must be reachable on foot in a line.
+func test_posts_are_reachable_in_a_straight_walk() -> void:
+	var sp := Vector2(GameConfig.SPAWN_POINT.x, GameConfig.SPAWN_POINT.z)
+	var bench := sp + Vector2(cos(deg_to_rad(326.0)), sin(deg_to_rad(326.0))) * NightBehaviour.POST_RADIUS
+	check(not NightBehaviour.walk_reaches(sp, bench), "the walk toward the bench's bearing is held at the bench")
+	for i in 4:
+		var name := "bot82775_night%d" % (i + 1)
+		var p: Vector2 = NightBehaviour.post_for(name)
+		check(NightBehaviour.walk_reaches(sp, p), "%s walks straight out to its post %s" % [name, p])
+		check(p.distance_to(sp) > Gloam.SAFE_RADIUS + 5.0, "%s's turned post is still past the safe ring" % name)
+	var held := 0
+	for n in 200:
+		var name := "bot%d_night%d" % [10000 + n * 379, 1 + n % 4]
+		if not NightBehaviour.walk_reaches(sp, NightBehaviour.post_for(name)):
+			held += 1
+	check_eq(held, 0, "no run's night bot is held on its way out")
+
+
 func test_nearest_and_facing() -> void:
 	var walkers := Gloam.from_wire(_wire([[1, 10.0, 0.0], [2, 3.0, 4.0], [3, 100.0, 0.0]]))
 	var w: Dictionary = NightBehaviour.nearest(walkers, Vector2.ZERO, 45.0)

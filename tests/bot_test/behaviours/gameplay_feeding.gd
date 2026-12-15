@@ -5,7 +5,7 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## you. The bot-test world has no feeding ground, so one bot per run (the one named *_3, in
 ## long runs only), once, after gameplay_risen is done and when nothing else has borrowed it
 ## (bot meta "wildlife_stalking"):
-##   1. "/gloam feeding": a pack of Gloam.HOUND_PACK rises idling 30 m in front of us, past a
+##   1. "/gloam feeding": a pack of Gloam.HOUND_PACK rises idling server.FEED_RIG_DISTANCE (36 m) in front of us, past a
 ##      hound's sight (bound to us, so nobody else is bothered);
 ##   2. for WATCH_SECONDS every s2c_gloam must show all of them, hounds, not hunting us, still
 ##      about the spot they rose on;
@@ -159,7 +159,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			return
 		if str(w.state) in ["hunt", "grab"]:
 			hunted += 1
-			fail("hound %d is hunting us from 30 m, past its sight: it should idle" % int(w.id))
+			fail("hound %d is hunting us from the rigged feeding ground, past its sight: it should idle" % int(w.id))
 			_rest()
 			return
 		var off := Vector2(float(w.x), float(w.z)).distance_to(_middle)
