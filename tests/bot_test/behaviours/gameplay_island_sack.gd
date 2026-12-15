@@ -28,7 +28,7 @@ const SETTLE := 2.0 ## after the login answer, before walking (s2c_world lands f
 const QUIET_RUIN_MAX := 600.0 ## metres: a Quiet ruin this near is worth the walk past a nearer grim one
 const MEET_RANGE := 30.0 ## a Zombai this close (in s2c_gloam) is the one we meet
 const STALE_GLOAM := 1.0
-const FRONT := 1.3 ## stand this far in front of it (its sight is SIGHT_DAY ahead, SIGHT_BEHIND behind)
+const FRONT := 0.9 ## stand this far in front of it: inside SIGHT_BEHIND, so it sees us whichever way it faces
 const LURE_OUT := 30.0 ## metres past the pad's edge before we let it grab: its home is the ruin's heart
 const LURE_KEEP := 6.0 ## while luring, step away once it is this close
 const CLEAR_M := 12.0 ## a Zombai this near the sack is standing over it (SIGHT_DAY is 9)
@@ -41,6 +41,12 @@ const MAX_OPENS := 4
 const GREW_AFTER := 0.5 ## the pack's update follows the take-back by a tick
 const SACK_TIMEOUT := 6.0 ## a knock-down with things in the pack is answered with s2c_sack this soon
 const COME_TO_SLACK := 5.0 ## metres of slack on Sacks' distances (the come-to is pushed out of solids)
+const GOAL_MOVED := 4.0 ## metres a walk's goal moves before it counts as a new walk
+const CALL_AFTER := 6.0 ## a Zombai in view that hasn't seen us this long: call it with a swing
+const CALL_EVERY := 2.0 ## seconds between those swings (fighting is loud: Gloam.NOISE_RADIUS)
+const CALL_CLEAR := 2.5 ## a Zombai this close gets the swing thrown away from it (a jab would land)
+const STALL := 8.0 ## a Zombai after us that hasn't closed in CLOSING_MIN in this long is held up: go to it
+const CLOSING_MIN := 1.0
 const STUCK_CHECK := 1.5
 const STUCK_MIN := 1.5
 const DETOUR_SECONDS := 1.4
@@ -68,6 +74,14 @@ var _detour_side := 1.0
 var _wait_from := -1.0
 var _set_off_at := -1.0 ## when the walk back began
 var _waited_walk := 0.0 ## seconds this walk back spent waiting out a Zombai over the sack
+var _unseen_since := -1.0 ## when the Zombai we're meeting last stopped being after us; -1 = it is
+var _next_call := 0.0
+var calls := 0
+var _closing_id := -1 ## the Zombai we're meeting, how near it has come, and when it last came nearer
+var _closing_d := INF
+var _closing_at := 0.0
+var _stalled := false
+var stalls := 0
 var _grow_at := -1.0 ## when to check the pack grew after a take-back; -1 = nothing to check
 var sack := {"fell": 0, "fell_at": -1.0, "came_to_m": -1.0, "walk_secs": -1.0, "fetched": 0, "opened": 0,
 	"waited_secs": 0.0, "lured_m": 0.0, "ruin": "", "met": ""}
@@ -168,6 +182,29 @@ func _play_take() -> void:
 	var me := Vector2(bot.my_pos.x, bot.my_pos.z)
 	var at := Vector2(float(w.x), float(w.z))
 	var to := at - me
+	if int(w.id) != _closing_id or to.length() < _closing_d - CLOSING_MIN or str(w.state) in ["grab", "recover"]:
+		_closing_id = int(w.id)
+		_closing_d = to.length()
+		_closing_at = bot.elapsed
+	var stalled: bool = engaged(w) and bot.elapsed - _closing_at > STALL
+	if stalled:
+		# After us but not closing in (a wall or a rock between us): go to it instead.
+		if not _stalled:
+			stalls += 1
+		_stalled = true
+		_stand_in_front(w)
+		return
+	_stalled = false
+	if engaged(w):
+		_unseen_since = -1.0
+	elif _unseen_since < 0.0:
+		_unseen_since = bot.elapsed
+	elif bot.elapsed - _unseen_since > CALL_AFTER and bot.elapsed >= _next_call:
+		# It hasn't seen us (a wall between us, or it faces away): a swing at the air draws it.
+		_next_call = bot.elapsed + CALL_EVERY
+		calls += 1
+		var aim := atan2(to.x, to.y) + (PI if to.length() <= CALL_CLEAR else 0.0)
+		bot.send_play("c2s_attack", ["light", aim])
 	var lure := lure_dir(me, Vector2(ruin.pos.x, ruin.pos.z), float(ruin.radius), at)
 	if lure != Vector2.ZERO:
 		# Too near its ruin: draw it off, never letting it close in.
@@ -365,7 +402,9 @@ static func _wpos(w: Dictionary) -> Vector3:
 # --- Walking (the basics run's way: step round what stops us) ---
 
 func _walk_to(goal: Vector3, stop_at: float) -> bool:
-	if goal.distance_to(_walk_goal) > 0.5:
+	if goal.distance_to(_walk_goal) > GOAL_MOVED:
+		# A new goal. (A wandering Zombai's front moves a little every frame: that is the same
+		# goal, or the stuck check would never run and a wall would hold us forever, CI #673.)
 		_walk_goal = goal
 		_reset_walk()
 	var to := Vector2(goal.x - bot.my_pos.x, goal.z - bot.my_pos.z)
@@ -467,3 +506,5 @@ func on_finish() -> void:
 	sack.step = step
 	stat("sack", sack)
 	stat("detours", detours)
+	stat("calls", calls)
+	stat("stalls", stalls)

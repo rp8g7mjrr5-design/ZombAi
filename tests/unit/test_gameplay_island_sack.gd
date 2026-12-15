@@ -202,3 +202,50 @@ func test_the_fall_the_walk_back_and_the_open() -> void:
 	check_eq(bot.failures, [], "no failures")
 	_free(p)
 	WorldGen.apply(WorldGen.parse(""))
+
+
+func test_a_zombai_that_never_sees_us_is_called_with_a_swing() -> void:
+	# CI #673's first run: a walker behind the farmstead's wall never saw the bot all run.
+	WorldGen.apply(WorldGen.parse(WORLD))
+	var p := _behaviour({"island-fall": true})
+	var b = p[0]
+	var bot: FakeBot = p[1]
+	var net: FakeNet = p[2]
+	b.on_login(false, {"inventory": {"ash_wood": 8, "stone": 6}})
+	b.ruin = Ruins.all()[0]
+	var c: Vector3 = b.ruin.pos
+	bot.my_pos = Vector3(c.x + 5.0, 0.0, c.z)
+	b.step = "take"
+	for i in 10:
+		bot.elapsed = 3.0 + i
+		net.gloam_changed.emit(PackedFloat32Array([4, c.x, c.z, PI, 0, 0.0, 0])) # wandering, facing away
+		b.on_play(0.1)
+	var swings := bot.sent.filter(func(m): return m[0] == "c2s_attack")
+	check(swings.size() >= 1, "swings at the air to draw it: %s" % str(bot.sent))
+	check(swings.size() <= 3, "but not every frame: %d" % swings.size())
+	_free(p)
+	WorldGen.apply(WorldGen.parse(""))
+
+
+func test_a_zombai_held_up_behind_a_wall_is_gone_to() -> void:
+	# CI #673: a walker after us but held up (a wall between) while the bot stood waiting for it.
+	WorldGen.apply(WorldGen.parse(WORLD))
+	var p := _behaviour({"island-fall": true})
+	var b = p[0]
+	var bot: FakeBot = p[1]
+	var net: FakeNet = p[2]
+	b.on_login(false, {"inventory": {"ash_wood": 8, "stone": 6}})
+	b.ruin = Ruins.all()[0]
+	var c: Vector3 = b.ruin.pos
+	var me := Vector3(c.x, 0.0, c.z + float(b.ruin.radius) + 5.0)
+	bot.my_pos = me
+	b.step = "take"
+	for i in 12:
+		bot.elapsed = 3.0 + i
+		net.gloam_changed.emit(PackedFloat32Array([4, me.x, me.z - 10.0, 0.0, 2, 0.0, 0])) # hunting, 10 m off, still
+		b.on_play(0.1)
+		bot.my_pos = me # it can't come, and we haven't moved yet
+	check(bot.move.y < -0.5, "walks to it once it has stood held up for %.0f s: %s" % [IslandSack.STALL, bot.move])
+	check_eq(b.stalls, 1, "counted once")
+	_free(p)
+	WorldGen.apply(WorldGen.parse(""))

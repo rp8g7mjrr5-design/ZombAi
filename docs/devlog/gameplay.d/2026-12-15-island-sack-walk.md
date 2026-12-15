@@ -44,3 +44,13 @@ Notes for next time:
   could share the basics server instead, but only once the two bots are sure to pick different
   ruins (the basics bot fails if its ruin's guard is already gone).
 - `walk_secs` is per walk back (waits taken out); `waited_secs` adds up over every fall.
+
+**CI's first run failed** (run 49652078532): at Burned Farmstead the bot met walker 0 and never
+fell in 330 s. Reproduced locally with CI's bot name (same landing, same ruin). Two causes: the walk's
+stuck check reset every frame because a wandering walker's front moves a little each frame
+(`GOAL_MOVED`, 4 m now), and a walker after us but held up behind the farmstead's wall while the
+bot stood waiting for it to close in (a deadlock). Now a walker after us that hasn't come 1 m nearer
+in `STALL` (8 s) is gone to, and a walker that hasn't seen us in 6 s is called with a swing at the
+air (fighting is loud). With both, the farmstead falls at about 150 to 180 s, so `ISLAND_FALL_PLAY`
+is 420 s (still under the basics day's 480, so no wall time). 3 of 3 local runs passed, two of them
+at the farmstead.

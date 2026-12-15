@@ -239,9 +239,11 @@ BASICS_NIGHT_PLAY = BASICS_DUSK_LEAD + ROUND_WAVE + 30.0 + 25.0
 # nothing in hand, falls to the first Zombai it meets at its nearest Quiet ruin and walks back for
 # its sack. How long it may play: the walk out (up to about 600 m, 100 to 140 s with stepping
 # round), drawing it off and the grabs (about 30 s), the come-to and the walk back (up to 220 m to
-# a landing, about 40 s), a wait for a Zombai over the sack, and the search.
+# a landing, about 40 s), a wait for a Zombai over the sack, and the search. A guard held up behind
+# its ruin's wall can take a few minutes to reach (CI's first run on #673: about 180 s at Burned
+# Farmstead). Under the basics run's BASICS_PLAY, so it costs no wall time.
 ISLAND_FALL_CARRY = NIGHT_FALL_CARRY
-ISLAND_FALL_PLAY = 330.0
+ISLAND_FALL_PLAY = 420.0
 
 REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / "game"
@@ -1086,7 +1088,7 @@ def finish_island_fall(h: dict) -> list:
     found += [f"{name}: {f}" for f in r.get("failures", [])]
     row = r.get("stats", {}).get("behaviours", {}).get("gameplay_island_sack", {})
     falls = re.findall(r"^\[combat\] .* was knocked down at .*$", h["log"].read_text(errors="replace"), re.M)
-    print(f"[bot-test] island fall {name}: sack={json.dumps(row.get('sack'))} detours={row.get('detours')}")
+    print(f"[bot-test] island fall {name}: sack={json.dumps(row.get('sack'))} detours={row.get('detours')} calls={row.get('calls')} stalls={row.get('stalls')}")
     for line in falls[:3]:
         print(f"[bot-test]   {line}")
     if not r.get("failures"):
