@@ -357,6 +357,16 @@ static func surely_above(x: float, z: float, h: float) -> bool:
 	return IslandGen.surely_dry(_L, x, z, h)
 
 
+## "wood" where a version 3+ island's biome at (x, z) is certainly never farmland or moor, "field"
+## where it is certainly never forest or pine hills, whatever the ground's height there
+## (IslandGen.wood_or_field), found without reading the ground; "" on every other world, which
+## promises nothing. For scatters that keep a try only in a wood or only in a field.
+static func wood_or_field(x: float, z: float) -> String:
+	if _gen < ISLAND_HILLS:
+		return ""
+	_ensure()
+	return IslandGen.wood_or_field(_L, x, z)
+
 ## True only where an island's ground is certainly open sea, found without reading the
 ## ground: past the coast's sea fade (IslandGen.OPEN_SEA_SHAPE) the land is the sea floor, which
 ## lakes and rivers only ever lower, so unless a flat pad reaches the spot its height is under
