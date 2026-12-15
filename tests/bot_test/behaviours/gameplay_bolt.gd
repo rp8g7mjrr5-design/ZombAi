@@ -11,6 +11,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      and the client's ZombaiView (fed the same wire) must hear it turn tail ("bolt");
 ##   4. "/gloam rest": "The pack crumbles".
 ## A pack that rose short of three (no bolt to see), or a login too short, is counted, not failed.
+## So is a pack that lost a hound to someone else's blow before our first "/gloam fell" (another
+## bot swinging nearby): the reply's "N of its pack back off" counts the packmates still standing,
+## and with one already down our first fell is the pack's second down, so its last one rightly
+## bolts (Gloam._cow_pack). That is counted as `lost_mate`, not failed.
 
 const MY_SUFFIX := "_4"
 const LONG_RUN := 120.0
@@ -45,6 +49,7 @@ var farthest := 0.0
 var closest := INF
 var bitten := 0
 var short_pack := 0
+var lost_mate := 0
 var rested := 0
 var skipped := 0
 
@@ -184,12 +189,28 @@ func _on_system(text: String) -> void:
 				_fallen.append(int(text.substr(6, text.find(" ", 6) - 6)))
 				_last.erase(_fallen[-1])
 				if _step == Step.FELL1:
+					var standing := backed_off(text)
+					if standing >= 0 and standing < _pack.size() - 1:
+						# A packmate was already down before our fell (someone else's blow):
+						# this fell was the pack's second down, so a bolt is right. Not our rig.
+						lost_mate += 1
+						skipped += 1
+						_rest()
+						return
 					if text.contains("bolts"):
 						fail("one hound down of %d and the rest bolted: %s" % [_pack.size(), text])
 						_rest()
 						return
 					_step = Step.FELL2
 					_send("/gloam fell")
+					return
+				var left := backed_off(text)
+				if left == 0 and _pack.size() > 2:
+					# Its last packmate went down to someone else between our two fells: none
+					# left to bolt. Not our rig.
+					lost_mate += 1
+					skipped += 1
+					_rest()
 					return
 				if not text.ends_with("The last one bolts."):
 					fail("two hounds down of %d but the last didn't bolt: %s" % [_pack.size(), text])
@@ -206,6 +227,17 @@ func _on_system(text: String) -> void:
 			if text.begins_with("The pack crumbles") or text.begins_with("No walker"):
 				rested += 1
 				_release(Step.DONE)
+
+
+## How many packmates "/gloam fell"'s reply says backed off ("Hound 9 falls; 2 of its pack back
+## off."): the ones still standing when it fell. -1 if the reply doesn't say.
+static func backed_off(text: String) -> int:
+	var at := text.find("; ")
+	var end := text.find(" of its pack")
+	if at < 0 or end < at:
+		return -1
+	var n := text.substr(at + 2, end - at - 2).strip_edges()
+	return int(n) if n.is_valid_int() else -1
 
 
 func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
@@ -253,5 +285,6 @@ func on_finish() -> void:
 	stat("closest", snappedf(closest, 0.1) if is_finite(closest) else -1.0)
 	stat("bitten", bitten)
 	stat("short_pack", short_pack)
+	stat("lost_mate", lost_mate)
 	stat("rested", rested)
 	stat("skipped", skipped)

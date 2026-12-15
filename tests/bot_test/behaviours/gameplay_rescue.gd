@@ -11,7 +11,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   3. s2c_gloam must show it reel (state "stagger") within REEL_WITHIN of the blow landing:
 ##      pulled off the friend;
 ##   4. "/gloam rest" lays it to rest.
-## A login too short, or a haymaker refused for stamina, is counted, not failed.
+## A login too short, or a haymaker refused for stamina, is counted, not failed. So is a walker
+## someone else struck first, or that we struck with anything but our haymaker, before our
+## haymaker landed (s2c_gloam_hits names it): a blow from us turns it on us (Gloam.strike), so
+## its grab is no longer on someone else and poise rightly holds. That is `meddled`, not a failure.
+## Every check waits for a wire that shows the arms up with time left for the haymaker to land.
 
 const MY_SUFFIX := "_7"
 const LONG_RUN := 120.0
@@ -20,6 +24,7 @@ const QUIET_BEFORE := 30.0
 const ANSWER_TIMEOUT := 4.0
 const REEL_WITHIN := 1.0 ## from s2c_gloam_hits naming it to the wire showing the stagger
 const SWING_TIMEOUT := 2.5
+const SWING_MARGIN := 0.35 ## seconds over our haymaker's windup the walker's must still have
 
 enum Step { WAIT, SUMMON, SWING, WATCH, REST, DONE }
 
@@ -46,6 +51,14 @@ var landed := 0
 var rescued := 0
 var skipped := 0
 var rested := 0
+var meddled := 0
+var late := 0
+var _meddled := false ## a blow other than our haymaker struck our walker before it landed
+var _windup_left := -1.0 ## the last wire's windup_left for our walker
+var _windup_seen_at := -1.0 ## when that wire came
+var _before_state := "" ## the last wire's state before our haymaker landed
+var _before_windup := -1.0
+var _wire_after := 0 ## wires showing our walker after our haymaker landed
 
 
 func setup(net: Node) -> void:
@@ -133,6 +146,12 @@ func on_play(_delta: float) -> void:
 				return
 			if not windup_seen or bot.elapsed < _next_at:
 				return
+			if _seen_state != "grab" or _windup_left - (bot.elapsed - _windup_seen_at) < swing_needs():
+				if _seen_state != "grab" or bot.elapsed - _windup_seen_at > 1.0:
+					late += 1 # its grab closed (or the wire went quiet) before we could swing in time
+					skipped += 1
+					_rest()
+				return # (too little windup left for our haymaker to land in it: wait for it to close)
 			if _seen.is_finite():
 				var d := _seen - Vector2(bot.my_pos.x, bot.my_pos.z)
 				if d.length() > 0.2:
@@ -144,7 +163,11 @@ func on_play(_delta: float) -> void:
 			bot.send_play("c2s_attack", ["heavy", _face])
 		Step.WATCH:
 			if bot.elapsed - _landed_at > REEL_WITHIN:
-				fail("a %s haymaker landed on walker %d reaching for someone else, but it never reeled (still %s)" % [weapon, _walker, _seen_state])
+				if _meddled:
+					meddled += 1 # another blow turned it on us first: poise rightly held
+				else:
+					fail("a %s haymaker landed on walker %d reaching for someone else, but it never reeled (still %s; before the blow %s with %.2f s of windup left, %d wires after)" \
+						% [weapon, _walker, _seen_state, _before_state, _before_windup, _wire_after])
 				_rest()
 		Step.REST:
 			if _sent_at >= 0.0 and _sent_at <= bot.elapsed and bot.elapsed - _sent_at > ANSWER_TIMEOUT:
@@ -191,6 +214,13 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			continue
 		_seen = Vector2(float(w.x), float(w.z))
 		_seen_state = str(w.state)
+		_windup_left = float(w.windup_left)
+		_windup_seen_at = bot.elapsed
+		if _step == Step.SWING:
+			_before_state = _seen_state
+			_before_windup = _windup_left
+		else:
+			_wire_after += 1
 		if _step == Step.SWING and _seen_state == "grab" and float(w.windup_left) > 0.6:
 			windup_seen = true
 		if _step == Step.WATCH and _seen_state == "stagger":
@@ -208,6 +238,9 @@ func _on_landed(peer: int, kind: String, _ids: Array) -> void:
 
 
 func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> void:
+	if _step == Step.SWING and _names(walker_ids) and (peer != bot.my_id or kind != "heavy" or _swing_at < 0.0):
+		_meddled = true # not our haymaker: someone else's blow, or one of ours we didn't throw here
+		return
 	if peer != bot.my_id or _step != Step.SWING or _swing_at < 0.0 or kind != "heavy" or not _names(walker_ids):
 		return
 	if _names(downed):
@@ -217,6 +250,16 @@ func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> vo
 	landed += 1
 	_landed_at = bot.elapsed
 	_step = Step.WATCH
+
+
+## Seconds of windup the walker must have left when we swing: our heavy blow's windup, the
+## round trip, and a margin, so it lands while the arms are still up.
+func swing_needs() -> float:
+	return needs_for(Weapons.hit_at(Weapons.FISTS, "heavy"))
+
+
+static func needs_for(hit_at: float) -> float:
+	return hit_at + SWING_MARGIN
 
 
 func _names(ids: Array) -> bool:
@@ -252,6 +295,8 @@ func on_finish() -> void:
 	stat("weapon", weapon)
 	stat("armed", armed)
 	stat("rested", rested)
+	stat("meddled", meddled)
+	stat("late", late)
 	stat("skipped", skipped)
 	if summoned > 0 and skipped == 0 and not windup_seen:
 		fail("walker %d never showed its arms up on the wire" % _walker)
