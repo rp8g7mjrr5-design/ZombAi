@@ -1,0 +1,1 @@
+- Washing ashore is a touch quicker again: the lakeside birches no longer check the ground in every direction for water when the hills already say there is none, so your landing loses about a tenth of a second. Every birch stands exactly where it did.
