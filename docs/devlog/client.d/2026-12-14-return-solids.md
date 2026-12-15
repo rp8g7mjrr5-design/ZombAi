@@ -1,4 +1,4 @@
-# The walls you walk round come back with the island (ws/builder/return-solids)
+# The walls you walk round come back with the island (claude/project-thread-twirpz)
 
 Client backlog, "Basics 3, the rest of the draw in about a second", the `MoveSolids.all` follow-up
 from the world-file frame note. Builder 3 of a four-builder round (owner chose to run past the

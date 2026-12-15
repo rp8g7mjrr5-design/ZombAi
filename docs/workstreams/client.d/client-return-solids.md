@@ -1,4 +1,4 @@
-Part done: "Basics 3, the rest of the draw in about a second: time a whole return landing on v3 and v4", its `MoveSolids.all` follow-up (ws/builder/return-solids)
+Part done: "Basics 3, the rest of the draw in about a second: time a whole return landing on v3 and v4", its `MoveSolids.all` follow-up (claude/project-thread-twirpz)
 The ruins' and resource nodes' movement solids ride in the world file (`MoveSolids.world_plan`, under `solids_id`): `MoveSolids.all` on a return landing about 300 ms to 80 ms (v4) and 155 ms to 72 ms (v3).
 
 Follow-ups (keep in the same item):
