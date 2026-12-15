@@ -73,6 +73,8 @@ const SAND_TOP := 2.2 ## the highest ground either generator paints as sand (Isl
 const OFF_SAND_STEP := 2.5 ## metres per step when an island tree node is walked off the sand
 const OFF_SAND_REACH := 40 ## steps (so up to 100 m: a landing's beach can be 70 m deep; about 15 s on foot)
 const PAD_CELL := 64.0 ## metres per cell of an island's pad lookup grid
+const SITE_CELL := 64.0 ## metres per cell of the location lookup grid used while node spots are placed
+const SITE_CLEAR := 6.0 ## metres past a location's radius where no resource node grows
 const RASTER_CELL := 4.0 ## metres per cell of the baked river and road distance fields
 const RIVER_CAP := 140.0 ## river distances past this are stored as this
 const ROAD_CAP := 40.0 ## road distances past this are stored as this
@@ -126,6 +128,7 @@ static var _gen: int = ASHGROVE
 static var _L: Dictionary = {} ## the kingdom's layout, built on first use
 static var _building := false
 static var _name := "" ## world_name(), worked out on first use
+static var _site_cells := {} ## while node spots are placed: which locations reach each SITE_CELL cell (_index_sites)
 
 
 # ---------------------------------------------------------------------------------------
@@ -1034,6 +1037,13 @@ static func _sample(raster: PackedFloat32Array, x: float, z: float) -> float:
 # Resource node spots
 
 static func _place_nodes() -> Array:
+	_site_cells = _index_sites()
+	var out := _place_nodes_in()
+	_site_cells = {}
+	return out
+
+
+static func _place_nodes_in() -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _seed * 31 + 101
 	var out: Array = []
@@ -1119,19 +1129,18 @@ static func _off_sand_spot(p: Vector2, grid: Dictionary) -> Vector2:
 			var q := p + Vector2.from_angle(TAU * float(i) / 16.0) * OFF_SAND_STEP * step
 			if maxf(absf(q.x), absf(q.y)) > half:
 				continue
-			var h := height(q.x, q.y)
-			if h < KINGDOM_WATER + 1.0 or h > SNOW_LINE or near_sand(q.x, q.y):
-				continue
-			if _crowded_but(grid, q, p):
-				continue
+			# Every check is pure, so the cheap lookups go first and the ground (three height
+			# reads and the sand ring) is read only where they pass: the same spot is found.
 			if _sample(_L.road_d, q.x, q.y) < ROAD_HALF_WIDTH + 2.5 or _sample(_L.river_d, q.x, q.y) < RIVER_HALF_WIDTH + 4.0:
 				continue
-			var on_site := false
-			for site in _L.ruins:
-				if q.distance_to(Vector2(site.pos.x, site.pos.z)) < site.radius + 6.0:
-					on_site = true
-			if not on_site:
-				return q
+			if _on_site(q) or _crowded_but(grid, q, p):
+				continue
+			var h := height(q.x, q.y)
+			if h < KINGDOM_WATER + 1.0 or h > SNOW_LINE:
+				continue
+			if h <= SAND_HIGH and near_sand_at(q.x, q.y, h, height(q.x + 1.0, q.y), height(q.x, q.y + 1.0)):
+				continue
+			return q
 	return Vector2.INF
 
 
@@ -1167,9 +1176,8 @@ static func _spot_ok(p: Vector2, sp: Vector2, h: float = NAN) -> bool:
 		return false
 	if _sample(_L.river_d, p.x, p.y) < RIVER_HALF_WIDTH + 4.0:
 		return false
-	for s in _L.ruins:
-		if p.distance_to(Vector2(s.pos.x, s.pos.z)) < s.radius + 6.0:
-			return false
+	if _on_site(p):
+		return false
 	if is_nan(h):
 		h = height(p.x, p.y)
 	return h > KINGDOM_WATER + 1.0 and h < SNOW_LINE
@@ -1220,6 +1228,37 @@ static func _place_landing_rings(out: Array, grid: Dictionary, rng: RandomNumber
 					continue
 				_add_spot(out, grid, STARTER_KINDS[i], p, rng, true)
 				break
+
+
+## True when `p` is within a location's radius plus SITE_CLEAR, where no node grows. Generator v4
+## has about four times v3's locations (123 on the live seed), and looking at every one for each
+## candidate made the node spots about 0.45 s slower to place; while they are placed it reads only
+## the locations listed for p's cell (`_site_cells`), with the same sum, so the answer is the same.
+static func _on_site(p: Vector2) -> bool:
+	var sites: Array = _L.ruins
+	if not _site_cells.is_empty():
+		sites = _site_cells.get(Vector2i(int(floor(p.x / SITE_CELL)), int(floor(p.y / SITE_CELL))), [])
+	for s in sites:
+		if p.distance_to(Vector2(s.pos.x, s.pos.z)) < s.radius + SITE_CLEAR:
+			return true
+	return false
+
+
+## Every location listed under each SITE_CELL cell its cleared disc touches (padded a metre, so
+## a spot on a cell's edge never misses one). A grid of plain lists, never stored in the layout.
+static func _index_sites() -> Dictionary:
+	var grid := {}
+	for s in _L.ruins:
+		var reach: float = s.radius + SITE_CLEAR + 1.0
+		var x: float = s.pos.x
+		var z: float = s.pos.z
+		for cz in range(int(floor((z - reach) / SITE_CELL)), int(floor((z + reach) / SITE_CELL)) + 1):
+			for cx in range(int(floor((x - reach) / SITE_CELL)), int(floor((x + reach) / SITE_CELL)) + 1):
+				var key := Vector2i(cx, cz)
+				if not grid.has(key):
+					grid[key] = []
+				grid[key].append(s)
+	return grid
 
 
 ## A lookup grid of which pads reach each PAD_CELL cell (pad indices in order), so height()
