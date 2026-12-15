@@ -86,7 +86,7 @@ login must be answered within ISLAND_LOGIN_MAX seconds (the slowest is printed),
 log must name the island it built. Skip it with --no-island.
 
 Long runs end with the basics run (qa, "The basics run: one end-to-end bot"): one more server on
-the live island (BASICS_WORLD) with dev commands off, the Zombai out (--gloam=1) and the clock at
+the next wipe's island (BASICS_WORLD, generator v4) with dev commands off, the Zombai out (--gloam=1) and the clock at
 late morning, and one fresh bot (behaviour qa_basics_run, one login) plays a new player's first
 hour with nothing but the keys a player presses: it picks a look, washes up, pulls wood off the
 beach, makes a wooden pickaxe and a wooden club, takes the club in hand, walks to the nearest
@@ -201,7 +201,7 @@ NIGHT_INTO_WAVE = 105.0  # seconds into that round's wave when the server's cloc
 NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL) + NIGHT_INTO_WAVE) / DAY_SECONDS) % 1.0
 
 # The basics run (qa, "The basics run: one end-to-end bot"): one fresh bot plays a new player's
-# first hour on the live island (generator v3) with the Zombai out and the ruins guarded, by day:
+# first hour on the island players get at the next wipe (generator v4) with the Zombai out and the ruins guarded, by day:
 # a look, washed up, a wooden pickaxe, a club in hand, the nearest ruin, its guard put down, a
 # loot spot searched, a camp made (a workbench and a lit campfire) and a first meal eaten. Every
 # step's time goes in the fun report. How long it may play (the
@@ -210,7 +210,9 @@ NIGHT_AT_FRACTION = (NIGHT_START + ((NIGHT_ROUND - 1) * (ROUND_WAVE + ROUND_LULL
 # fresh character starts at (a little hungry, so the meal is not refused as full), and the clock
 # it runs at (late morning, so it stays light
 # the whole run).
-BASICS_WORLD = "1126:3:3000"
+# Generator v4, the island players get at the 7 January wipe: a herd near every landing (#650), so
+# the hunt and the cook play from wherever the bot washes up (qa_basics_run.HUNT_REACH).
+BASICS_WORLD = "1126:4:3000"
 BASICS_PLAY = 480.0
 BASICS_HUNGER = 60
 BASICS_AT_FRACTION = 0.40
@@ -941,7 +943,7 @@ def basics_problems(row: dict) -> list:
 
 
 def run_basics(base_env: dict, transport: str, work: Path, run_tag: str, basics_out: dict | None = None) -> list:
-    """The basics run: one fresh bot, the live island, the Zombai out, played end to end."""
+    """The basics run: one fresh bot, the next wipe's island (v4), the Zombai out, played end to end."""
     d = work / "basics"
     d.mkdir()
     port = free_port()
