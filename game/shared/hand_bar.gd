@@ -134,6 +134,21 @@ static func assign(bar: Dictionary, slot: int, item: String, inv: Dictionary) ->
 	return ""
 
 
+## The slot a weapon or tool right-clicked in the pack goes to (owner, 2026-12-15): the one it
+## is on already, else the first that is empty or names something no longer carried, else the
+## one in hand (else slot 0). The client then assigns and takes it in hand. Pure.
+static func slot_for_use(bar: Dictionary, item: String, inv: Dictionary) -> int:
+	var slots: Array = bar.get("slots", [])
+	var on := slots.find(item)
+	if on >= 0:
+		return on
+	for i in slots.size():
+		if str(slots[i]) == "" or Inventory.count(inv, str(slots[i])) <= 0:
+			return i
+	var held := int(bar.get("held", EMPTY_HANDS))
+	return held if held >= 0 and held < SLOTS else 0
+
+
 ## A weapon or tool just came into the pack (crafted, looted, picked back up): put it on the bar
 ## if it isn't there, on the first slot whose item you no longer own (so a stone axe made from
 ## the wooden one takes its place, held if that was held), else the first empty slot. With

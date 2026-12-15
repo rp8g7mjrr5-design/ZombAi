@@ -350,13 +350,29 @@ static func _sand_within(x: float, z: float, h: float, r: float) -> bool:
 	if _sandy(x, z, h):
 		return true
 	# On version 3+ islands most ring points are proved dry from a floor under the land, without
-	# reading their height (IslandGen.surely_dry): the same answer, fewer noise reads.
+	# reading their height (IslandGen.surely_dry): the same answer, fewer noise reads. Inland of
+	# the sand the disc's coast, bays, rivers, lakes and pads are bounded once for all 16
+	# (IslandGen.ring_bounds); then often the whole disc is proved dry from its centre's noises,
+	# else each point from its own swell, detail and fen.
 	var floor_ok := _gen >= ISLAND_HILLS
-	for ring: float in [0.5, 1.0]:
+	var b := PackedFloat64Array()
+	if floor_ok:
+		b = IslandGen.ring_bounds(_L, x, z, r)
+		if IslandGen.surely_dry_disc(_L, x, z, r, b):
+			return false
+	# Any one point by the sand answers true, so on an island the ring starts with the outer ring's
+	# point facing the sea and works round both ways from it, then the inner ring the same way, so
+	# a ring by the sand stops sooner. The same 16 points, so the same answer.
+	var turn := 0.0
+	if _gen >= ISLAND:
+		turn = (Vector2(x, z) - (_L.center as Vector2)).angle()
+	for ring: float in [1.0, 0.5]:
 		var n: int = 6 if ring < 1.0 else 10
-		for i in n:
+		var k0 := posmod(int(round(turn / TAU * n - 0.5 * ring)), n)
+		for j in n:
+			var i := posmod(k0 + ((j + 1) >> 1 if j % 2 == 1 else -(j >> 1)), n)
 			var q: Vector2 = Vector2(x, z) + Vector2.from_angle(TAU * (float(i) + 0.5 * ring) / n) * r * ring
-			if floor_ok and IslandGen.surely_dry(_L, q.x, q.y):
+			if IslandGen.surely_dry_in(_L, b, q.x, q.y) or floor_ok and IslandGen.surely_dry(_L, q.x, q.y):
 				continue
 			if open_sea(q.x, q.y) or _sandy(q.x, q.y, height(q.x, q.y)):
 				return true

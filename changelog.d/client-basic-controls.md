@@ -1,0 +1,2 @@
+- **Space jumps now.** Hop over the little things in life. The dodge roll moved to **Ctrl**, so you can still tuck and roll out of a Zombai's arms.
+- **Tab opens your pack** (I still works), and **right-click anything in it to use it**: eat the berries, drink the waterskin, put on a bandage, or take an axe straight into your hands.

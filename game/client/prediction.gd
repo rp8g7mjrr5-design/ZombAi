@@ -11,7 +11,7 @@ extends RefCounted
 ## (`CORRECTION_RATE`), so small disagreements never pop and nothing rubber-bands. A big one
 ## (a teleport, the unstuck button, a reconnect) snaps (`SNAP_DISTANCE`).
 ##
-## The dodge (Dodge, protocol v16) is predicted the same way: Space starts the dash here at
+## The dodge (Dodge, protocol v16) is predicted the same way: the dodge key (Ctrl) starts the dash here at
 ## once (`start_dash`), it replaces the walk for Dodge.DASH_SECONDS as the server's does, and
 ## until the server's own dash shows in the snapshots its unseen share is added to the replay
 ## (`dash_unseen`); corrections wait until the server has shown the whole dash (`dash_held`),
