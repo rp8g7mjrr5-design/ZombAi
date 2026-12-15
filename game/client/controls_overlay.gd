@@ -24,7 +24,8 @@ const DEFAULT_BINDS := {
 	"hand_2": [KEY_2],
 	"hand_3": [KEY_3],
 	"hand_4": [KEY_4],
-	"dodge": [KEY_SPACE],
+	"jump": [KEY_SPACE], ## owner, 2026-12-15: Space jumps (Jump)
+	"dodge": [KEY_CTRL], ## the roll on its own key (it was Space until 2026-12-15)
 	"crouch": [KEY_C], ## held (Crouch, protocol v28)
 	"eat": [KEY_F],
 	"place": [KEY_B],
@@ -32,7 +33,7 @@ const DEFAULT_BINDS := {
 	"free_look": [KEY_ALT],
 	"swap_shoulder": [KEY_V],
 	"toggle_controls": [KEY_F1],
-	"toggle_pack": [KEY_I],
+	"toggle_pack": [KEY_TAB, KEY_I], ## Tab, as players expect (owner, 2026-12-15); I still works
 	"toggle_players": [KEY_O],
 	"toggle_map": [KEY_M],
 	"toggle_perf": [KEY_F3],
@@ -54,6 +55,7 @@ const SECTIONS := [
 		["Move", ["move_forward", "move_left", "move_back", "move_right"]],
 		["Look around", ["=Mouse"]],
 		["Free look (camera only)", ["free_look"]],
+		["Jump", ["jump"]],
 		["Crouch to sneak (hold)", ["crouch"]],
 		["Swap shoulder", ["swap_shoulder"]],
 		["Zoom the camera", ["=Wheel"]],
@@ -64,10 +66,11 @@ const SECTIONS := [
 		["Swing (tap light, hold heavy)", ["click_use"]],
 		["Block (hold; turn to face the blow)", ["block"]],
 		["Take a weapon or tool in hand (again: put it away)", ["hand_1", "hand_2", "hand_3", "hand_4"]],
-		["Dodge (the way you move, or back)", ["dodge"]],
+		["Dodge roll (the way you move, or back)", ["dodge"]],
 		["Use the workbench", ["interact"]],
 		["Put on a bandage", ["use_bandage"]],
 		["Eat (cook raw meat with E at a lit campfire)", ["eat"]],
+		["In your pack: eat, drink, hold or put down what you click", ["=Right click"]],
 		["Hold up a campfire or workbench, or build with a hammer (wheel: next piece)", ["place"]],
 		["Set it down, put it away", ["click_use", "block"]],
 		["Open your door; in build mode, take a piece down", ["interact"]],

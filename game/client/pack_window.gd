@@ -1,6 +1,6 @@
 class_name PackWindow
 extends PanelContainer
-## The pack window (I, or the "Pack" button top right): your pack as a grid (PackGrid, owner
+## The pack window (Tab or I, or the "Pack" button top right): your pack as a grid (PackGrid, owner
 ## direction 2026-11-27: "an inventory that works like Tarkov or ARC Raiders", in our own
 ## Satchel look). Every stack takes room by its shape (a log 1x2, an axe 1x3, a spear 1x4),
 ## so the pack fills up and what you carry is a choice.
@@ -9,8 +9,11 @@ extends PanelContainer
 ##   one doesn't (the stack snaps back).
 ## - Drag it out of the grid and let go to drop it (it is gone).
 ## - Hover a stack: what it is, how many, what it's for.
-## - Right-click (or double-click) a campfire or workbench: the pack shuts and it is held up in
-##   the world, ready for a left click to set it down (`place_requested`; owner, 2026-12-01).
+## - Right-click (or double-click) a stack to use it (owner, 2026-12-15: "right clicking should
+##   eat or interact with something in the inventory"; use_kind): food is eaten, a drink drunk,
+##   a bandage put on and a weapon or tool taken in hand (`use_requested`), all with the pack
+##   still open so you see the count drop; a campfire or workbench shuts the pack and is held up
+##   in the world, ready for a left click to set it down (`place_requested`; owner, 2026-12-01).
 ## - What doesn't fit (an old save's 999 logs) waits under the grid, never lost, until there's room.
 ## - Left of the grid your traveller stands facing you with your best kit in hand (PackPreview);
 ##   right of it the Craft column makes the hand recipes anywhere (CraftPanel; owner, 2026-11-28).
@@ -29,6 +32,9 @@ signal drop_requested(item: String, index: int)
 signal craft_requested(recipe_id: String)
 ## A campfire or workbench was right-clicked (or double-clicked): hold it up to set it down.
 signal place_requested(item: String)
+## Anything else usable was right-clicked (or double-clicked): `kind` is use_kind(item), "eat",
+## "drink", "bandage" or "hold". The client asks the server (c2s_place, or the hand bar).
+signal use_requested(item: String, kind: String)
 ## A weapon or tool put on hand bar slot `slot` (0..3): a key 1 to 4 over it, or dragged onto the
 ## bar (HandBarView). The client sends c2s_hand_set; s2c_hands answers.
 signal hand_set_requested(slot: int, item: String)
@@ -45,7 +51,7 @@ const ACCENT := HudStyle.EMBER
 const GOLD := HudStyle.GLOW ## the "you just got this" glow
 const DIM := HudStyle.TEXT_DIM
 const FLASH_SECONDS := 1.4 ## how long a stack that grew glows
-const HINT := "Drag to arrange  ·  R turns  ·  1 to 4 sets the hand bar  ·  drag out to drop"
+const HINT := "Right-click uses  ·  drag to arrange  ·  R turns  ·  1 to 4 sets the hand bar  ·  drag out drops"
 
 var pack := {} ## item id -> count, as the server last sent it
 var places: Array = [] ## PackGrid places, as the server last sent them (or our move, until it answers)
@@ -413,13 +419,38 @@ func pick_up_at(pos: Vector2) -> bool:
 	return true
 
 
-## Right-click (or double-click) on the stack under `pos` (grid px): a campfire or workbench is
-## held up to set down (`place_requested`). Returns whether it was.
+## What right-clicking `item` in the pack does: "place" (a campfire or workbench, held up to set
+## down), "eat", "drink", "bandage", "hold" (a weapon or tool, taken in hand), or "" (nothing:
+## logs, stone, raw meat to cook first). Pure, for tests.
+static func use_kind(item: String) -> String:
+	if PlaceGhost.can_place(item):
+		return "place"
+	if Needs.is_food(item):
+		return "eat"
+	if Needs.is_drink(item):
+		return "drink"
+	if item in [Vitals.BANDAGE_ITEM, Vitals.CLOTH_BANDAGE_ITEM]:
+		return "bandage"
+	if HandBar.holdable(item):
+		return "hold"
+	return ""
+
+
+## Right-click (or double-click) on the stack under `pos` (grid px): use it (use_kind). A
+## campfire or workbench is held up to set down (`place_requested`), anything else usable goes
+## out as `use_requested`. Returns whether the stack did anything.
 func use_at(pos: Vector2) -> bool:
 	var p := _stack_under(pos)
-	if p.is_empty() or not PlaceGhost.can_place(str(p.item)):
+	if p.is_empty():
 		return false
-	place_requested.emit(str(p.item))
+	var item := str(p.item)
+	var kind := use_kind(item)
+	if kind == "":
+		return false
+	if kind == "place":
+		place_requested.emit(item)
+	else:
+		use_requested.emit(item, kind)
 	return true
 
 
