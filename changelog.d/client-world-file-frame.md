@@ -1,1 +1,0 @@
-- Coming back to the island is quicker: the island your game keeps on disk now reads back in about half the time (about a fifth of a second off every return landing). Your kept island still loads after the update and is tidied into the quicker shape on the way.

@@ -1,1 +1,0 @@
-- Getting January's new island ready: your first landing on it is up to a third of a second quicker, because the map no longer spends that time looking for seaside spots in the middle of the island. Every wreck, salt pan, smugglers' cache and fishing village stays exactly where it was.

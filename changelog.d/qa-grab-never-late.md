@@ -1,1 +1,0 @@
-- **No more silent bites.** Swat a hound or check a sprinter just as its old attack was already landing, and a fresh lunge right after now shows its raised arms or bared teeth straight away, instead of a fifth of a second late. Every grab gets its full warning.

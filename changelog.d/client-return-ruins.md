@@ -1,1 +1,0 @@
-- Coming back to the island is quicker again: the ruins, villages and bridges your game keeps on disk are drawn straight from it instead of being laid out stone by stone each time (about a quarter of a second off a return landing on the new island). Your kept island still loads after the update and picks this up on the way.
