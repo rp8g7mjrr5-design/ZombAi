@@ -129,6 +129,8 @@ static var _L: Dictionary = {} ## the kingdom's layout, built on first use
 static var _building := false
 static var _name := "" ## world_name(), worked out on first use
 static var _site_cells := {} ## while node spots are placed: which locations reach each SITE_CELL cell (_index_sites)
+static var _spot_h := PackedFloat64Array() ## while node spots are placed: each spot's height(), in list order (_add_spot)
+static var _keep_spot_h := false ## true only inside _place_nodes, so _add_spot keeps _spot_h
 
 
 # ---------------------------------------------------------------------------------------
@@ -308,9 +310,19 @@ static func near_sand(x: float, z: float, r: float = SAND_CLEAR) -> bool:
 	if _gen == ASHGROVE:
 		return false
 	_ensure()
-	var h := height(x, z)
+	return _near_sand_lazy(x, z, height(x, z), r)
+
+
+## near_sand() for a spot whose own height `h` you already read, reading the two slope heights
+## only when they can change the answer. Ground at or under SAND_TOP is never let off by
+## near_sand_at's slope skip (h minus a positive drop can't be over SAND_TOP), so there the
+## answer is the sand ring alone, and a spot on the sand itself costs one biome read instead of
+## two more height reads. The same answer as near_sand_at, every time.
+static func _near_sand_lazy(x: float, z: float, h: float, r: float = SAND_CLEAR) -> bool:
 	if h > SAND_HIGH:
 		return false
+	if h <= SAND_TOP:
+		return _sand_within(x, z, h, r)
 	return near_sand_at(x, z, h, height(x + 1.0, z), height(x, z + 1.0), r)
 
 
@@ -329,6 +341,12 @@ static func near_sand_at(x: float, z: float, h: float, hx: float, hz: float, r: 
 	var g := Vector2(hx - h, hz - h).length()
 	if h - (g * 1.5 + 0.3) * r > SAND_TOP:
 		return false
+	return _sand_within(x, z, h, r)
+
+
+## Sand or water at (x, z) itself (whose height is `h`) or on the ring near_sand_at reads
+## round it at `r`: near_sand_at past its two quick outs.
+static func _sand_within(x: float, z: float, h: float, r: float) -> bool:
 	if _sandy(x, z, h):
 		return true
 	# On version 3+ islands most ring points are proved dry from a floor under the land, without
@@ -1048,7 +1066,11 @@ static func _sample(raster: PackedFloat32Array, x: float, z: float) -> float:
 
 static func _place_nodes() -> Array:
 	_site_cells = _index_sites()
+	_spot_h = PackedFloat64Array()
+	_keep_spot_h = true
 	var out := _place_nodes_in()
+	_keep_spot_h = false
+	_spot_h = PackedFloat64Array()
 	_site_cells = {}
 	return out
 
@@ -1101,7 +1123,7 @@ static func _place_nodes_in() -> Array:
 			var kind := _pick_kind(BIOME_NODES[biome], pick)
 			if kind == "" or _crowded(grid, p):
 				continue
-			_add_spot(out, grid, kind, p, rng, false)
+			_add_spot(out, grid, kind, p, rng, false, h)
 	if _gen >= ISLAND:
 		_trees_off_sand(out, grid)
 	return out
@@ -1112,12 +1134,18 @@ static func _place_nodes_in() -> Array:
 ## its place in the list, its kind and its looks. Spots are only ever moved, never added or
 ## dropped, so node ids stay what they were. Stones and scrub may stay on the sand (rocks and
 ## beach grass belong there). Draws nothing from the placement rng.
+## Inside _place_nodes each spot's height is already known (`_spot_h`, kept at full precision;
+## the spot's pos.y is rounded), so the first look for sand reads no ground on high spots and
+## only the sand ring on low ones (_near_sand_lazy): the same answer as near_sand.
 static func _trees_off_sand(out: Array, grid: Dictionary) -> void:
-	for s in out:
+	var known := _keep_spot_h and _spot_h.size() == out.size()
+	for i in out.size():
+		var s: Dictionary = out[i]
 		if s.kind != "ash" and s.kind != "pine":
 			continue
 		var p := Vector2(s.pos.x, s.pos.z)
-		if not near_sand(p.x, p.y):
+		var near := _near_sand_lazy(p.x, p.y, _spot_h[i]) if known else near_sand(p.x, p.y)
+		if not near:
 			continue
 		var to := _off_sand_spot(p, grid)
 		if to == Vector2.INF:
@@ -1148,7 +1176,7 @@ static func _off_sand_spot(p: Vector2, grid: Dictionary) -> Vector2:
 			var h := height(q.x, q.y)
 			if h < KINGDOM_WATER + 1.0 or h > SNOW_LINE:
 				continue
-			if h <= SAND_HIGH and near_sand_at(q.x, q.y, h, height(q.x + 1.0, q.y), height(q.x, q.y + 1.0)):
+			if _near_sand_lazy(q.x, q.y, h):
 				continue
 			return q
 	return Vector2.INF
@@ -1212,13 +1240,18 @@ static func _crowded(grid: Dictionary, p: Vector2) -> bool:
 	return false
 
 
-static func _add_spot(out: Array, grid: Dictionary, kind: String, p: Vector2, rng: RandomNumberGenerator, starter: bool) -> void:
+## `h` is height(p) when the caller has already read it (the same number, so it is not read again).
+static func _add_spot(out: Array, grid: Dictionary, kind: String, p: Vector2, rng: RandomNumberGenerator, starter: bool, h := NAN) -> void:
 	var c := Vector2i(int(floor(p.x / NODE_SPACING)), int(floor(p.y / NODE_SPACING)))
 	if not grid.has(c):
 		grid[c] = []
 	grid[c].append(p)
+	if is_nan(h):
+		h = height(p.x, p.y)
+	if _keep_spot_h:
+		_spot_h.append(h)
 	out.append({
-		"kind": kind, "pos": Vector3(p.x, height(p.x, p.y), p.y),
+		"kind": kind, "pos": Vector3(p.x, h, p.y),
 		"rot": rng.randf() * TAU, "scale": rng.randf_range(0.85, 1.2), "starter": starter,
 	})
 
@@ -1236,7 +1269,7 @@ static func _place_landing_rings(out: Array, grid: Dictionary, rng: RandomNumber
 				var h := height(p.x, p.y)
 				if h < KINGDOM_WATER + 1.0 or h > SNOW_LINE or _crowded(grid, p):
 					continue
-				_add_spot(out, grid, STARTER_KINDS[i], p, rng, true)
+				_add_spot(out, grid, STARTER_KINDS[i], p, rng, true, h)
 				break
 
 

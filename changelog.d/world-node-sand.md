@@ -1,0 +1,1 @@
+- Washing ashore on a new island is a little quicker again: the trees, rocks and bushes you gather from find their places about a sixth of a second sooner, with every one of them standing exactly where it did.
