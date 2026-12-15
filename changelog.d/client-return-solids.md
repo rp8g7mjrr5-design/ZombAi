@@ -1,0 +1,1 @@
+- Coming back to the island is quicker again: the ruins' walls and the trees and rocks you walk round now come back with the island your game keeps on disk, instead of being worked out wall by wall on every landing (about a quarter of a second off a return landing on the new island, a tenth on today's). The first landing after this update works them out once and keeps them.

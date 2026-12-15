@@ -144,6 +144,50 @@ static func all() -> Array:
 	return _all_with_ruins
 
 
+## The world's slow solids as one Dictionary, for the client's world file (WorldCache, Basics 3):
+## the ruins' walls (about 0.4 s on a 3 km v4 island, 0.15 s on v3: every part of every set
+## piece and bridge walked through `ruin_part_box`) and the resource nodes' trunks and rocks
+## (about 35 ms). The forest's, the flora's and the beach's are quick from their own cached
+## rolls and stay worked out here. Pure data from the world's roll, so the file's `solids_id`
+## (whose reach takes in this script and everything it reads) keys it.
+static func world_plan() -> Dictionary:
+	return {"ruins": ruin_solids(), "nodes": node_solids()}
+
+
+## Takes a `world_plan()` read back from the world file as the world in force's, so a return
+## landing never walks the ruins again. False (and nothing changed) unless it is whole.
+static func set_world_plan(plan: Variant) -> bool:
+	if not plan is Dictionary:
+		return false
+	var p: Dictionary = plan
+	if not p.get("ruins") is Array or not p.get("nodes") is Array:
+		return false
+	var cfg := WorldGen.config()
+	_ruins = p.ruins
+	_ruins_for = cfg
+	_nodes = p.nodes
+	_nodes_for = cfg
+	# Filed afresh from these lists on the next query, and `all()` joins them again.
+	_ruins_filed_for = {}
+	_nodes_filed_for = {}
+	_all_ruins_for = {}
+	return true
+
+
+## Forgets every world's solids (the client's world-file tests: the next query works them out,
+## or takes them from `set_world_plan`, anew).
+static func reset_world() -> void:
+	_ruins_for = {}
+	_trees_for = {}
+	_flora_for = {}
+	_beach_for = {}
+	_nodes_for = {}
+	_ruins_filed_for = {}
+	_nodes_filed_for = {}
+	_all_ruins_for = {}
+	_for = {}
+
+
 ## `p` moved out of every solid it stands in, for a body `radius` round. Unchanged (and cheap:
 ## one grid cell's lookup) away from them.
 static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:

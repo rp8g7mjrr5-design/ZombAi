@@ -41,7 +41,9 @@ class_name WorldCache
 ## 0.35 s on a 3 km v4 island, with the runs CountryDressing reads): `WorldBuilder` reaches
 ## `FieldWalls`. And v4's country dressing (`CountryDressing.world_plan`, every cell rolled over
 ## the ground and each haycock, stone and barrow dressed on it, about 0.2 s on a 3 km v4 island):
-## `WorldBuilder` reaches `CountryDressing`.
+## `WorldBuilder` reaches `CountryDressing`. And the solids bodies walk round (`MoveSolids.world_plan`:
+## every ruin wall and bridge parapet, about 0.4 s on a 3 km v4 island and 0.15 s on v3, and the
+## resource nodes' trunks and rocks): `SOLIDS_ROOTS` names `MoveSolids` as well.
 ##
 ## The island's layout itself (`WorldGen.layout_snapshot`: its lakes, rivers, roads, every
 ## place and its pad) rides in the file too. Generator v4's forty-odd places took it from
@@ -58,7 +60,7 @@ const ROLLS_FILE := "res://client/world_rolls_id.txt" ## baked by CI before expo
 ## Every class whose roll goes in the file (see `roll`). `sources` follows them to everything
 ## they use, so a new dependency is hashed without anyone remembering to list it.
 const ROOTS := ["WorldGen", "BeachGen", "ResourceNodes", "Props", "FloraParts", "CoastDress", "NodeParts"]
-const SOLIDS_ROOTS := ["WorldSolids"] ## what builds the solids (its own key, see above)
+const SOLIDS_ROOTS := ["WorldSolids", "MoveSolids"] ## what builds the solids (its own key, see above)
 
 static var force_enabled := false ## tests: use the cache in a build without a number
 static var dir := DIR ## tests point it at a scratch folder
@@ -69,6 +71,7 @@ static var scatter_read := false ## ...and the scatter forest's
 static var ruts_read := false ## ...and the cart ruts'
 static var walls_read := false ## ...and the field walls'
 static var country_read := false ## ...and the country dressing's
+static var moves_read := false ## ...and the ruins' and nodes' movement solids (MoveSolids)
 static var layout_read := false ## ...and the island's layout (so it wasn't rolled at all)
 static var read_old := false ## the last read_data() read a file in the older, slower wrapping
 
@@ -216,7 +219,7 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if read_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read:
+		if read_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not moves_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
@@ -224,6 +227,7 @@ static func warm() -> String:
 			RoadRuts.world_plan()
 			FieldWalls.world_plan()
 			CountryDressing.world_plan()
+			MoveSolids.world_plan()
 			save_file() # (and a file in the old wrapping is written in the new one, once)
 		return "file"
 	roll()
@@ -272,6 +276,7 @@ static func snapshot() -> Dictionary:
 		"rut_chunks": RoadRuts.world_plan(),
 		"wall_chunks": FieldWalls.world_plan(),
 		"country_chunks": CountryDressing.world_plan(),
+		"move_solids": MoveSolids.world_plan(),
 	}
 
 
@@ -324,6 +329,9 @@ static func install(data: Variant) -> bool:
 	walls_read = solids_read and FieldWalls.set_world_plan(d.get("wall_chunks"))
 	# v4's country dressing (0.2 s), the same way; after the walls, whose runs it keeps off.
 	country_read = solids_read and CountryDressing.set_world_plan(d.get("country_chunks"))
+	# The ruins' walls and the nodes' trunks bodies walk round (0.4 s on v4), the same way: the
+	# client works them all out under the landing's cover (MoveSolids.all), now it only files them.
+	moves_read = solids_read and MoveSolids.set_world_plan(d.get("move_solids"))
 	return true
 
 
@@ -337,6 +345,7 @@ static func load_file() -> bool:
 	ruts_read = false
 	walls_read = false
 	country_read = false
+	moves_read = false
 	return install(read_data(path()))
 
 
