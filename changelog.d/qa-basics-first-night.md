@@ -1,1 +1,0 @@
-- Your first night is now played through on every test run: the same survivor comes back at dusk, lights a campfire at their workbench, and holds the fire through the first wave of the dead, putting down every one that comes to the ring. If that ever breaks, the update doesn't ship.

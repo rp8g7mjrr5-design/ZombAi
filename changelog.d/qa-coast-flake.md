@@ -1,1 +1,0 @@
-- Behind the scenes: the tests that check the island loads faster than it used to now time the old and new ways up to three times each when a busy test machine makes the new way look slow, instead of failing on a single unlucky run. Real slowdowns still fail; false alarms stop holding up fixes.

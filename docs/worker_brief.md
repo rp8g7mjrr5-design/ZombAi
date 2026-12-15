@@ -25,11 +25,13 @@ Until these four play end to end in a real session, they come before any polish:
 3. **A generated map** from a seed (roadmap Phase 1), big enough to explore, fast to load.
 4. **Landmarks with loot:** ruins seen from a distance, walked to, searched for loot worth
    the walk (crates, chests, bodies, graded by the ruin).
-Where they stand (integrator, 2026-12-14): every location kind on the live island has a set piece and
+Where they stand (integrator, 2026-12-15): every location kind on the live island has a set piece and
 loot by place, base building has landed (Buildings 1 to 6), the scenery is solid, you can crouch to
-sneak, and v4's grim places bite back. The basics run bot plays a fresh character from the look to a
-searched ruin (#632). What is left: its cook-and-eat and first-night parts, the last of the island's
-load time (time a whole landing on v3 and v4 and cut the biggest), and the far hood.
+sneak, and v4's grim places bite back. The basics run bot now plays every basic end to end: a fresh
+character picks a look, washes up, searches a ruin, makes camp, hunts and cooks (#648; only near a herd
+until the run moves to v4) and holds its fire through the first night (#649). What is left: the last of
+the island's load time (first landing: the forest's beach ring and the first frame's shaders; return
+landing: the world file's decode), the basics run hunting on every landing, and the far hood.
 Nothing left on the basics? Fix bugs or add tests for the basics before polishing anything.
 
 ## Fun comes first (the first rule)

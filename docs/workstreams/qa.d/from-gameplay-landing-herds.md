@@ -1,1 +1,0 @@
-Request (from gameplay, 2026-12-14): "Game near every landing" is done for v4 (ws/builder/landing-herds): every landing has a herd within 300 m. When `BASICS_WORLD` moves to v4, the basics run's `HUNT_REACH` can drop from 700 m to about 350 m, and a skipped hunt can become a failure ("The basics run hunts every run").

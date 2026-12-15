@@ -1,6 +1,0 @@
-Done: "Basics 3: time a whole first landing again on v3 and v4" (claude/project-thread-thf6kp)
-Timed the whole cold first landing (v3 about 10.1 s, v4 about 13.7 s here) and cut its biggest roll: the coast dressing now runs over the worker threads, 2.3 s to about 1.2 s, part for part the same.
-
-Follow-ups:
-- [ ] **Basics 3, the next biggest rolls of a first landing** (follow-up from the coast threads): `FloraParts.spots` (about 1.8 s v3, 2.2 s v4) and `Props.scatter` (1.5 s, 1.9 s) are the biggest left. Both are per-spot rolls over the ground; if their rng draws can be taken up front (as CoastDress's are), spread them over the worker threads the same way, held part for part by a frozen copy. Then `node_spots` (1.0 s, 1.35 s; the server pays it too) and v4's layout (about 1.0 s, the coast places' sampling item). *Fun: you're swinging an axe the moment you land.*
-- [ ] Why threads only halve the coast on four cores (a plain sum scales 4x on this box): the looks share `WorldGen._L` and its `FastNoiseLite`s, and every `L.x as FastNoiseLite` read bumps one shared refcount. Try handing `_land3` its noises in a local Array once per call (or a per-thread copy of the layout's noises) and measure; only bit for bit (`test_world_land_speed`).

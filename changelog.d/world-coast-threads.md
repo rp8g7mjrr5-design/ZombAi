@@ -1,1 +1,0 @@
-- Washing ashore on a new island is about a second quicker: the shells, kelp, drift logs and rocks along the whole coast are now laid out on every core of your computer at once, not one. Every shell lies exactly where it did.

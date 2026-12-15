@@ -1,1 +1,0 @@
-- The brute's tread now shakes the ground: each heavy footfall lands with a deep, soft thud and a little puff of dust, so you hear one lumbering up behind you before you turn round.

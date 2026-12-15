@@ -1,1 +1,0 @@
-- Your first camp is now played through on every test run: a fresh survivor washes up, clears a ruin, sets down a workbench and a campfire, and eats their first meal. If that ever breaks, the update doesn't ship.

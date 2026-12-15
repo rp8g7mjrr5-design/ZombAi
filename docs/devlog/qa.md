@@ -2265,3 +2265,302 @@ Next self: watch the Bot tests job for a week. If `fire_held` never shows and th
 fails, the CI artifact's server log is the next step. If the save drift note (`[bot-test] save:`)
 shows often, find out what pushes a standing player (a bench placed on a player is the
 candidate: Benches.check_spot doesn't look at players).
+
+## 2026-12-13 — grab-hold
+
+Integrator fix for a red `main` (fc0c9ae, run 49063450363): `client_zombai` failed on four bots
+at once with "client saw 15 raised grabs, the server raised 16", then "17 vs 16" on the next
+update, plus "walker 11's arms don't reach the top". Cause: `ZombaiView.feed` holds back a
+"grab" that arrives within `STAGGER_HOLD` (0.35 s) of a swat or a check (it treats it as a late
+packet and keeps "recover"/"stagger"), and raises it on the next update instead. The bot check
+counted the grab on the first update, so it saw one missing and then one extra. The check now
+counts a raised grab after the view has had the update, and checks the arms only once the view
+shows the grab. Test-only; no game code changed.
+
+Note for next self: if the server really raises a fresh grab within 0.35 s of a swat or check,
+the player sees its telegraph up to one update late. Probably fine (the hold exists so late
+packets don't flash a grab that's already off), but worth a look if anyone says a grab came
+with no warning. Two other one-off bot flakes showed on `main` the same day: the three-player
+gather ledger (c5895ff) and a bow walker that never went down (216373d, fixed by #622).
+
+## 2026-12-14 — basics-camp-eat
+
+# The basics run, part 2a: make camp and eat (ws/builder/basics-camp-eat)
+
+**What a player feels:** nothing new on screen; the promise is that the first camp and the
+first meal (bench, fire, eat) can never silently break, because one bot plays them every run.
+
+**Split.** The backlog item was "cook and eat": hunt a grazer, bench, campfire, cook, eat. The
+hunt doesn't fit one run: by day a grazer bolts at `Wildlife.BOLT_RADIUS` 4.5 m, outside a
+club's reach (1.9 m), and the only daytime kill is the short bow (bench, 3 ash, 4 fibre, plus
+arrows and aiming). So this run ships the camp and the meal, and "cook" stays in PENDING as
+part 2b (the bow hunt and the cook). Called it, wrote it down, moved on.
+
+**What landed**
+- `qa_basics_run.gd`: two new steps after the loot, `camp` and `eat`. `camp` gathers wood and
+  stone for `CAMP` (workbench, campfire; `camp_short`), makes the bench in hand, sets it down
+  (`c2s_place("workbench")`), turns round (the bench is 2.4 m in front, too close for a fire),
+  makes the campfire at it and sets it down lit. A refused spot turns a quarter and retries;
+  every fourth refusal walks 6 m on (`PLACE_SHIFT`), up to `PLACE_TRIES` 12. `eat` eats what
+  the pack holds (the loot often gives berries), else picks scrub for berries, and waits for
+  s2c_needs to show hunger up. Walkers within `ON_US` are fought first while camping.
+- Gathering is now `_gather_for(short)` with `node_gives()` (item or a kind's `also` extras,
+  pickaxe for stone, never tier 2 nodes), shared by the wood step and the camp.
+- Server: `--hunger-start=N` (test only, a CLI flag with no environment variable, so it can't
+  be set on Railway): a new character starts at N hunger. The basics server runs with 60
+  (`BASICS_HUNGER`; fine tier, under `FULL_AT` 95 even after berries).
+- `BASICS_PLAY` 200 -> 320 s (the camp's gathering is about 60 s).
+
+**Local run** (seed 1126 v3, enet): ruin Roadside Shrine 238 m off; look 2, pickaxe 29,
+weapon 29.1, fight 43.1, ruin 74.3, loot 76.9, camp 135.4, eat 135.5 s. 13 gathers; place
+refusals node 5, bench 1; ate berries from the loot, hunger 56 -> 66. No failures.
+
+**Next self:** part 2b is the cook: make a short bow at the new bench, arrows in hand, and
+shoot a grazer from outside its alert ring; then `c2s_place("cook")` at the fire and eat the
+cooked meat. Part 3 (the first night) can follow straight on from this camp.
+
+## 2026-12-14 — basics-first-night
+
+# The basics run, part 3: the first night (ws/builder/basics-first-night)
+
+**What a player feels:** nothing new on screen. The promise is that the first night (make a fire
+in the dusk, hold it through the first wave) can never silently break, because one bot plays it
+every run, straight after its first day.
+
+**How.** The clock can't be wound on a server with dev commands off, so the night is a second
+leg (the backlog item's "a second server leg"): once the day leg has eaten, `run_basics` calls
+`run_basics_night`, which starts a new basics server on the same `AIMMO_DATA_DIR` with the clock
+`BASICS_DUSK_LEAD` (65 s) before nightfall. The same bot logs back in (`--basics-night`,
+behaviour `qa_basics_night.gd`, one login) where it logged out, by its camp:
+- `fire`: campfires are not saved (`Campfires`: "a restart puts every fire out"), so it gathers
+  a campfire's wood and stone in the dusk, walks to `BENCH_STAND` (3.5 m) from its own bench
+  (s2c_benches, the nearest within 250 m of where it logged in), makes the campfire there and sets
+  it down facing away from the bench.
+- `night`: in round 1's wave (`Gloam.night_round` on the synced world clock) it keeps to its
+  fire and puts down every walker within `FIRE_GUARD` (9.5 m) of it, stepping out to the ring's
+  edge to swing. The step is played once the wave turns to its lull with nothing left at the
+  fire. Knocked down, `LULL_CLEAR` (30 s) into the lull with walkers still there, or a wave where
+  no walker came: fail.
+- The harness folds the night's step times into the day row as the day's "eat" plus seconds into
+  the night leg (`merge_night`), so the fun report's basics line reads on: `... eat, fire, night`.
+  Its stats sit under the row's `first_night`. Cooking is the only pending step left.
+- `qa_basics_night.gd` extends `qa_basics_run.gd` to reuse its gathering, crafting, placing,
+  walking and fighting. It overrides `_on_placed`, `_on_struck` and `_on_gloam`.
+
+**What didn't work first.** The first local run lit the fire 22 s in, saw the wave come and go,
+and not one walker came to the fire. The dead rise 26 to 40 m from you (`RISE_MIN`, `RISE_MAX`)
+and see 14 m at night, and a player standing still makes no noise, so three rose and wandered and
+the cap stayed full. That is the game working (the fire is a refuge), but a night where nothing
+came tests nothing, so the bot calls them in as the night phase's bots do: with nothing at the
+ring in the wave, it steps 4 m toward the nearest walker it can see and swings at the air every
+5 s (a swing is a noise of `NOISE_RADIUS` 25 m). Backlog follow-up: if a real first night feels
+empty at the fire, the wave could rise some already drawn to it.
+
+**Local runs** (seed 1126 v3):
+- ENet, day then night: day as #645 (eat at 135.2 s); night fire 22.2 s after login, wave seen,
+  6 walkers seen, 3 came to the ring, 3 put down (35 swings, 26 of them calls), night at 191.8 s;
+  the leg took 210 s wall time. No failures.
+- WebSocket, day then night: day eat at 171.6 s; night fire 46.7 s after login (just after the
+  wave began: gathering the stone took longer), 4 seen, 1 came, 1 put down, night at 192.3 s.
+  No failures. One "bench" refusal: the bot turned away from the bench and pressed in the same
+  frame, before the turn reached the server; it now turns on arrival and waits `PLACE_SETTLE`.
+  The lead went from 55 to 65 s so the fire is lit in the dusk on a slow gather too.
+- WebSocket, the night leg again on that save with both fixes: fire 48 s after login, before the
+  wave, no refusals; 5 seen, 2 came, 2 put down, night at 200.6 s; the leg took 220 s.
+
+**CI's first run (PR 649) failed:** "no workbench of ours within 60 m of where we logged in". The
+day leg ate 23 s after its camp: it had walked off to scrub for berries, so it logged out over
+60 m from its bench. The search is 250 m now (the basics world holds only its bench), and the
+bench list is kept from every s2c_benches and our bench picked when the fire needs it. A local
+run on Postgres over WebSocket then passed: bench 37 m from the login, fire 45 s in, 5 came, 5 put
+down.
+
+**CI cost.** The night leg adds about 3.5 to 4 minutes to the long bot test (a server boot, 65 s of
+dusk, the 150 s wave). `BASICS_DUSK_LEAD` is the only knob that isn't game rules: the fire was lit
+22 to 47 s after the login in the two local runs.
+
+**Merged after the hunt and the cook (#648).** #648 landed first: the day now ends at `bow`,
+`hunt`, `cook` (the hunt and the cook skipped with a reason when no herd is in reach), `PENDING`
+is empty, and the night's `fire`, `night` follow `cook` in `BASICS_STEPS`. Three fits for the
+night: `merge_night` counts from the day's last step, not `eat`; the bot puts the club back in
+hand before it fights (the day can leave the bow there; `_defend` now holds the club too); and a
+bench past `BENCH_WALK` (120 m, after a far hunt that cooked at a carried fire) means a new camp
+where it stands (the day's camp flow) instead of a long walk at nightfall. A local run of the
+merged code on Postgres over WebSocket passed: hunt skipped (nearest herd 1779 m), the bot still
+carried the bow step's spare campfire so the fire was lit 6 s in, 5 came, 5 put down.
+
+**CI time.** #648 measured the Bot tests job at 17 of its 25 minutes, and its hunt adds 1 to 4.5
+minutes; the night adds about 4. The job's `timeout-minutes` is 35 now (`.github/workflows/ci.yml`).
+If it creeps past 30, split the basics run onto its own runner (parked qa item).
+
+**Next self:** watch the night line in CI's basics run (`the first night: ... came= downs=`). If
+`came=0` shows up, raise `CALL_OUT`; if the bot is knocked down at the ring, have it bandage (it
+often carries cloth from its first put-down) or block.
+
+## 2026-12-14 — basics-hunt-cook
+
+# The basics run, part 2b: the hunt and the cook (claude/project-thread-wlg5io)
+
+**What a player feels:** nothing new on screen; the promise is that the first hunted meal
+(bow at the bench, a grazer from range, meat over the fire, eaten) can never silently break.
+
+**What landed** (`tests/bot_test/behaviours/qa_basics_run.gd`)
+- Three new steps after `eat`: `bow`, `hunt`, `cook`. `cook` left PENDING; only `night` is
+  pending now. `fun_report.BASICS_*` and the run's log line follow.
+- `bow`: gathers for a short bow, a second campfire and 8 arrows (`bow_short`, two crafts of 4),
+  walks back to where it stood when the bench went down, makes the bow and the fire at the
+  bench, the arrows in hand, and holds the bow (`_hold`, which now serves the club too;
+  `bar_slot_for` never puts the bow over the club). `_play_craft` takes a count now, so a
+  second arrow craft waits for the pack to grow instead of timing out.
+- `hunt`: the nearest grazer on `s2c_wildlife` that isn't fleeing, else the nearest herd home
+  from `Wildlife.spawns()`. It stops at `SHOOT_FROM` 16 m (alert ring 13), stands
+  `SHOT_SETTLE`, aims where the grazer will be after the 0.9 s full draw (`lead`, velocity from
+  two wire samples) and checks the line with `ArrowPath` (a tree or a rise: step across 3 m).
+  A full draw is 22 against 12 hp, so one arrow brings it down; the hunt is timed when raw meat
+  lands in the pack. A walker within `ON_US` while camping, crafting or hunting: the club goes
+  back in hand for the fight (`_defend`).
+- `cook`: if the camp's fire is within 40 m and `s2c_campfires` says it outlasts the walk back by
+  30 s, walk to it; else set the carried fire down here. Then `c2s_place("cook")`, wait for the
+  cooked meat in the pack, and eat (the server eats cooked meat first): hunger up ends the run.
+
+**What didn't work first**
+- Run 1 (enet, landing 0): one arrow, one grazer, but the bot pressed cook twice: the yes came
+  before `s2c_inventory`, the next frame saw no cooked meat and cooked again ("no_raw"). It now
+  waits for the pack after a yes (`_cooked_at`).
+- Run 1's hunt took 134 s: the herds were 400+ m back from the ruin's camp. Walking back to the
+  camp's fire on a far hunt could outlive its 400 s burn, hence the carried fire.
+- Run 3 (websocket) washed up on another landing and wandered 240 s without seeing a grazer.
+  Probe (seed 1126): v3's five herds all ring the first landing; from the other six the nearest
+  home is 1006 to 2387 m off. v4: 63, 352, 478, 409, 331, 632, 406 m. That's a real basics gap
+  for players too (filed in the backlog note). The bot now skips the hunt and the cook when no
+  herd home is within `HUNT_REACH` 700 m and reports why (`skipped`); `basics_problems` and the
+  fun report treat a skipped step as reported, not missing.
+
+**Local runs** (seed 1126 v3): enet, landing 0: ... camp 151.8, eat 174, bow 224.1, hunt 357.8,
+cook 358.2 s; 1 shot, 1 hit, cooked at the carried fire, hunger 60 -> 100. Two more runs (enet and
+websocket) landed elsewhere: bow at 182 and 206 s, hunt and cook skipped (nearest herd 1264 and
+1383 m), no failures.
+
+**Next self:** the hunt plays about one run in seven until the herds are near every landing (or
+the basics run moves to v4 at the wipe); see the backlog note. Part 3 (the first night) can
+start from the same camp.
+
+**CI time:** the Bot tests job took 17 min of its 25 on main today. A run that skips the hunt
+adds about a minute (the bow's gathering); a full hunt from landing 0 about 3 min; the worst
+case, a hunt that times out (`HUNT_TIMEOUT` 200 s), about 4.5 min. If the job nears 25 min,
+split its phases across two runners (parked qa item).
+
+## 2026-12-14 — coast-flake
+
+# The "quicker than before" checks get a second go on a busy box (claude/project-thread-19mq22)
+
+qa backlog, world's request "`test_world_coast_speed` flakes on a 4-core box" (2026-12-14), under
+"Keep `main` green and CI quick". Builder 2 of a four-builder round the owner started on Monday
+night past the weekly cap ("we keep going"); claim `claim/builder-coast-flake`.
+
+**Measured first** (Godot 4.3 editor binary, headless, 4 cores, idle, seed 1126 at 3 km, three
+rounds in one process): the frozen one-thread walk 2,393 / 2,408 / 2,498 ms; the threaded
+`CoastDress.generate` 1,486 / 1,401 / 1,452 ms; the same `_look` loop on one thread 2,458 /
+2,298 / 2,548 ms, every part the same. So on an idle box the threads do pay (about 1.7x), and
+the coast change (#647) was right. World's flake (threaded 1,673 ms against 1,479 one-thread)
+came on a box doing other work: a group task over `WorkerThreadPool` waits on whatever else
+holds the pool's threads or the cores, while the one-thread walk only needs one core. One
+timing of each is a coin toss there.
+
+**What shipped:** `TestCase.check_quicker(new_us, old_us, run_new, run_old, msg, rounds = 3)`
+and `TestCase.time_us(run)`. The caller passes the first timing of each (it keeps their results
+for its part-for-part check); while the new way isn't quicker, both run again, turn about, up to
+three timings each, each keeping its best. A pass costs nothing extra; a real slowdown stays
+slower every round and still fails, and the message says "best of N". Used by the coast, the
+beach ring (`test_world_sand_ring_speed`) and the node pass (`test_world_node_place_speed`),
+the three plain one-shot "quicker" checks on big rolls. Left alone: the shore probe (already best
+of two), the land read (has a 1.2x margin), the biome read (microseconds a spot over many spots).
+
+**Next self:** new speed tests should call `check_quicker` instead of a one-shot `new_us < old_us`.
+If one still flakes at best of three, the box is far too busy for a timing at all: drop the timing
+and keep only the part-for-part check, as world's request allowed.
+
+## 2026-12-14 — night-call-reach
+
+**Item:** Keep `main` green (qa). `main` went red on #649's merge run with `gameplay_claw` ("walker 13 overreached past us but walker 14 on its line never stumbled"), and the open #650 (landing herds) went red on #649's own new check: `qa_basics_night` "no walker came to the fire all through round 1's wave" (seen=4, nearest_seen=57.7 m, calls=30, came=0). Neither failure comes from #650's diff. Fixed both bot checks in one PR (ws/builder/night-call-reach).
+
+- **First night:** `_call_them_in` used to step only `CALL_OUT` (4 m) toward the nearest walker before swinging at the air. A swing is a noise of `Gloam.NOISE_RADIUS` (25 m), and the dead rise `RISE_MIN` to `RISE_MAX` (26 to 40 m) from you, so a walker that rose or wandered past about 29 m from the fire never heard a single call. The bot now goes out `call_out(d) = clamp(d - CALL_REACH, CALL_OUT, CALL_OUT_MAX)` (first push: CALL_REACH 19 m, CALL_OUT_MAX 24 m; see the second push below). Once it is past CALL_OUT + 1 m from the fire and a walker is within `CALL_BACK`, it heads back to the fire to meet it. The next call, from nearer the fire, pulls the walker in the rest of the way, and the fire's keep-away ring (6 m) then holds it inside FIRE_GUARD, where it counts as "came". A player does the same thing: go out, make noise, run back to the light.
+- Risk I accepted: the bot can now be up to 24 m from its fire at night. If CI shows it knocked down out there (the night lost), lower CALL_OUT_MAX or make CALL_BACK larger before loosening the check.
+- I couldn't fetch the CI artifact (its blob host is blocked here), so the root cause is read from the stats line (`nearest_seen 57.7`) and the constants. I didn't run the bot test locally: the basics run takes about 7 minutes of play on a fresh world, and CI runs it on this PR.
+- **Claw:** `Gloam._claw` only claws a walker within `blow_reach + CLAW_EXTRA` (2.6 m) and inside `CLAW_ARC` of the lunge. The rig puts the second 2.2 m along the line, so there is only 0.4 m of slack, and a shove from a third walker or a solid (an earlier note blames benches near spawn for the same kind of flake) puts it out of reach. The bot now keeps each one's last wire entry. When the first stumbles, it checks `on_claw_line(first, second)` on the entries from before the lunge. Off the line, it counts `off_line` and rests instead of failing. On the line, the check is as strict as before. The pre-lunge positions are the conservative side, because the lunge only moves the first closer.
+- Tests: `test_qa_basics_night` adds `test_a_call_goes_out_far_enough_to_be_heard` and `test_a_far_call_and_back_to_the_fire`, and the whole-night test now expects the bot to step out to call the 25 m walker instead of going straight back. `test_gameplay_claw` adds `test_the_bot_owes_a_claw_only_on_the_line`.
+- Next self: if `off_line` shows up often in CI's `gameplay_claw` stats, the rig is the problem. Summon the second at 0.7 m behind instead of 0.9, or clear the spot of other walkers first.
+- **Second push (the PR's first CI run):** the calls worked (came=7, downs=6, calls=11), but the bot was then knocked down in the night step. The first version went out to 24 m and turned back at 16 m, and it never fought anything that wasn't at the fire. Now `_call_them_in` calls `_defend()` first, so a walker within ON_US (5 m) is fought where the bot stands, as by day. The bot also goes out at most 18 m (CALL_REACH 21 m, so a call still reaches 39 m, about RISE_MAX) and turns back at 18 m (CALL_BACK). I can't tell from the stats whether the knockdown came out on a call or at the ring with seven at once. If it happens again with `calls` low, look at the ring fight next.
+- **Third push:** the second CI run had the same night (came=7, downs=6, calls=12, then knocked down), so the knockdown is most likely the seventh walker at the ring, not one met on a call. The bot now calls only until one walker has come to the fire. That proves the fire holds, and after that it holds its fire like a sensible player. The same run also failed `gameplay_benches` (bot _7: 7 walks home after "This land is claimed", 8 refusals). A claim's stone keeps 32 m off spawn, but its land reaches 30 m, so it can cover a spot 2 m past spawn. The bot stood at spawn facing the line it walked in on and tried the same spot every time. At spawn it now faces the try's random heading (`home_facing`), so each try goes a new way.
+
+## 2026-12-14 — night-posts-clear
+
+**Item:** Keep `main` green (qa). `main` went red on #650's merge run (49393945215) with nine night-phase problems at once: all four `qa_night_walkers` bots said "no walker rose near us all night", nobody swung, nobody was grabbed. Not #650's diff (it only adds v4 herds; the night phase plays Ashgrove). Fixed in ws/builder/night-posts-clear.
+
+- **Cause:** `post_for` picks a post 55 m from spawn on a bearing from `hash(bot_name)`. Godot's string hash moves little between `..._night1` and `..._night4`, so all four bots share about one bearing per run (here about 328 degrees: posts (46.7, -29.1) to (46.8, -28.8)). The bot walks a straight line to its post. Since things turned solid (#634 and the bench before it), a straight walk at about 326 degrees runs into Spawn Meadow's bench and is held there, 2.8 m from spawn. From there every rise spot (`RISE_MIN` 26 to `RISE_MAX` 40 m from the bot) is inside `SAFE_RADIUS` (40 m) of spawn, so `rise_spot` never finds ground and nothing rises near them all night. A 2-degree sweep of the straight walk on Ashgrove (push_out each 0.25 m) finds three held bearings: 92 degrees (held at 19 m), 266 (at 10 m) and 326 (at 2.8 m, the bench). So roughly 1 run in 30 lands on one, and when it does all four bots fail together.
+- **Fix:** `post_for` now walks the line first (`walk_reaches`: `MoveSolids.push_out` every `WALK_STEP` 0.25 m, the way the server pushes a body) and turns the bearing 10 degrees at a time until the walk reaches the post. Same post across logins, still 55 m out. The bot's steering is unchanged.
+- **Test:** `test_qa_night_walkers.test_posts_are_reachable_in_a_straight_walk`: the bench's bearing is held (so the check is real), the failing run's names (`bot82775_night1..4`) now walk out clear, and 200 other run names are all clear.
+- Not fixed here, also seen red today: `gameplay_cowed` (hound came in to 0.9 m within 2.5 s of its packmate falling, run 49389125525) and `qa_basics_night` "no walker came to the fire" on #651's merge run (#651 had just changed that bot; watch whether it recurs before touching it again). I couldn't read CI's bot artifact (its blob host is blocked here), so the cause above is from the stats lines and a local walk of the line.
+- Next self: other bots that walk a straight line out of Spawn Meadow can be held the same way (`walk_reaches` is a static you can call from any behaviour). If a "no walker" or "never reached" failure names one bearing, sweep it the same way.
+- **Second push (the PR's first CI run):** the night phase passed (every night bot saw 15 walkers). The run went red only on `qa_basics_night` "no walker came to the fire" (calls=30, nearest_seen=47.2 m, came=0), the same failure as main's run on #651, so it isn't from this diff. But this PR can't land red, so I fixed it here. `call_out` capped the walk out at `CALL_OUT_MAX` 18 m. That left a walker 47 m from the fire 29 m from the bot, past a swing's 25 m noise. Raised it to 28 m, so a call reaches about 49 m. `_defend` still fights anything on the bot out there, and calls still stop once one has come. Risk: a knockdown out at 28 m. If CI shows that, have the bot walk back when `nearest_seen` is beyond 49 m instead of walking further out.
+
+## 2026-12-15 — bolt-rescue-rigs
+
+# 2026-12-15 builder: bolt and rescue false alarms (ws/builder/bolt-rescue-rigs)
+
+`main` went red at defef60 (run 49439079756) with two bot-test problems, both in test rigs:
+
+1. `gameplay_bolt` on *_4: "one hound down of 3 and the rest bolted: Hound 9 falls; 1 of its
+   pack back off. The last one bolts." The reply itself proves the cause: "1 of its pack back off"
+   is `_cow_pack`'s count of packmates still standing, so of 3 only 2 stood when our first
+   `/gloam fell` landed. One had gone down earlier to someone else's blow (only `Gloam.strike`
+   removes a bound hound; another bot swinging nearby is the likely source, the same kind of
+   interference as #570/#571's noise). Our fell was then the pack's second down and its last one
+   rightly bolts (HOUND_BOLT_DOWNS = 2). Fix: `gameplay_bolt.backed_off(reply)` reads the count;
+   fewer than pack-1 on the first fell, or 0 on the second, is counted `lost_mate` and skipped.
+   Game code untouched.
+2. `gameplay_rescue` on *_7: "a fists haymaker landed on walker 26 reaching for someone else,
+   but it never reeled (still recover)". I could not prove this one: CI artifacts are on a host
+   this session's network can't reach, and the job log has no server lines. Reading
+   `Gloam.strike`, a haymaker on that rig walker either rescues (stagger) or, in recover, staggers
+   anyway; the only path that leaves it un-reeled is a winding grab whose prey is already us,
+   which only an earlier blow from us can cause (any blow by the bound player sets prey = by).
+   So the bot now (a) marks `meddled` when s2c_gloam_hits names our walker for anything other
+   than our pending haymaker, and counts instead of failing; (b) swings only while the wire shows
+   the grab with at least our heavy windup + 0.35 s left (counts `late` if the grab closes first);
+   (c) on a real failure the message now carries the pre-blow state, windup left and how many
+   wires came after, so if it recurs without `meddled` the next run knows whether the wire
+   simply never showed the stagger.
+
+Earlier red runs on main (5d2c0d1 "no walker came to the fire", 25cc005 night posts) are
+the ones #652/#655 fixed; this run's main already has those.
+
+Tests: `test_gameplay_bolt.test_a_pack_another_player_broke_first_is_counted_not_failed`
+(server fell after a player-2 strike reads 1 and bolts), and two in `test_gameplay_rescue`
+(a jab first leaves the haymaker meeting poise; the rig's 3 s windup leaves room for two swings).
+
+Next self: if `gameplay_rescue` fails again with "0 wires after", the problem is wire delivery,
+not the strike; if `meddled` shows up often in stats, look for which behaviour on *_7 swings
+while it holds `wildlife_stalking`.
+
+## 2026-12-15 — feeding-rig-sight
+
+**Item:** Keep `main` green (qa). `main` is red since #650/#651 (the night posts, fixed in #652). #652's own CI run (49424382021) then went red on one new problem: `bot94022_3: [gameplay_feeding] hound 35 is hunting us from 30 m, past its sight: it should idle`. Four builders ran in parallel this time; this one took the red `main`.
+
+- **Cause:** `/gloam feeding` (server.gd) raises a bound hound pack `FEED_RIG_DISTANCE` 30 m in front of the bot and sets every hound's `home` to that spot. Idle hounds pick a wander target anywhere within `Gloam.WANDER_RADIUS` (8 m) of home, so one can walk to 22 m from the bot, inside `HOUND_SIGHT` (24 m); hounds see all round, so it hunts. The bot had seen the pack idle 13 times (max stray 6.1 m) before one wandered our way. The behaviour only watches for 3 s, so most runs never hit it.
+- **Fix:** `FEED_RIG_DISTANCE := Gloam.HOUND_SIGHT + Gloam.WANDER_RADIUS + FEED_RIG_MARGIN` (4 m), 36 m, still well inside `VIEW_RANGE` (120 m) so the pack is on the wire. Test rig only: real feeding grounds are untouched. The bot's failure text no longer says "30 m".
+- **Test:** `test_gameplay_landmarks_bite_2.test_the_rigged_pack_never_wanders_into_sight`: the nearest wander spot is past sight by 2 m or more, and four rigs at different yaws idle two minutes of night with no hound hunting and none ever within sight. With the margin set back to 30 m it fails (hound 0 hunts from 23.6 m), so it catches the bug.
+- **Branch:** the session had to push from `claude/project-thread-tovykl`, not a `ws/builder/` branch, so this PR merges #652's branch in and carries its fixes too; #652 can be closed once this lands. I couldn't run the bot test locally in time (the machine is slow); CI's bot test is the real check.
+- Next self: if `gameplay_feeding` fails again, look at noise: `Gloam.noise` draws bound walkers too, so another bot gathering within `NOISE_RADIUS` of the pack could pull it towards us.
+
+## 2026-12-15 — grab-never-late
+
+**Item:** The Zombai grab after a swat, the game half (qa backlog; from the integrator's 2026-12-13 grab-hold fix). Picked as "backlog item 2" of four builders run in parallel; the others took load time and the head-hit kills.
+
+- **What was wrong:** `ZombaiView.feed` held back any "grab" within `STAGGER_HOLD` (0.35 s) of a swat or check as a late packet. The client predicts the swat or check from its *own* view (`struck`: a jab on a hound it shows in "grab"), but the server's bite may already have closed, so the server can raise a real new grab inside that window. The player then saw its telegraph one update (0.2 s) late. The server's own swat (`HOUND_SWAT` 0.5 s, then back out to its ring) and check (`SPRINTER_CHECK` 0.5 s) can't re-grab within 0.35 s, so a fresh grab inside the hold means the client's guess was wrong.
+- **Fix:** `s2c_gloam` is `unreliable_ordered`, so one grab's `windup_left` only falls from update to update. A held-window "grab" whose `windup_left` rises more than `FRESH_GRAB` (0.05 s) above the last grab seen is a new grab and is raised at once (`_fresh_grab`). A late update of the old grab never rises, so the hold still keeps a cancelled bite from flashing back up.
+- **What it doesn't catch:** a fresh grab whose first update has no more time left than the old grab's last one seen. That needs the old grab seen only near its start and the new one first sent near its end (a sprinter's 0.45 s windup with a late first send); it falls back to today's one-update delay. Never wrong the other way.
+- **The "15 seen, 16 raised" note (from #641):** `client_zombai`'s "server raised" count is read from the wire, not the server, so a grab that never made a 5 Hz send can't be counted there; it was this hold, as the 2026-12-13 note found. A grab shorter than one send only happens when it is broken off (windups are 0.4 s and up), and a broken grab lands no blow, so nothing unseen can hurt you.
+- **Tests:** `test_gameplay_swat.test_the_client_raises_a_fresh_bite_right_after_a_swat` and `test_a_late_bite_just_under_the_last_is_still_held`; `test_gameplay_check.test_the_client_raises_a_fresh_swipe_right_after_a_check`. The bot's `client_zombai` count already follows the view, so it needs no new rule; its comment says what's held now. No server or protocol change, so no bot test run locally; CI's bot test is the real check.
+- **Also on this PR, a bot check that cried wolf:** this PR's first bot test failed on `gameplay_feeding` ("hound 34 wandered 12.5 m off the carcass"), outside the diff. A hound wanders at `WANDER_SPEED` 0.8 m/s, and the watch had run about 2 s (11 updates), so it ran there: another bot's noise (`Gloam.noise`, 25 m, bound walkers hear it too) drew it, as the feeding-rig note of 2026-12-15 guessed. A hound shown "drawn" now ends the watch with no verdict (`drawn_off` stat); the idle wander check is unchanged for the rest. If `drawn_off` is often above 0 in CI, move the rig to face away from the other bots' work, or have `/gloam feeding` pick a quiet spot.
+- **And a second one:** the next bot test failed on `qa_gather_ledger`'s probe ("could not walk to node 106 (8.1 m left)"). The probe and pair walked a straight line to their node, and trees, boulders and nodes are solid now (#616, #634), so one in the way held it for the whole 25 s. Both walks now step round when they stop gaining ground (`_step_toward`, the same 75° alternate-side detour as `qa_basics_run`), counted in a `detours` stat.

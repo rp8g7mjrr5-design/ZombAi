@@ -1,1 +1,0 @@
-- The first hunt is now played on test runs too: after making camp, a fresh survivor makes a short bow and arrows at the bench, stalks a grazer from outside its wary ring, drops it with one full draw, cooks the meat over a fire and eats it. If your first hunted meal ever breaks, the update doesn't ship.

@@ -1,1 +1,0 @@
-- **Trees and stones are ready sooner when you land.** Laying out every tree, stone and bush on the island got about a quarter quicker, on today's island and on the new one coming with the 7 January wipe, and every one of them still stands exactly where it did.

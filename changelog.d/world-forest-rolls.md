@@ -1,1 +1,0 @@
-- Washing ashore is quicker again, by about a fifth of a second (a quarter on January's island): the forest no longer reads the ground on open fields where only a wood would have kept a tree, and the wildflowers skip the woods before they look. Every tree, rock and flower patch stands exactly where it did.
