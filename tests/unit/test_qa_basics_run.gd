@@ -471,3 +471,30 @@ func test_every_landing_has_a_herd_in_reach() -> void:
 			check(herd <= Basics.HUNT_REACH, "seed %d: from %s (nearest ruin to landing %s) a herd within %.0f m (nearest %.0f m)"
 				% [s, Ruins.title(camp), l, Basics.HUNT_REACH, herd])
 	WorldGen.reset()
+
+
+## The bow and its arrows want plant fibre after the camp's gathering has stripped the scrub
+## close by: a run that washed up on seed 1126's east beach found nothing left within 140 m
+## and stopped short of the bow (PR #671's bot test). From every landing's camp, enough dry
+## scrub lies within the bot's widest search for the bow and arrows (two fibre a gather).
+func test_every_camp_has_scrub_for_the_bow_in_reach() -> void:
+	var reach: float = Basics.SEARCH_RADII[Basics.SEARCH_RADII.size() - 1]
+	for s in [1126, 7, 42]:
+		WorldGen.configure(s, 3000.0, WorldGen.ISLAND_FINDS)
+		for l in WorldGen.landings():
+			var camp: Dictionary = Ruins.nearest(Vector3(l.x, 0.0, l.y))
+			if camp.is_empty():
+				continue
+			var scrub := 0
+			for n in ResourceNodes.near(camp.pos, reach):
+				if str(n.kind) == "scrub" and Basics._dry(n.pos):
+					scrub += 1
+			check(scrub >= 4, "seed %d: dry scrub within %.0f m of the camp for landing %s (%d)" % [s, reach, l, scrub])
+	WorldGen.reset()
+
+
+## A far node gets the time to walk there; a near one still gets the old floor.
+func test_a_far_node_gets_time_to_walk_to() -> void:
+	check_eq(Basics.walk_allowance(Vector3.ZERO, Vector3(10.0, 0.0, 0.0)), Basics.NODE_WALK_TIMEOUT, "a near node: the floor")
+	var far := Basics.walk_allowance(Vector3.ZERO, Vector3(0.0, 5.0, 320.0))
+	check(far >= 320.0 / GameConfig.WALK_SPEED * 1.5, "320 m away: time for the walk and its detours (%.0f s)" % far)
