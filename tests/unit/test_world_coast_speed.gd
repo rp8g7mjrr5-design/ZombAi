@@ -4,7 +4,8 @@ extends TestCase
 ## the coast are pure reads of the finished layout, so they now run spread over the worker
 ## threads, each run of looks into its own slot, joined in order. None of that may move, add,
 ## drop or reorder one shell: this holds the parts to a frozen copy of the old one-thread walk,
-## part for part, on the live island (v3) and a v4, and asks it to be quicker. Puts the
+## part for part, on the live island (v3) and a v4, and asks it to be quicker (best of up to
+## three, so a busy box can't flake it). Puts the
 ## world back to Ashgrove.
 
 
@@ -18,8 +19,10 @@ func test_same_coast_on_the_live_island_and_quicker() -> void:
 	var got := CoastDress.generate()
 	var new_us := Time.get_ticks_usec() - t0
 	_check_same(got, want, "v3 seed 1126")
-	# About 2.3 s to 0.7 s on four cores; asked only to be quicker, so a busy CI box can't flake it.
-	check(new_us < old_us, "the coast is dressed quicker (%d ms, was %d ms)" % [new_us / 1000, old_us / 1000])
+	# About 2.4 s to 1.4 s on four idle cores. Threads lose to one thread when the box is busy
+	# (main flaked 1 run in 2 on a loaded 4-core box: 1673 ms threaded, 1479 ms one thread), so
+	# a loss gets another round, best of up to three each (TestCase.check_quicker).
+	check_quicker(new_us, old_us, CoastDress.generate, _old_generate, "the coast is dressed quicker")
 	WorldGen.reset()
 
 
