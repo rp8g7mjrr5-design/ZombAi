@@ -1,0 +1,1 @@
+- **Washing ashore ends in a proper fade.** The dark "Washing ashore" screen now waits until the island has finished drawing its very first frame, then fades into the beach. No more staring at a frozen screen and having the island snap in all at once.
