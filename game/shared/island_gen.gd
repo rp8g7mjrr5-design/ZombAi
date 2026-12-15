@@ -576,8 +576,9 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 ## (test_world_sand_ring_speed holds the ring to a frozen copy). It leans on how `_land3` is
 ## summed: hills, crags, dunes and bridges never lower the land, and only the marsh, the beach
 ## band, the sea, lakes, rivers and pads can pull it down. Change `_land3` and
-## check this still holds.
-static func surely_dry(L: Dictionary, x: float, z: float) -> bool:
+## check this still holds. With `above` (metres), the bar is that height instead: true only
+## where the ground is surely higher than `above`, sand or not (WorldGen.surely_above).
+static func surely_dry(L: Dictionary, x: float, z: float, above := NAN) -> bool:
 	if int(L.get("v", 2)) < 3:
 		return false
 	var p := Vector2(x, z) - (L.center as Vector2)
@@ -592,6 +593,8 @@ static func surely_dry(L: Dictionary, x: float, z: float) -> bool:
 	# biome_for: "shore" or "water" needs the ground under 2.2 m, or under 1 m once the wobbled
 	# inland is past 0.06 (inl 0.12 is past it whatever the wobble).
 	var need := WorldGen.KINGDOM_WATER + 1.0 if inl >= 0.12 else WorldGen.SAND_TOP
+	if not is_nan(above):
+		need = above
 	need += DRY_SLACK
 	if WorldGen._sample(L.river_d, x, z) < WorldGen.RIVER_HALF_WIDTH + 40.0:
 		return false # a river's bank (40 m at most) may cut it down to the bed

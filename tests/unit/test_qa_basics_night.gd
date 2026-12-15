@@ -216,6 +216,7 @@ func test_a_call_goes_out_far_enough_to_be_heard() -> void:
 	check(35.0 - Night.call_out(35.0) < Gloam.NOISE_RADIUS, "inside the noise of a swing")
 	check(Night.CALL_OUT_MAX + Gloam.NOISE_RADIUS >= Gloam.RISE_MAX, "a call from the furthest out reaches one risen as far as they rise")
 	check_eq(Night.call_out(200.0), Night.CALL_OUT_MAX, "never further than CALL_OUT_MAX from the fire")
+	check(47.2 - Night.call_out(47.2) < Gloam.NOISE_RADIUS, "one 47 m off (CI, 2026-12-14: 30 calls, none came) hears the call")
 	check(Night.CALL_BACK > Gloam.SIGHT_NIGHT and Night.CALL_BACK < Night.CALL_REACH, "back to the fire once it can see us, before it is on us")
 
 

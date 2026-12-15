@@ -124,3 +124,34 @@ func test_a_noise_doesnt_call_a_bolter_back() -> void:
 	var drawn := Gloam.noise(g, _here(), 2.5)
 	check(not drawn.has(int(last.id)), "a bolter hears no noise")
 	check(Vector3(last.target).is_equal_approx(away), "it keeps running the same way")
+
+
+func test_a_pack_another_player_broke_first_is_counted_not_failed() -> void:
+	# CI flake on main (2026-12-15, run 49439079756): "one hound down of 3 and the rest bolted:
+	# Hound 9 falls; 1 of its pack back off. The last one bolts." Another player's blow had put
+	# one of the pack down first, so our first fell was the pack's second down and the bolt was
+	# right. The bot reads the backed-off count from the reply and counts it, not fails.
+	var Bolt: GDScript = load("res://tests/bot_test/behaviours/gameplay_bolt.gd")
+	var srv: Node = load("res://server/server.gd").new()
+	srv.test_now = 100.0
+	srv.dev_commands = true
+	var ch := CharacterData.normalize({"name": "p1"})
+	var here := _here()
+	ch.x = here.x
+	ch.y = here.y
+	ch.z = here.z
+	srv.sessions[1] = {"logged_in": true, "character": ch, "move": Vector2.ZERO, "yaw": 0.0, "seq": -1,
+		"last_chat": -1000.0, "last_command": -1000.0, "last_too_fast": -1000.0, "last_gather": -1000.0,
+		"channel": {}, "login_attempts": 0, "inv_dirty": false}
+	check(srv.gloam_command(1, "pack").begins_with("A pack of 3"), "a pack rises")
+	var ids: Array = srv.sessions[1].gloam_pack
+	# Someone else (player 2) puts the farthest one down first.
+	Gloam.strike(srv.gloam, int(ids[2]), 2, here, 100.0, Gloam.max_hp("hound") * 10.0, false)
+	var reply: String = srv.gloam_command(1, "fell")
+	check_eq(Bolt.backed_off(reply), 1, "the reply says only one was left standing to back off: %s" % reply)
+	check(reply.ends_with("The last one bolts."), "and our fell was the pack's second down: the last bolts")
+	check(Bolt.backed_off(reply) < ids.size() - 1, "so the bot sees a packmate was lost before its fell")
+	check_eq(Bolt.backed_off("Hound 4 falls; 2 of its pack back off."), 2, "a whole pack's first fell reads 2")
+	check_eq(Bolt.backed_off("Hound 4 falls; 0 of its pack back off."), 0, "none left reads 0")
+	check_eq(Bolt.backed_off("No hound of your pack is standing."), -1, "anything else reads -1")
+	srv.free()

@@ -186,9 +186,17 @@ static func _is_shore(x: float, z: float, y: float, slope: float) -> bool:
 	if y < Terrain.water_level() + 0.6 or y > Terrain.water_level() + 5.0 or slope > 0.9:
 		return false
 	var probe := SHORE_PROBE + (WorldGen.SAND_CLEAR if WorldGen.is_kingdom() else 0.0)
+	var wl := Terrain.water_level()
 	for i in 8:
 		var a := TAU * i / 8.0
-		if Terrain.height(x + cos(a) * probe, z + sin(a) * probe) < Terrain.water_level():
+		var px := x + cos(a) * probe
+		var pz := z + sin(a) * probe
+		# Most probes on a v3+ island are proved above the water from a floor under the land,
+		# without reading it (WorldGen.surely_above): only those skip the read, so the answer is
+		# the same (test_world_shore_probe holds it to the old probe).
+		if WorldGen.surely_above(px, pz, wl):
+			continue
+		if Terrain.height(px, pz) < wl:
 			return true
 	return false
 

@@ -89,18 +89,14 @@ func test_an_update_to_the_solids_keeps_the_island_and_builds_them_once() -> voi
 	var built: Array = _kept.solids
 	# A file written by a build that made its solids another way (or before they were kept).
 	for case in ["other", "none"]:
-		var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-		var data: Dictionary = f.get_var(false)
-		f.close()
+		var data: Dictionary = WorldCache.read_data(WorldCache.path())
 		if case == "other":
 			data.solids_id = "an-older-build"
 			data.solids = [{"kind": "deco", "source": "stale", "pos": Vector3.ZERO, "reach": 1.0, "columns": []}]
 		else:
 			data.erase("solids_id")
 			data.erase("solids")
-		f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
-		f.store_var(data, false)
-		f.close()
+		check(WorldCache.write_data(WorldCache.path(), data), "the edited file is written")
 		_forget()
 		check_eq(WorldCache.warm(), "file", "%s: the island itself is still read from the file" % case)
 		check(not WorldCache.solids_read, "%s: but its solids are not taken" % case)
@@ -146,17 +142,13 @@ func test_a_file_without_the_chunks_keeps_the_island_and_adds_them_once() -> voi
 	_landed()
 	var planned: Dictionary = _kept.plan
 	for case in ["none", "short"]:
-		var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-		var data: Dictionary = f.get_var(false)
-		f.close()
+		var data: Dictionary = WorldCache.read_data(WorldCache.path())
 		if case == "none":
 			data.erase("node_chunks") # a file from before the chunks were kept
 		else:
 			var l: String = NodeProps.LAYERS[0]
 			(data.node_chunks.layers[l].bufs as Array).pop_back() # cut short: never drawn from
-		f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
-		f.store_var(data, false)
-		f.close()
+		check(WorldCache.write_data(WorldCache.path(), data), "the edited file is written")
 		_forget()
 		check_eq(WorldCache.warm(), "file", "%s: the island itself is still read from the file" % case)
 		check(WorldCache.solids_read, "%s: and its solids" % case)
@@ -175,9 +167,7 @@ func test_a_different_world_never_reads_another_ones_file() -> void:
 	WorldGen.configure(6, 1500.0, WorldGen.ISLAND)
 	check(WorldCache.path() != first, "another seed has its own file")
 	WorldGen.configure(5, 1500.0, WorldGen.ISLAND)
-	var f := FileAccess.open_compressed(first, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var data: Dictionary = f.get_var(false)
-	f.close()
+	var data: Dictionary = WorldCache.read_data(first)
 	WorldGen.configure(6, 1500.0, WorldGen.ISLAND)
 	check(not WorldCache.install(data), "seed 5's data is refused on seed 6")
 	_end()
@@ -332,6 +322,81 @@ func test_an_exported_build_reads_the_baked_id() -> void:
 	check_eq(WorldCache.solids_id(), WorldCache.sources_hash(Callable(), WorldCache.SOLIDS_ROOTS), "a file baked before the solids had a line: their id is worked out, never the rolls' line")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(WorldCache.ROLLS_FILE))
 	check(not FileAccess.file_exists(WorldCache.ROLLS_FILE), "the scratch bake is cleaned up")
+
+
+func test_the_file_is_one_frame_and_reads_back_quicker() -> void:
+	# Basics 3, a return landing: Godot's compressed file decompressed a 3 km island's 40 MB in
+	# 4 KB blocks, about 280 ms of every landing; one zstd frame is about 50 ms.
+	_begin()
+	_landed()
+	var p := WorldCache.path()
+	var head := FileAccess.get_file_as_bytes(p).slice(0, 4)
+	check(head == WorldCache.MAGIC.to_ascii_buffer(), "a new file is written whole-frame")
+	var rolled: Dictionary = _kept.snapshot
+	var read: Dictionary = WorldCache.read_data(p)
+	check(not WorldCache.read_old, "and read as one")
+	for k in rolled:
+		check(read.get(k) == rolled[k], "%s comes back exactly" % k)
+	# The same snapshot in the old wrapping, timed against the new one.
+	var old_p := "%s/old_wrapping.bin" % DIR
+	var f := FileAccess.open_compressed(old_p, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	f.store_var(read, false)
+	f.close()
+	var old_us := 1 << 62
+	var new_us := 1 << 62
+	for i in 3:
+		var t := Time.get_ticks_usec()
+		WorldCache.read_data(old_p)
+		old_us = mini(old_us, Time.get_ticks_usec() - t)
+		t = Time.get_ticks_usec()
+		WorldCache.read_data(p)
+		new_us = mini(new_us, Time.get_ticks_usec() - t)
+	print("  world file read: old wrapping %.1f ms, one frame %.1f ms" % [old_us / 1000.0, new_us / 1000.0])
+	check(new_us < old_us, "one frame reads quicker than the old blocks")
+	check(FileAccess.get_file_as_bytes(p).size() <= FileAccess.get_file_as_bytes(old_p).size(), "and the file is no bigger")
+	_end()
+
+
+func test_a_file_in_the_old_wrapping_keeps_the_island_and_is_rewritten_once() -> void:
+	# Every player's file today is Godot's compressed file: it must still be read (never rolled
+	# again, about 9 s), then written in the new wrapping so the next landing is the quick one.
+	_begin()
+	_landed()
+	var p := WorldCache.path()
+	var data: Dictionary = WorldCache.read_data(p)
+	var f := FileAccess.open_compressed(p, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	f.store_var(data, false)
+	f.close()
+	_forget()
+	check_eq(WorldCache.warm(), "file", "an old file is still read, the island not rolled")
+	check(WorldCache.solids_read and WorldCache.chunks_read, "every piece in it is taken")
+	var rolled: Dictionary = _kept.snapshot
+	for k in ["node_spots", "beaches", "props", "flora", "coast", "node_layout", "flora_ranked"]:
+		check(WorldCache.snapshot()[k] == rolled[k], "%s as rolled" % k)
+	check(FileAccess.get_file_as_bytes(p).slice(0, 4) == WorldCache.MAGIC.to_ascii_buffer(), "and the file is rewritten whole-frame")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the rewritten file reads back")
+	check(not WorldCache.read_old, "in the new wrapping")
+	_end()
+
+
+func test_a_cut_short_frame_is_ignored() -> void:
+	_begin()
+	_landed()
+	var p := WorldCache.path()
+	var bytes := FileAccess.get_file_as_bytes(p)
+	for case in ["cut", "size"]:
+		var f := FileAccess.open(p, FileAccess.WRITE)
+		if case == "cut":
+			f.store_buffer(bytes.slice(0, bytes.size() / 2)) # a write cut off halfway
+		else:
+			f.store_buffer(bytes.slice(0, 4))
+			f.store_64(1 << 40) # a size no island has
+			f.store_buffer(bytes.slice(12))
+		f.close()
+		check(WorldCache.read_data(p) == null, "%s: nothing is read" % case)
+		check(not WorldCache.load_file(), "%s: and no world is taken from it" % case)
+	_end()
 
 
 ## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it

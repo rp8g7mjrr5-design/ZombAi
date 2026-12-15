@@ -345,6 +345,18 @@ static func near_sand_at(x: float, z: float, h: float, hx: float, hz: float, r: 
 	return false
 
 
+## True only where version 3+ island ground at (x, z) is certainly higher than `h` metres
+## (IslandGen.surely_dry with `h` as its bar), found from a floor under the land without reading
+## its height. False everywhere else and on every other world, so a false says nothing; a true is
+## always right. For scatters that only want low ground (a birch by its lake) and probes that
+## only look for water.
+static func surely_above(x: float, z: float, h: float) -> bool:
+	if _gen < ISLAND_HILLS:
+		return false
+	_ensure()
+	return IslandGen.surely_dry(_L, x, z, h)
+
+
 ## True only where an island's ground is certainly open sea, found without reading the
 ## ground: past the coast's sea fade (IslandGen.OPEN_SEA_SHAPE) the land is the sea floor, which
 ## lakes and rivers only ever lower, so unless a flat pad reaches the spot its height is under
