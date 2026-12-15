@@ -28,15 +28,17 @@ func test_same_nodes_on_a_kingdom() -> void:
 func test_quicker_than_the_old_pass() -> void:
 	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_HILLS)
 	WorldGen._ensure()
-	var t0 := Time.get_ticks_usec()
-	_old_place_nodes()
-	var old_us := Time.get_ticks_usec() - t0
-	WorldGen._L.erase("nodes")
-	t0 = Time.get_ticks_usec()
-	WorldGen.node_spots()
-	var new_us := Time.get_ticks_usec() - t0
-	# About 1.3 s to 0.5 s here; asked only to be quicker, so a busy CI box can't flake it.
-	check(new_us < old_us, "the node pass is quicker (%d ms, was %d ms)" % [new_us / 1000, old_us / 1000])
+	var run_old := func() -> void:
+		_old_place_nodes()
+		WorldGen._L.erase("nodes")
+	var run_new := func() -> void:
+		WorldGen._L.erase("nodes")
+		WorldGen.node_spots()
+	var old_us := time_us(run_old)
+	var new_us := time_us(run_new)
+	# About 1.3 s to 0.5 s here; asked only to be quicker, best of up to three, so a busy CI box
+	# can't flake it.
+	check_quicker(new_us, old_us, run_new, run_old, "the node pass is quicker")
 	WorldGen.reset()
 
 

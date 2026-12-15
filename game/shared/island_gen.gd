@@ -684,6 +684,41 @@ static func _biome3(L: Dictionary, x: float, z: float, h: float) -> String:
 	return "moor" if m < 0.05 else "forest"
 
 
+
+
+## What _biome3 makes of (x, z) once no rule about the ground's height applies: "wood" where it
+## would be pine hills or forest, "field" where it would be farmland or moor, from the hills
+## weight and the moisture bands alone, read without the ground. Every branch that reads the
+## height ends in water, shore, marsh, snow or stone hills, so on "wood" the biome is never
+## farmland or moor, and on "field" never forest or pine hills, at any height. "" on version 2
+## (no promise). Scatters ask it before reading the ground for a spot they would keep only in a
+## wood (ForestScatter) or only in a field (FloraSpots' wildflowers). Same sums in the same order
+## as _biome3, so it agrees to the last bit (test_world_forest_rolls holds it).
+static func wood_or_field(L: Dictionary, x: float, z: float) -> String:
+	if int(L.get("v", 2)) < 3:
+		return ""
+	var m: float = (L.moist as FastNoiseLite).get_noise_2d(x, z)
+	if m > 0.22:
+		return "wood" # moist enough for a forest in every band, or pine hills
+	var p := Vector2(x, z) - (L.center as Vector2)
+	var a := p.angle()
+	var half: float = L.half
+	var radius: float = L.radius
+	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
+	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
+	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
+	var mount := smoothstep(0.0, 1.0, 1.0 - dh)
+	var hill: float = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * smoothstep(0.10, 0.30, i) * (1.0 - mount) # hill_weight
+	if hill > 0.4:
+		return "wood" # pine hills
+	var inl := i + (L.wobble as FastNoiseLite).get_noise_2d(x * 1.3, z * 1.3) * 0.06
+	if inl < 0.32:
+		return "field" # farmland: m > 0.22 was a forest, above
+	if inl < 0.6:
+		return "wood" if m > -0.05 else "field"
+	return "field" if m < 0.05 else "wood"
+
 # ---------------------------------------------------------------------------------------
 # Water
 

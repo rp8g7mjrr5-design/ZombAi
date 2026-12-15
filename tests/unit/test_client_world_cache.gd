@@ -399,6 +399,60 @@ func test_a_cut_short_frame_is_ignored() -> void:
 	_end()
 
 
+func test_the_walls_you_walk_round_come_back_from_the_file() -> void:
+	# Basics 3, the rest of the draw: MoveSolids.all() walked every ruin part on every return
+	# landing (about 0.3 s on a 3 km v4 island). Now the ruins' walls and the nodes' trunks come
+	# back with the island, and stop a body exactly where freshly worked-out ones do.
+	_begin()
+	_landed()
+	var moves: Dictionary = _kept.moves
+	check(moves.ruins.size() > 100, "a big island's ruins have walls (%d)" % moves.ruins.size())
+	check(moves.nodes.size() > 100, "and its trees and stones have trunks and rocks (%d)" % moves.nodes.size())
+	_forget()
+	check_eq(WorldCache.warm(), "file", "second visit reads the file")
+	check(WorldCache.moves_read, "and the movement solids came with it")
+	check(MoveSolids.ruin_solids() == moves.ruins, "the ruins' walls come back exactly as worked out")
+	check(MoveSolids.node_solids() == moves.nodes, "and the nodes' trunks and rocks")
+	var read_all := MoveSolids.all().duplicate(true)
+	# Pushed out of a wall the same way: probe at a few walls' middles.
+	var probes := []
+	for i in range(0, moves.ruins.size(), maxi(1, moves.ruins.size() / 12)):
+		var c: Vector2 = moves.ruins[i].c
+		probes.append(Vector3(c.x, float(moves.ruins[i].y0) + 0.1, c.y))
+	var read_out := probes.map(func(q): return MoveSolids.push_out(q))
+	# Worked out afresh, with nothing kept: the very same solids, and the same push-outs.
+	var keep := WorldKeep.worlds
+	WorldKeep.worlds = 0
+	MoveSolids.reset_world()
+	check(MoveSolids.world_plan() == moves, "a fresh working-out gives the very solids the file held")
+	check(MoveSolids.all() == read_all, "and all() joins them the same way")
+	check(probes.map(func(q): return MoveSolids.push_out(q)) == read_out, "and a body is stopped at the same spots")
+	WorldKeep.worlds = keep
+	_end()
+
+
+func test_a_file_without_the_movement_solids_keeps_the_island_and_adds_them_once() -> void:
+	_begin()
+	_landed()
+	var moves: Dictionary = _kept.moves
+	for case in ["none", "broken"]:
+		var data: Dictionary = WorldCache.read_data(WorldCache.path())
+		if case == "none":
+			data.erase("move_solids") # a file from before they were kept
+		else:
+			data.move_solids = {"ruins": "not a list"}
+		check(WorldCache.write_data(WorldCache.path(), data), "the edited file is written")
+		_forget()
+		check_eq(WorldCache.warm(), "file", "%s: the island itself is still read from the file" % case)
+		check(WorldCache.solids_read, "%s: and the camera's solids" % case)
+		check(not WorldCache.moves_read, "%s: but not the movement solids" % case)
+		check(MoveSolids.world_plan() == moves, "%s: they are worked out fresh" % case)
+		_forget()
+		WorldCache.warm()
+		check(WorldCache.moves_read, "%s: and written back, so the next landing reads them" % case)
+	_end()
+
+
 ## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it
 ## (and checks that a first visit rolls and saves); later calls write the same bytes back and
 ## read them, which is what a second landing does.
@@ -414,6 +468,7 @@ func _landed() -> void:
 			"nodes": ResourceNodes.all().duplicate(true),
 			"solids": WorldSolids.all().duplicate(true),
 			"plan": NodeProps.world_plan().duplicate(true),
+			"moves": MoveSolids.world_plan().duplicate(true),
 		}
 		return
 	DirAccess.make_dir_recursive_absolute(DIR)
@@ -434,6 +489,7 @@ func _forget() -> void:
 	FloraParts._ranked_for = {}
 	WorldSolids.reset()
 	NodeProps.reset_world_plan()
+	MoveSolids.reset_world()
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 
