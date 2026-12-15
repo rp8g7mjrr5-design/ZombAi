@@ -64,3 +64,8 @@ player's file re-rolls once after this lands (as #647).
 
 **Next self:** the forest's 25,000 first heights only feed the biome for `keep`; a cheap exact
 "surely not forest" (or a floor on the biome's own noises) would be the next real cut.
+
+**Seen while testing:** the whole unit suite passed but one: `test_world_coast_speed`'s
+"quicker" check, which also fails 1 run in 2 on `main` here (threaded 1673 ms against 1479 ms
+for the old walk). Not this change (the coast reads nothing it touched); it is the same
+threading cost as above. Filed to qa as a request rather than loosening another PR's test here.
