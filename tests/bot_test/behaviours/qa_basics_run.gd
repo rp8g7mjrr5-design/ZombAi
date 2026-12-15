@@ -3,7 +3,7 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## played end to end by one bot, every step timed.
 ##
 ## Only active when the bot is started with `--basics` (run_bot_test.py's basics phase boots the
-## live island, `--world=1126:3:3000`, with `--dev-commands=0` like the public server, `--gloam=1`
+## next wipe's island (generator v4), `--world=1126:4:3000`, with `--dev-commands=0` like the public server, `--gloam=1`
 ## so the Zombai are out and the ruins guarded, `--hunger-start` so a fresh character is a little
 ## hungry and can eat, and a clock offset that puts it at midday). The
 ## bot uses only what a player can press: no chat commands. In order:
@@ -101,11 +101,13 @@ const SIDESTEP := 3.0 ## metres to step across when a solid or a rise is in the 
 const STALE_WILDLIFE := 1.0
 const HERD_SEEN := 20.0 ## at a herd's home with no grazer in view: try the next home
 const HUNT_TIMEOUT := 200.0
-## The hunt is played when a herd's home lies this close to the camp. The live island (v3) rings
-## only its first landing with herds (Wildlife.generate): from the other six the nearest is 1 to
-## 2.4 km off, too far for one run, so from there the hunt and the cook are skipped and say why
-## (stat "skipped"; reported, not failed). On v4 every landing has one within about 650 m.
-const HUNT_REACH := 700.0
+## The hunt: a herd's home must lie this close to the camp, or the run fails. The basics run plays
+## generator v4 (run_bot_test.BASICS_WORLD), which puts a herd within Wildlife.LANDING_HERD_REACH
+## of every landing (#650): from the camp at the nearest ruin the nearest home is 92 to 219 m off
+## on seed 1126 (at most 339 m on seeds 7 and 42), checked for every landing by
+## test_qa_basics_run.test_every_landing_has_a_herd_in_reach. On v3 (live until the 7 January
+## wipe) six landings of seven had none within 860 m, so the hunt was skipped there.
+const HUNT_REACH := 350.0
 const COOK_STOP := 1.0 ## metres from where we stood when the fire went down (WARM_RADIUS is 4)
 const CAMP_FIRE_NEAR := 40.0 ## the camp's fire this close after the hunt: walk back to it
 const FIRE_LEFT := 30.0 ## ... if it still has this many seconds to burn when we get there
@@ -204,7 +206,7 @@ var arrow_hits := 0
 var blocked_lines := 0
 var grazers_seen := 0 ## most grazers one s2c_wildlife showed during the hunt
 var herds_tried := 0
-var skipped := {} ## step -> why the run left it out (not a failure)
+var skipped := {} ## step -> why the run left it out (not a failure); none today, every step plays
 var hunted := ""
 var cooked := ""
 var _cook_sent_at := -1.0
@@ -930,9 +932,7 @@ func _play_bow() -> void:
 	var herd := nearest_herd_m(bot.my_pos, herd_homes(Wildlife.spawns()))
 	stat("herd_m", snappedf(herd, 1.0))
 	if herd > HUNT_REACH:
-		var reason := "no herd within %.0f m of this landing (nearest %.0f m)" % [HUNT_REACH, herd]
-		skipped = {"hunt": reason, "cook": reason}
-		_finish_run()
+		_stop("no herd within %.0f m of the camp (nearest %.0f m)" % [HUNT_REACH, herd])
 		return
 	step = "hunt"
 	_meat_before = int(_pack.get("raw_meat", 0))

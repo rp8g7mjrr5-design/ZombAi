@@ -428,7 +428,7 @@ func test_a_camp_fire_far_off_or_burning_out_sets_the_carried_one_down() -> void
 	_free_fakes()
 
 
-func test_no_herd_in_reach_skips_the_hunt_and_says_why() -> void:
+func test_no_herd_in_reach_fails_the_run_and_says_why() -> void:
 	check_eq(Basics.nearest_herd_m(Vector3(0, 5, 0), [Vector3(300, 0, 400), Vector3(0, 0, 900)]), 500.0, "flat metres to the nearest home")
 	check_eq(Basics.nearest_herd_m(Vector3.ZERO, []), INF, "no herds: none in reach")
 	var made := _behaviour({"basics": true})
@@ -449,7 +449,25 @@ func test_no_herd_in_reach_skips_the_hunt_and_says_why() -> void:
 	b.on_play(0.1)
 	check(b.times.has("bow"), "the bow is made and timed")
 	check_eq(b.step, "done", "but with no herd in reach the run ends there")
-	check(b.skipped.has("hunt") and b.skipped.has("cook") and str(b.skipped.hunt).contains("no herd"), "skipped, saying why: %s" % b.skipped)
-	b.on_finish()
-	check(bot.failures.is_empty(), "skipped is not failed: %s" % [bot.failures])
+	check(b.skipped.is_empty(), "nothing is skipped: %s" % b.skipped)
+	check(bot.failures.size() == 1 and str(bot.failures[0]).contains("no herd within"), "a failure, saying why: %s" % [bot.failures])
+	check(not b.times.has("hunt") and not b.times.has("cook"), "the hunt and the cook never played")
 	_free_fakes()
+
+
+## The basics run plays generator v4 (run_bot_test.BASICS_WORLD, seed 1126): from every landing,
+## the camp at the nearest ruin has a herd's home within HUNT_REACH, so the hunt can fail when it
+## doesn't play rather than be skipped. Seeds 7 and 42 too, so a move off 1126 stays safe.
+func test_every_landing_has_a_herd_in_reach() -> void:
+	for s in [1126, 7, 42]:
+		WorldGen.configure(s, 3000.0, WorldGen.ISLAND_FINDS)
+		var homes := Basics.herd_homes(Wildlife.spawns())
+		for l in WorldGen.landings():
+			var camp: Dictionary = Ruins.nearest(Vector3(l.x, 0.0, l.y))
+			check(not camp.is_empty(), "seed %d: a ruin near landing %s" % [s, l])
+			if camp.is_empty():
+				continue
+			var herd := Basics.nearest_herd_m(camp.pos, homes)
+			check(herd <= Basics.HUNT_REACH, "seed %d: from %s (nearest ruin to landing %s) a herd within %.0f m (nearest %.0f m)"
+				% [s, Ruins.title(camp), l, Basics.HUNT_REACH, herd])
+	WorldGen.reset()

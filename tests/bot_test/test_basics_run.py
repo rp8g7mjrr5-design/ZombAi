@@ -139,8 +139,9 @@ class BasicsRun(unittest.TestCase):
         self.assertEqual(r.basics_night_log_problems(ok), [])
         self.assertEqual(len(r.basics_night_log_problems(ok.splitlines()[0] + "\n")), 2)
 
-    def test_the_live_island(self):
-        self.assertEqual(r.BASICS_WORLD, "1126:3:3000")
+    def test_the_next_wipes_island(self):
+        # Generator v4: a herd near every landing, so the hunt plays from any of them.
+        self.assertEqual(r.BASICS_WORLD, "1126:4:3000")
 
 
 if __name__ == "__main__":
