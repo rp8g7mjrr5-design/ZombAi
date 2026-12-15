@@ -141,3 +141,19 @@ func test_the_client_punish_lands_heavy() -> void:
 	check(not v.punishes(5, 1.05 + Gloam.SPRINTER_CHECK_RIPOSTE + 0.1), "not once the moment's gone")
 	v.struck("heavy", [5], [], 1.8)
 	check(not v.punishes(5, 1.85), "only the first blow")
+
+
+func _wire_left(id: int, state: String, left: float) -> PackedFloat32Array:
+	return PackedFloat32Array([id, 0, 0, 0, Gloam.STATES.find(state), left, Gloam.KIND_ORDER.find("sprinter")])
+
+
+func test_the_client_raises_a_fresh_swipe_right_after_a_check() -> void:
+	var v := ZombaiView.new()
+	v.feed(_wire_left(3, "grab", 0.05), 1.0)
+	v.struck("light", [3], [], 1.05)
+	check_eq(v.state(3), "stagger", "checked on the frame")
+	v.feed(_wire_left(3, "grab", 0.02), 1.15)
+	check_eq(v.state(3), "stagger", "the old swipe's late update stays off")
+	var events := v.feed(_wire_left(3, "grab", Gloam.windup_seconds("sprinter") - 0.1), 1.3)
+	check_eq(v.state(3), "grab", "a fresh swipe's arms come up at once")
+	check(events.any(func(e): return str(e.event) == "windup"), "with its telegraph")

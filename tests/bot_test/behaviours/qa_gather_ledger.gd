@@ -44,6 +44,13 @@ const STOP_AT := 1.2
 const SETTLE := 0.5
 const RESPAWN_SLACK := 6.0 ## s2c_node_state(false) must arrive within this of the due time
 const WALK_TIMEOUT := 25.0
+## A straight walk to a node can run into a solid on the way (a tree, a boulder, another node:
+## all solid since #616 and #634). When it stops gaining ground it steps round, alternating
+## sides, as qa_basics_run's walk does (#662's CI: the probe stuck 8.1 m short of node 106).
+const STUCK_CHECK := 1.5 ## seconds between two progress checks
+const STUCK_MIN := 1.0 ## metres closer it must get each check, or it steps round
+const DETOUR_SECONDS := 1.4
+const DETOUR_ANGLE := deg_to_rad(75.0)
 const ANSWER_TIMEOUT := 3.0
 const END_SLACK := 2.5
 
@@ -74,6 +81,12 @@ var _probe_node := -1
 var _probe_due := 0.0
 var _probe := Probe.OFF
 var _probe_since := 0.0
+var _walk_node := -1 ## the node _step_toward is walking to
+var _check_at := 0.0
+var _check_d := INF
+var _detour_until := -1.0
+var _detour_side := 1.0
+var detours := 0
 var _probe_next := 0.0
 var _probe_ends_by := 0.0
 var _probe_pack_before := 0
@@ -293,6 +306,26 @@ func _on_ended(peer: int, node_id: int, reason: String) -> void:
 		_probe = Probe.DONE
 
 
+## Walks toward node `node_id` (`flat` metres off), stepping round whatever stops it.
+func _step_toward(node_id: int, flat: Vector2) -> void:
+	var d := flat.length()
+	if node_id != _walk_node:
+		_walk_node = node_id
+		_check_at = bot.elapsed + STUCK_CHECK
+		_check_d = INF
+		_detour_until = -1.0
+	if bot.elapsed >= _check_at:
+		if is_finite(_check_d) and _check_d - d < STUCK_MIN:
+			_detour_until = bot.elapsed + DETOUR_SECONDS
+			_detour_side = -_detour_side
+			detours += 1
+		_check_d = d
+		_check_at = bot.elapsed + STUCK_CHECK
+	var side := _detour_side if bot.elapsed < _detour_until else 0.0
+	bot.move = flat.normalized().rotated(DETOUR_ANGLE * side)
+	bot.yaw = atan2(bot.move.x, bot.move.y)
+
+
 func on_play(delta: float) -> void:
 	if _pair != Pair.OFF:
 		_play_pair(delta)
@@ -309,8 +342,7 @@ func on_play(delta: float) -> void:
 				fail("probe: could not walk to node %d (%.1f m left)" % [_probe_node, flat.length()])
 				_probe = Probe.DONE
 			elif flat.length() > maxf(STOP_AT, MoveSolids.node_reach(ResourceNodes.get_by_id(_probe_node))):
-				bot.move = flat.normalized()
-				bot.yaw = atan2(bot.move.x, bot.move.y)
+				_step_toward(_probe_node, flat)
 			else:
 				bot.move = Vector2.ZERO
 				_probe = Probe.START
@@ -371,8 +403,7 @@ func _play_pair(delta: float) -> void:
 				fail("pair: could not walk to node %d (%.1f m left)" % [_pair_node, flat.length()])
 				_pair = Pair.DONE
 			elif flat.length() > maxf(STOP_AT, MoveSolids.node_reach(ResourceNodes.get_by_id(_pair_node))):
-				bot.move = flat.normalized()
-				bot.yaw = atan2(bot.move.x, bot.move.y)
+				_step_toward(_pair_node, flat)
 			else:
 				bot.move = Vector2.ZERO
 				_pair = Pair.WAIT_PARTNER
@@ -439,6 +470,7 @@ func _play_pair(delta: float) -> void:
 
 
 func on_finish() -> void:
+	stat("detours", detours)
 	stat("final_pack", _pack)
 	stat("running_node", _mine_running)
 	stat("running_amount", _amount_of(_mine_running))

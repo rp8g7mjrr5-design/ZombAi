@@ -32,6 +32,7 @@ var _middle := Vector2.INF
 var summoned := 0
 var seen_idle := 0
 var hunted := 0
+var drawn_off := 0 ## watches cut short by someone else's noise drawing a hound off
 var max_stray := 0.0
 var rested := 0
 var skipped := 0
@@ -162,6 +163,14 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			fail("hound %d is hunting us from the rigged feeding ground, past its sight: it should idle" % int(w.id))
 			_rest()
 			return
+		if str(w.state) == "drawn":
+			# Someone's noise (Gloam.noise, NOISE_RADIUS 25 m: another bot gathering or fighting
+			# near the carcass) drew it off at a run. That's the dead hearing a noise, not the
+			# feeding ground's idle wander, so the watch ends here without a verdict (main's
+			# 2026-12-15 run on #662: hound 34 was 12.5 m off within 2 s, at a hound's run).
+			drawn_off += 1
+			_rest()
+			return
 		var off := Vector2(float(w.x), float(w.z)).distance_to(_middle)
 		max_stray = maxf(max_stray, snappedf(off, 0.1))
 		if off > STRAY:
@@ -173,6 +182,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 
 func on_finish() -> void:
 	stat("summoned", summoned)
+	stat("drawn_off", drawn_off)
 	stat("seen_idle", seen_idle)
 	stat("hunted", hunted)
 	stat("max_stray", max_stray)
