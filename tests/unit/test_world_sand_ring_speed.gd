@@ -70,16 +70,16 @@ func test_quicker_than_the_old_ring() -> void:
 	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_HILLS)
 	WorldGen._ensure()
 	var spots := _low_spots(SPOTS)
-	var t0 := Time.get_ticks_usec()
-	for s: Array in spots:
-		_old_near_sand_at(s[0], s[1], s[2], s[3], s[4])
-	var old_us := Time.get_ticks_usec() - t0
-	t0 = Time.get_ticks_usec()
-	for s: Array in spots:
-		WorldGen.near_sand_at(s[0], s[1], s[2], s[3], s[4])
-	var new_us := Time.get_ticks_usec() - t0
-	# Asked only to be quicker, so a busy CI box can't flake it.
-	check(new_us < old_us, "the beach ring is quicker (%d ms, was %d ms)" % [new_us / 1000, old_us / 1000])
+	var run_old := func() -> void:
+		for s: Array in spots:
+			_old_near_sand_at(s[0], s[1], s[2], s[3], s[4])
+	var run_new := func() -> void:
+		for s: Array in spots:
+			WorldGen.near_sand_at(s[0], s[1], s[2], s[3], s[4])
+	var old_us := time_us(run_old)
+	var new_us := time_us(run_new)
+	# Asked only to be quicker, best of up to three, so a busy CI box can't flake it.
+	check_quicker(new_us, old_us, run_new, run_old, "the beach ring is quicker")
 	WorldGen.reset()
 
 

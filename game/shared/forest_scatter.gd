@@ -64,6 +64,9 @@ const KINGDOM_DENSITY := 0.55 ## share of Ashgrove's trees per square metre (mos
 const KINGDOM_MAX := 9000 ## a hard cap on the decorative forest, whatever the size
 ## How likely a spot is kept, per biome: forests are thick, fields and moor mostly open.
 const KINGDOM_KEEP := {"forest": 1.0, "stone_hills": 0.32, "moor": 0.16, "farmland": 0.10, "pine_hills": 1.0, "marsh": 0.14}
+## The most KINGDOM_KEEP keeps of any biome but the two woods (forest, pine_hills): a try whose
+## keep roll is at or over this grows only in a wood (test_world_forest_rolls checks it).
+const KINGDOM_OPEN_KEEP := 0.32
 
 
 ## How many decorative trees and rocks a world gets for `count` on Ashgrove: the same on
@@ -99,6 +102,8 @@ static func _scatter_kingdom(count: int) -> Array:
 			continue
 		if WorldGen.open_sea(x, z):
 			continue # open sea, known without reading the ground (two in five tries on an island)
+		if keep >= KINGDOM_OPEN_KEEP and WorldGen.wood_or_field(x, z) == "field":
+			continue # kept only in a wood, and no wood grows here: known without reading the ground
 		var y := Terrain.height(x, z)
 		var biome := WorldGen.biome_for(x, z, y)
 		if keep >= float(KINGDOM_KEEP.get(biome, 0.0)):
