@@ -13,9 +13,12 @@ extends SceneTree
 ## in the lull). The weapon stays the one in hand (HandBar.default_for puts a club before a
 ## wooden spear); the seed checks that too. With --carry=<item>:<n>,... the pack also holds those
 ## things (the night phase's fallen bot: wood and stone a knock-down can drop in its sack, basics 2
-## "the walk back at night"); with --weapon=fists and --carry the bot is bare-handed.
+## "the walk back at night"); with --weapon=fists and --carry the bot is bare-handed. With
+## --world=<seed>:<gen>:<size> the character is new on that island, on its own beach landing
+## the way the server washes a new player up (CharacterData.new_for), not at Ashgrove's spawn
+## (the island fall phase's bot, basics 2 "the sack on the island in the bot test").
 ##
-## Usage: godot --headless --path game -s tests/bot_test/seed_armed.gd -- --name=x --password=y [--weapon=wooden_club] [--worn-left=2] [--spare=wooden_spear --spare-left=20] [--carry=ash_wood:8,stone:6]
+## Usage: godot --headless --path game -s tests/bot_test/seed_armed.gd -- --name=x --password=y [--weapon=wooden_club] [--worn-left=2] [--spare=wooden_spear --spare-left=20] [--carry=ash_wood:8,stone:6] [--world=1126:4:3000]
 
 
 func _init() -> void:
@@ -48,6 +51,14 @@ func _init() -> void:
 		printerr("seed: ", problem)
 		quit(1)
 		return
+	var world := str(args.get("world", ""))
+	if world != "":
+		var cfg := WorldGen.parse(world)
+		if int(cfg.gen_version) < WorldGen.ISLAND:
+			printerr("seed: --world must be an island, <seed>:<gen>:<size> (got %s)" % world)
+			quit(1)
+			return
+		WorldGen.apply(cfg) # before the character is made: a new one washes up on this island
 	var store := PlayerStore.create_from_env(OS.get_environment("AIMMO_DATA_DIR"))
 	if store is PgStore:
 		(store as PgStore).migrations_dir = Migrator.default_dir()
@@ -106,6 +117,8 @@ func _init() -> void:
 			quit(1)
 			return
 	var carry_note := (", carrying %s" % carry) if not carry.is_empty() else ""
+	if world != "":
+		carry_note += ", ashore at (%.0f, %.0f) on %s" % [float(back.get("x", 0.0)), float(back.get("z", 0.0)), world]
 	print("seed: armed %s with a %s in hand%s%s%s" % [name, weapon, " (cracked, %d blows left)" % worn_left if worn_left > 0 else "", spare_note, carry_note])
 	quit(0)
 
