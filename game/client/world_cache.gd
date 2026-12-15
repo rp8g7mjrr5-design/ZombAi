@@ -50,6 +50,8 @@ class_name WorldCache
 
 const DIR := "user://world_cache"
 const FORMAT := 3 ## bump when what goes in the file changes shape
+const MAGIC := "ZWC1" ## a file written whole-frame (write_data); older files are Godot's compressed files
+const MAX_PLAIN := 1 << 30 ## a plain size past this is a broken file, never a world (a 3 km v4 island is about 50 MB)
 const KEEP := 3 ## newest files kept; older worlds and builds are deleted
 const MIN_SIZE_M := 1000.0 ## only worlds this big are worth a file (Ashgrove builds in a blink)
 const ROLLS_FILE := "res://client/world_rolls_id.txt" ## baked by CI before export (`bake`)
@@ -68,6 +70,7 @@ static var ruts_read := false ## ...and the cart ruts'
 static var walls_read := false ## ...and the field walls'
 static var country_read := false ## ...and the country dressing's
 static var layout_read := false ## ...and the island's layout (so it wasn't rolled at all)
+static var read_old := false ## the last read_data() read a file in the older, slower wrapping
 
 
 static func enabled() -> bool:
@@ -213,7 +216,7 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read:
+		if read_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
@@ -221,7 +224,7 @@ static func warm() -> String:
 			RoadRuts.world_plan()
 			FieldWalls.world_plan()
 			CountryDressing.world_plan()
-			save_file()
+			save_file() # (and a file in the old wrapping is written in the new one, once)
 		return "file"
 	roll()
 	if enabled():
@@ -334,15 +337,57 @@ static func load_file() -> bool:
 	ruts_read = false
 	walls_read = false
 	country_read = false
-	var p := path()
+	return install(read_data(path()))
+
+
+## A world file's snapshot, or null when there is none or it can't be read. Reads both shapes:
+## the current one (MAGIC, then the snapshot compressed whole) and the older Godot compressed
+## file (written before 2026-12-15), so a returning player's island is never rolled again just
+## because the file's wrapping changed.
+static func read_data(p: String) -> Variant:
+	read_old = false
 	if not FileAccess.file_exists(p):
-		return false
-	var f := FileAccess.open_compressed(p, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		return null
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		return null
+	var head := f.get_buffer(4)
+	read_old = head != MAGIC.to_ascii_buffer()
+	if read_old:
+		f.close()
+		var old := FileAccess.open_compressed(p, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		if old == null:
+			return null
+		var was: Variant = old.get_var(false) # plain data only, never objects
+		old.close()
+		return was
+	var plain_size := f.get_64()
+	var packed := f.get_buffer(f.get_length() - f.get_position())
+	f.close()
+	if plain_size <= 0 or plain_size > MAX_PLAIN or packed.is_empty():
+		return null
+	var plain := packed.decompress(plain_size, FileAccess.COMPRESSION_ZSTD)
+	if plain.size() != plain_size:
+		return null # cut short or not ours
+	return bytes_to_var(plain) # plain data only, never objects
+
+
+## Writes a snapshot as one zstd frame after MAGIC and its plain size. Godot's compressed
+## FileAccess cuts the data into 4 KB blocks and decompresses each on its own: about 280 ms of a
+## 3 km island's 40 MB on every landing, against about 50 ms for the same bytes in one frame
+## (and a smaller file).
+static func write_data(p: String, data: Variant) -> bool:
+	var plain := var_to_bytes(data)
+	var packed := plain.compress(FileAccess.COMPRESSION_ZSTD)
+	var f := FileAccess.open(p, FileAccess.WRITE)
 	if f == null:
 		return false
-	var data: Variant = f.get_var(false) # plain data only, never objects
+	f.store_buffer(MAGIC.to_ascii_buffer())
+	f.store_64(plain.size())
+	f.store_buffer(packed)
+	var ok := f.get_error() == OK
 	f.close()
-	return install(data)
+	return ok
 
 
 ## Writes the caches to this world's file and drops the oldest files past KEEP.
@@ -350,11 +395,9 @@ static func save_file() -> bool:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var p := path()
 	var tmp := p + ".part"
-	var f := FileAccess.open_compressed(tmp, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
-	if f == null:
+	if not write_data(tmp, snapshot()):
+		DirAccess.remove_absolute(tmp)
 		return false
-	f.store_var(snapshot(), false)
-	f.close()
 	if DirAccess.rename_absolute(tmp, p) != OK: # whole or not at all: a cut-short write is never read
 		DirAccess.remove_absolute(tmp)
 		return false

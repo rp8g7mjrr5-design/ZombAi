@@ -106,21 +106,15 @@ func test_the_dressing_comes_back_from_the_file() -> void:
 	check(CountryDressing.plan() == dressing, "and the very plan a fresh roll gives")
 	# A file from before the dressing was kept still gives the island; it's planned once and
 	# written back.
-	var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var data: Dictionary = f.get_var(false)
-	f.close()
+	var data: Dictionary = WorldCache.read_data(WorldCache.path())
 	data.erase("country_chunks")
-	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
-	f.store_var(data, false)
-	f.close()
+	check(WorldCache.write_data(WorldCache.path(), data), "the edited file is written")
 	_forget_all()
 	check_eq(WorldCache.warm(), "file", "an older file: the island is still read from it")
 	check(WorldCache.walls_read, "the walls still came from it")
 	check(not WorldCache.country_read, "but there was no dressing in it")
 	check(CountryDressing.world_plan() == dressing, "so it is planned fresh, the same")
-	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var back: Dictionary = f.get_var(false)
-	f.close()
+	var back: Dictionary = WorldCache.read_data(WorldCache.path())
 	check(back.get("country_chunks") == dressing, "and written back, so the next landing reads it")
 	WorldCache.force_enabled = false
 	WorldCache.dir = WorldCache.DIR

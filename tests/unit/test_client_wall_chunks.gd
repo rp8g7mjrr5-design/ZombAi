@@ -103,20 +103,14 @@ func test_the_walls_come_back_from_the_file() -> void:
 	check(FieldWalls.plan() == walls, "and the very plan a fresh roll gives")
 	# A file from before the walls were kept still gives the island; they're planned once and
 	# written back.
-	var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var data: Dictionary = f.get_var(false)
-	f.close()
+	var data: Dictionary = WorldCache.read_data(WorldCache.path())
 	data.erase("wall_chunks")
-	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
-	f.store_var(data, false)
-	f.close()
+	check(WorldCache.write_data(WorldCache.path(), data), "the edited file is written")
 	_forget_all()
 	check_eq(WorldCache.warm(), "file", "an older file: the island is still read from it")
 	check(not WorldCache.walls_read, "but there were no walls in it")
 	check(FieldWalls.world_plan() == walls, "so they are planned fresh")
-	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var back: Dictionary = f.get_var(false)
-	f.close()
+	var back: Dictionary = WorldCache.read_data(WorldCache.path())
 	check(back.get("wall_chunks") == walls, "and written back, so the next landing reads it")
 	WorldCache.force_enabled = false
 	WorldCache.dir = WorldCache.DIR

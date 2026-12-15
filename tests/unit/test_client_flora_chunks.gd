@@ -101,15 +101,11 @@ func test_the_flora_chunks_come_back_from_the_file() -> void:
 	check(WorldCache.country_read, "and the country dressing's (empty) plan too")
 	# A file from before the flora was kept (every player's file today) still gives the island;
 	# the flora is planned fresh and written back once.
-	var f := FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var data: Dictionary = f.get_var(false)
-	f.close()
+	var data: Dictionary = WorldCache.read_data(WorldCache.path())
 	data.erase("flora_chunks")
 	data.erase("scatter_chunks")
 	data.erase("rut_chunks")
-	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
-	f.store_var(data, false)
-	f.close()
+	check(WorldCache.write_data(WorldCache.path(), data), "the edited file is written")
 	_forget()
 	check_eq(WorldCache.warm(), "file", "an older file: the island is still read from it")
 	check(WorldCache.chunks_read, "and the resource nodes' chunks")
@@ -119,12 +115,10 @@ func test_the_flora_chunks_come_back_from_the_file() -> void:
 	check(WorldBuilder.scatter_world_plan() == forest, "so the forest is planned fresh too")
 	check(not WorldCache.ruts_read, "nor any ruts")
 	check(RoadRuts.world_plan() == ruts, "so the ruts are planned fresh too")
-	f = FileAccess.open_compressed(WorldCache.path(), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var back: Dictionary = f.get_var(false)
+	var back: Dictionary = WorldCache.read_data(WorldCache.path())
 	check(back.get("flora_chunks") == planned, "and written back, so the next landing reads it")
 	check(back.get("scatter_chunks") == forest, "the forest too")
 	check(back.get("rut_chunks") == ruts, "and the ruts")
-	f.close()
 	_end()
 
 
