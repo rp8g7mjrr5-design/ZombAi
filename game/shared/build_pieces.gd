@@ -1427,9 +1427,10 @@ static func door_near(state: Dictionary, owner: String, pos: Vector3) -> Diction
 	return d if Vector2(md.x, md.z).distance_to(_flat(pos)) <= Vector2(mg.x, mg.z).distance_to(_flat(pos)) else g
 
 
-## `owner`'s chest nearest `pos` within CHEST_REACH of its middle, or {}.
+## `owner`'s chest nearest `pos` within CHEST_REACH of its middle with no wall between
+## (ReachSight: never opened through your hut's wall from outside), or {}.
 static func chest_near(state: Dictionary, owner: String, pos: Vector3) -> Dictionary:
-	return _near(state, owner, pos, "chest", CHEST_REACH)
+	return _near(state, owner, pos, "chest", CHEST_REACH, true)
 
 
 ## How many stacks `items` fill (PackGrid.stack_size each).
@@ -1473,7 +1474,7 @@ static func items_from_save(text: String) -> Dictionary:
 	return out
 
 
-static func _near(state: Dictionary, owner: String, pos: Vector3, kind: String, reach: float) -> Dictionary:
+static func _near(state: Dictionary, owner: String, pos: Vector3, kind: String, reach: float, sight: bool = false) -> Dictionary:
 	var who := owner.to_lower()
 	var best := {}
 	var best_d := reach
@@ -1483,7 +1484,7 @@ static func _near(state: Dictionary, owner: String, pos: Vector3, kind: String, 
 			continue
 		var m := middle(state, p)
 		var d := Vector2(m.x, m.z).distance_to(Vector2(pos.x, pos.z))
-		if d < best_d and absf(pos.y - float(p.y)) < NEAR_RISE:
+		if d < best_d and absf(pos.y - float(p.y)) < NEAR_RISE and (not sight or ReachSight.clear(pos, m)):
 			best_d = d
 			best = p
 	return best

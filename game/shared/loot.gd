@@ -273,17 +273,21 @@ static func refill_in(state: Dictionary, k: String, now: float) -> float:
 
 ## --- Finding a spot ---
 
-## The nearest of `spots` (RuinLayout.loot_spots entries) within REACH of `pos`, or {}.
-static func nearest(spots: Array, pos: Vector3, reach: float = REACH) -> Dictionary:
-	var best := {}
-	var best_d := reach
+## The nearest of `spots` (RuinLayout.loot_spots entries) within REACH of `pos`, or {}. With
+## `sight` (the default) only a spot with no wall between it and you (ReachSight) counts, so a
+## crate behind a wall is never offered or searched, and a reachable one behind you still is.
+static func nearest(spots: Array, pos: Vector3, reach: float = REACH, sight: bool = true) -> Dictionary:
+	var near: Array = []
 	for sp in spots:
 		var p: Vector3 = sp.pos
 		var d := Vector2(p.x - pos.x, p.z - pos.z).length()
-		if d <= best_d:
-			best_d = d
-			best = sp
-	return best
+		if d <= reach:
+			near.append([d, near.size(), sp])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	for n in near:
+		if not sight or ReachSight.clear(pos, (n[2] as Dictionary).pos):
+			return n[2]
+	return {}
 
 
 ## The kind of ruin a spot is in ("old_mine"), "beach_" + the landmark for a landing beach's

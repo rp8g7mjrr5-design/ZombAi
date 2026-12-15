@@ -53,6 +53,13 @@ const RUIN_MIN_HALF := 0.05 ## metres: half its width, the wider way across
 ## Ruin parts you get past although they are drawn: the plague hamlet's door boards are rotten
 ## and give as you shoulder in (a boarded cottage is the only way to the body inside).
 const RUIN_GIVES := ["door_board"]
+## Ruin parts that are only in the way while they lie level: a half-roofed townhouse's upper floor
+## has slumped into the ground storey at 20 to 34 degrees, and a box round that slope filled the
+## whole room to the walls, so the crate under it could only be searched through the wall
+## (playtest, 2026-12-15: "I shouldn't be able to search for crates through walls"). You duck
+## under the high end of it, as the drawing shows.
+const RUIN_LEVEL_ONLY := ["townhouse_floor"]
+const RUIN_LEVEL_TILT := 0.1 ## radians off level that still counts as lying level
 ## The scatter forest's trunks (WorldBuilder.scatter_parts draws them: a six-sided cylinder 2.4 m
 ## tall, 0.36 m round at its foot, scaled by the tree's scale; a snag's is 0.6 as thick and 1.5 as
 ## tall). A trunk's box is a little inside its six sides, so you brush the bark, never stop short
@@ -335,6 +342,9 @@ static func ruin_part_box(part: Dictionary) -> Dictionary:
 	if str(part.name) in RuinParts.FLAT_PARTS or str(part.name) in RUIN_GIVES or part.has("spin"):
 		return {} # lying flat on the ground, a windmill's turning sails, rotten boards
 	var xf: Transform3D = part.xform
+	if str(part.name) in RUIN_LEVEL_ONLY and xf.basis.y.length() > 0.000001 \
+			and absf(xf.basis.y.normalized().y) < cos(RUIN_LEVEL_TILT):
+		return {} # slumped: a slope you duck under, not a wall
 	var axes := [xf.basis.x, xf.basis.y, xf.basis.z]
 	var up := -1
 	var best := 0.0
