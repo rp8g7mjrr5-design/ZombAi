@@ -21,6 +21,27 @@ func check_near(got: float, want: float, eps: float, msg: String = "") -> void:
 		failures.append("%s: %s expected %f, got %f" % [current, msg, want, got])
 
 
+## A "quicker than the old way" check that a busy machine can't flake: `new_us` and `old_us` are a
+## first timing of each (the caller usually keeps their results to compare). While the new way
+## isn't quicker, both are run again, turn about, up to `rounds` timings each, and each keeps its
+## best. A real slowdown stays slower every round and still fails; a box that was busy for one
+## run (another process, worker threads still finishing an earlier test's work) gets another go.
+func check_quicker(new_us: int, old_us: int, run_new: Callable, run_old: Callable, msg: String, rounds := 3) -> void:
+	var tries := 1
+	while new_us >= old_us and tries < rounds:
+		old_us = mini(old_us, time_us(run_old))
+		new_us = mini(new_us, time_us(run_new))
+		tries += 1
+	check(new_us < old_us, "%s (%d ms, was %d ms, best of %d)" % [msg, new_us / 1000, old_us / 1000, tries])
+
+
+## How long `run` takes, in microseconds.
+func time_us(run: Callable) -> int:
+	var t0 := Time.get_ticks_usec()
+	run.call()
+	return Time.get_ticks_usec() - t0
+
+
 ## Tests that need Postgres call this and return early when it is false.
 func has_db() -> bool:
 	return OS.get_environment("DATABASE_URL") != ""

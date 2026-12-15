@@ -54,3 +54,8 @@ test.
 
 **Next self:** once builder 3's MoveSolids cache lands, time a v4 return landing and check
 `RuinParts._parts` stays empty through the whole draw. Then the Variant decode.
+
+**After merging builder 3's MoveSolids cache (#660's world_cache lines kept side by side):** a v4
+return landing here now draws `RuinKit.build` in about 6 ms and `MoveSolids.all` in about 120 ms
+(318 ms before either), and `RuinParts._parts` stays empty through the whole draw: no ruin is laid
+out on a return landing any more.
