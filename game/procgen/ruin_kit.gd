@@ -168,30 +168,26 @@ static func spin_layout(r: Dictionary) -> Array:
 
 
 ## The "Ruins" node the client adds to the world: every set piece on the map (none on Ashgrove),
-## and from generator v4 the bridges where roads cross rivers ("Bridges").
+## and from generator v4 the bridges where roads cross rivers ("Bridges"). Drawn from
+## `world_plan()`, so a returning player's ruins come out of WorldCache's file, not a re-roll.
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = NODE_NAME
-	for r in Ruins.all():
-		var n := build_ruin(r)
-		if n != null:
-			root.add_child(n)
+	var p := world_plan()
+	var meshes := _meshes() # one set for every ruin (they were baked again for each)
+	for rp in p.ruins:
+		root.add_child(_build_planned(rp, meshes))
 	# One node per bridge, like a ruin: visibility ranges count from each one's own bounds.
-	var bridges := WorldGen.bridges()
+	var bridges: Array = p.bridges
 	if not bridges.is_empty():
 		var node := Node3D.new()
 		node.name = "Bridges"
-		var meshes := _meshes()
 		for i in bridges.size():
-			var layers := {}
-			for part in bridge_parts(bridges[i]):
-				if not layers.has(part.layer):
-					layers[part.layer] = []
-				layers[part.layer].append([part.xform, part.color])
 			var one := Node3D.new()
 			one.name = "Bridge%d" % i
-			for key in layers:
-				var mmi := _multimesh(key, meshes[key], layers[key])
+			for key in bridges[i]:
+				var mmi := Chunks._multimesh_of(meshes[key], bridges[i][key], Emberlight.material("solid"))
+				mmi.name = key
 				mmi.visibility_range_end = FAR_RANGE
 				mmi.visibility_range_end_margin = 20.0
 				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
@@ -205,38 +201,154 @@ static func build() -> Node3D:
 static func build_ruin(r: Dictionary) -> Node3D:
 	if not RuinLayout.has_plan(str(r.kind)):
 		return null
-	var root := Node3D.new()
-	root.name = "Ruin%d" % int(r.id)
-	root.set_meta("kind", str(r.kind))
-	var meshes := _meshes()
+	return _build_planned(ruin_plan(r), _meshes())
+
+
+## One ruin's draw as plain data: {id, kind, layers: {"<layer>" or "<layer>Far": instance
+## buffer}, spins: [{pivot, axis, seed, layers}]}. The buffers are `Chunks.instance_buffer`'s
+## (world space, colours linear), what `_multimesh` used to fill instance by instance.
+static func ruin_plan(r: Dictionary) -> Dictionary:
+	var layers := {}
 	var lay := layout(r)
 	for key in lay:
-		var layer: String = key.trim_suffix("Far")
-		var mmi := _multimesh(key, meshes[layer], lay[key])
-		mmi.visibility_range_end = FAR_RANGE if key.ends_with("Far") else NEAR_RANGE
-		mmi.visibility_range_end_margin = 20.0
-		# No fade: with FADE_SELF a layer vanished whenever the camera stood inside its bounds
-		# (walk into a village and only its shadows stayed), so a ruin just pops at its range.
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		root.add_child(mmi)
+		layers[key] = Chunks.instance_buffer(lay[key])
+	var spins: Array = []
 	for group in spin_layout(r):
+		var g := {}
+		for key in group.layers:
+			g[key] = Chunks.instance_buffer(group.layers[key])
+		spins.append({"pivot": group.pivot, "axis": group.axis, "seed": int(group.seed), "layers": g})
+	return {"id": int(r.id), "kind": str(r.kind), "layers": layers, "spins": spins}
+
+
+static func _build_planned(rp: Dictionary, meshes: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Ruin%d" % int(rp.id)
+	root.set_meta("kind", str(rp.kind))
+	for key in rp.layers:
+		root.add_child(_planned_layer(key, meshes, rp.layers[key]))
+	for group in rp.spins:
 		var sails := MillSails.new()
 		sails.name = "MillSails"
 		sails.position = group.pivot
 		sails.axis = (group.axis as Vector3).normalized()
 		sails.phase = float(int(group.seed) % 997) * 0.37
 		for key in group.layers:
-			var layer: String = key.trim_suffix("Far")
-			var mmi := _multimesh(key, meshes[layer], group.layers[key])
-			mmi.visibility_range_end = FAR_RANGE if key.ends_with("Far") else NEAR_RANGE
-			mmi.visibility_range_end_margin = 20.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-			sails.add_child(mmi)
+			sails.add_child(_planned_layer(key, meshes, group.layers[key]))
 		root.add_child(sails)
 	return root
 
 
+static func _planned_layer(key: String, meshes: Dictionary, buf: PackedFloat32Array) -> MultiMeshInstance3D:
+	var mmi := Chunks._multimesh_of(meshes[key.trim_suffix("Far")], buf, Emberlight.material("solid"))
+	mmi.name = key
+	mmi.visibility_range_end = FAR_RANGE if key.ends_with("Far") else NEAR_RANGE
+	mmi.visibility_range_end_margin = 20.0
+	# No fade: with FADE_SELF a layer vanished whenever the camera stood inside its bounds
+	# (walk into a village and only its shadows stayed), so a ruin just pops at its range.
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	return mmi
+
+
+## Every set piece's and bridge's draw as plain data, ready to build: {ruins: [ruin_plan, in
+## Ruins.all() order, kinds with a set piece only], bridges: [{layer: instance buffer}]}.
+## Laying every ruin out (RuinParts) was about 0.25 s of a v4 return landing on a 3 km island
+## (Basics 3); a big island keeps this in WorldCache's file instead.
+static func plan() -> Dictionary:
+	var ruins: Array = []
+	for r in Ruins.all():
+		if RuinLayout.has_plan(str(r.kind)):
+			ruins.append(ruin_plan(r))
+	var bridges: Array = []
+	for b in WorldGen.bridges():
+		var layers := {}
+		for part in bridge_parts(b):
+			if not layers.has(part.layer):
+				layers[part.layer] = []
+			layers[part.layer].append([part.xform, part.color])
+		var bufs := {}
+		for key in layers:
+			bufs[key] = Chunks.instance_buffer(layers[key])
+		bridges.append(bufs)
+	return {"ruins": ruins, "bridges": bridges}
+
+
+static var _world_plan := {}
+static var _world_plan_for: Variant = null ## the WorldGen.config() the plan was made for
+
+
+## The plan of the world in force (`plan`), worked out once per world, or read back from
+## WorldCache's file with `set_world_plan`. Ruins and bridges come from the world's config
+## alone (its layout), so a new config plans again.
+static func world_plan() -> Dictionary:
+	if _world_plan.is_empty() or _world_plan_for != WorldGen.config():
+		_world_plan = plan()
+		_world_plan_for = WorldGen.config()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now. False (and nothing
+## changed) unless it fits (`plan_fits`).
+static func set_world_plan(p: Variant) -> bool:
+	if not plan_fits(p):
+		return false
+	_world_plan = p
+	_world_plan_for = WorldGen.config()
+	return true
+
+
+## Whether `p` is a whole plan for the world in force: one entry per set piece, in order with
+## matching ids and kinds, one per bridge, every layer a whole instance buffer on a mesh the kit
+## has (a cheap check, not a re-roll: the file's key already says the same code made it).
+static func plan_fits(p: Variant) -> bool:
+	if not p is Dictionary or not p.get("ruins") is Array or not p.get("bridges") is Array:
+		return false
+	var want: Array = []
+	for r in Ruins.all():
+		if RuinLayout.has_plan(str(r.kind)):
+			want.append(r)
+	var ruins: Array = p.ruins
+	if ruins.size() != want.size() or (p.bridges as Array).size() != WorldGen.bridges().size():
+		return false
+	for i in ruins.size():
+		var rp: Variant = ruins[i]
+		if not rp is Dictionary or rp.get("id") != int(want[i].id) or rp.get("kind") != str(want[i].kind):
+			return false
+		if not _layers_ok(rp.get("layers")) or not rp.get("spins") is Array:
+			return false
+		for g in rp.spins:
+			if not g is Dictionary or not g.get("pivot") is Vector3 or not g.get("axis") is Vector3:
+				return false
+			if not g.get("seed") is int or not _layers_ok(g.get("layers")):
+				return false
+	for b in p.bridges:
+		if not _layers_ok(b):
+			return false
+	return true
+
+
+static func _layers_ok(layers: Variant) -> bool:
+	if not layers is Dictionary:
+		return false
+	for key in layers:
+		if not key is String or not MESH_LAYERS.has((key as String).trim_suffix("Far")):
+			return false
+		var buf: Variant = layers[key]
+		if not buf is PackedFloat32Array or (buf as PackedFloat32Array).size() % 16 != 0:
+			return false
+	return true
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = null
+
+
 # --- parts ------------------------------------------------------------------------------
+
+const MESH_LAYERS := ["RuinStone", "RuinWood", "RuinThatch", "RuinRound"] ## the meshes `_meshes` makes
+
 
 static func _meshes() -> Dictionary:
 	var box := BoxMesh.new()
@@ -249,22 +361,6 @@ static func _meshes() -> Dictionary:
 	# Baked like the rest of the world: darker toward each part's foot (art bible section 2).
 	return {"RuinStone": Emberlight.bake(box, 0.35, 1.4), "RuinWood": Emberlight.bake(box, 0.25),
 		"RuinThatch": Emberlight.bake(box, 0.3), "RuinRound": Emberlight.bake(cyl, 0.25)}
-
-
-static func _multimesh(node_name: String, mesh: Mesh, instances: Array) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = instances.size()
-	for i in instances.size():
-		mm.set_instance_transform(i, instances[i][0])
-		mm.set_instance_color(i, (instances[i][1] as Color).srgb_to_linear())
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = node_name
-	mmi.multimesh = mm
-	mmi.material_override = Emberlight.material("solid")
-	return mmi
 
 
 # --- the old battlefield (v4) ------------------------------------------------------------
