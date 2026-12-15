@@ -116,7 +116,11 @@ const KICK_RIG_DISTANCE := 1.7
 ## away, just past where it senses you behind it (Gloam.SIGHT_BEHIND) and in bare hands' reach
 ## for the next few tenths of a second.
 const HITCH_RIG_DISTANCE := 1.3
-const FEED_RIG_DISTANCE := 30.0 ## "/gloam feeding": past a hound's sight (Gloam.HOUND_SIGHT 24 m), inside the view range
+## "/gloam feeding": where the rigged pack's carcass lies, so a hound wandering anywhere round it
+## (Gloam.WANDER_RADIUS) stays past its sight (Gloam.HOUND_SIGHT) with FEED_RIG_MARGIN to spare,
+## inside the view range. (It was 30 m, and a hound wandering 8 m our way came to 22 m and saw us.)
+const FEED_RIG_MARGIN := 4.0
+const FEED_RIG_DISTANCE := Gloam.HOUND_SIGHT + Gloam.WANDER_RADIUS + FEED_RIG_MARGIN
 const LEGS_RIG_DISTANCE := 15.0 ## "/gloam legs": far enough off for a bot to see it come and loose a snap shot
 const CROSSED_RIG_WINDUP := 2.0 ## "/gloam crossed": the grab's windup, slow enough for a bot's late dodge over the wire
 const CROSSED_RIG_BEHIND := 0.9 ## ... and the second stands this far behind you

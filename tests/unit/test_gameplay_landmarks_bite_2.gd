@@ -283,3 +283,45 @@ func test_dev_command_rigs_an_idle_pack() -> void:
 	check(srv.gloam_command(1, "rest").begins_with("The pack crumbles"), "/gloam rest lays them to rest")
 	check_eq(Gloam.count(srv.gloam), 0, "gone")
 	srv.free()
+
+
+func test_the_rigged_pack_never_wanders_into_sight() -> void:
+	# The bot test's red run (#652): the rig was 30 m out and a hound wandering its 8 m came to
+	# 22 m, inside a hound's 24 m sight, and hunted. Every spot a hound can wander to must stay
+	# past its sight, and a long night of idling (every wander target drawn many times) too.
+	var srv_script: GDScript = load("res://server/server.gd")
+	check(srv_script.FEED_RIG_DISTANCE - Gloam.WANDER_RADIUS - Gloam.HOUND_SIGHT >= 2.0,
+		"the nearest wander spot (%.1f m) is past a hound's sight (%.1f m)" % [srv_script.FEED_RIG_DISTANCE - Gloam.WANDER_RADIUS, Gloam.HOUND_SIGHT])
+	check(srv_script.FEED_RIG_DISTANCE < GameConfig.VIEW_RANGE, "the pack is still on the wire")
+	for yaw in [0.0, 1.3, 2.9, 4.4]:
+		var srv: Node = srv_script.new()
+		srv.test_now = 100.0
+		srv.dev_commands = true
+		var ch := CharacterData.normalize({"name": "p1"})
+		ch.x = 60.0
+		ch.y = Terrain.height(60.0, 60.0)
+		ch.z = 60.0
+		srv.sessions[1] = {"logged_in": true, "character": ch, "move": Vector2.ZERO, "yaw": yaw, "seq": -1,
+			"last_chat": -1000.0, "last_command": -1000.0, "last_too_fast": -1000.0, "last_gather": -1000.0,
+			"channel": {}, "login_attempts": 0, "inv_dirty": false}
+		srv.gloam_command(1, "feeding")
+		var pack: Array = srv.sessions[1].gloam_pack
+		var me := Vector3(60.0, ch.y, 60.0)
+		var players := [{"id": 1, "pos": me}]
+		var t := 100.0
+		var closest := INF
+		var hunter := -1
+		for i in 2400: # two minutes of night
+			t += DT
+			Gloam.step(srv.gloam, players, [], t, DT, true)
+			for id in pack:
+				var w := Gloam.get_by_id(srv.gloam, int(id))
+				closest = minf(closest, _flat(w.pos, me))
+				if str(w.state) == "hunt":
+					hunter = int(id)
+			if hunter >= 0:
+				break
+		check(hunter < 0, "no hound hunts from the rig (hound %d did, yaw %.1f)" % [hunter, yaw])
+		check(closest > Gloam.HOUND_SIGHT, "closest a hound came: %.1f m (yaw %.1f)" % [closest, yaw])
+		srv.free()
+	_done()
