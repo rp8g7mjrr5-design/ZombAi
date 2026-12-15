@@ -121,6 +121,8 @@ var _charge_cancel := false ## that swing cancels a gather first
 var sfx_guard: AudioStreamPlayer ## a blow landing on your raised guard
 var sfx_parry: AudioStreamPlayer ## your guard raised in the last instant throws a grab off (Combat 2)
 var _swing_until := 0.0
+var _jump_at := -INF ## when Space last started your hop (Jump), on _now()'s clock
+var _jump_token := 0 ## moves on with every hop, so a landing scuff belongs to its own jump
 var _attack_sent_at := -INF
 var sfx_whoosh_light: AudioStreamPlayer
 var sfx_whoosh_heavy: AudioStreamPlayer
@@ -463,6 +465,19 @@ func _setup_input() -> void:
 	ControlsOverlay.install_input() # every default key lives in one table, shown by the F1 overlay
 
 
+## Tab (and I) open and shut the pack before the GUI sees the key: Tab is also Godot's "next
+## control" key, so a button clicked earlier (the Pack button) would swallow it as focus
+## navigation and the pack would never open (owner, 2026-12-15: "Tab should open inventory").
+## Typing in chat, the login screen, the menus and the look window keep the key.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo and event.is_action("toggle_pack")):
+		return
+	if not logged_in or settings_menu.visible or pause_menu.visible or look_window.visible or chat_edit.has_focus():
+		return
+	_toggle_pack()
+	get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if placing:
@@ -592,8 +607,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			var me_pos: Vector3 = avatars[my_id].node.position if avatars.has(my_id) else Vector3.ZERO
 			net.play.c2s_place.rpc_id(1, NeedsIcon.f_word(needs_icon.hunger, thirst_icon.hunger, gather_prompt.pack, Needs.at_fresh_water(me_pos)))
 			get_viewport().set_input_as_handled()
+		elif event.is_action("jump"):
+			_jump() # Space: hop (Jump), drawn on the press
+			get_viewport().set_input_as_handled()
 		elif event.is_action("dodge"):
-			# Space: dodge the way you hold the move keys, or straight back (Dodge.heading). It
+			# Ctrl: dodge the way you hold the move keys, or straight back (Dodge.heading). It
 			# answers on the press: the dash, the body's dodge and the rush of air start here
 			# (Prediction), and s2c_dodge confirms it or takes it back.
 			_dodge(Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
@@ -636,7 +654,7 @@ func window_open() -> bool:
 	return settings_menu.visible or pause_menu.visible or craft_window.visible or controls_overlay.visible or pack_window.visible or players_panel.visible or look_window.visible or map_window.visible or chest_window.visible
 
 
-## I or the Pack button: open or shut the pack window (not over another window).
+## Tab, I or the Pack button: open or shut the pack window (not over another window).
 func _toggle_pack() -> void:
 	if craft_window.visible or controls_overlay.visible or settings_menu.visible or pause_menu.visible or players_panel.visible or map_window.visible:
 		return
@@ -727,8 +745,10 @@ func _process(delta: float) -> void:
 	for id in avatars:
 		var a: Dictionary = avatars[id]
 		var n: Node3D = a.node
+		var hop := 0.0
 		if id == my_id and prediction.has_position:
-			n.position = prediction.position
+			hop = Jump.height(_now() - _jump_at) # your hop is drawn here, on top of the walk
+			n.position = prediction.position + Vector3(0, hop, 0)
 		else:
 			n.position = n.position.lerp(a.target, t)
 		n.rotation.y = lerp_angle(n.rotation.y, a.yaw, t)
@@ -736,7 +756,7 @@ func _process(delta: float) -> void:
 		# gathering it turns to the node and works it (AvatarAnimator).
 		var anim: AvatarAnimator = a.anim
 		var gathering: Dictionary = ResourceNodes.get_by_id(int(gather_watch.running[id])) if gather_watch.running.has(id) else {}
-		var ctx := {"pos": n.position, "yaw": n.rotation.y, "gather": gathering, "ground": _ground_fn}
+		var ctx := {"pos": n.position, "yaw": n.rotation.y, "gather": gathering, "ground": _ground_fn, "height": hop}
 		_look_for(id, n, anim, ctx)
 		anim.cold = cold_of(grime.wet(id), Lamps.night_glow(DayNight.now_fraction()))
 		anim.warm = warm_of(fires, n.position, n.rotation.y + anim.turn)
@@ -1772,6 +1792,27 @@ func _take_in_hand(slot: int) -> void:
 	net.play.c2s_hand.rpc_id(1, slot)
 
 
+## Right-click on `item` in the pack (PackWindow.use_kind `kind`). Food, drink and bandages go
+## to the server as c2s_place(item), as F and H do but for this very stack (Server.place_request:
+## eat_request, drink_request, use_bandage); the hunger, thirst or health bar filling is the
+## answer. A weapon or tool is taken in hand: the slot it sits on, else the first free one
+## (HandBar.slot_for_use), is set and selected, as dragging it to the bar and pressing its key would.
+func _use_from_pack(item: String, kind: String) -> void:
+	if multiplayer.multiplayer_peer == null or not logged_in:
+		return
+	if kind in ["eat", "drink", "bandage"]:
+		net.play.c2s_place.rpc_id(1, item)
+		return
+	if kind != "hold" or not (hands is Dictionary):
+		return
+	var slot := HandBar.slot_for_use(hands, item, gather_prompt.pack)
+	if str(hands.slots[slot]) != item:
+		_set_hand_slot(slot, item)
+		HandBar.assign(hands, slot, item, gather_prompt.pack) # shown at once; s2c_hands has the last word
+	if int(hands.held) != slot: # taking what is already in hand leaves it there
+		_take_in_hand(slot)
+
+
 ## The pack asked for a weapon or tool on hand bar slot `slot` (a key 1 to 4 over it, or dragged
 ## onto the bar). The bar is the server's: our copy waits for s2c_hands, which lights the slot.
 func _set_hand_slot(slot: int, item: String) -> void:
@@ -2519,6 +2560,9 @@ func _build_ui() -> void:
 	pack_window.place_requested.connect(func(item: String):
 		pack_window.close()
 		_start_place(item))
+	# Right-click food, a drink, a bandage, a weapon or a tool: eat it, drink it, put it on, take
+	# it in hand (owner, 2026-12-15). The pack stays open so you see the count drop.
+	pack_window.use_requested.connect(_use_from_pack)
 	pack_window.drop_requested.connect(func(item: String, index: int):
 		if multiplayer.multiplayer_peer != null and logged_in:
 			net.play.c2s_pack_drop.rpc_id(1, item, index))
@@ -2928,7 +2972,32 @@ func _swing_whoosh(peer_id: int, heavy: bool, token: int) -> void:
 		_whoosh(peer_id, heavy)
 
 
-## Space: a dodge heading `yaw`. Unless the server is sure to refuse it (knocked down, winded,
+## Space: a hop (Jump), answered on the press: the legs dip, the body leaves the turf and lands
+## with a scuff. Not while knocked down, mid-dodge, crouched, gathering or already in the air.
+## Drawn on your screen only for now (see Jump's header): the server never hears of it.
+func _jump() -> void:
+	if not avatars.has(my_id) or not prediction.has_position:
+		return
+	var now := _now()
+	var down := vitals_bar.known and vitals_bar.hp <= 0
+	var busy := down or Dodge.is_busy(prediction.dash, prediction.clock) or crouch_input.up \
+		or gather_watch.running.has(my_id) or placing
+	if not Jump.can_start(now - _jump_at, busy):
+		return
+	_jump_at = now
+	(avatars[my_id].anim as AvatarAnimator).jump()
+	_jump_token += 1
+	get_tree().create_timer(Jump.LENGTH).timeout.connect(_jump_land.bind(_jump_token))
+
+
+## Your hop came down: the feet catch with a scuff (Footsteps.land), unless another hop started.
+func _jump_land(token: int) -> void:
+	if token != _jump_token or not avatars.has(my_id):
+		return
+	footsteps.land(my_id, avatars[my_id].node, my_id, prediction.position)
+
+
+## Ctrl: a dodge heading `yaw`. Unless the server is sure to refuse it (knocked down, winded,
 ## no stamina, or the last dash and its recovery still on), it starts here at once: you dash
 ## (Prediction.start_dash), your body dodges and the air rushes, the same frame, and its stamina
 ## leaves the bar (VitalsBar.spend, given back if the server refuses). Always asks the server,
@@ -2942,7 +3011,7 @@ func _dodge(yaw: float) -> void:
 		vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina, kind), "dodge") # the cost leaves the bar as you roll
 		_watch_close_calls()
 	elif Dodge.is_busy(prediction.dash, prediction.clock):
-		return # mashing Space mid-dash: the server would only say "busy"
+		return # mashing the dodge key mid-dash: the server would only say "busy"
 	net.play.c2s_dodge.rpc_id(1, yaw)
 
 

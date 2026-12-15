@@ -154,8 +154,8 @@ func test_what_does_not_fit_waits_below() -> void:
 
 
 func test_i_key_is_listed() -> void:
-	check_eq(ControlsOverlay.DEFAULT_BINDS.get("toggle_pack"), [KEY_I])
-	check(ControlsOverlay.listed_actions().has("toggle_pack"), "I is in the F1 list")
+	check_eq(ControlsOverlay.DEFAULT_BINDS.get("toggle_pack"), [KEY_TAB, KEY_I])
+	check(ControlsOverlay.listed_actions().has("toggle_pack"), "the pack key is in the F1 list")
 	check(IconShelf.SIZES.has(PackWindow.ICON), "slot icons are drawn ahead")
 
 
