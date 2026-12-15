@@ -75,6 +75,11 @@ const STEP_DUST_LIFE := 0.55
 const STEP_STATES := ["wander", "drawn", "hunt", "wary"] ## on its feet and going somewhere
 const QUAKE_PITCH := 0.3 ## the quake's thump: the slam's, deeper
 const QUAKE_HEAR := 0.5 ## s after a slam that a figure going down counts as thrown by it (the wire's slack)
+## The risen dead (Gloam.get_up: the battlefield's fallen, the lime pit's dead) come into view
+## already lying. Their fall was never seen, so it makes no thud; instead a low groan as they
+## start to get up (STIR_PITCH, STIR_DB): you hear the ground's dead stir before they stand.
+const STIR_PITCH := 0.78
+const STIR_DB := -2.0
 const FALTER_UNSTRUCK := 0.3 ## s: struck this recently, its reel is the blow's (it has its own sounds)
 const BACK_ANGLE := 1.9 ## rad (about 110 degrees) off the camera's forward
 const BACK_GAP := 2.5
@@ -203,6 +208,9 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		var f: Dictionary = _figs.get(id, {})
 		if f.is_empty():
 			f = _make(id, view.kind(id), pos, now)
+			if view.state(id) == "trip" and view.since_trip(id, now) >= Gloam.TRIP_FALL * 0.75:
+				f.thudded = true # it was down before we saw it: no fall to hear ...
+				f.rising = seen_lying("trip", view.since_trip(id, now)) # ... but we hear it stir as it gets up
 		if view.held(id, now) and not (f.pose as Dictionary).is_empty():
 			# Your blow's hit-stop: it catches where it stood, with your swing (ZombaiView.held).
 			_figs[id] = f
@@ -271,6 +279,12 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 		elif st == "trip" and not bool(f.thudded) and view.since_trip(id, now) >= Gloam.TRIP_FALL * 0.75:
 			f.thudded = true # it hits the dirt: a dull thud, lighter than one put down for good
 			_say(f, _thud, 0.7, -7.0)
+		elif bool(f.get("rising", false)) and (st != "trip" or view.since_trip(id, now) >= Gloam.TRIP_FALL + Gloam.TRIP_LIE):
+			f.rising = false
+			if st == "trip": # (put down or on another errand before it got up: no stir)
+				f.stirs = int(f.get("stirs", 0)) + 1
+				_say(f, _groans[posmod(id + 3, _groans.size())], STIR_PITCH * voice_pitch(str(f.kind)), STIR_DB)
+				f.groan_at = now + _next_groan(id, "hunt", f.t, str(f.kind))
 		elif cue:
 			_cry(f, id, st, now) # it came round behind you: you hear it get there
 			f.back_cues = int(f.get("back_cues", 0)) + 1
@@ -283,6 +297,12 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 	for id in _figs.keys():
 		if not live.has(id):
 			_drop(id)
+
+
+## Whether a walker first seen in state `st`, `since_trip` seconds into a trip, came into view
+## already down on the ground (Gloam.get_up's risen dead): past the point its fall thuds.
+static func seen_lying(st: String, since_trip: float) -> bool:
+	return st == "trip" and since_trip >= Gloam.TRIP_FALL * 0.75 and since_trip < Gloam.TRIP_FALL + Gloam.TRIP_LIE
 
 
 ## Where a Zombai at `pos` facing `yaw` would look among `targets` (travellers' feet): the
