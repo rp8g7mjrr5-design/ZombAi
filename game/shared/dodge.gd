@@ -32,15 +32,20 @@ class_name Dodge
 ## a walker's raised grab, which then closes on air, gives back CLOSE_CALL_REFUND of the
 ## dodge's stamina. Reading the moment pays; panic-rolling early doesn't.
 
-const DISTANCE := 3.2 ## metres: from GRAB_START (1.5 m) to well past GRAB_REACH (2.0 m)
-const DASH_SECONDS := 0.25 ## the dash itself (12.8 m/s, a burst)
-const RECOVER_SECONDS := 0.25 ## after the dash before the next dodge can start
+const DISTANCE := 2.4 ## metres: from GRAB_START (1.5 m) to well past GRAB_REACH (2.0 m)
+const DASH_SECONDS := 0.42 ## the dash itself: quick off the mark, easing to a stop (EASE)
+const RECOVER_SECONDS := 0.3 ## after the dash before the next dodge can start
 ## Per load class (Burden.CLASSES): metres, dash seconds, recovery seconds, and a scale on
 ## Vitals.COSTS.dodge. Dash seconds differ between kinds (kind_of_seconds reads them back).
+## Slower and shorter (owner, 2026-12-16: "looks too quick and moves us too far, I want the game
+## to feel slower"): each dodge goes about a quarter less far and takes about half again as
+## long as before (light was 4.2 m in 0.30 s, medium 3.2 m in 0.25 s, heavy 2.3 m in 0.34 s).
+## The light roll's 2.9 m is one turn of the curled body (AvatarClips.ROLL_RADIUS 0.46 m), so
+## the roll goes over the ground the way a ball would instead of skating.
 const KINDS := {
-	"light": {"distance": 4.2, "dash": 0.30, "recover": 0.18, "cost": 0.8},
+	"light": {"distance": 2.9, "dash": 0.48, "recover": 0.22, "cost": 0.8},
 	"medium": {"distance": DISTANCE, "dash": DASH_SECONDS, "recover": RECOVER_SECONDS, "cost": 1.0},
-	"heavy": {"distance": 2.3, "dash": 0.34, "recover": 0.42, "cost": 1.3},
+	"heavy": {"distance": 1.8, "dash": 0.52, "recover": 0.45, "cost": 1.3},
 }
 const CLOSE_CALL := 0.35 ## seconds before a grab closes that count as reading it
 const CLOSE_CALL_REFUND := 0.6 ## share of the dodge's stamina a close call gives back
@@ -103,6 +108,14 @@ static func is_close_call(grab_left: float) -> bool:
 	return grab_left > 0.0 and grab_left <= CLOSE_CALL
 
 
+## How much of a dash's distance is covered `share` (0..1) of the way through its seconds:
+## an ease-out, quickest at the push and slowing into the landing, so the body carries weight
+## instead of sliding at one speed and stopping dead. Its top speed is twice the average.
+static func eased(share: float) -> float:
+	var x := clampf(share, 0.0, 1.0)
+	return 1.0 - (1.0 - x) * (1.0 - x)
+
+
 ## Whether `d` (a dodge in flight, or {}) still moves you at `now`.
 static func is_dashing(d: Dictionary, now: float) -> bool:
 	return not d.is_empty() and now < float(d.started) + dash_of(d)
@@ -128,13 +141,13 @@ static func direction(yaw: float) -> Vector2:
 	return Vector2(sin(yaw), cos(yaw))
 
 
-## Moves `pos` along dodge `d` up to `now`: the share of its distance that has passed since
+## Moves `pos` along dodge `d` up to `now`: the share of its distance (eased) covered since
 ## the last call (so ticks of any length add up to exactly that distance), clamped to the world
 ## and put on the ground. Updates d.done. Returns the new position (pos unchanged once it's over).
 static func advance(d: Dictionary, pos: Vector3, now: float) -> Vector3:
 	if d.is_empty():
 		return pos
-	var share := clampf((now - float(d.started)) / dash_of(d), 0.0, 1.0)
+	var share := eased((now - float(d.started)) / dash_of(d))
 	var step := share - float(d.done)
 	if step <= 0.0:
 		return pos
