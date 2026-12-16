@@ -661,6 +661,44 @@ func test_a_file_without_the_beaches_chunks_keeps_the_island_and_adds_them_once(
 	_end()
 
 
+func test_the_grounds_first_chunks_come_back_from_the_file() -> void:
+	# Basics 3, the terrain's first chunks on a return landing: TerrainStream.make worked out the
+	# chunks round the spawn on every landing (200 to 340 ms on a 3 km island). Now their finished
+	# surfaces come back with the island, the very ones a fresh plan works out.
+	_begin()
+	_landed()
+	_forget()
+	check_eq(WorldCache.warm(), "file", "a return landing reads the file")
+	check(WorldCache.terrain_read, "the ground's first chunks came with the island")
+	var read := TerrainStream.world_plan()
+	check((read.cells as Array).size() >= 12, "a landing's worth of them (%d)" % (read.cells as Array).size())
+	TerrainStream.reset_world_plan()
+	check(TerrainStream.world_plan() == read, "the very surfaces a fresh plan works out")
+	_end()
+
+
+func test_a_file_without_the_grounds_first_chunks_keeps_the_island_and_adds_them_once() -> void:
+	_begin()
+	_landed()
+	var plan := TerrainStream.world_plan().duplicate(true)
+	for case in ["none", "broken"]:
+		var data: Dictionary = WorldCache.read_data(WorldCache.path())
+		if case == "none":
+			data.erase("terrain_start") # a file from before they were kept
+		else:
+			(data.terrain_start.arrays[0] as Array)[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ONE])
+		check(WorldCache.write_data(WorldCache.path(), data), "%s: the edited file is written" % case)
+		_forget()
+		check_eq(WorldCache.warm(), "file", "%s: the island itself is still read from the file" % case)
+		check(WorldCache.beach_read, "%s: and the rest of its plans" % case)
+		check(not WorldCache.terrain_read, "%s: but not the ground's first chunks" % case)
+		check(TerrainStream.world_plan() == plan, "%s: they are worked out fresh, the same" % case)
+		_forget()
+		WorldCache.warm()
+		check(WorldCache.terrain_read, "%s: and written back, so the next landing reads them" % case)
+	_end()
+
+
 ## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it
 ## (and checks that a first visit rolls and saves); later calls write the same bytes back and
 ## read them, which is what a second landing does.
@@ -702,6 +740,7 @@ func _forget() -> void:
 	NodeProps.reset_world_plan()
 	MoveSolids.reset_world()
 	BeachProps.reset_world_plan()
+	TerrainStream.reset_world_plan()
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 

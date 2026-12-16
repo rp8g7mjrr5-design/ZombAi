@@ -62,10 +62,97 @@ static func make(start: Variant = null) -> TerrainStream:
 			z += SPAN
 		return t
 	t.streaming = true
+	# A return landing (Basics 3): the chunks round the spawn point come back finished from the
+	# island file (`world_plan`, about 0.2 s of heights and ground colours a landing), the very
+	# arrays this would work out. Any other start, or no plan for this world, works them out.
+	if start == null and plan_fits(_start_plan):
+		var cells: Array = _start_plan.cells
+		for i in cells.size():
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _start_plan.arrays[i])
+			t._add(cells[i], mesh)
+		return t
 	var at: Vector3 = start if start is Vector3 else WorldGen.spawn_point()
 	for c in t.cells_within(at, NEAR):
 		t._add_built(c, shared)
 	return t
+
+
+## The start's chunks for the world in force, finished (WorldCache keeps them in the island file):
+## `{config, cells, arrays}`, the chunks within NEAR of the spawn point nearest first and each
+## one's surface arrays, worked out together the way `make` does (sharing their edge heights),
+## so `make()` draws the very same ground from them. Empty cells for a world built whole.
+static var _start_plan := {}
+
+
+static func world_plan() -> Dictionary:
+	if not plan_fits(_start_plan):
+		_start_plan = _plan_start()
+	return _start_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now. False (and nothing
+## changed) unless it is whole and for this world's start (`plan_fits`).
+static func set_world_plan(plan: Variant) -> bool:
+	if not plan_fits(plan):
+		return false
+	_start_plan = plan
+	return true
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_start_plan = {}
+
+
+## Whether `plan` is a whole start plan for the world in force: its config, the very chunks
+## `make()` builds first, and each chunk's surface whole (a cheap check, not a rebuild: the
+## file's key already says the same code made it from the same world).
+static func plan_fits(plan: Variant) -> bool:
+	if not plan is Dictionary or plan.get("config") != WorldGen.config():
+		return false
+	var cells: Variant = plan.get("cells")
+	var arrays: Variant = plan.get("arrays")
+	if not cells is Array or not arrays is Array or (cells as Array).size() != (arrays as Array).size():
+		return false
+	if cells != _start_cells():
+		return false
+	var verts := TerrainMesh.CHUNK_CELLS * TerrainMesh.CHUNK_CELLS * 6
+	for a in arrays:
+		if not a is Array or (a as Array).size() != Mesh.ARRAY_MAX:
+			return false
+		var v: Variant = a[Mesh.ARRAY_VERTEX]
+		var n: Variant = a[Mesh.ARRAY_NORMAL]
+		var col: Variant = a[Mesh.ARRAY_COLOR]
+		if not v is PackedVector3Array or not n is PackedVector3Array or not col is PackedColorArray:
+			return false
+		if (v as PackedVector3Array).size() != verts or (n as PackedVector3Array).size() != verts or (col as PackedColorArray).size() != verts:
+			return false
+	return true
+
+
+## The chunks `make()` builds before the first frame for the world in force (none when it is
+## built whole).
+static func _start_cells() -> Array:
+	var t := TerrainStream.new()
+	t._half = WorldGen.half_size()
+	t._n = int(ceil(WorldGen.size_m() / SPAN))
+	var out: Array = [] if t._n * t._n <= WHOLE_MAX else t.cells_within(WorldGen.spawn_point(), NEAR)
+	t.free()
+	return out
+
+
+static func _plan_start() -> Dictionary:
+	var t := TerrainStream.new()
+	t._half = WorldGen.half_size()
+	var cells := _start_cells()
+	var shared := {}
+	var arrays: Array = []
+	for c in cells:
+		var k := t.corner(c)
+		arrays.append(TerrainMesh.chunk_arrays(k.x, k.y, TerrainMesh.CHUNK_CELLS, TerrainMesh.CELL, shared, c * TerrainMesh.CHUNK_CELLS))
+	t.free()
+	return {"config": WorldGen.config(), "cells": cells, "arrays": arrays}
 
 
 ## Builds chunk `c` now, on this thread, sharing heights through `shared` (see make), and puts

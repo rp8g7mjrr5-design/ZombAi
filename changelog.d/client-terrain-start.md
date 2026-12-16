@@ -1,0 +1,1 @@
+- Coming back to your island is quicker again: the ground around the landing beach now comes back finished with the rest of your island instead of being worked out every time (about a fifth of a second down to 15 ms on a big island).
