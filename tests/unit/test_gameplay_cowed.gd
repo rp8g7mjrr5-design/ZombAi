@@ -112,3 +112,44 @@ func test_the_bot_excuses_only_a_bite_already_under_way() -> void:
 	check(not committed.has(int(other.id)), "the hound out on its ring isn't excused")
 	check(came.is_empty(), "no hound breaks the cowed promise as the bot reads it: %s" % str(came))
 	check(Cowed.came_in(int(other.id), 0.9, {}), "a hound not mid-bite at 0.9 m still fails the check")
+
+
+## A cowed hound on its ring that runs into a trunk circles back the other way; it never turns
+## a quarter off the ring, which points straight at you. Until 2026-12-16 it took the walkers'
+## detour and ran in to about 1 m without a dart (the bot test's cowed check failed on it four
+## times). Ashgrove spots where it did, each with the pack's bearing and the second of the fell.
+func test_a_trunk_on_the_ring_doesnt_turn_a_cowed_hound_in() -> void:
+	MoveSolids.set_nodes_down([])
+	for c in [[-13.986, -16.424, 4.2503, 4.271], [43.279, -63.739, 1.9306, 4.227],
+			[-17.652, 10.374, 4.9675, 2.185], [-10.316, -8.705, 6.1785, 2.913], [-25.870, 56.605, 2.3867, 2.999]]:
+		var x := float(c[0])
+		var z := float(c[1])
+		var at := MoveSolids.settle(Vector3(x, Terrain.height(x, z), z), Terrain.height(x, z))
+		var g := Gloam.new_state()
+		var a := float(c[2])
+		var ids := Gloam.rise_pack(g, at + Vector3(cos(a), 0, sin(a)) * 9.0, 0.0, [], 1)
+		for hid in ids:
+			var h := Gloam.get_by_id(g, int(hid))
+			h.state = "hunt"
+			h.prey = 1
+		var me := {"id": 1, "pos": at}
+		var t := 0.0
+		while t < float(c[3]):
+			t += DT
+			Gloam.step(g, [me], [], t, DT, true)
+		Gloam.strike(g, int(ids[0]), 1, me.pos, t, 100.0, false)
+		var fell_at := t
+		var biting := {}
+		var closest := INF
+		while t < fell_at + Gloam.HOUND_COWED - 0.3:
+			t += DT
+			Gloam.step(g, [me], [], t, DT, true)
+			for hid in ids.slice(1):
+				var h := Gloam.get_by_id(g, int(hid))
+				if h.is_empty():
+					continue
+				if str(h.state) in ["grab", "recover"]:
+					biting[hid] = true # (a bite already under way when it fell)
+				elif not biting.has(hid):
+					closest = minf(closest, Vector2(h.pos.x - at.x, h.pos.z - at.z).length())
+		check(closest > Gloam.blow_start("hound") - 0.4, "at (%.0f, %.0f) no cowed hound came in: closest %.2f m" % [x, z, closest])
