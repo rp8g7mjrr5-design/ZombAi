@@ -53,7 +53,7 @@ func test_reads_each_height_once_and_only_what_it_needs() -> void:
 	for c in cells:
 		Grass.tufts_on(c.x, c.y, ground, 1.0, Grass.tier_cap(Grass.cell_distance(c, at)))
 	var old := cells.size() * (Grass.STEPS + 3) * (Grass.STEPS + 3) # samples(): 11 x 11 a cell
-	check(ground.read < old * 0.6, "the first fill reads %d heights, the old one %d" % [ground.read, old])
+	check(ground.read < old * 0.45, "the first fill reads %d heights, the old one %d" % [ground.read, old])
 	# Forgetting the far cells frees their slots, and reading them again gives the same tufts.
 	var before := ground.cells()
 	var c0: Vector2i = cells[0]
@@ -80,6 +80,84 @@ func test_first_fill_quicker_on_the_live_island() -> void:
 	# About 315 ms to 250 ms on a 4-core box; asked only to be quicker, so CI can't flake it.
 	check_quicker(time_us(run_new), time_us(run_old), run_new, run_old, "the grass's first fill on the live island is quicker")
 	WorldGen.reset()
+
+
+func test_sea_reads_no_neighbours() -> void:
+	# Out at sea growth() is none whatever the slope, so a point under the water doesn't read the
+	# four heights beside it for a normal: a whole cell at sea reads its own 9 x 9 points, no more.
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_HILLS)
+	var far := WorldGen.half_size() - 40.0
+	var c := Vector2i(floori(far / Grass.CELL), floori(far / Grass.CELL))
+	var ground := Grass.Ground.new()
+	check_eq(Grass.tufts_on(c.x, c.y, ground, 1.0, 1.0).size(), 0, "no grass on the open sea")
+	check_eq(ground.read, (Grass.STEPS + 1) * (Grass.STEPS + 1), "a cell at sea reads only its own points")
+	WorldGen.reset()
+
+
+func test_far_cells_read_only_under_tufts_the_clump_could_keep() -> void:
+	# The clump noise alone turns most of a thin patch's tufts down, and growth() is never over 1,
+	# so a tuft whose keep roll is past its clump's share is turned down unread. A far cell (a
+	# small cap, read lazily) looks up the ground only at the corners of tufts that could stand.
+	WorldGen.reset()
+	var at := Vector3(3.0, 0.0, -2.0)
+	var checked := 0
+	var skipped := 0
+	for c in Grass.cells_near(at):
+		var cap := Grass.tier_cap(Grass.cell_distance(c, at))
+		if cap <= 0.0 or cap >= Grass.WHOLE_CAP:
+			continue
+		var ground := Grass.Ground.new()
+		Grass.tufts_on(c.x, c.y, ground, 1.0, cap)
+		var could := _corners_of_tufts_that_could_stand(c, cap)
+		var base := Vector2i(c.x * Grass.STEPS, c.y * Grass.STEPS)
+		for j in Grass.STEPS + 1:
+			for i in Grass.STEPS + 1:
+				var q := base + Vector2i(i, j)
+				var looked := _filled(ground, q)
+				if looked and not could.has(q):
+					check(false, "cell %s at cap %.2f looked up %s, under no tuft that could stand" % [c, cap, q])
+					return
+				checked += int(looked)
+		skipped += _corners_of_tufts_that_could_stand(c, cap, false).size() - could.size()
+	check(checked > 500, "far cells to check (%d points looked up)" % checked)
+	check(skipped > 200, "the clump spared %d corners" % skipped)
+
+
+## The lattice points under the tries of cell `c` ranked under `cap` (all of them, or with
+## `clump` only those whose keep roll the clump's share could pass), the same rolls as tufts_on.
+func _corners_of_tufts_that_could_stand(c: Vector2i, cap: float, clump := true) -> Dictionary:
+	var out := {}
+	Grass._ensure_patch()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(c.x, c.y, int(WorldGen.config().seed) + Grass.SEED_OFFSET))
+	var n := Grass.STEPS + 1
+	for t in int(Grass.DENSITY * Grass.CELL * Grass.CELL):
+		var fx := rng.randf() * Grass.CELL
+		var fz := rng.randf() * Grass.CELL
+		rng.randf() # rot
+		var keep := rng.randf()
+		rng.randf() # size
+		rng.randf() # tone
+		var rank := rng.randf()
+		if rank >= cap:
+			continue
+		var share := clampf(0.55 + Grass._patch.get_noise_2d(c.x * Grass.CELL + fx, c.y * Grass.CELL + fz) * 0.9, 0.0, 1.0)
+		if clump and keep >= share + Grass.CLUMP_MARGIN:
+			continue
+		var i0 := mini(int(fx / Grass.GRID), n - 2)
+		var j0 := mini(int(fz / Grass.GRID), n - 2)
+		for d in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+			out[Vector2i(c.x * Grass.STEPS + i0, c.y * Grass.STEPS + j0) + d] = true
+	return out
+
+
+## Whether `ground` worked out the growth at lattice point `q` (not just its height).
+func _filled(ground: Grass.Ground, q: Vector2i) -> bool:
+	var cell := Grass.Ground.cell_of(q)
+	if not ground._slot.has(cell):
+		return false
+	var o: int = ground._slot[cell]
+	return not is_nan(ground.ws[o + (q.y - cell.y * Grass.STEPS) * Grass.STEPS + (q.x - cell.x * Grass.STEPS)])
 
 
 ## Every cell in range of `at`, at the cap the field builds it with there and at full: the

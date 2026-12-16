@@ -1,0 +1,1 @@
+- Washing ashore is a little quicker again: the grass around you on landing skips looking at the ground under tufts that were never going to grow and under the sea, so the island's first frame is about a sixth quicker to fill in its meadows. Every blade still stands exactly where it did.
