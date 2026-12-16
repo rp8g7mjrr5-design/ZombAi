@@ -954,6 +954,10 @@ func raise_command(id: int, word: String) -> String:
 		return siege_command(id)
 	if k == "stone":
 		return stone_command(id)
+	if k == "pitwalk":
+		return pitwalk_command(id)
+	if k == "pitrest":
+		return pitrest_command(id)
 	if not BuildPieces.is_kind(k):
 		return BuildPieces.refusal_text("kind")
 	var lent: Dictionary = BuildPieces.COST[k].duplicate()
@@ -1405,6 +1409,51 @@ func siege_command(id: int) -> String:
 	var w := Gloam.rise(gloam, Vector3(spot.x, 0.0, spot.y), now_seconds(), id)
 	w.siege = true
 	return "A Zombai rises outside your wall (walker %d)." % int(w.id)
+
+
+const PITWALK_BEYOND := 2.4 ## metres past the pit's middle, on the far side from you, the walker rises
+const PITWALK_NEAR := 3.0 ## closer to your pit than this and its arms would be up over the pit (no trip)
+
+
+## The hidden dev command /raise pitwalk (bot test, dev servers only): a walker bound to you
+## rises PITWALK_BEYOND past your newest stake pit, on the far side from you, already hunting
+## you, so it walks straight at you across the pit (BuildPieces.spring_pits: it goes over on the
+## stakes and climbs out). /raise pitrest lays it to rest. Returns the reply.
+func pitwalk_command(id: int) -> String:
+	var s: Dictionary = sessions[id]
+	var name := str(s.character.name)
+	var pit := {}
+	for pid in pieces.pieces:
+		var p: Dictionary = pieces.pieces[pid]
+		if str(p.owner) == name.to_lower() and str(p.kind) == "pit" and (pit.is_empty() or int(p.id) > int(pit.id)):
+			pit = p
+	if pit.is_empty():
+		return "No stake pit of yours to lead a walker over."
+	var me := CharacterData.position(s.character)
+	var at: Vector2 = pit.at
+	var away := at - Vector2(me.x, me.z)
+	if away.length() < PITWALK_NEAR:
+		return "Stand back from your stake pit to lead a walker over it."
+	pitrest_command(id)
+	var spot := at + away.normalized() * PITWALK_BEYOND
+	var w := Gloam.rise(gloam, Vector3(spot.x, 0.0, spot.y), now_seconds(), id)
+	w.state = "hunt" # it has seen you: straight at you, over the pit (a bound walker doesn't weave)
+	w.prey = id
+	w.target = me
+	w.yaw = atan2(me.x - spot.x, me.z - spot.y)
+	s.pit_walker = int(w.id)
+	return "A Zombai rises beyond your stake pit (walker %d)." % int(w.id)
+
+
+## /raise pitrest: the walker /raise pitwalk raised crumbles where it stands, if it still does.
+func pitrest_command(id: int) -> String:
+	var s: Dictionary = sessions[id]
+	var w := Gloam.get_by_id(gloam, int(s.get("pit_walker", -1)))
+	s.pit_walker = -1
+	if w.is_empty():
+		return "No walker of your pit is standing."
+	gloam.walkers.erase(w)
+	return "The walker from your pit crumbles (walker %d)." % int(w.id)
 
 
 ## `owner`'s foundation nearest the flat point `at` (the one a wall there stands on), or -1.
