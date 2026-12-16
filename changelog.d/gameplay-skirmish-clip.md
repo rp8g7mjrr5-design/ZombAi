@@ -1,0 +1,1 @@
+- Behind the scenes: we can now film a night fight on the real game, a traveller parrying, blocking and dodging walkers and sprinters in the deep of the night, so every change to the fight gets a before and after you can watch, not just a test log.
