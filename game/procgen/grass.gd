@@ -65,57 +65,137 @@ static var _patch: FastNoiseLite
 ## `density` (0..1, Graphics) and `cap` (keep only tufts ranked under it; the same tufts in the
 ## same order as with a higher cap, minus the rest).
 static func cell(cx: int, cz: int, density: float = 1.0, cap: float = 1.0) -> PackedFloat32Array:
-	return tufts(cx, cz, samples(cx, cz), density, cap)
+	return tufts_on(cx, cz, Ground.new(), density, cap)
 
 
-## The ground under one cell, sampled once per GRID metres: heights (with a one-sample border,
-## for normals), how much grass grows and its colour. The slow half of `cell()`, so a cell that
-## is rebuilt with a higher cap as you walk toward it reuses it.
-static func samples(cx: int, cz: int) -> Dictionary:
-	var n := int(ceil(CELL / GRID)) + 1
-	var x0 := cx * CELL
-	var z0 := cz * CELL
-	# Terrain.height and the palette are too slow to call for every tuft.
-	var hs := PackedFloat32Array()
-	hs.resize((n + 2) * (n + 2))
-	for j in n + 2:
-		for i in n + 2:
-			hs[j * (n + 2) + i] = Terrain.height(x0 + (i - 1) * GRID, z0 + (j - 1) * GRID)
-	var grow := PackedFloat32Array()
-	grow.resize(n * n)
-	var cols := PackedColorArray()
-	cols.resize(n * n)
-	var any := false
-	for j in n:
-		for i in n:
-			var k := (j + 1) * (n + 2) + (i + 1)
-			var h := hs[k]
-			var nrm := Vector3(hs[k - 1] - hs[k + 1], 2.0 * GRID, hs[k - (n + 2)] - hs[k + (n + 2)]).normalized()
-			var x := x0 + i * GRID
-			var z := z0 + j * GRID
-			var w := growth(x, z, h, 1.0 - nrm.y)
-			var c := Color()
-			if w > 0.0:
-				c = Palette.ground_at(x, z, h, 1.0 - nrm.y, 0.0)
-				if c.r > c.g * 1.12: # worn earth and sand: no turf
-					w = 0.0
-			grow[j * n + i] = w
-			cols[j * n + i] = c
-			any = any or w > 0.0
-	return {"hs": hs, "grow": grow, "cols": cols, "any": any}
+## Lattice points per cell side (CELL / GRID, a whole number): cell (cx, cz)'s ground runs
+## from lattice point (cx * STEPS, cz * STEPS) to ((cx + 1) * STEPS, (cz + 1) * STEPS).
+const STEPS := int(CELL / GRID)
+const WHOLE_CAP := 0.3 ## a cell built with a cap this big or bigger looks its whole ground up at once
 
 
-## Places a cell's tufts between its `samples()`.
-static func tufts(cx: int, cz: int, smp: Dictionary, density: float = 1.0, cap: float = 1.0) -> PackedFloat32Array:
+## The ground under the grass on one GRID-metre lattice that every cell shares, read lazily:
+## a point's height, and its growth and colour (with its normal from the four heights beside
+## it), are worked out the first time a tuft asks for them, then kept. The same numbers
+## each cell's own 11 x 11 samples gave before (32-bit, as they were kept), point for point,
+## but neighbouring cells no longer read their shared edges twice, and a far cell, which keeps
+## only the few tufts ranked under its small cap (TIERS), reads the ground under those few
+## instead of all of it. About a fifth off the grass's first fill on a landing, which runs in the
+## island's first frame (builder note 2026-12-16; `test_world_grass_ground` holds the old way
+## as a frozen copy and checks every tuft against it). The field (`_Field`) keeps one, and
+## forgets a far cell's ground with the cell.
+class Ground:
+	extends RefCounted
+	const PER := Grass.STEPS * Grass.STEPS ## lattice points a cell owns (its west and north edges, not its east and south)
+	# Each known cell owns a slot of PER entries in each array; NAN = not read yet.
+	var hs := PackedFloat32Array() ## heights
+	var ws := PackedFloat32Array() ## how much grass grows, 0..1
+	var cols := PackedColorArray() ## the ground's colours
+	var _slot := {} ## Vector2i cell -> its slot's first index
+	var _free: Array[int] = [] ## slots of forgotten cells, reused first
+	var read := 0 ## lattice points whose height was read (tests and timing)
+
+	static func cell_of(p: Vector2i) -> Vector2i:
+		return Vector2i((p.x - posmod(p.x, Grass.STEPS)) / Grass.STEPS, (p.y - posmod(p.y, Grass.STEPS)) / Grass.STEPS)
+
+	## Where point `p` lives in the arrays (its cell gets a slot the first time).
+	func _at(p: Vector2i) -> int:
+		var c := cell_of(p)
+		var o: int = _slot.get(c, -1)
+		if o < 0:
+			if _free.is_empty():
+				o = hs.size()
+				hs.resize(o + PER)
+				ws.resize(o + PER)
+				cols.resize(o + PER)
+			else:
+				o = _free.pop_back()
+			for i in PER:
+				hs[o + i] = NAN
+				ws[o + i] = NAN
+			_slot[c] = o
+		return o + (p.y - c.y * Grass.STEPS) * Grass.STEPS + (p.x - c.x * Grass.STEPS)
+
+	func height(p: Vector2i) -> float:
+		var i := _at(p)
+		if is_nan(hs[i]):
+			hs[i] = Terrain.height(p.x * Grass.GRID, p.y * Grass.GRID)
+			read += 1
+		return hs[i]
+
+	## The index of `p` in `hs`, `ws` and `cols`, with its height, growth and colour read.
+	## The colour is Color() where nothing grows by `growth()`, and the
+	## ground's colour where it does (kept even when the colour test then says worn earth or sand).
+	func filled(p: Vector2i) -> int:
+		var i := _at(p)
+		if not is_nan(ws[i]):
+			return i
+		var h := height(p)
+		var lx := posmod(p.x, Grass.STEPS)
+		var ly := posmod(p.y, Grass.STEPS)
+		var o := i - ly * Grass.STEPS - lx # this cell's slot
+		# The four heights beside it: straight from this cell's slot when they are in it.
+		var west := _near(o, lx - 1, ly, p + Vector2i(-1, 0))
+		var east := _near(o, lx + 1, ly, p + Vector2i(1, 0))
+		var north := _near(o, lx, ly - 1, p + Vector2i(0, -1))
+		var south := _near(o, lx, ly + 1, p + Vector2i(0, 1))
+		var nrm := Vector3(west - east, 2.0 * Grass.GRID, north - south).normalized()
+		var x := p.x * Grass.GRID
+		var z := p.y * Grass.GRID
+		var w := Grass.growth(x, z, h, 1.0 - nrm.y)
+		var col := Color()
+		if w > 0.0:
+			col = Palette.ground_at(x, z, h, 1.0 - nrm.y, 0.0)
+			if col.r > col.g * 1.12: # worn earth and sand: no turf
+				w = 0.0
+		ws[i] = w
+		cols[i] = col
+		return i
+
+	## The height at `p`, which is (lx, ly) in the cell whose slot starts at `o` if both are
+	## within 0..STEPS-1 (no lookup then), else in a neighbouring cell.
+	func _near(o: int, lx: int, ly: int, p: Vector2i) -> float:
+		if lx < 0 or ly < 0 or lx >= Grass.STEPS or ly >= Grass.STEPS:
+			return height(p)
+		var i := o + ly * Grass.STEPS + lx
+		if is_nan(hs[i]):
+			hs[i] = Terrain.height(p.x * Grass.GRID, p.y * Grass.GRID)
+			read += 1
+		return hs[i]
+
+	## Forgets the ground of every cell `keep` (Callable(Vector2i) -> bool) says no to.
+	func forget(keep: Callable) -> void:
+		for c in _slot.keys():
+			if not keep.call(c):
+				_free.append(_slot[c])
+				_slot.erase(c)
+
+	## Cells with ground kept.
+	func cells() -> int:
+		return _slot.size()
+
+
+## A cell's tufts, standing on `ground` (a shared, lazy `Ground`): only the lattice points the
+## kept tufts stand between are read. Pure like `cell()`: the same tufts whatever `ground`
+## already holds. The field (`_Field`) builds every cell through it.
+static func tufts_on(cx: int, cz: int, ground: Ground, density: float = 1.0, cap: float = 1.0) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
-	if density <= 0.0 or cap <= 0.0 or not smp.any:
+	if density <= 0.0 or cap <= 0.0:
 		return out
-	var n := int(ceil(CELL / GRID)) + 1
+	var n := STEPS + 1
 	var x0 := cx * CELL
 	var z0 := cz * CELL
-	var hs: PackedFloat32Array = smp.hs
-	var grow: PackedFloat32Array = smp.grow
-	var cols: PackedColorArray = smp.cols
+	var base := Vector2i(cx * STEPS, cz * STEPS)
+	# This cell's 9 x 9 points: where each lives in `ground`'s arrays, looked up (and the
+	# ground there read) the first time a tuft needs it. A cell with a big cap needs nearly
+	# all of them, so it looks them all up at once.
+	var at := PackedInt32Array()
+	at.resize(n * n)
+	if cap >= WHOLE_CAP:
+		for q in n * n:
+			at[q] = ground.filled(base + Vector2i(q % n, q / n))
+	else:
+		at.fill(-1)
 	_ensure_patch()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(cx, cz, int(WorldGen.config().seed) + SEED_OFFSET))
@@ -136,7 +216,20 @@ static func tufts(cx: int, cz: int, smp: Dictionary, density: float = 1.0, cap: 
 		var j0 := mini(int(gz), n - 2)
 		var u := gx - i0
 		var v := gz - j0
-		var w := lerpf(lerpf(grow[j0 * n + i0], grow[j0 * n + i0 + 1], u), lerpf(grow[(j0 + 1) * n + i0], grow[(j0 + 1) * n + i0 + 1], u), v)
+		var k := j0 * n + i0
+		if at[k] < 0:
+			at[k] = ground.filled(base + Vector2i(i0, j0))
+		if at[k + 1] < 0:
+			at[k + 1] = ground.filled(base + Vector2i(i0 + 1, j0))
+		if at[k + n] < 0:
+			at[k + n] = ground.filled(base + Vector2i(i0, j0 + 1))
+		if at[k + n + 1] < 0:
+			at[k + n + 1] = ground.filled(base + Vector2i(i0 + 1, j0 + 1))
+		var a00 := at[k]
+		var a10 := at[k + 1]
+		var a01 := at[k + n]
+		var a11 := at[k + n + 1]
+		var w := lerpf(lerpf(ground.ws[a00], ground.ws[a10], u), lerpf(ground.ws[a01], ground.ws[a11], u), v)
 		if w <= 0.0:
 			continue
 		var x := x0 + fx
@@ -145,11 +238,10 @@ static func tufts(cx: int, cz: int, smp: Dictionary, density: float = 1.0, cap: 
 		w *= clampf(0.55 + p * 0.9, 0.0, 1.0)
 		if keep >= w:
 			continue
-		var r := (j0 + 1) * (n + 2) + (i0 + 1)
-		var y := lerpf(lerpf(hs[r], hs[r + 1], u), lerpf(hs[r + n + 2], hs[r + n + 3], u), v)
-		var c: Color = cols[(j0 + int(v + 0.5)) * n + i0 + int(u + 0.5)]
+		var y := lerpf(lerpf(ground.hs[a00], ground.hs[a10], u), lerpf(ground.hs[a01], ground.hs[a11], u), v)
+		var c: Color = ground.cols[at[k + int(v + 0.5) * n + int(u + 0.5)]]
 		if c == Color():
-			c = cols[j0 * n + i0]
+			c = ground.cols[a00]
 		# Blades read a little lighter and yellower than the ground they grow from, or the turf
 		# disappears into it; some tufts are straw.
 		c = c.lightened(0.04 + 0.06 * tone).lerp(Palette.DRY_GRASS, 0.15 + 0.3 * tone * tone)
@@ -469,7 +561,7 @@ static func _ensure_patch() -> void:
 class _Field:
 	extends Node3D
 	var tufts: MultiMeshInstance3D
-	var ground := {} ## Vector2i -> Grass.samples(), the slow half of a cell
+	var ground := Grass.Ground.new() ## the ground under the cells, read lazily and shared
 	var cache := {} ## Vector2i -> PackedFloat32Array, the cell's tufts at its built cap
 	var caps := {} ## Vector2i -> float, the cap each cached cell was built with
 	var shown: Array[Vector2i] = []
@@ -519,9 +611,7 @@ class _Field:
 				continue
 			if filled and built > 0 and Time.get_ticks_usec() - t0 > Grass.BUILD_MS * 1000.0:
 				break # nearest first: the nearer cells are in, the rest wait a frame
-			if not ground.has(c):
-				ground[c] = Grass.samples(c.x, c.y)
-			cache[c] = Grass.tufts(c.x, c.y, ground[c], density, cap)
+			cache[c] = Grass.tufts_on(c.x, c.y, ground, density, cap)
 			caps[c] = cap
 			dirty = true
 			built += 1
@@ -540,12 +630,14 @@ class _Field:
 			buf.append_array(cache[c])
 		# Forget cells well out of range (turning around brings the near ones straight back).
 		var forget := Grass.RANGE + Grass.CELL * 2.5
-		for c in cache.keys() + ground.keys():
-			var mid := Vector2((c.x + 0.5) * Grass.CELL, (c.y + 0.5) * Grass.CELL)
-			if mid.distance_to(Vector2(center.x, center.z)) > forget:
-				ground.erase(c)
+		var here := Vector2(center.x, center.z)
+		var near := func(c: Vector2i) -> bool:
+			return Vector2((c.x + 0.5) * Grass.CELL, (c.y + 0.5) * Grass.CELL).distance_to(here) <= forget
+		for c in cache.keys():
+			if not near.call(c):
 				cache.erase(c)
 				caps.erase(c)
+		ground.forget(near)
 		var mm := tufts.multimesh
 		mm.instance_count = 0
 		mm.instance_count = buf.size() / Grass.FLOATS
