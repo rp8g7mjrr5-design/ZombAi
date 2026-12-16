@@ -120,11 +120,17 @@ func _check_birches(label: String, timed: bool) -> void:
 	check_eq(runs.new.size(), runs.old.size(), "%s: as many birches as before" % label)
 	check(runs.new == runs.old, "%s: every birch where it was, in the same order" % label)
 	if timed:
-		# About 415 to 340 ms here (v4 about 520 to 405); asked only to be quicker, best of two,
-		# so a busy CI box can't flake it.
+		# About 415 to 340 ms here (v4 about 520 to 405); asked only to be quicker, best of two
+		# and then up to three more rounds (TestCase.check_quicker), so a busy CI box can't flake it.
+		var grow := func(fits: Callable) -> void:
+			var blockers := FloraSpots._Grid.new(FloraSpots.TREE_CLEARANCE)
+			for it in trees:
+				blockers.add(it.pos)
+			FloraSpots._scatter([], "birch", count, FloraSpots.SEED_OFFSET, blockers, FloraSpots._shore_band, fits)
 		var old_us: int = mini(took.old, took["old again"])
 		var new_us: int = mini(took.new, took["new again"])
-		check(new_us < old_us, "%s: the birches grow quicker (%d ms, was %d ms)" % [label, new_us / 1000, old_us / 1000])
+		check_quicker(new_us, old_us, grow.bind(FloraSpots._is_shore), grow.bind(_old_is_shore),
+			"%s: the birches grow quicker" % label, 4)
 
 
 ## FloraSpots._is_shore before its looks could skip the ground (until 2026-12-15), frozen. Do not

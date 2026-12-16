@@ -58,17 +58,17 @@ func test_faster_than_before() -> void:
 	Terrain.height(0.0, 0.0)
 	var L: Dictionary = WorldGen._L
 	var spots := _spots(17)
-	var t0 := Time.get_ticks_usec()
-	for q in spots:
-		_old_biome3(L, q.x, q.z, q.y)
-		_old_sand_margin(L, q.x, q.z, q.y)
-	var old_us := Time.get_ticks_usec() - t0
-	t0 = Time.get_ticks_usec()
-	for q in spots:
-		IslandGen._biome3(L, q.x, q.z, q.y)
-		IslandGen.sand_margin(L, q.x, q.z, q.y)
-	var new_us := Time.get_ticks_usec() - t0
-	check(new_us < old_us, "the biome and the fringe read quicker than before (%.2f us a spot, was %.2f us)" % [float(new_us) / spots.size(), float(old_us) / spots.size()])
+	var run_old := func() -> void:
+		for q in spots:
+			_old_biome3(L, q.x, q.z, q.y)
+			_old_sand_margin(L, q.x, q.z, q.y)
+	var run_new := func() -> void:
+		for q in spots:
+			IslandGen._biome3(L, q.x, q.z, q.y)
+			IslandGen.sand_margin(L, q.x, q.z, q.y)
+	# Best of up to three each (TestCase.check_quicker): one timing a side flaked on a busy CI box.
+	check_quicker(time_us(run_new), time_us(run_old), run_new, run_old,
+		"the biome and the fringe read quicker than before (%d spots)" % spots.size())
 	WorldGen.reset()
 
 

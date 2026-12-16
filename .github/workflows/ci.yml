@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: aimmo
           POSTGRES_PASSWORD: aimmo_ci_only
@@ -121,7 +121,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: aimmo
           POSTGRES_PASSWORD: aimmo_ci_only

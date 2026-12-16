@@ -30,7 +30,13 @@ var _hp := -1
 var _pack: Array = []
 var _fallen := -1
 var _risen_at := -1.0
-var _watch_from := -1.0
+var _watch_from := -1.0 ## when the answer to /gloam fell came (bot seconds)
+## When the watch ends: HOUND_COWED less MARGIN from when /gloam fell was SENT. The server cowed
+## the pack after that, so everything the wire shows before this happened inside the cowed time,
+## however late the answer came. Timed from the answer (until 2026-12-16), a busy CI server's
+## slow reply pushed the watch past the cowed time: two runs failed a dart at 2.2 and 2.5 s.
+var _watch_until := -1.0
+var _fell_sent := -1.0
 var _biting_at_fell := false
 var _last := {} ## hound id -> {pos, state} on the last wire
 var summoned := 0
@@ -110,7 +116,7 @@ func on_play(_delta: float) -> void:
 				_step = Step.FELL
 				_send("/gloam fell")
 		Step.WATCH:
-			if bot.elapsed - _watch_from > Gloam.HOUND_COWED - MARGIN:
+			if bot.elapsed > _watch_until:
 				if not _biting_at_fell:
 					held_off += 1
 				_rest()
@@ -175,8 +181,10 @@ func _on_system(text: String) -> void:
 					fail("hound %d fell but none of its pack of %d backed off: %s" % [_fallen, _pack.size(), text])
 					_rest()
 					return
+				_fell_sent = _sent_at
 				_sent_at = -1.0
 				_watch_from = bot.elapsed
+				_watch_until = _fell_sent + Gloam.HOUND_COWED - MARGIN
 				_last.erase(_fallen)
 				_step = Step.WATCH
 			elif text.begins_with("No hound"):
@@ -189,10 +197,10 @@ func _on_system(text: String) -> void:
 
 
 func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
-	if _step == Step.WATCH and _hp >= 0 and hp < _hp:
+	if _step == Step.WATCH and _hp >= 0 and hp < _hp and bot.elapsed <= _watch_until:
 		bitten += 1
 		if not _biting_at_fell:
-			fail("a cowed hound bit us %.1f s after its packmate fell" % (bot.elapsed - _watch_from))
+			fail("a cowed hound bit us %.1f s after we asked its packmate to fall" % (bot.elapsed - _fell_sent))
 			_rest()
 	_hp = hp
 
@@ -207,10 +215,10 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			continue
 		var at := Vector2(float(w.x), float(w.z))
 		_last[hid] = {"pos": at, "state": str(w.state)}
-		if _step == Step.WATCH and bot.elapsed - _watch_from > 0.4:
+		if _step == Step.WATCH and bot.elapsed - _watch_from > 0.4 and bot.elapsed <= _watch_until:
 			closest = minf(closest, at.distance_to(me))
 			if not _biting_at_fell and at.distance_to(me) < Gloam.blow_start("hound") - NEAR_SLACK:
-				fail("cowed hound %d came in to %.1f m within %.1f s of its packmate falling" % [hid, at.distance_to(me), bot.elapsed - _watch_from])
+				fail("cowed hound %d came in to %.1f m within %.1f s of asking its packmate to fall" % [hid, at.distance_to(me), bot.elapsed - _fell_sent])
 				_rest()
 				return
 

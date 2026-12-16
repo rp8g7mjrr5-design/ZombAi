@@ -106,6 +106,14 @@ const SIDESTEP := 3.0 ## metres to step across when a solid or a rise is in the 
 const STALE_WILDLIFE := 1.0
 const HERD_SEEN := 20.0 ## at a herd's home with no grazer in view: try the next home
 const HUNT_TIMEOUT := 200.0
+## A grazer we can't get near: CI (2026-12-15, two runs on one landing) walked at one for the
+## whole HUNT_TIMEOUT, 46 detours and never a shot, the beast across something the side-steps
+## couldn't get round. A stalk that hasn't come QUARRY_PROGRESS closer in QUARRY_STUCK seconds
+## shoots from where it stands if the beast is within SHOOT_FAR and the line is clear, or else
+## gives that grazer up for another one, or the next herd.
+const QUARRY_STUCK := 15.0
+const QUARRY_PROGRESS := 2.0
+const SHOOT_FAR := 24.0 ## well inside a full draw's 32 m
 ## The hunt: a herd's home must lie this close to the camp, or the run fails. The basics run plays
 ## generator v4 (run_bot_test.BASICS_WORLD), which puts a herd within Wildlife.LANDING_HERD_REACH
 ## of every landing (#650): from the camp at the nearest ruin the nearest home is 92 to 219 m off
@@ -200,6 +208,11 @@ var _craft_count_at := 0 ## the pack's count of what we are crafting when we pre
 var _grazers: Array = [] ## [{id, pos: Vector3, state, vel: Vector2}] from s2c_wildlife
 var _grazers_at := -INF
 var _quarry := -1
+var _quarry_best := INF ## the nearest the stalk of _quarry has come (flat metres)
+var _quarry_best_at := 0.0 ## when it last came QUARRY_PROGRESS nearer
+var _far_shot := false ## the stalk stalled within SHOOT_FAR: shoot from here
+var _given_up := {} ## grazer id -> true: stalked QUARRY_STUCK without getting nearer
+var quarries_given_up := 0
 var _homes_tried := {} ## herd home index -> true once visited with nothing in view
 var _home_goal := -1
 var _still_since := -1.0
@@ -989,12 +1002,29 @@ func _play_hunt() -> void:
 		_still_since = -1.0
 		_walk_to_herd()
 		return
+	if int(g.id) != _quarry:
+		_quarry_best = INF
+		_quarry_best_at = bot.elapsed
+		_far_shot = false
 	_quarry = int(g.id)
 	_home_goal = -1
 	var to := Vector2(g.pos.x - bot.my_pos.x, g.pos.z - bot.my_pos.z)
-	if to.length() > SHOOT_FROM:
-		_still_since = -1.0
-		_walk_to(g.pos, SHOOT_FROM)
+	if to.length() > SHOOT_FROM and not _far_shot:
+		if to.length() < _quarry_best - QUARRY_PROGRESS:
+			_quarry_best = to.length()
+			_quarry_best_at = bot.elapsed
+		elif bot.elapsed - _quarry_best_at > QUARRY_STUCK:
+			if to.length() <= SHOOT_FAR:
+				_far_shot = true # near enough for a full draw: from here
+			else:
+				_give_up_quarry(g.pos)
+				return
+		if not _far_shot:
+			_still_since = -1.0
+			_walk_to(g.pos, SHOOT_FROM)
+			return
+	if _far_shot and to.length() > SHOOT_FAR:
+		_give_up_quarry(g.pos) # it wandered off past a long shot: not this one
 		return
 	bot.move = Vector2.ZERO
 	if _still_since < 0.0:
@@ -1006,12 +1036,36 @@ func _play_hunt() -> void:
 		return
 	if not ArrowPath.reaches(bot.my_pos, aim, ArrowPath.stop(bot.my_pos, yaw, Weapons.reach(BOW, DRAW))):
 		blocked_lines += 1 # a tree, a rock or a rise between us: step across and look again
+		if _far_shot:
+			_give_up_quarry(g.pos) # stalled and no clear line from here either: another one
+			return
 		var across := Vector2(-to.y, to.x).normalized() * SIDESTEP * (1.0 if blocked_lines % 2 == 1 else -2.0)
 		_side_goal = bot.my_pos + Vector3(across.x, 0.0, across.y)
 		_still_since = bot.elapsed
 		return
 	_shot_sent_at = bot.elapsed
 	bot.send_play("c2s_attack", [DRAW, yaw])
+
+
+## The stalk of _quarry (standing `at`) got nowhere: leave it be and look for another, and
+## count its herd's home as tried, so with none left in view we walk on to the next herd.
+func _give_up_quarry(at: Vector3) -> void:
+	_given_up[_quarry] = true
+	var homes := herd_homes(Wildlife.spawns())
+	var best_d := INF
+	var best := -1
+	for i in homes.size():
+		var d := flat_distance(homes[i], at)
+		if d < best_d:
+			best_d = d
+			best = i
+	if best >= 0:
+		_homes_tried[best] = true
+	quarries_given_up += 1
+	_quarry = -1
+	_far_shot = false
+	_still_since = -1.0
+	bot.move = Vector2.ZERO
 
 
 ## Where something at `pos` moving at `vel` (m/s, flat) will be in `seconds`.
@@ -1026,7 +1080,7 @@ func _pick_grazer() -> Dictionary:
 	var best := {}
 	var best_d := INF
 	for g in _grazers:
-		if str(g.state) == "flee":
+		if str(g.state) == "flee" or _given_up.has(int(g.id)):
 			continue
 		var d := flat_distance(g.pos, bot.my_pos)
 		if int(g.id) == _quarry:
@@ -1301,6 +1355,7 @@ func on_finish() -> void:
 	stat("grazers_seen", grazers_seen)
 	stat("skipped", skipped)
 	stat("herds_tried", herds_tried)
+	stat("quarries_given_up", quarries_given_up)
 	stat("at", [snappedf(bot.my_pos.x, 1.0), snappedf(bot.my_pos.z, 1.0)])
 	if step == "hunt" or (why != "" and times.has("bow") and not times.has("hunt")):
 		var homes := herd_homes(Wildlife.spawns())

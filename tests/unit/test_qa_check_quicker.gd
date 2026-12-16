@@ -45,3 +45,16 @@ func test_a_real_slowdown_still_fails_after_three() -> void:
 func test_time_us_times_the_call() -> void:
 	var took := time_us(func() -> void: OS.delay_usec(2000))
 	check(took >= 2000, "a 2 ms call takes at least 2 ms (%d us)" % took)
+
+
+func test_slack_lets_busy_cores_tie_but_not_a_real_slowdown() -> void:
+	var nothing := func() -> void:
+		pass
+	var probe := TestCase.new()
+	# Threads on busy cores: 1100 against 1000 every round, a tenth slower.
+	probe.check_quicker(1100, 1000, func() -> void: OS.delay_usec(1100), func() -> void: OS.delay_usec(900), "quicker", 3, 1.25)
+	check(probe.failures.is_empty(), "inside a quarter's slack passes %s" % [probe.failures])
+	probe = TestCase.new()
+	probe.check_quicker(4000, 10, func() -> void: OS.delay_usec(4000), nothing, "quicker", 3, 1.25)
+	check_eq(probe.failures.size(), 1, "far slower still fails with slack")
+	check(probe.failures.size() == 1 and probe.failures[0].contains("25% slack"), "and says so %s" % [probe.failures])
