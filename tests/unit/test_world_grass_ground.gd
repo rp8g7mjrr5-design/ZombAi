@@ -123,6 +123,67 @@ func test_far_cells_read_only_under_tufts_the_clump_could_keep() -> void:
 	check(skipped > 200, "the clump spared %d corners" % skipped)
 
 
+func test_a_whole_cell_reads_what_point_by_point_reads() -> void:
+	# A near cell looks its ground up at once (`Ground.whole`, four slots looked up once): the same
+	# heights, growth and colours as asking point by point, and not one height more.
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_HILLS)
+	var at := WorldGen.spawn_point()
+	var n := Grass.STEPS + 1
+	var cells: Array[Vector2i] = Grass.cells_near(at).slice(0, 30)
+	var by_point := Grass.Ground.new()
+	var at_once := Grass.Ground.new()
+	var grew := 0
+	for c in cells:
+		var got := at_once.whole(c)
+		check_eq(got.size(), n * n, "cell %s: an index a point" % c)
+		for q in n * n:
+			var p := Vector2i(c.x * Grass.STEPS + q % n, c.y * Grass.STEPS + q / n)
+			var i := by_point.filled(p)
+			var j := got[q]
+			var same := by_point.hs[i] == at_once.hs[j] and by_point.ws[i] == at_once.ws[j] and by_point.cols[i] == at_once.cols[j]
+			if not same:
+				check(false, "cell %s point %s: %f %f %s, point by point %f %f %s" % [c, p, at_once.hs[j], at_once.ws[j], at_once.cols[j], by_point.hs[i], by_point.ws[i], by_point.cols[i]])
+				WorldGen.reset()
+				return
+			grew += int(at_once.ws[j] > 0.0)
+	check_eq(at_once.read, by_point.read, "heights read at once and point by point")
+	check(grew > 300, "grass grows on %d of the points compared" % grew)
+	WorldGen.reset()
+
+
+func test_beach_colour_is_the_palettes() -> void:
+	# Marram on the beach is coloured from the dune weight growth() already read (`beach_colour`),
+	# not by asking Palette.ground_at to look the biome and dunes up again: the same colour, bit
+	# for bit, on every point round two landings where it grows. A change to the beach's colour in
+	# Palette that this copy misses fails here.
+	var worlds := [[1126, WorldGen.ISLAND_HILLS], [1126, WorldGen.ISLAND_FINDS], [7, WorldGen.ISLAND_FINDS]]
+	var compared := 0
+	for wv in worlds:
+		WorldGen.configure(wv[0], 3000.0, wv[1])
+		var at := WorldGen.spawn_point()
+		for c in Grass.cells_near(at).slice(0, 60):
+			for q in (Grass.STEPS + 1) * (Grass.STEPS + 1):
+				var x := float(c.x * Grass.STEPS + q % (Grass.STEPS + 1)) * Grass.GRID
+				var z := float(c.y * Grass.STEPS + q / (Grass.STEPS + 1)) * Grass.GRID
+				var h := Terrain.height(x, z)
+				for slope in [0.0, 0.12]:
+					var w := Grass.growth(x, z, h, slope)
+					if w <= 0.0 or Grass._dune < 0.0:
+						continue
+					compared += 1
+					var want := Palette.ground_at(x, z, h, slope, 0.0)
+					var got := Grass.beach_colour(h, Grass._dune)
+					if got != want:
+						check(false, "v%d %d (%.0f, %.0f): %s, Palette says %s" % [wv[1], wv[0], x, z, got, want])
+						WorldGen.reset()
+						return
+	check(compared > 1000, "marram points compared (%d)" % compared)
+	# Anywhere but an island's beach growth() leaves no dune weight behind.
+	WorldGen.reset()
+	check(Grass.growth(3.0, -2.0, Terrain.height(3.0, -2.0), 0.0) > 0.0, "Ashgrove's meadow grows")
+	check_eq(Grass._dune, -1.0, "and reads no dunes")
+
+
 ## The lattice points under the tries of cell `c` ranked under `cap` (all of them, or with
 ## `clump` only those whose keep roll the clump's share could pass), the same rolls as tufts_on.
 func _corners_of_tufts_that_could_stand(c: Vector2i, cap: float, clump := true) -> Dictionary:
