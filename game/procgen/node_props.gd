@@ -241,6 +241,7 @@ static func part_index(lay: Dictionary) -> Dictionary:
 ## PackedByteArray by layout index}}}. Parts go in the chunk of their node's position, in
 ## layout order inside each chunk; depleted parts are written collapsed (every node starts live).
 static func chunk_plan(lay: Dictionary) -> Dictionary:
+	lay = NodeLayoutPack.unpack(lay) # a packed layout (WorldCache's file) only lands here when its plan didn't fit
 	var index := part_index(lay)
 	var layers := {}
 	for l in LAYERS:
@@ -324,7 +325,7 @@ static func plan_fits(plan: Dictionary, lay: Dictionary) -> bool:
 		var p: Variant = plan.layers.get(l)
 		if not p is Dictionary:
 			return false
-		var n := (lay.layers[l] as Array).size()
+		var n := NodeLayoutPack.part_count(lay, l)
 		for k in ["chunk", "slot", "hidden"]:
 			if not k in p or p[k].size() != n:
 				return false
@@ -405,9 +406,9 @@ static func part_slot(root: Node3D, layer: String, index: int) -> int:
 ## Switch node `id` between its live and depleted look. Returns false for an unknown id.
 static func set_depleted(root: Node3D, id: int, depleted: bool) -> bool:
 	var lay: Dictionary = root.get_meta("layout", {})
-	if not lay.get("slots", {}).has(id):
+	if not NodeLayoutPack.has(lay, id):
 		return false
-	var slot: Dictionary = lay.slots[id]
+	var slot: Dictionary = NodeLayoutPack.slot(lay, id)
 	_show(root, slot.live, not depleted)
 	_show(root, slot.depleted, depleted)
 	var dead: Dictionary = root.get_meta("depleted", {})
@@ -456,7 +457,7 @@ static func _show(root: Node3D, entries: Array, visible: bool) -> void:
 	var lay: Dictionary = root.get_meta("layout")
 	var hidden: Dictionary = root.get_meta("hidden", {})
 	for e in entries:
-		var xf: Transform3D = lay.layers[e[0]][e[1]][0]
+		var xf: Transform3D = NodeLayoutPack.xform(lay, e[0], e[1])
 		put_xform(root, e[0], e[1], xf if visible else Transform3D(HIDDEN, xf.origin))
 		var h: PackedByteArray = hidden[e[0]]
 		if (h[e[1]] != 0) != visible:

@@ -234,7 +234,7 @@ func highlighted() -> int:
 
 
 func set_highlight(id: int, on: bool) -> bool:
-	if not _slots().has(id):
+	if not NodeLayoutPack.has(_layout(), id):
 		return false
 	if on:
 		if id == _hl_id and _hl_target > 0.0:
@@ -252,10 +252,9 @@ func set_highlight(id: int, on: bool) -> bool:
 
 
 func play_hit(id: int) -> bool:
-	var slots := _slots()
-	if not slots.has(id):
+	var slot: Dictionary = _slot(id)
+	if slot.is_empty():
 		return false
-	var slot: Dictionary = slots[id]
 	_shakes[id] = 0.0
 	var n := {"id": id, "kind": slot.kind, "pos": slot.pos, "scale": slot.scale, "tier": slot.get("tier", 1)}
 	var hit_no: int = _hits.get(id, 0)
@@ -302,7 +301,7 @@ func advance(delta: float) -> void:
 		var t: float = _shakes[id] + delta
 		_shakes[id] = t
 		_apply_shake(id, t)
-		if t >= SHAKE_TIME.get(_slots()[id].kind, 0.4):
+		if t >= SHAKE_TIME.get(_slot(id).kind, 0.4):
 			_shakes.erase(id)
 	# Bits.
 	if not _bits.is_empty():
@@ -322,8 +321,13 @@ func _wake() -> void:
 	set_process(true)
 
 
-func _slots() -> Dictionary:
-	return (_root.get_meta("layout", {}) as Dictionary).get("slots", {})
+func _layout() -> Dictionary:
+	return _root.get_meta("layout", {})
+
+
+## Node `id`'s slot ({} for an unknown id); the layout may be packed (NodeLayoutPack).
+func _slot(id: int) -> Dictionary:
+	return NodeLayoutPack.slot(_layout(), id)
 
 
 func _is_depleted(id: int) -> bool:
@@ -332,11 +336,11 @@ func _is_depleted(id: int) -> bool:
 
 ## The parts node `id` shows right now: [[layer, index], ...].
 func _current_parts(id: int) -> Array:
-	return _slots()[id]["depleted" if _is_depleted(id) else "live"]
+	return _slot(id)["depleted" if _is_depleted(id) else "live"]
 
 
 func _base_xform(e: Array) -> Transform3D:
-	return (_root.get_meta("layout").layers[e[0]][e[1]][0] as Transform3D)
+	return NodeLayoutPack.xform(_layout(), e[0], e[1])
 
 
 ## The node's own transform right now (shaken if it is shaking), for the shell.
@@ -370,12 +374,12 @@ func _hide_shell() -> void:
 
 
 func _shake_moves(id: int, layer: String) -> bool:
-	var only: Array = SHAKE_LAYERS.get(_slots()[id].kind, [])
+	var only: Array = SHAKE_LAYERS.get(_slot(id).kind, [])
 	return only.is_empty() or only.has(layer)
 
 
 func _shaken(id: int, xf: Transform3D, t: float) -> Transform3D:
-	var slot: Dictionary = _slots()[id]
+	var slot: Dictionary = _slot(id)
 	var base: Vector3 = slot.pos
 	var m := shake(slot.kind, t, float(id) * 2.399) # golden angle: neighbours sway apart
 	return Transform3D(Basis.IDENTITY, base) * m * Transform3D(Basis.IDENTITY, -base) * xf
