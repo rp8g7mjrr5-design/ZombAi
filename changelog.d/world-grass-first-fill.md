@@ -1,0 +1,1 @@
+- Washing ashore is a touch quicker again: the grass round your feet used to look at every scrap of ground near you twice before the island's first frame. Now it reads each spot once, and only where a blade will stand, so the beach shows a fifth of a second or so sooner. Every tuft stands exactly where it did, and the grass keeps up better when you run.
