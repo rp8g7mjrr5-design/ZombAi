@@ -820,8 +820,9 @@ func _on_build(id: int, kind: String, x: float, z: float, yaw: float) -> void:
 ## Player `id` builds `kind` (BuildPieces.KINDS) at the flat point (x, z), facing `yaw`. Needs a
 ## hammer in the pack, their own workbench near, and the piece's cost (taken from the pack).
 ## The piece is saved as a world structure at once and everyone gets s2c_pieces.
+## `feet_y`, when given, stands in for the builder's feet height (/raise's bedroll in the hut).
 ## Returns {ok, reason, text}.
-func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dictionary:
+func build_request(id: int, kind: String, x: float, z: float, yaw: float, feet_y: float = NAN) -> Dictionary:
 	var s: Dictionary = sessions[id]
 	var inv: Dictionary = s.character.inventory
 	var k := kind.strip_edges().to_lower().left(16)
@@ -843,7 +844,8 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 	if aim.distance_to(Vector2(me.x, me.z)) > BUILD_REACH:
 		return {"ok": false, "reason": "reach", "text": BuildPieces.refusal_text("reach")}
 	var name := str(s.character.name)
-	var plan := BuildPieces.plan(pieces, name, k, aim, yaw, Benches.owned_by(benches, name), Benches.list(benches), me.y)
+	var plan := BuildPieces.plan(pieces, name, k, aim, yaw, Benches.owned_by(benches, name), Benches.list(benches),
+		me.y if is_nan(feet_y) else feet_y)
 	if not plan.ok:
 		return {"ok": false, "reason": str(plan.reason), "text": BuildPieces.refusal_text(str(plan.reason))}
 	var need: Dictionary = BuildPieces.COST[k]
@@ -869,12 +871,15 @@ func build_request(id: int, kind: String, x: float, z: float, yaw: float) -> Dic
 	return {"ok": true, "reason": "", "text": ""}
 
 
+const BEDROLL_IN_HUT := 0.5 ## metres from the hut's middle towards its back wall that /raise bedroll lays it
+
+
 ## The hidden dev command /raise <kind> (bot test, dev servers only): lends you a hammer and the
 ## cost, and builds `kind` (a foundation when blank) through build_request: a foundation two
 ## cells to your right (clear of the bench you just set down in front of you, and with nothing
 ## between you and its doorway), a wall on your
 ## newest foundation's +v edge, a doorway (and its door) on its -v edge, a floor or roof over
-## it, a chest on the ground outside beside the doorway. The loan
+## it, a chest on the ground outside beside the doorway, a bedroll inside on its floor. The loan
 ## is taken back whatever happens. Returns the reply.
 func raise_command(id: int, word: String) -> String:
 	var s: Dictionary = sessions[id]
@@ -936,8 +941,8 @@ func raise_command(id: int, word: String) -> String:
 			ahead += ax1 * 3.4 + BuildPieces.axes(float(base.turn))[0] * 1.2
 		elif k == "palisade": # a run of stakes behind the boundary stone, along the hut's back
 			ahead += ax1 * 5.6 - BuildPieces.axes(float(base.turn))[0] * 1.0
-		elif k == "bedroll": # on the ground outside, the other side of the doorway from the chest
-			ahead += -ax1 * 2.7 + BuildPieces.axes(float(base.turn))[0] * 1.4
+		elif k == "bedroll": # inside the hut, on its floor towards the back wall, under the lid and
+			ahead += ax1 * BEDROLL_IN_HUT # within a fire's warmth of the brazier behind it (Shelter's hearth)
 		elif k == "barricade": # out in front of the doorway, across the way in
 			ahead -= ax1 * 5.4
 		elif k == "pit": # out in front, beside where the barricade goes
@@ -958,7 +963,10 @@ func raise_command(id: int, word: String) -> String:
 			var near: Vector2 = ends[0] if (ends[0] as Vector2).distance_to(flat) <= (ends[1] as Vector2).distance_to(flat) else ends[1]
 			var far: Vector2 = ends[1] if near == ends[0] else ends[0]
 			ahead = near + (near - far).normalized() * BuildPieces.PALISADE_HALF.x
-	var r := build_request(id, k, ahead.x, ahead.y, yaw)
+	# A bedroll in the hut is laid as if stood on its floor (the foundation's top can be more than a
+	# step above the ground the bot stands on outside, on a slope).
+	var feet_y := float(newest.y) if k == "bedroll" and not newest.is_empty() else NAN
+	var r := build_request(id, k, ahead.x, ahead.y, yaw, feet_y)
 	var back: Dictionary = {} if r.ok else BuildPieces.COST[k].duplicate()
 	if int(lent[BuildPieces.HAMMER]) > 0:
 		back[BuildPieces.HAMMER] = 1

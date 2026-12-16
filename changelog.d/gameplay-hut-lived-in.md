@@ -1,0 +1,1 @@
+- Behind the scenes: our build bot now sleeps in the hut it builds. Knocked down, it comes to on its bedroll under its own roof, and every test run checks that it heals twice as fast there while its brazier burns. If a hut ever stops being the place you get your health back, the update doesn't ship.

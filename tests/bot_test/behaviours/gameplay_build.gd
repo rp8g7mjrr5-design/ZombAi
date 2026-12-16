@@ -44,6 +44,9 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   6. Building 6, a walker's breach: /raise siege batters its wall to three blows from
 ##      breaking and raises a walker bound to it just outside; the walker walks into the wall,
 ##      beats it down (s2c_pieces without the wall) and crumbles (a slow breach is counted);
+##   6a. after the breach, it builds back what fell of the hut (HUT, in order: /raise foundation,
+##      wall, doorway, floor for each that is gone), so it has a roof to sleep under (a refusal
+##      is counted, and the bedroll then lies wherever /raise puts it);
 ##   6b. after the breach, /raise brazier sets a brazier beside the stone and /raise feed feeds
 ##      it ("You feed the brazier"; its fire reaches everyone as a campfire). Last, because a
 ##      lit fire keeps walkers off (refused, say with no claim: counted);
@@ -51,8 +54,17 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      rises inside a claim whose brazier burns); unlit, either answer is counted;
 ##   6b3. /raise drum sets an alarm drum beyond the brazier, clear of the stone, and the list
 ##      holds it as its own (refused, say on rough ground: counted);
-##   6c. /raise bedroll lays its bedroll outside the doorway, then /hurt 1000 knocks it down and
-##      it comes to on the bedroll ("You come to on your bedroll.", within BEDROLL_NEAR of it);
+##   6c. /raise bedroll lays its bedroll inside the hut, on its floor (the hut lived in), then
+##      /hurt 1000 knocks it down and it comes to on the bedroll ("You come to on your bedroll.",
+##      within BEDROLL_NEAR of it);
+##   6d. lying there, /raise shelter: the server's reading agrees with its own from the pieces
+##      (Shelter.roofed): under its roof, and at the hearth (Shelter.HEARTH) when it fed its
+##      brazier, whose fire is a few metres off behind the back wall. A hut whose floor fell
+##      in the siege is counted, not failed, and ends the run there;
+##   6e. /hurt 40, then once the fight is over (Vitals.COMBAT_SECONDS) /vitals twice MEND_WINDOW
+##      apart: its health climbs at its shelter's rate (Shelter.rate: twice as fast at the
+##      hearth as under a bare roof), read off the two answers (a hit in between, or a mend
+##      cut short at the cap, is counted, not failed);
 ##   7. after its next reconnect, the login's s2c_pieces still holds what stands.
 ## A login too short to finish is counted, not failed.
 
@@ -68,12 +80,16 @@ const MAX_TRIES := 8
 const FACE_SECONDS := 0.4
 const BEDROLL_NEAR := 1.5 ## metres from its bedroll a knocked-down bot comes to
 const BEDROLL_LINE := "You come to on your bedroll."
+const HUT := ["foundation", "wall", "doorway", "floor"] ## a hut's first cell, built back after the breach
+const WOUND := 40 ## /hurt on its bedroll: from full to 60, under the roof's cap (Shelter.ROOF_CAP)
+const MEND_WINDOW := 6.0 ## seconds between the two /vitals readings (3 hp under a roof, 6 at the hearth)
+const MEND_SPLIT := 0.75 ## hp a second that tells a hearth (1.0) from a bare roof (0.5)
 const SIEGE_LIMIT := 30.0 ## seconds the breach may take (three blows and a short walk: about 8)
 const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the server with the next inputs
 const BENCH_OK := "A workbench stands in front of you"
 const RAISED := "You raise a "
 const STEPS := ["bench", "foundation", "wall", "doorway", "floor", "shelter", "door", "walk", "open", "shut", "takedown",
-	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "barricade", "pit", "threat", "tolling", "siege", "breach", "brazier", "feed", "ward", "drum", "bedroll", "knockout"]
+	"batter", "mend", "stone", "chest", "chest_open", "chest_put", "chest_take", "chest_close", "claim", "palisade", "gate", "barricade", "pit", "threat", "tolling", "siege", "breach", "rebuild", "brazier", "feed", "ward", "drum", "bedroll", "knockout", "rest", "wound", "mend_from", "mend_to"]
 const CHEST_OPS := {"chest_open": ["open", "", 0], "chest_put": ["put", "ash_wood", 2], "chest_take": ["take", "ash_wood", 2],
 	"chest_close": ["close", "", 0]}
 const LINES := {"open": "You open the door.", "shut": "You shut the door.",
@@ -136,6 +152,17 @@ var tolled := 0
 var pit_refused := 0
 var barricade_refused := 0
 var woke_on_bedroll := 0
+var rested_roof := 0 ## came to on its bedroll under its roof, no fire (the brazier refused or unfed)
+var rested_hearth := 0 ## ...and by its brazier's fire: Shelter.HEARTH
+var rebuilt := 0 ## pieces of the hut it built back after the breach
+var rebuild_refused := 0
+var hut_fallen := 0 ## the siege took the hut's floor down, so the bedroll lay in the open (counted)
+var mended_seen := 0 ## the two /vitals readings showed health climbing at the shelter's rate
+var mend_cut := 0 ## hit, or at the cap, between the readings (counted)
+var mend_rate := 0.0 ## hp a second it read on its bedroll
+var _shelter := -1 ## the server's reading on the bedroll
+var _hp_from := -1.0
+var _hp_from_at := 0.0
 var bedroll_refused := 0
 var fed := 0
 var brazier_refused := 0
@@ -225,8 +252,8 @@ func _release(next: int) -> void:
 func on_play(_delta: float) -> void:
 	if _step < 0 or _step >= STEPS.size():
 		return
-	if _holding and bot.elapsed >= _next_at:
-		bot.move = Vector2.ZERO
+	if _holding and (bot.elapsed >= _next_at or STEPS[_step] in ["wound", "mend_from", "mend_to"]):
+		bot.move = Vector2.ZERO # (lying on its bedroll it stays put while the wander turns it every few seconds)
 	if _holding and STEPS[_step] not in ["walk", "open", "shut", "takedown", "batter", "mend", "stone"]:
 		bot.yaw = _yaw
 	if _holding and not is_nan(_post_yaw) and STEPS[_step] in ["takedown", "batter", "mend", "stone"]:
@@ -269,11 +296,23 @@ func on_play(_delta: float) -> void:
 			_send({"batter": "/raise batter", "mend": "/place repair", "stone": "/raise stone"}[STEPS[_step]])
 		"breach":
 			_watch_breach()
+		"rebuild":
+			var gone := _hut_gone()
+			if gone == "":
+				_step += 1
+				return
+			_send("/raise %s" % gone)
 		"knockout":
 			if _check_bedroll_at < 0.0:
 				_send("/hurt 1000")
 			elif bot.elapsed >= _check_bedroll_at:
 				_check_bedroll()
+		"rest":
+			_send("/raise shelter")
+		"wound":
+			_send("/hurt %d" % WOUND)
+		"mend_from", "mend_to":
+			_send("/vitals")
 		"takedown":
 			_face_door()
 			if not _faced:
@@ -321,7 +360,7 @@ func _watch_breach() -> void:
 	if _mine < _pieces_before: # the wall, or the foundation under it with all it held
 		breached += 1
 		_built = _mine
-		_step += 1 # on to the brazier: lit any earlier, it would keep the siege walker off
+		_step += 1 # on to building back, then the brazier: lit any earlier, it would keep the siege walker off
 	elif bot.elapsed > _breach_until:
 		siege_timeouts += 1
 		_built = _mine - 1 # it may yet fall before the relogin
@@ -333,10 +372,12 @@ func _check_bedroll() -> void:
 	var d := Vector2(bot.my_pos.x - _bedroll_pos.x, bot.my_pos.z - _bedroll_pos.z).length()
 	if _bedroll_pos == Vector3.INF or d > BEDROLL_NEAR:
 		fail("knocked down, it came to %.1f m from its bedroll at %s (at %s)" % [d, _bedroll_pos, bot.my_pos])
-	else:
-		woke_on_bedroll += 1
+		_built = _mine
+		_release(STEPS.size())
+		return
+	woke_on_bedroll += 1
 	_built = _mine
-	_release(STEPS.size())
+	_step += 1 # on to resting there
 
 
 ## Keeps the bot facing its door (taking down aims the way you face).
@@ -397,6 +438,23 @@ func _on_system(text: String) -> void:
 			return
 		shelter_checks += 1
 		_step += 1
+		return
+	if step == "rest":
+		_on_rest(text)
+		return
+	if step == "rebuild":
+		_sent_at = -1.0
+		if text.begins_with(RAISED):
+			rebuilt += 1
+			raised += 1
+			_built = _mine
+		else:
+			rebuild_refused += 1 # the ground changed under it, or another camp came close: counted
+			print("[gameplay_build] building back refused: %s" % text)
+			_step += 1
+		return
+	if step in ["wound", "mend_from", "mend_to"]:
+		_on_mend(step, text)
 		return
 	if step == "batter":
 		_sent_at = -1.0
@@ -625,6 +683,99 @@ func _on_system(text: String) -> void:
 			return
 
 
+## The first piece of the hut's cell (HUT) none of its own in the list is, or "".
+func _hut_gone() -> String:
+	for k in HUT:
+		if not _list.any(func(p): return bool(p.mine) and str(p.kind) == k):
+			return k
+	return ""
+
+
+## 6d. The server's shelter where it came to, on its bedroll in the hut.
+func _on_rest(text: String) -> void:
+	if not text.begins_with("Shelter here: "):
+		return
+	_sent_at = -1.0
+	_shelter = int(text.trim_prefix("Shelter here: "))
+	var roofed := Shelter.roofed(bot.my_pos)
+	if not roofed:
+		if _shelter != Shelter.NONE:
+			fail("on its bedroll the server says shelter %d, but the pieces it sent put no roof over it" % _shelter)
+		else:
+			hut_fallen += 1 # the siege brought the floor down (the foundation under the wall): counted
+		_release(STEPS.size())
+		return
+	if _shelter == Shelter.NONE:
+		fail("on its bedroll in its hut (roofed by the pieces it was sent at %s), the server says no shelter" % bot.my_pos)
+		_release(STEPS.size())
+		return
+	if _lit and _shelter != Shelter.HEARTH:
+		fail("fed its brazier, but on its bedroll %.1f m off the server reads shelter %d, not the hearth" % [_to_brazier(), _shelter])
+		_release(STEPS.size())
+		return
+	if _shelter == Shelter.HEARTH:
+		rested_hearth += 1
+	else:
+		rested_roof += 1
+	_step += 1
+
+
+## Flat metres from the bot to its brazier (for the failure line), or -1.
+func _to_brazier() -> float:
+	for p in _list:
+		if bool(p.mine) and str(p.kind) == "brazier":
+			return Vector2(p.pos.x - bot.my_pos.x, p.pos.z - bot.my_pos.z).length()
+	return -1.0
+
+
+## 6e. Wounded on its bedroll, its health comes back at its shelter's rate.
+func _on_mend(step: String, text: String) -> void:
+	if not text.begins_with("You take ") and not text.begins_with("Health "):
+		return
+	_sent_at = -1.0
+	var hp := _health_in(text)
+	if hp < 0.0:
+		fail("%s: no health in \"%s\"" % [step, text])
+		_release(STEPS.size())
+		return
+	if step == "wound":
+		_step += 1
+		_next_at = bot.elapsed + Vitals.COMBAT_SECONDS + 0.6 # the trickle waits out the fight
+		return
+	if text.contains("in combat") and not text.contains("out of combat"):
+		mend_cut += 1 # something hit it after the wound (a walker): counted
+		_release(STEPS.size())
+		return
+	if step == "mend_from":
+		_hp_from = hp
+		_hp_from_at = bot.elapsed
+		_step += 1
+		_next_at = bot.elapsed + MEND_WINDOW
+		return
+	var cap := Vitals.MAX_HP * Shelter.cap(_shelter)
+	if hp >= cap - 1.0:
+		mend_cut += 1 # topped out before the second reading: counted
+		_release(STEPS.size())
+		return
+	mend_rate = (hp - _hp_from) / maxf(bot.elapsed - _hp_from_at, 0.1)
+	var at_hearth := _shelter == Shelter.HEARTH
+	if mend_rate <= 0.0 or (mend_rate > MEND_SPLIT) != at_hearth:
+		fail("on its bedroll (shelter %d) health went %d -> %d in %.1f s: %.2f hp/s, want %s %.2f" % [_shelter,
+			roundi(_hp_from), roundi(hp), bot.elapsed - _hp_from_at, mend_rate, "over" if at_hearth else "up to", MEND_SPLIT])
+	else:
+		mended_seen += 1
+	_release(STEPS.size())
+
+
+## The health in a /hurt or /vitals answer ("... Health 60/100, stamina ..."), or -1.
+func _health_in(text: String) -> float:
+	var at := text.find("Health ")
+	if at < 0:
+		return -1.0
+	var num := text.substr(at + 7).get_slice("/", 0)
+	return float(num) if num.is_valid_int() else -1.0
+
+
 ## s2c_chest: the answer to each chest step.
 func _on_chest(id: int, items: Dictionary) -> void:
 	if _step < 0 or _step >= STEPS.size() or not CHEST_OPS.has(STEPS[_step]) or _sent_at < 0.0:
@@ -721,6 +872,14 @@ func on_finish() -> void:
 	stat("tolled", tolled)
 	stat("pit_refused", pit_refused)
 	stat("woke_on_bedroll", woke_on_bedroll)
+	stat("rested_roof", rested_roof)
+	stat("rested_hearth", rested_hearth)
+	stat("hut_fallen", hut_fallen)
+	stat("rebuilt", rebuilt)
+	stat("rebuild_refused", rebuild_refused)
+	stat("mended_seen", mended_seen)
+	stat("mend_cut", mend_cut)
+	stat("mend_rate", mend_rate)
 	stat("bedroll_refused", bedroll_refused)
 	stat("siege_timeouts", siege_timeouts)
 	stat("mended", mended)
