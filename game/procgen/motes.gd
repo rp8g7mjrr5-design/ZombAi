@@ -73,30 +73,70 @@ static func amount(frac: float) -> float:
 ## The whole pool: Array of {origin: Vector3, custom: Color (phase, rate, rise, size)},
 ## interleaved so any prefix covers every anchor. Tier-2 anchors keep the same number of
 ## slots (so the prefix rule holds) but their sparks rise `weight` times higher and burn bigger,
-## a taller plume you can spot from the meadow.
+## a taller plume you can spot from the meadow. (The same rolls as `pool()`, as Dictionaries.)
 static func layout(anchor_list: Array, motes_scale: float = MAX_SCALE) -> Array:
-	var per := per_anchor(motes_scale)
+	var p := pool(anchor_list, motes_scale)
+	var origins: PackedVector3Array = p[0]
+	var customs: PackedColorArray = p[1]
 	var out: Array = []
-	out.resize(anchor_list.size() * per)
-	for a in anchor_list.size():
+	out.resize(origins.size())
+	for i in origins.size():
+		out[i] = {"origin": origins[i], "custom": customs[i]}
+	return out
+
+
+## layout() as two packed arrays, [origins, customs], in pool order: what build() draws from.
+## No Dictionary per mote (about 11,000 of them on a 3 km island), so a landing's motes take
+## a few milliseconds instead of about 40 (Basics 3).
+static func pool(anchor_list: Array, motes_scale: float = MAX_SCALE) -> Array:
+	var per := per_anchor(motes_scale)
+	var count := anchor_list.size()
+	var origins := PackedVector3Array()
+	origins.resize(count * per)
+	var customs := PackedColorArray()
+	customs.resize(count * per)
+	var rng := RandomNumberGenerator.new()
+	for a in count:
 		var an: Dictionary = anchor_list[a]
 		var k: Array = KINDS[an.kind]
 		var s: float = an.scale
-		var spread: float = s * (TIER2_SPREAD if an.weight > 1.0 else 1.0)
-		var rng := RandomNumberGenerator.new()
+		var tall: bool = an.weight > 1.0
+		var spread: float = s * (TIER2_SPREAD if tall else 1.0)
+		var r0: float = k[0] * k[0]
+		var r1: float = k[1] * k[1]
+		var rise: float = float(k[4]) * s * float(an.weight)
+		var grow := 1.25 if tall else 1.0
+		var at: Vector3 = an.pos
 		rng.seed = GameConfig.WORLD_SEED + 409 + an.id * 31 + a
 		for m in per:
 			var ang := rng.randf() * TAU
-			var r: float = sqrt(rng.randf_range(k[0] * k[0], k[1] * k[1])) * spread
+			var r: float = sqrt(rng.randf_range(r0, r1)) * spread
 			var h: float = rng.randf_range(k[2], k[3]) * spread
-			var origin: Vector3 = an.pos + Vector3(cos(ang) * r, h, sin(ang) * r)
 			var life := rng.randf_range(LIFE.x, LIFE.y)
-			var size := rng.randf_range(SIZE.x, SIZE.y) * (1.25 if an.weight > 1.0 else 1.0)
+			var size := rng.randf_range(SIZE.x, SIZE.y) * grow
 			# Phases spread evenly per anchor (plus jitter) so the sparks never rise in a clump.
 			var phase := fposmod((float(m) + rng.randf() * 0.6) / per, 1.0)
-			out[m * anchor_list.size() + a] = {"origin": origin,
-				"custom": Color(phase, 1.0 / life, float(k[4]) * s * float(an.weight), size)}
-	return out
+			var i := m * count + a
+			origins[i] = at + Vector3(cos(ang) * r, h, sin(ang) * r)
+			customs[i] = Color(phase, 1.0 / life, rise, size)
+	return [origins, customs]
+
+
+## The MultiMesh buffer for a pool (TRANSFORM_3D with custom data: 12 floats of an identity
+## basis and the origin, then the 4 custom floats), set in one go instead of two calls a mote.
+static func buffer(origins: PackedVector3Array, customs: PackedColorArray) -> PackedFloat32Array:
+	var buf := PackedFloat32Array()
+	buf.resize(origins.size() * 16)
+	var o := 0
+	for i in origins.size():
+		var p := origins[i]
+		var c := customs[i]
+		buf[o] = 1.0; buf[o + 3] = p.x
+		buf[o + 5] = 1.0; buf[o + 7] = p.y
+		buf[o + 10] = 1.0; buf[o + 11] = p.z
+		buf[o + 12] = c.r; buf[o + 13] = c.g; buf[o + 14] = c.b; buf[o + 15] = c.a
+		o += 16
+	return buf
 
 
 ## Where one mote is `t` seconds in (the same maths as the shader, for tests): rising from
@@ -113,17 +153,16 @@ static func mote_at(mote: Dictionary, t: float) -> Dictionary:
 static func build(anchor_list: Array = []) -> MultiMeshInstance3D:
 	if anchor_list.is_empty():
 		anchor_list = anchors()
-	var pool := layout(anchor_list, MAX_SCALE)
+	var p := pool(anchor_list, MAX_SCALE)
+	var customs: PackedColorArray = p[1]
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = quad
-	mm.instance_count = pool.size()
-	for i in pool.size():
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pool[i].origin))
-		mm.set_instance_custom_data(i, pool[i].custom)
+	mm.instance_count = customs.size()
+	mm.buffer = buffer(p[0], customs)
 	mm.visible_instance_count = visible_count(anchor_list.size(), _scale())
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = NODE_NAME
@@ -136,10 +175,6 @@ static func build(anchor_list: Array = []) -> MultiMeshInstance3D:
 	for a in anchor_list.size():
 		ids[int(anchor_list[a].id)] = a
 	mmi.set_meta("ids", ids) # node id -> anchor index, for set_dark()
-	var customs := PackedColorArray()
-	customs.resize(pool.size())
-	for i in pool.size():
-		customs[i] = pool[i].custom
 	mmi.set_meta("customs", customs) # the live look, to give a regrown node its sparks back
 	mmi.set_meta("dark", {})
 	mmi.visible = false
