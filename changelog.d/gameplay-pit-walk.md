@@ -1,1 +1,0 @@
-- Behind the scenes: every test run now lures a Zombai straight at a camp's stake pit and checks it goes down on the stakes and has to climb back out, so your pits keep doing their job update after update.

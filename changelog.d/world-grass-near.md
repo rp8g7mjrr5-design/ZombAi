@@ -1,1 +1,0 @@
-- Landing on a beach is quicker again: the dune grass around you colours itself from what it already knows about the sand, so the island's first frame fills in its grass about a sixth faster on the live island (about a ninth on next month's). Every blade still stands, and looks, exactly as it did.

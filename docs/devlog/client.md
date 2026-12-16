@@ -4396,3 +4396,247 @@ test.
 return landing here now draws `RuinKit.build` in about 6 ms and `MoveSolids.all` in about 120 ms
 (318 ms before either), and `RuinParts._parts` stays empty through the whole draw: no ruin is laid
 out on a return landing any more.
+
+## 2026-12-15 — basic-controls
+
+# Basic controls: Tab, right-click to use, Space jumps, Ctrl dodges (owner request, 2026-12-15)
+
+Owner, in the project thread: "Tab should open inventory. Right clicking should eat or interact
+with something in the inventory. I should jump with space and dodge roll with a different key."
+
+- **Tab** joins I on `toggle_pack` (Tab listed first, so the Pack button and F1 say Tab). It is
+  read in a new `client._input`, before the GUI: Tab is Godot's focus-next key, so in
+  `_unhandled_input` a button that had focus (the Pack button after a click) would eat it.
+  Chat focus, the login screen, the menus and the look window keep the key.
+- **Right-click in the pack** (`PackWindow.use_kind`): food eats that stack, a drink drinks,
+  bandages go on (all `c2s_place(item)`, which the server already took: `eat_request(id, item)`,
+  `drink_request`, `use_bandage`), a weapon or tool goes on the hand bar
+  (`HandBar.slot_for_use`) and is taken in hand; campfires and workbenches are held up as before.
+  Raw meat is food, so right-click eats it raw (it hurts, as F does as a last resort).
+- **Space jumps** (`game/client/jump.gd`): the animator's takeoff, air and land bodies were
+  already there with nobody driving them. Your hop is drawn on your own screen only: the node is
+  lifted by `Jump.height` over the predicted position and the animator gets it as `height`.
+- **Dodge is on Ctrl** (either Ctrl key; Godot's physical KEY_CTRL). Alt is free look and Shift
+  is left free for a sprint key one day.
+
+Why the jump is client-only: other players seeing it needs a new RPC (s2c_jump) and so a
+protocol bump, and #667 already holds the one open bump PR (docs/workstreams.md: at most one).
+Putting the hop in the snapshots' y instead would trip the bot test's "nobody floats" desync
+check and the jumper's own reconcile. So: no server change, nothing to desync; the follow-up is
+in the client backlog note.
+
+No bot-test behaviour: the jump never touches the network, and the right-click uses messages
+the bots already send (c2s_place with an item, c2s_hand_set, c2s_hand). Unit tests:
+`tests/unit/test_client_basic_controls.gd`.
+
+## 2026-12-15 — return-solids-packed
+
+Client backlog, "Basics 3, the rest of a return landing", its first half: the file's Variant
+decode. Builder 3 of a four-builder round the owner started on 2026-12-15 and let run past the
+week's PR cap. Worked on the session's own branch (`claude/project-thread-k6yxdg`), which can't
+push `claim/` branches, so no claim was taken; the other three builders took other items.
+
+**Where the time went** (seed 1126, 3 km, v4, this 4-core box, file already written):
+`read_data` about 300 ms, of it reading 9 ms, zstd 51 ms and `bytes_to_var` about 266 ms; then
+`install` about 55 ms. Per piece, best of three: `solids` 65 ms, `node_layout` 59, `coast` 17,
+`move_solids` 15, `flora_ranked` 12, the rest under 10 each. `node_chunks` looked like 80 ms
+on a single pass, but it is all packed arrays: 3 ms best of three, the first pass paid the
+allocator. Of `install`, 37 ms was `WorldSolids.set_all` filing 25,094 solids in the grid.
+
+**Careful timing note:** running from source, `install()` calls `solids_id()`, which hashes the
+sources again when no `client/world_rolls_id.txt` is baked (about 0.3 s). A release never pays
+it. To time what a player waits for, bake it first (`WorldCache.bake()` from a throwaway
+script), time, then delete the file. Don't commit it.
+
+**What changed:** `WorldSolids.packed()` gives the solids as flat arrays (positions, reaches,
+each solid's columns as five floats in one `PackedFloat64Array`, kind and source as indices into
+name lists) plus the near() grid as cell keys, starts and ids. `set_packed()` checks every array
+and length, then takes it: `_all` is sized with nulls and a solid is made a Dictionary only when
+near() finds it or all() is called. near() reads positions and reaches from packed arrays, so
+it never makes a solid it doesn't return. The grid now holds indices into `_all`, not the
+Dictionaries. `WorldBuilder.build` calls the new `ensure()` instead of `all()`, which would have
+made all 25,000 on the landing. The file keeps the key `solids`, now a Dictionary; a file with
+the older Array is still taken (`WorldCache.solids_old`) and written back packed once. The
+solids' hash changes with this PR anyway, so most players' files just build the solids once.
+
+**Result**, baked id, best of three: `read_data` 297 ms to 212 ms, `install` 57 ms to 32 ms, so
+a return landing about 110 ms quicker. `bytes_to_var` of the solids: 65 ms to 2 ms (4.5 MB
+packed against 7.9 MB). Nothing on screen changes.
+
+**Tried and dropped:** nothing big. A generic "pack any Array of Dictionaries" at the file level
+would decode quickly but then rebuild every Dictionary in GDScript on load, which costs about
+what the decode did. The win only comes when the reader keeps the packed arrays.
+
+**Held by** `test_world_packed_solids.gd` (3 tests: the round trip through bytes gives the very
+solids and near() the same ones in the same order; ensure() and near() make only what is asked;
+12 kinds of broken list are never taken) and a new `test_client_world_cache` test (a file with
+the older Array is read and written back packed once).
+
+**Next self:** the follow-up in the client backlog note: `node_layout` (slots and layers),
+`coast`, `move_solids` and `flora_ranked` the same way, then `MoveSolids.all`'s 75 ms.
+
+## 2026-12-15 — return-node-layout
+
+Client backlog, "Basics 3, the rest of a return landing", the next piece of the file's Variant
+decode: the resource nodes' layout (`node_layout`). Builder 2 of a four-builder round the owner
+started on 2026-12-15 (evening, Chicago) and let run past the week's PR cap. Worked on the
+session's own branch (`claude/project-thread-p276j6`), which can't push `claim/` branches, so
+no claim was taken; the round's other builders took other items.
+
+**Where the time went** (seed 1126, 3 km, v4, this 4-core box, baked id, file already written;
+this box is about twice as slow as the one in the packed-solids note, so compare ratios):
+per piece, `bytes_to_var` of `node_layout` 129 ms (its `slots` 88, its `layers` 41), `coast` 35,
+`move_solids` 31, `flora_ranked` 19, `props` 18, the rest under 11 each.
+
+**What changed:** a new `NodeLayoutPack` (game/procgen/node_layout_pack.gd). `pack()` turns
+`{layers, slots}` into flat arrays: per layer a `PackedFloat32Array` of 12 floats a part and a
+`PackedColorArray`; per slot the id, kind (index into a names list), pos, scale (as a float64,
+so it is exact), tier; every slot's live then depleted parts as `part_layer` (bytes) and
+`part_index`, with `starts` (2n + 1). The packed shape has no `layers` or `slots` keys on
+purpose, so old code reading `lay.slots` fails loudly instead of reading wrong. Readers go
+through `NodeLayoutPack.has/slot/xform/color/part_count/ids/layer_names`, which take either
+shape; `slot()` makes a slot Dictionary on the first ask and keeps it in `_made` (never written:
+`pack()` of a packed layout drops it). `NodeProps` (plan_fits, set_depleted, _show; chunk_plan
+unpacks first, it only runs when the file's plan didn't fit) and `NodeFx` read through it.
+`WorldCache.snapshot()` writes it packed; `install()` takes a packed one only if `packed_ok()`,
+and still takes the old `{layers, slots}` (`layout_old`, written back packed once, like
+`solids_old`). A broken packed one is not taken: `world_layout()` lays the parts out again.
+
+`NodeParts` is untouched on purpose: it is one of `WorldCache.ROOTS`, so changing it would have
+thrown away every player's island file (a whole roll, seconds). `NodeLayoutPack` is reached
+only through `NodeProps`, so only the solids key changes: the drawing data is built once more.
+
+**Result**, baked id, best of three: `read_data` 269 ms to 200 ms; `install` 41 ms to 48 ms
+(`packed_ok` is about 6 ms, sorts of copies in C++, not GDScript loops); so about 60 ms off a
+return landing. `bytes_to_var` of `node_layout` 129 ms to 7 ms (9.9 MB to 5.7 MB).
+`NodeProps.build` the same (about 73 ms).
+
+**Tried:** checking every part's index against its own layer in a GDScript loop cost about
+15 ms (about 80,000 parts), eating a quarter of the win. `packed_ok` now checks each layer's
+part count with `PackedByteArray.count` and the indices against the biggest layer with one
+sort, so an index can still be past a small layer's end in a hand-broken file (the zstd frame
+and its size check make that close to impossible from a real disk).
+
+**Held by** `test_world_node_layout_pack.gd` (5 tests: the round trip through bytes, both
+shapes read the same, slots made only when asked and never written, the draw from a packed
+layout (fell, regrow, hit, light), 12 kinds of broken layout never taken) and a new
+`test_client_world_cache` test (an older file is read and written back packed once; a broken
+packed layout is laid out again).
+
+**Next self:** `coast` (19,778 {layer, xform, color}), `move_solids` and `flora_ranked` the same
+way, in that order, then `MoveSolids.all`'s 75 ms (about 95 ms on this box).
+
+## 2026-12-16 — momentum-roll
+
+## Momentum and the medium roll (owner request, 2026-12-16)
+The owner asked for movement and dodge rolling "more like ARC Raiders". Taken as a feel reference (inspired by, never copied): weighty starts and stops, and a roll as the everyday dodge.
+- `Momentum` (game/shared/momentum.gd): the held move is eased toward on the client (ACCEL 4/s: rest to a run in 0.25 s; DECEL 6/s: a stop in about 0.17 s; a reversal swings through slow). It runs before Prediction and c2s_input, so the server needs no new state and prediction still matches it. The eased move is re-capped by facing, crouch and guard (`Client._capped_move`), so a turn or a raised guard never runs ahead of the server's cap.
+- Not enforced on the server: skipping it only gets you the old instant movement, which is no edge.
+- AvatarClips.dodge: medium now plays `_dodge_roll` with its own timing (0.42 s dash); the skimming-dash timeline is gone. Heavy keeps the hop. Tests for the medium clip now check the roll.
+- Not done: ARC's sprint roll and "low stamina slows the roll". We have no player sprint yet, and a shorter standing or tired roll would break "every kind clears a grab and a brute's slam". Revisit if sprint lands.
+- Next: watch the bot test's prediction error stats; the eased move changes within a tick, so a little more walk timing error is expected, well inside WALK_DEADZONE.
+
+## 2026-12-15 — return-coast-flowers
+
+Client backlog, "Basics 3, the rest of the return landing's decode" (follow-up from the packed
+nodes' layout): the next two pieces, `coast` and `flora_ranked`. Builder 1 of a four-builder
+round the owner started on 2026-12-15 (late evening, Chicago) and let run past the week's PR
+cap. Session branch `claude/project-thread-7cli82`; claim `claim/builder-return-decode`.
+
+**Where the time went** (seed 1126, 3 km, v4, this 4-core box, baked id; noisy box, so best of
+three or five): `bytes_to_var` of `coast` about 28 ms (2.9 MB, 19,778 {layer, xform, color}),
+`move_solids` about 47 ms, `flora_ranked` about 32 ms (2.8 MB, 31,536 [xform, color, rank]).
+
+**What changed:**
+- `CoastPack` (game/procgen/coast_pack.gd): the coast as four flat arrays (layer names, a byte a
+  part, 12 floats a part, colours). `CoastDress` is one of `WorldCache.ROOTS`, so it is
+  untouched (a change there would have rolled every player's island again, seconds): the file's
+  packed coast is held in `CoastPack.set_world`, and `CoastDress._parts` is only filled from an
+  older file. `BeachProps.build` draws the coast straight from the packed arrays when held (same
+  order as `parts()`, so the very same chunk buffers: held by a test); `BeachProps.parts()`
+  reads it through `CoastPack.world_parts()` (unpacked once, only if asked; nothing in the game
+  asks on a landing). `landing_parts()` is `parts()` without the coast.
+- `FloraRankPack` (game/procgen/flora_rank_pack.gd): the ranked layout as three arrays a layer
+  (12 floats, colours, ranks as float64 so they're exact). `FloraParts.set_world_ranked` takes
+  the packed shape as it is (FloraParts is a ROOT too, untouched); `Flora`, its only reader, goes
+  through `FloraRankPack.has/count` in `plan_fits` (a return landing only counts it: the flora's
+  chunk plan comes from the file) and unpacks in `chunk_plan` (only when the plan didn't fit).
+- `WorldCache`: writes both packed; reads the older shapes (`coast_old`, `ranked_old`, written
+  back packed once, like `layout_old`); a broken packed one is never taken (rolled again).
+- Flora and BeachProps are in the solids' reach, so the solids key changes: the chunk plans are
+  built once more on each player's next landing (about a second, once). The island file itself
+  is kept.
+
+**Result**, baked id, best of five, against main on the same box and file: `read_data` about
+170 ms to 134 ms, `install` about 112 ms to 92 ms (fewer Dictionaries to free and hand over),
+so a return landing about 55 to 60 ms quicker. `bytes_to_var` of `coast` 28 ms to about 1.5 ms
+(2.9 MB to 1.3 MB), of `flora_ranked` 32 ms to about 3 ms. `BeachProps.build` the same (about
+53 ms; it still makes the [Transform3D, Color] lists for `Chunks.split`).
+
+**Not done, on purpose:** `move_solids` (now the biggest piece left, about 20 to 45 ms). Its
+solids are the Dictionaries `MoveSolids` reads in every movement step on the server and in the
+client's prediction (`s.c`, `s.ax`, `s.half`...), so packing it means a lazy grid like
+`WorldSolids.set_packed`, in shared code the server runs every tick. Worth its own PR with its
+own bot run.
+
+**Held by** two new `test_client_world_cache` tests (a file with both plain is read and written
+back packed once, and a broken packed one of each is rolled again, the same; the beaches draw
+the very same chunk buffers from a packed coast as from the roll) and the first test's checks
+that both come back packed and equal to the roll.
+
+**Next self:** `move_solids` packed (see above), then `MoveSolids.all`'s 90 ms; and
+`BeachProps.build`'s 53 ms could become a chunk plan in the file like the flora's.
+
+## 2026-12-16 — move-solids-packed
+
+Client backlog, "Basics 3, `move_solids` packed" (follow-up from the packed coast and flowers):
+the movement solids were the biggest piece left of a return landing's file decode, and
+`MoveSolids.all` the biggest step left of its draw. Builder 2 of a four-builder round the owner
+started on 2026-12-16 (early morning, Chicago). Session branch `claude/project-thread-7epujl`;
+claim `claim/builder-move-solids`.
+
+**Where the time went** (seed 1126, 3 km, v4, this 4-core box, best of three):
+`bytes_to_var` of `move_solids` about 38 ms (1.7 MB: 6,587 ruin solids and 3,839 node solids as
+Dictionaries), then `MoveSolids.all` about 85 to 110 ms on the landing: the forest's trunks
+24 ms (7,360 from the scatter's roll), flora 7 ms, beach 6 ms, filing the walls' grid 40 ms and
+the nodes' grid 8 ms. So about 125 ms of every return landing.
+
+**What changed** (`game/shared/move_solids.gd`):
+- `world_plan()` packs every list the grids read (ruins, trees, flora, beach, nodes, in that
+  order, `PK_KINDS`) as flat arrays (centre, axis and half as `PackedVector2Array`, y0 and y1 as
+  float64 pairs, a palm flag byte, node ids as int64) plus both grids as sorted int64 cell keys,
+  starts and ids. A cell's ids are in filing order, so push-outs run in the very same order.
+- `set_world_plan()` checks it whole (types, lengths, sorted cells and starts, ids inside their
+  own lists; native sorts, no GDScript loop over the solids) and takes it without making
+  anything. `_ruin_cell` and `_node_cell` read a cell from the grid Dictionary, or under a plan
+  find it by `bsearch` and make that cell's solids, memoised (misses aren't). Each solid is made
+  once (`_pk_made`) so a cell and a list hold the very same Dictionary, key order and types as
+  worked out (held by `var_to_bytes` equality in the test).
+- The lists (`ruin_solids()` and the rest) make their whole list only when asked; `all()` makes
+  everything. The client's landing now calls the new `ensure()` (files, makes nothing) instead
+  of `all()`. The server never takes a plan (it has no world file), so its path is unchanged
+  except that an empty cell is a shared read-only `_NONE` instead of a fresh `[]`.
+- Any other world drops the plan (`_pk_drop` in every list's and grid's re-roll and in
+  `reset_world`).
+- An older file's `{ruins, nodes}` plan isn't taken (its `solids_id` is another anyway, since
+  this script changed): worked out again and written back packed, once, with the chunk plans.
+  This PR changes `solids_id`, so every player's next landing rebuilds the solids and chunk
+  plans once (about a second); the island itself is kept (`ROOTS` don't reach `MoveSolids`,
+  checked).
+
+**Result**, best of three, same box and file: `MoveSolids` on the landing about 90 ms to 0.3 ms;
+`WorldCache.warm` about 180 to 240 ms before against about 150 ms after; `== landing total`
+about 800 to 975 ms before against 580 to 630 ms after (a noisy box; call it 0.15 to 0.2 s off).
+
+**Held by** `test_gameplay_move_solids_packed.gd` (4 tests: a plan through bytes gives the
+very lists, every grid cell's solids in order, and the same push-outs, near() and along() at
+probes by every kind; the landing makes nothing and a query only what it finds; another world
+drops the plan; 15 kinds of broken plan are never taken) and the reworked
+`test_client_world_cache` test (a return landing pushes out at walls exactly as fresh solids).
+
+**Timing note:** `tools/time_return_landing.gd` and `tools/time_first_landing.gd` now time
+`MoveSolids.ensure()` (what the client does). A baked `world_rolls_id.txt` left in
+`game/client` makes `test_client_world_cache` fail two tests: delete it after timing.
+
+**Next self:** `BeachProps.build` as a chunk plan (40 to 53 ms), then time again and cut the
+biggest; `WorldCache.warm` itself is about 150 ms now.

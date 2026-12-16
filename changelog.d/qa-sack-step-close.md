@@ -1,1 +1,0 @@
-- Behind the scenes: our test bots now step round the tree to reach their dropped sack, just like you would, so updates keep flowing.

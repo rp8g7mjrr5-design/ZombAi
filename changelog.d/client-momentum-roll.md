@@ -1,2 +1,0 @@
-- Your feet have weight now. You build up to a run over a moment, slide a step when you let go, and swing through a hard turn instead of snapping round. It feels more grounded, and every move still answers the instant you press.
-- The everyday dodge is a real roll. With a normal load you now tuck and roll over your shoulder, back or front, instead of skimming along the ground. A light pack still rolls further, and a heavy haul still hops.

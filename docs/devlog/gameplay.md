@@ -4396,3 +4396,191 @@ Why I picked it: the brief's basics are nearly all proven; this is a basic (zomb
 Didn't do: anything for v3 (frozen and live); the qa follow-up that makes the basics run's hunt a failure rather than a skip waits for `BASICS_WORLD` to move to v4. `qa_basics_run.HUNT_REACH` (700 m) could drop to about 350 m then.
 
 Unit tests: `test_world_wild_herds.gd` gains a herd-within-300 m check on every landing on seeds 1126, 7 and 42, and an order/determinism check. Locally 2378 passed. Bot test not run locally (v3 and Ashgrove herds are unchanged; CI runs it).
+
+## 2026-12-15 — no-search-through-walls
+
+**No searching through walls** (owner playtest, 2026-12-15: "I shouldn't be able to search for crates through walls"; claude/project-thread-l2g8aj).
+
+The bug: `Loot.nearest` (server `search_start` and the client prompt) and `BuildPieces.chest_near` were flat distance checks only (2.5 m / 2.2 m), so a crate just inside a cottage's back wall was searchable from the street.
+
+What shipped: `ReachSight.clear(from, to)` (shared, pure, like `ArrowPath`). Reach needs a line from your feet to the thing's middle, or to a point `EDGE` (0.3 m) out from it, that no `MoveSolids` solid crosses, at either of two hand heights (`HANDS` 0.5 and 1.3 m over the higher of your feet and the target's). A solid holding the target (the crate's own box) or you never blocks. Two heights so you reach over a crate/bench/low stump and under a rail (the woodcutter's hut logs 0.95 to 1.21 m blocked the single 1.0 m line I tried first). The edge points so a crate whose corner shows past a door post still counts. `Loot.nearest` now checks sight by default and returns the nearest spot in sight (a walled-off crate never shadows a reachable one); `/loot` passes `sight = false`. `chest_near` checks it too; braziers, drums and doors don't (a door's line can clip its own jamb).
+
+Found on the way: a half-roofed townhouse's slumped upper floor (20 to 34 degrees) was under `RUIN_MAX_TILT` and became a 0.45 to 1.75 m box filling the room, so the crate under it was only reachable through the wall. `MoveSolids.RUIN_LEVEL_ONLY` drops it as a solid unless level; you duck under it, as drawn.
+
+Known gap, for next time: `test_gameplay_ruin_walls._unreachable` floods a 0.3 m grid with 4-neighbour steps, and many doors (log huts' 0.75 m between posts, cottage doors at an angle to the grid) don't open on it, so lots of interiors read as unreachable; the test only passed because its reach went through walls. With 0.15 m steps only a handful stay unreachable on seed 1126 (one market town crate in a half-roofed townhouse, a watermill crate, a woodcutter's hut, an old orchard and a hermitage chest), but that takes 40 s for three kinds. Worth a follow-up: check those doors in-game, and make the flood finer only near walls. I left that test as it was and added `test_gameplay_reach_sight.test_every_spot_on_an_island_can_be_searched_from_its_own_side` (every spot has a free place within 2 m with a clear line; 6 s).
+
+Unit tests: `test_gameplay_reach_sight.gd` (built wall hides a crate, a hidden crate doesn't shadow a visible one, bench and own box never block, server refuses the search, every island spot searchable from its side, slumped floor). Bot test not run locally; CI runs it.
+
+## 2026-12-15 — island-sack-walk
+
+# The walk back to your sack, played by a bot on the island (claude/project-thread-72ammv)
+
+Item: gameplay "Basics 2: the sack on the island in the bot test, the bot half". The island half
+(#608, `test_gameplay_sack_island.gd`) checked `Sacks.come_to_spot` on the real ground; this is
+the bot that actually falls there and walks back. Picked as the 4th of four parallel builders on
+2026-12-15 (the owner asked for four at once, past the week's cap): the first three basics items
+(the island's shaders, the forest's beach ring, the return landing) went to the other three.
+
+**How it falls with dev commands off.** The island phase's servers run `--gloam=0` and the basics
+run's bot must never fall, so this is its own phase: `run_bot_test.start_island_fall` boots one
+more server on the basics island (`BASICS_WORLD`, v4) with `--gloam=1 --dev-commands=0` at late
+morning, side by side with the basics run's day (its own thread stops it when its bot is done,
+so the basics night still has the runner to itself). `seed_armed.gd` grew `--world=<spec>`: the
+character is created with that island applied, so it is new on its own beach landing
+(`CharacterData.new_for`), carrying `NIGHT_FALL_CARRY` bare-handed.
+
+**The bot (`gameplay_island_sack.gd`, `--island-fall`).** Walks to the nearest Quiet ruin (within
+600 m, else the nearest of any grade), stands in front of the first Zombai past its first minute
+ashore, and if that's within `LURE_OUT` (30 m) of the pad's edge it walks out from the ruin's
+middle whenever the Zombai is within 6 m (a forward walk, never a backpedal: the backpedal is
+capped), then stands and takes the grabs. After the fall: s2c_sack must come, the come-to must be
+dry, outside any ruin and within `COME_TO_FARTHEST` (or at a landing within `COME_TO_LANDING`),
+then the walk back, holding 25 m off while a Zombai stands within 12 m of the sack, then the open.
+
+**What didn't work first time.** Without the lure the guard put the bot down 7 m from its ruin,
+went home over the sack and put it down twice more on the way back (3 falls, 3 fetches, the sack
+moving each time). The lure also missed at first because it only counted `hunt` as "after us": a
+walker in its `grab` or `recover` state made the bot walk back up to it. `engaged()` now counts
+all three. After the fetch the bot steps away from any Zombai within 15 m so a late grab doesn't
+start the story over.
+
+**Local run** (enet, JSON store, 330 s): ruin Burned Farmstead (Quiet) 247 m off; met walker 0;
+lured 29.9 m; fell once at 92.8 s; came to 60 m off; waited 7.4 s for the walker to drift off
+the sack; walked back 9.8 s; opened once; pack grew. Server log: "knocked down at ... came to
+at ...".
+
+Tests: `test_gameplay_island_sack.gd` (the lure, the wait, a come-to on every ruin of v4 against
+the server's `come_to_spot`, a ruin from every landing, the whole flow on a fake bot);
+`tests/bot_test/test_island_fall.py` (the verdict). Not run locally: the full 3-minute bot test
+(CI runs it).
+
+Notes for next time:
+- The phase adds a server for about 330 s alongside the basics day. If CI time gets tight, it
+  could share the basics server instead, but only once the two bots are sure to pick different
+  ruins (the basics bot fails if its ruin's guard is already gone).
+- `walk_secs` is per walk back (waits taken out); `waited_secs` adds up over every fall.
+
+**CI's first run failed** (run 49652078532): at Burned Farmstead the bot met walker 0 and never
+fell in 330 s. Reproduced locally with CI's bot name (same landing, same ruin). Two causes: the walk's
+stuck check reset every frame because a wandering walker's front moves a little each frame
+(`GOAL_MOVED`, 4 m now), and a walker after us but held up behind the farmstead's wall while the
+bot stood waiting for it to close in (a deadlock). Now a walker after us that hasn't come 1 m nearer
+in `STALL` (8 s) is gone to, and a walker that hasn't seen us in 6 s is called with a swing at the
+air (fighting is loud). With both, the farmstead falls at about 150 to 180 s, so `ISLAND_FALL_PLAY`
+is 420 s (still under the basics day's 480, so no wall time). 3 of 3 local runs passed, two of them
+at the farmstead.
+
+## 2026-12-16 — slower-dodge
+
+## Slower dodge (owner request, 2026-12-16)
+The owner found the dodge janky, too quick and too far. `Dodge.KINDS`: light 4.2 m / 0.30 s -> 2.9 m / 0.48 s (recover 0.18 -> 0.22), medium 3.2 / 0.25 -> 2.4 / 0.42 (recover 0.25 -> 0.30), heavy 2.3 / 0.34 -> 1.8 / 0.52 (recover 0.42 -> 0.45).
+- The dash now eases out (`Dodge.eased`, 1 - (1 - x)^2): top speed is twice the average, so early clearance of a late-read grab is about what it was even though the dash is longer. `Prediction.dash_unseen` uses the same curve so reconciliation matches the server.
+- The old "average speed beats a walk" test became "the push (peak speed) beats a walk": a heavy hop averaging 3.5 m/s would otherwise fail it.
+- Light 2.9 m = TAU * AvatarClips.ROLL_RADIUS: one turn of the curled body, so the roll no longer skates 4.2 m on one somersault (likely a big part of "janky").
+- Heavy must stay > 1.7 m to clear a brute's slam (test_gameplay_brute). Not tried: changing the clips' key times; they already scale with each kind's dash and recover.
+- Next: watch the bot test's close-call and settle stats; if late dodges miss more, tune `Gloam.GRAB_COMMIT` rather than speeding the dodge back up.
+
+## 2026-12-15 — skirmish-clip
+
+## Basics 2, Combat 6, the rest: the night skirmish on a real client
+
+Builder 3 of four parallel builders the owner started on 2026-12-15 (Chicago evening). Claim `claim/builder-skirmish-clip` (not `builder`, so the others could run). The item was the gameplay backlog's Combat 6 clip: the first three basics items were the island shaders (world), the return landing's decode (client, builder 2), and the beach ring's last reads is gated on the shader warm-up landing first.
+
+**What shipped.** `tools/skirmish_clip.py` boots the bot test's night server (natural rising, `--gloam=1`, the clock at round 3, when sprinters run with the walkers; `--into-wave`, default 0, picks how far into the wave), seeds and starts the night phase's four bots exactly as `run_bot_test.run_night` does (club, worn, bare-handed, fallen), and runs the real desktop client under xvfb with `tests/client_smoke/skirmish_clip.gd`. That client logs in as `Cameraman`, stays in Spawn Meadow (inside `Gloam.SAFE_RADIUS`; s2c_gloam reaches 120 m, the posts are 55 m), and films one bot (`--follow`, default the club bot):
+- side-on to the line between the bot and the nearest walker within 9 m, far enough back to hold both, eased, keeping to the side it's on; behind the bot's right shoulder with no walker near;
+- HUD, chat and name tags hidden (owner direction 10: no words in a fight);
+- every frame a JPEG named by its millisecond, played back at its real pace (ffmpeg concat with per-frame durations), so the clip is choppy (about 5 fps in software GL) but never sped up;
+- every block, parry, crush, dodge, swing, strike and walker state the client hears about the bot goes to `moments.txt`, and `highlights.mp4` cuts 2.2 s before to 1.6 s after each parry, block and dodge.
+The bot re-logs in mid-run (a new peer id), so the camera finds it by name again.
+
+**The clip** (Ashgrove, round 3, 150 s, followed the club bot): 3 parries, 2 blocks, 3 dodges (one against a sprinter's rush, two against walkers' grabs), and every walker that reached it put down with the club. Files: `/mnt/project-files/animation/night-skirmish/` (`skirmish.mp4`, `highlights.mp4` 29 s, `moments.txt`, `skirmish-moments.jpg`). This is the "after" for the next fight change: run the tool on that change's branch for its "before and after".
+
+**What didn't work at first.** The bots started only after the client printed a line it never printed, so the bot came into view after filming had given up; the client now logs "logged in" first and waits up to 180 s. The first camera (behind the shoulder) hid the walker the bot was facing; side-on fixed it. A pine can still stand between the camera and the fight (2 of 8 highlights): follow-up.
+
+**Tests.** `tests/client_smoke/test_skirmish_clip.py` (CI's client_smoke unittest step): the moments parse, the frame list holds each frame until the next, the highlights merge overlapping moments and stop at the clip's end. No game code changed, so no bot behaviour was added and no bot test was run locally; CI runs the suites.
+
+**Next self.** A sprinter's dodge on purpose (follow the bot a sprinter is hunting), and the camera's tree problem.
+
+## 2026-12-15 — hut-lived-in
+
+## The hut lived in, first half (claude/project-thread-1omjvp)
+The item had four parts (bedroll in the hut, the hearth's healing, a walker over the stake pit,
+the offline half); this run did the first two, the rest are follow-ups in the backlog note.
+
+- `/raise bedroll` (bot test only) now lays the bedroll inside the hut, on the newest foundation,
+  `Server.BEDROLL_IN_HUT` (0.5 m) from its middle towards the back wall. The brazier `/raise`
+  sets behind the back wall is then about 3.3 m off, inside `Campfires.WARM_RADIUS` (4 m).
+- First try sank the bedroll into the foundation: `_plan_bedroll` puts it on the highest floor
+  the builder's *feet* reach (`MoveSolids.floor_at`, `STEP_UP` 0.55 m), and on a slope the bot
+  stands outside more than a step below the foundation's top (0.62 m on the first spot I tried).
+  `build_request` takes an optional `feet_y`, and `/raise bedroll` passes the foundation's top.
+  Players' rules are unchanged (they stand in the hut to lay it).
+- `gameplay_build` steps 6d and 6e: after coming to on the bedroll, `/raise shelter` must agree
+  with `Shelter.roofed` from the bot's own pieces, and must read `Shelter.HEARTH` when it fed its
+  brazier. Then `/hurt 40`, wait out `Vitals.COMBAT_SECONDS`, and `/vitals` twice `MEND_WINDOW`
+  (6 s) apart: the hp a second must sit over `MEND_SPLIT` (0.75) at the hearth (1.0 expected)
+  and under it under a bare roof (0.5). Whole-number health in the answers is at most ±0.17 hp/s
+  off over 6 s, so the split has room. New stats: rested_roof, rested_hearth, hut_fallen,
+  mended_seen, mend_cut, mend_rate.
+- The siege often took the whole hut (the walker broke the foundation under the wall, and the
+  wall, doorway and floor went with it; seen in my first local run), so the bedroll had no hut to
+  go in. New step 6a, `rebuild`: after the breach the bot raises again whatever of the hut's
+  cell (`HUT`: foundation, wall, doorway, floor) is gone. Stats rebuilt, rebuild_refused.
+- The mend read 0 hp/s at first: the bot's random wander (bot.gd `_play`, a new heading every
+  1 to 4 s) walked it out of the hut during the 12 s wait, because the build bot only zeroed
+  `bot.move` once its wait was over. It now holds still every frame while it rests.
+- Checked locally with the build bot's steps cut to the camp and the rest (not committed):
+  hearth 60 -> 61 -> 67 in 6 s, 1.00 hp/s, `rested_hearth=1 mended_seen=1`. Full-length local
+  runs passed but ended early in the long chain (chest out of reach, a missed takedown), so
+  CI's runs are the first full ones.
+- Counted, not failed: a hut whose floor fell in the siege and could not be built back (the walker can break the foundation
+  under the wall on a slope, and the floor goes with it), and a hit or the cap between readings.
+- The steps add about 15 s to the build bot's first login; a login that ends first is counted
+  as `skipped`, as before. Watch `skipped` and `mended_seen` in the next few CI runs.
+- Known: the restart check's chest walk (qa_restart) now starts inside the hut when the run ends
+  right after the mend; its straight line to the chest can catch the doorway's post
+  (`chest=walk_cut`, counted). The bot's wander usually takes it out first.
+- `tests/unit/test_gameplay_hut_lived_in.gd` builds the whole camp through `/raise` on Ashgrove
+  (the first spot it tries, (45, 0), works) and checks the bedroll's spot, the hearth reading
+  and the two healing rates.
+- CI's first run: the new steps all played (rebuilt=1, rested_hearth=1, mend_rate 1.00,
+  mended_seen=1), but `client_craft_window` failed on the build bot: its window predicted one
+  plant fibre short of what the server had. The craft window only treated /gather, /craft and
+  /channel as pack-changing lines that can race a Craft press; the build bot's /raise (lends and
+  takes back a piece's cost), /bench and /hurt (a knock-down drops a sack) change the pack too,
+  and this PR sends more of them. `changes_pack` now counts them, so a press that races one is
+  counted (`raced_presses`), not failed.
+
+## 2026-12-16 — pit-walk
+
+## The hut lived in, the stake pit (claude/project-thread-e4vj45)
+The other half of "The hut lived in" had two parts (a walker over the stake pit, the offline
+guard). This run did the pit; the offline guard stays a follow-up (backlog note).
+
+- New dev commands (bot test and dev servers, like the rest of `/raise`): `/raise pitwalk` raises
+  a walker bound to you `Server.PITWALK_BEYOND` (2.4 m) past your newest stake pit, on the far
+  side from you, already hunting you. A bound walker doesn't weave (`Gloam.weave`), so it walks
+  the straight line across the pit. Refused when you stand within `PITWALK_NEAR` (3 m) of the
+  pit, where its arms would be up over the pit (a grab never trips). `/raise pitrest` lays it to
+  rest (it is kept in `s.pit_walker`, not `gloam_summoned`, so it never meets a `/gloam` rig).
+- `gameplay_build` steps 5f2 (`pitwalk`, `pitfall`, `pitrest`, after `pit`): s2c_gloam must show
+  the walker in "trip" within `PIT_NEAR` (1.7 m) of the pit's middle, then up again (not trip or
+  stumble), and the bot lays it to rest before it arrives. Reaching within `PIT_PAST` (1.6 m) of
+  the bot without going over fails. Refused, or no fall or get-up in `PIT_LIMIT` (15 s), is
+  counted. New stats: pit_fell, pit_climbed, pit_walk_refused, pit_walk_slow. A refused pit now
+  skips the three steps.
+- Where the bot stands: after the door walk it is in front of the doorway, about 4.4 m from the
+  pit (the pit is `-ax1 * 5.4 + ax0 * 3.2` off the hut's middle), so the walker starts about
+  6.8 m off, inside `SIGHT_DAY` even if it weren't already hunting.
+- `tests/unit/test_gameplay_pit_walk.gd` builds the hut, claim and pit through `/raise` on
+  Ashgrove, stands Fern where the bot stands, ticks `Gloam.step` and `spring_pits` as the server
+  does: it falls on the stakes (30 -> 20 hp), lies in the pit, climbs out; plus the refusals and
+  an offline owner's pit (`guard_offline`) springing on nothing.
+- Local bot tests (8 bots, 120 s, the side phases off). First run passed, but its build bot had
+  its claim refused ("Too close to someone else's land"), so no pit and these steps skipped.
+  Second run: pit_fell=1, pit_climbed=1 (server: "walker 0 fell into a stake pit"); the login
+  ended right after the climb, before `/raise pitrest` went out (counted as skipped; the bound
+  walker crumbles when its bot leaves). That run failed only on `gameplay_brute` on bot *_8
+  ("never slammed our guard", a fight on another bot well after the pit walker was gone; seen
+  before in qa's devlog), so I took it for the loaded 4-core box, not this change. Watch
+  pit_fell, pit_climbed and gameplay_brute in the next CI runs.

@@ -1,1 +1,0 @@
-- Behind the scenes: our test bot now plays a new player's whole first day on next month's island, and it must bring down a deer and cook it every single time, wherever it washes up. If the first hunt ever breaks, the update doesn't ship.

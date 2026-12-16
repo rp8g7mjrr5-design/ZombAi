@@ -1,1 +1,0 @@
-- A hound circling you that bumps into a tree now turns and circles back the other way, instead of trotting straight in to stand at your feet without biting. Drop one of a pack and the rest really do give you room to breathe.

@@ -1,1 +1,0 @@
-- The dodge is slower and shorter. Rolls, dashes and hops now take about half a second, cover about a quarter less ground, and ease into their landing instead of zipping and stopping dead, so they feel weighty instead of twitchy. The light roll now turns over the ground like a real roll rather than skating. It still gets you clear of a Zombai's grab and a brute's slam.

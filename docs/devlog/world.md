@@ -3151,3 +3151,134 @@ Builder 3 of a four-builder round the owner started ("lets run our dudes"); clai
 **Tests:** `test_world_node_sand_speed.gd` (5): `_near_sand_lazy` answers like `near_sand_at` with every read on 5,000 low spots each (v3 1126, v4 7, v2 5; r 5 m and 2 m; hundreds under the sand's top and near it); the kept heights equal every unwalked spot's `height()` bit for bit and are let go after; `_add_spot` outside the pass keeps nothing. `test_world_node_sites_speed`'s frozen copy holds the whole node list spot for spot (v3, v4 twice, a kingdom), and still passes. No timing test: the coast flake (#659) showed how a "quicker" check turns CI red on a busy box.
 
 **Next self:** the island file's key hashes `worldgen.gd`, so every kept island re-rolls once after this lands (the same island). No protocol or server behaviour change beyond the same spots sooner, so no local bot test; CI runs it.
+
+## 2026-12-15 — beach-ring
+
+### Basics 3: the forest's beach ring, bounded once per disc
+Builder 2 of a four-builder round the owner started ("run em"); claim `claim/builder-beach-ring`, not `builder`, so the other three could run. Item: world backlog "Basics 3, the forest's beach ring".
+
+**Measured first** (4.3 headless, this shared 4-core box, seed 1126 at 3 km, `tools/time_first_landing.gd` with a timer round `WorldGen._sand_within`): the ring runs about 7,700 times a landing (node spots, the forest and the flora), about 540 ms on v3 and 570 to 720 ms on v4. Counted, not timed: on v3 it asked `IslandGen.surely_dry` 63,166 times and read the ground 14,919 times; on v4 65,480 and 19,447. Each `surely_dry` reads the coast, bays, swell, detail and fen noises plus the river raster, every lake and the pad grid, for each of the 16 points, though most of that barely moves across 5 m.
+
+**What changed** (`IslandGen`, `WorldGen._sand_within`), all exact:
+- `ring_bounds(L, x, z, reach)`: once per disc, each at its worst over the disc: the outline's least radius (from `_coast_floor`'s table, now kept per layout in `_coast_floor_of`, not in `L`) and most (the coast noise's slope), so inland's least and most; the bar (`need`); the swell's weights; the beach band's pull at the cliff noise's least; and marsh_weight's most but for the fen (nearness to water from the river raster and lakes, the inland band, the mountain's least). Empty by the sea (outline 0.995 or more), within a river's 40 m bank or a lake's reach (plus the disc and a raster cell), on a low pad's cell, at the island's heart, or before v3: the ring is then the old one.
+- `surely_dry_disc`: the whole disc from one read of swell, detail, fen and pool at its centre, less (or plus) `noise_slope` times the reach. About a third of the forest's ring calls end here.
+- `surely_dry_in`: one point from its own swell, detail and fen (and pool in a fen) on the disc's bounds; `surely_dry` only where that fails.
+- The ring reads its outer ring first, starting at the point facing away from the island's centre and working round both ways, then the inner one: any point by the sand answers true, so true answers stop sooner. The same 16 points, so the same answer.
+- The bounds are a `PackedFloat64Array`, so the bar and inland are never rounded the wrong way.
+- One subtlety: in a fen, `surely_dry` stops at the pools' floor when that floor is over the bar ("high enough whatever the weight"), while the disc bounds weigh the marsh by its most weight, which can be the stronger floor. So the disc now and then proves a point `surely_dry` can't: one ring point in a v3 landing (seed 1126, a dry forest point at 3.43 m). The tests read the ground under every proof, so that is safe, not a new answer.
+
+**Result:** `surely_dry` calls 63,166 to 20,648 (v3) and 65,480 to 23,341 (v4); ground reads 14,919 to 12,855 and 19,447 to 15,847; plus about 37,000 cheap `surely_dry_in` looks and 4,400 bounds. The ring's time on v3 went from about 540 to 420-460 ms over a landing; on v4 the box was too busy (three other builders) to time it cleanly. The whole landing moved by less than this box's 10% swing. Every node spot, tree, rock and flower stands where it did: `test_world_forest_rolls` (frozen forest and flora) and `test_world_node_sites_speed` / `test_world_node_sand_speed` (frozen node spots) all pass.
+
+**Tried and left:** the first cut proved only the whole disc, with a marsh anywhere near saying no: 20% of low rings proved and no gain, because most of the forest's low rings sit in fens. Bounding the marsh's weight (the fen's own term times the disc's most nearness and band) took the per-point proofs from 26% to 55%.
+
+**Tests:** `test_world_beach_ring_disc.gd` (8): `near_sand_at` equal to the point-by-point ring (DISC_SKIP off) on 5,000 low spots at r 5 and 2 on v3 1126, v4 7 and v4 1126; every disc proved dry read on a 1 m grid and 36 edge points, and every point proved dry alone read, with no sand, water or open sea (v3 and v4); a fifth or more of low rings proved whole; no bounds on v2 or at the heart; the coast table follows the island. No timing test (the coast flake, #659).
+
+**Next self:** what is left of the ring is reading the ground on points that really are by the sand; only a "surely sand" ceiling can cut that (follow-up filed, and only if it still matters after the shader warm-up). The island file's key hashes `worldgen.gd` and `island_gen.gd`, so every kept island re-rolls once after this lands (the same island). No server or protocol change beyond the same spots sooner, so no local bot test; CI runs it.
+
+## 2026-12-15 — risen-stir
+
+## 2026-12-15 — risen-stir
+
+### Watch the risen dead on a real client at night
+This was builder 1 of four parallel builders the owner started ("run em"). I took the claim `claim/builder-risen-dead`, not `builder`, so the other three could run. The item was the world backlog's top one.
+
+**Real client, real server.** I ran a v4 island (`--world=1126:4:3000`, `--gloam=1`, `--clock-offset` to about 00:40), with the client under xvfb on opengl3 (`tests/client_smoke/risen_shots.gd`, a scratch shot script kept like `zombai_shots.gd`). Then I typed "/gloam risen", which uses the same `Gloam.get_up` as the battlefield's line and the lime pit. I logged every frame from the first one the walker was drawn:
+- t = 0 to 1.1 s: state trip, hips 0.12 m off the ground. It is lying from the very first frame.
+- t = 1.5 s: hips 0.34 m. t = 1.8 s: 0.39 m (getting up).
+- t = 2.2 s: hunting. By t = 2.7 s it is standing (0.76 m).
+
+The first pose is never blended in from standing. `ZombaiFigures.sync` takes the target pose outright when a figure's pose is empty, so **no "start lying" pose is needed**. Shot: `/mnt/project-files/animation/risen-dead/battlefield-risen-real-client.png`.
+
+**The three places, with the real rules.** There is no teleport, so I wrote a scratch render (not committed; described here). It builds the v4 island (1126) with `WorldBuilder` and `RuinKit` at night. It wakes each place with the real server functions (`Gloam.rise_from_the_pit`, `rise_on_the_line`, `rise_at_feeding_grounds`), steps `Gloam.step`, and draws through `to_wire_near` → `ZombaiView.feed` → `ZombaiFigures.sync`.
+- **Lime pit** (the first burning ground): two dead lie face down on the pit's dark lime slab, one half under the plank, then get up and come on. The slab is a flat piece about 9 cm proud of the turf, not a dish, so the bodies lie a little into it. That reads as lying in the lime, and nothing pokes through. Shots: `lime-pit-night.png`, `lime-pit-close.png`.
+- **Battlefield line** (stood on the first `shield_line`'s middle): three fallen appear lying 7 to 11 m off among the shields and rise together. Shot: `feeding-and-line-sheet.png` (bottom rows).
+- **Feeding ground** (the first of 12, from 40 m): the three hounds stayed in `wander` the whole 12 s. They were within 3.3, 4.7 and 5.0 m of the carcass and moving in 29 to 40% of the samples, so they read as **idling round the carcass, not milling**. Once in 12 s two hounds stood inside each other (filed as a follow-up). Shot: `feeding-ground-pack.png`.
+
+**What was wrong: a thud for a fall nobody saw.** A figure made in a trip already past `TRIP_FALL * 0.75` had `thudded` false. So on its first frame it played the "hits the dirt" thud, a fall sound with no fall on screen. Every risen walker did this. Now:
+- `ZombaiFigures.seen_lying(st, since_trip)`: true when it is first seen down (past the thud point, before the get-up).
+- A figure first seen in a trip past the thud point is marked thudded. If it is still lying, it gets `rising`.
+- When its get-up starts (`TRIP_FALL + TRIP_LIE` into the trip), it gives one low groan (`STIR_PITCH` 0.78, `STIR_DB` -2), and its next groan is set on the hunt clock. It doesn't stir if the state changed first (put down while lying).
+
+The clean fight rule (no text, threats told by motion and sound) is why it groans: you hear the dead stir about 0.8 s before they stand.
+
+**Tests:** `test_client_risen_stir.gd` (4 tests):
+- what counts as seen lying;
+- a `get_up` walker's first drawn pose is down (root below -0.3, far below a stander);
+- a risen walker never thuds and stirs exactly once, at `LINE_LIE` (±0.06 s);
+- a walker seen tripping in view still thuds and never stirs.
+
+This is client-only, with no protocol or server change. The wire side is already checked by the bot behaviour `gameplay_risen`, so I added no new bot behaviour and ran no local bot test. CI runs it.
+
+**Next self:** the hound overlap at feeding grounds (follow-up). The night crowns' orange reads hot in these software-GL night shots, which is the parked "night crowns' neon share" item, not this one.
+
+## 2026-12-15 — grass-first-fill
+
+### Basics 3: what the island's first frame pays (not shaders: the grass)
+Builder 1 of a four-builder round the owner started ("lets run them"); claim `claim/builder-shader-warm`, not `builder`, so the other three could run (they took the return landing's decode, the night skirmish clip, and the beach ring's last height reads).
+
+**The item was the shader warm-up** (#664's probe: 208 tiny pieces drawn first took the island's first frame from 2.2 s to 1.07 s). That probe drew the island in a fresh process. The client doesn't: Ashgrove has already drawn behind the login screen when the island is built. So I measured in the client's order (xvfb, `--rendering-driver opengl3`, Mesa llvmpipe like CI's smoke): Quality.use, build and draw Ashgrove for six frames, build the v3 island (1126, 3 km), free Ashgrove, add the island with a camera over the landing, time each frame with `RenderingServer.frame_pre_draw` / `frame_post_draw`.
+
+- **A warm draw buys nothing there.** Every island piece drawn tiny first (84 distinct mesh, material and shadow sets: the "oracle" warm) left the first island frame where it was (about 1.2 to 1.5 s for two frames in both, cold and warm shader cache). Only four (shader, node kind) pairs on the island are not already on Ashgrove: the sea's blend_mix depth_draw_never shader (on a MeshInstance3D and on a MultiMesh) and two additive unshaded MultiMeshes. Godot also keeps a shader cache in `user://shader_cache` across launches.
+- **The first frame's stall is before the draw.** The frame's draw took about 280 ms against 190 to 250 ms steady. The 740 to 800 ms before `frame_pre_draw` was one `_process`: calling each node's `_process` by hand showed **Grass: 581 ms**, everything else 1 ms. It is `Grass._Field`'s first fill: every cell within 52 m of the grass centre built at once (169 cells), with no frame budget, so no grass pops in.
+
+**Where the fill went** (headless, v3 1126, at the landing): `samples()` read 121 heights a cell (its 9 x 9 points plus a border for the normals), so 20,449 `Terrain.height` calls, about 195 ms, plus a growth and colour read on all 81 points of every cell, about 110 ms. Neighbouring cells read their shared edges twice. And about 80 of the 169 cells are far ones built with a cap of 0.1 or less: they keep a handful of tufts and still read all their ground.
+
+**What changed** (`Grass`):
+- `Grass.Ground`: one GRID-metre lattice shared by every cell. A point's height, growth and colour are read the first time a tuft needs them and kept in packed arrays (32-bit, as `samples()` kept them: my first try kept heights as doubles and 79 cells' tufts moved by 1e-7 m). Each cell owns a slot of 64 points; `forget()` frees a far cell's slot for reuse.
+- `Grass.tufts_on(cx, cz, ground, density, cap)`: `tufts()`'s loop, reading the ground lazily; a cell built with a cap of `WHOLE_CAP` (0.3) or more looks its whole ground up at once (nearly all of it is needed). `cell()` and `_Field` use it; `samples()` and `tufts()` are gone from the game and kept as a frozen copy in the test.
+- The `_Field` forgets the ground by cell, as before.
+
+**Result** (best of four, headless, this 4-core box, every cell near the landing at its field cap): v3 1126 3 km 315 to 250 ms, v4 1126 3 km 400 to 305 ms; Ashgrove 86 to 95 ms (all its cells are meadow, so nothing is skipped; a little slower, and Ashgrove's first fill is behind the login screen). Heights read: 20,449 to 10,019; growth reads 13,700 to 8,271. In the real-order render the stall before the island's first draw went from 580 to 1,170 ms (three runs, noisy) to 430 to 560 ms. Tufts identical, cell for cell, at every cap, on Ashgrove, v3 and v4.
+
+**Didn't try:** threads (Terrain.height is read on TerrainStream's thread already, but `growth()` reaches RuinLayout, roads and the palette, whose lazy statics I didn't want to race on a player's machine; the icon shelf's thread crashed before). Building the far cells over later frames would cut most of what is left, but the owner asked for no grass loading in (2026-11-28), so it needs a look first. Follow-up filed.
+
+**Tests:** `test_world_grass_ground.gd` (6): the same tufts as the frozen copy on Ashgrove, the live island at the landing and inland, and a v4 island, at the field's cap and at full; any build order and any cap on a shared ground gives the same tufts; the first fill reads under 60% of the old heights, and a forgotten slot reused reads the same; quicker than the old way on the live island (`check_quicker`). `test_world_grass.gd` unchanged and passing. Client-side art code only: no server, protocol or save change, so no local bot test (CI runs it).
+
+**Next self:** what is left of the first fill is half heights, half growth. On Vulkan, the shader warm may still matter for those four new pairs: measure on a real GPU before building it.
+
+## 2026-12-16 — grass-clump
+
+### Basics 3: the grass's first fill skips tufts the clump turns down
+Builder 2 of a parallel round the owner started ("lets run em again"); claim `claim/builder-grass-fill`, not `builder`, so the others could run (item 1 took the return landing's decode, item 4 the hut lived in). Item: world backlog note "Basics 3, the rest of the grass's first fill".
+
+**Measured first** (4.3 headless, shared 4-core box, each landing's cells at their field cap; wall time on this box swung ±30% between runs, so the numbers below are child-process user CPU over 10 fills minus a run with none): v3 1126 3 km 249 ms a fill, v4 1126 330 ms, Ashgrove 102 ms. Per call at the v3 landing: `Terrain.height` 12 µs, `Grass.growth` 7.7 µs, `Palette.ground_at` 7.9 µs. 7,000 of the 10,800 lattice points round seed 1126's landing are beach ("shore"), 2,900 water. The 72 far cells (cap 0.1 and under) were 65 of the 249 ms.
+
+**What changed** (`Grass`, client art only, the same tufts bit for bit, held by the frozen copy in `test_world_grass_ground`):
+- **The clump first.** `tufts_on` reads the clump noise right after the rank check, before the ground: `growth()` is never over 1, so a tuft whose keep roll is past `clamp(0.55 + 0.9 p)` is turned down whatever the ground says (`CLUMP_MARGIN` 1e-5 keeps float rounding in the 32-bit lerp from ever mattering). The thin gaps between meadow clumps now read no ground at all in far cells. Far cells 65 to 40 ms.
+- **No normal under the water.** `Ground.filled` returns "nothing grows" for a point below `water_level + WATER_CLEAR` without reading its four neighbours' heights (growth() says 0 there whatever the slope).
+- `growth()`'s beach branch asks `dune_weight` before `RuinLayout.is_bare`: the lower beach has no dune, so the bare check (2.2 µs) is skipped there. Same answers (0 either way).
+
+**Result:** heights read at the v3 landing 10,019 to 8,174; points worked out 8,271 to 7,323. CPU a fill: v3 249 to 210 ms, v4 330 to 276 ms, Ashgrove 102 to 89 ms. Tuft counts identical on Ashgrove, v3 1126, v4 1126 and v4 7.
+
+**Tried, not kept:**
+- Passing the biome and the dune weight from `growth()` into `Palette.ground_at` (both look them up; about 4.7 µs a growing beach point, maybe 20 ms a landing). It works, but `palette.gd` is hashed into the island file's key (`WorldCache.sources()` reaches it from CoastDress), so changing it rolls every player's cached island once: a slow return landing to save 20 ms. Filed as a follow-up to ride with a change that rolls the island anyway.
+- `WHOLE_CAP` at 0.56, 0.86 and over 1 (lazy everywhere): 0.3 to 0.5% fewer reads, lost in the noise. Kept at 0.3.
+- Building the far cells over the next frames under the shore cover: the cover is held full only for the two frames after the build (`HOLD_FRAMES`), so the work would only move inside the cover, not shorten it, and past it the tufts would pop in. Dropped.
+- Reusing the terrain chunks' heights: they sit on a 4 m grid, one in sixteen of the grass's points.
+
+**Tests** (`test_world_grass_ground`, now 8): a cell out at sea reads exactly its own 81 heights; every far cell at Ashgrove's spawn works out only points under tufts the clump could keep (and the clump spares over 200 corners); the first fill reads under 45% of the old way's heights (was 60%). The frozen-copy tests still hold every tuft. Mutation check: with the clump skip turned off the new far-cell test fails. Client-side art only: no server, protocol, save or island-file change, so no local bot test (CI runs it).
+
+**Next self:** what is left of the first fill is the near cells, where every point is needed: about 100 ms of heights and 100 ms of growth and colour at a landing. The cheapest cut left is the beach's doubled biome and dune lookups, but only alongside another change that rolls the island file.
+
+## 2026-12-16 — grass-near
+
+### Basics 3: the grass's near cells, beach grass coloured from what growth() read
+Builder 3 of a parallel round the owner started ("Lets get them going"); claim `claim/builder-grass-near`, not `builder`, so the others could run (item 1 took main's `gameplay_cowed` flake, item 2 `move_solids` packed, item 4 the hut lived in, the rest). Item: world backlog note "Basics 3, the grass's first fill, the near cells".
+
+**Measuring.** Wall time on this shared 4-core box swung ±30% between runs (the other builders were compiling and testing), so timings could not tell a 5% change from noise. I counted instructions instead: `valgrind --tool=callgrind` on a script that configures the island, warms the world's lazy state on one inland cell, then runs 0 or 2 first fills at the landing (every cell at its field cap, a fresh `Ground` each); a fill = (run with 2 - run with 0) / 2. Exact and repeatable, about 7 minutes a run. (Toggling collection from the script with `callgrind_control -i on` collected nothing; the subtraction works.) Wall-clock samples for scale: the v3 fill is still roughly 200 to 250 ms here.
+
+**Where the near cells go** (v3 1126 landing, 73 near cells, 4,672 points; 3,115 of them dry and every one of those "shore"): raw `Terrain.height` about 45 to 75 ms, `growth()` 27 ms, `Palette.ground_at` 21 ms on the 3,075 growing points; the per-point bookkeeping (`_at`'s Dictionary lookups, twice a point) the rest.
+
+**What changed** (`Grass`, client art only, same tufts bit for bit):
+- **Beach colour from the dune weight already read.** On an island's beach `growth()` reads the biome and `Palette.dune_weight`; `ground_at` then read both again. `growth()` now leaves the dune weight in `Grass._dune` (-1 anywhere else), and `Ground` colours such a point with `Grass.beach_colour(h, dw)`: `ground_at`'s shore branch (SAND, the wet band lerp, which is always 0 where marram grows, then DUNE_GRASS by `DUNE_BACK * dw`; jitter 0 is exact). A copy, not a `Palette` change, because `palette.gd` is in the island file's key. `test_beach_colour_is_the_palettes` holds it to `ground_at` on every growing beach point round three landings (v3 1126, v4 1126, v4 7) at two slopes; mutation check: `0.89` for `DUNE_BACK` fails it and three frozen-copy tests.
+- **A near cell's ground in one pass** (`Ground.whole(c)`): the cell's and its east, south and south-east neighbours' slots looked up once, the 81 points and the normals' neighbours indexed straight; only the west and north edges go through the old lookup. `filled()` no longer looks its point up twice either.
+- Tried and dropped: writing each tuft into a pre-sized buffer instead of `append_array` of a 20-float Array literal: 0.1% (1,858.6 to 1,856.5 M), not worth the lines.
+
+**Result** (instructions a first fill at the landing, 3 km):
+- v3 1126: 2,218 M to 1,859 M (-16.2%); the beach colour 13.8 points of it (whole() alone was 2,134 M, -3.8%).
+- v4 1126: 2,851 M to 2,521 M (-11.6%).
+- Heights read unchanged (8,174 at v3): the cut is in the colours and the bookkeeping.
+
+**Tests** (`test_world_grass_ground`, now 10): the two above, plus `test_a_whole_cell_reads_what_point_by_point_reads` (30 cells at the v3 landing: same heights, growth and colours as `filled()` point by point, and the same number of heights read). The frozen-copy tests still hold every tuft on Ashgrove, v3 and v4. Full unit suite: 2,521 passed. Client-side art only: no server, protocol, save or island-file change, so no local bot test (CI runs it).
+
+**Next self:** what is left is `Terrain.height` and `growth()`'s own lookups (biome, dune weight, the bare check), all in scripts in the island file's key. Don't touch them alone; ride along with a change that rolls the island anyway.

@@ -1,1 +1,0 @@
-- Coming back to the island is a tenth of a second quicker again: the trees, walls and hulls your camera keeps clear of now read back from your saved island almost instantly.

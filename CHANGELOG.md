@@ -15,11 +15,21 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - Coming back to the island is quicker: the island your game keeps on disk now reads back in about half the time (about a fifth of a second off every return landing). Your kept island still loads after the update and is tidied into the quicker shape on the way.
 - Coming back to the island is quicker again: the ruins' walls and the trees and rocks you walk round now come back with the island your game keeps on disk, instead of being worked out wall by wall on every landing (about a quarter of a second off a return landing on the new island, a tenth on today's). The first landing after this update works them out once and keeps them.
 - Coming back to the island is quicker again: the ruins, villages and bridges your game keeps on disk are drawn straight from it instead of being laid out stone by stone each time (about a quarter of a second off a return landing on the new island). Your kept island still loads after the update and picks this up on the way.
+- **Coming back to the island is quicker again.** Every wall, trunk and rock you walk round now comes back from your machine's copy of the island ready to use, instead of being worked out on every landing: about a tenth of a second off each return. Nothing you see or bump into changes.
+- **Coming back to the island is a little quicker again.** The washed-up wrack along the whole coast and every wildflower on the island now come back from your machine's copy of the island in a blink, about 60 ms off every return landing. Nothing you see changes.
+- **Back on your island a little sooner.** The island your game keeps on disk now stores every tree and stone in a much quicker shape to read, so a return landing loses about another twentieth of a second of waiting. Nothing about the trees changes: same spots, same looks, same stumps when you fell them.
+- Coming back to the island is a tenth of a second quicker again: the trees, walls and hulls your camera keeps clear of now read back from your saved island almost instantly.
+- Washing ashore is a touch quicker again: the trees, rocks and flowers by the beach check for sand with far fewer looks at the ground, so the island's dressing finds its places about a tenth of a second sooner. Every tree still stands exactly where it did.
+- Washing ashore is a little quicker again: the grass around you on landing skips looking at the ground under tufts that were never going to grow and under the sea, so the island's first frame is about a sixth quicker to fill in its meadows. Every blade still stands exactly where it did.
+- Washing ashore is a touch quicker again: the grass round your feet used to look at every scrap of ground near you twice before the island's first frame. Now it reads each spot once, and only where a blade will stand, so the beach shows a fifth of a second or so sooner. Every tuft stands exactly where it did, and the grass keeps up better when you run.
+- Landing on a beach is quicker again: the dune grass around you colours itself from what it already knows about the sand, so the island's first frame fills in its grass about a sixth faster on the live island (about a ninth on next month's). Every blade still stands, and looks, exactly as it did.
 
 ### The dead and the hunt
 - The brute's tread now shakes the ground: each heavy footfall lands with a deep, soft thud and a little puff of dust, so you hear one lumbering up behind you before you turn round.
 - **No more silent bites.** Swat a hound or check a sprinter just as its old attack was already landing, and a fresh lunge right after now shows its raised arms or bared teeth straight away, instead of a fifth of a second late. Every grab gets its full warning.
 - **Dinner is never far from the beach.** From the 7 January wipe, wherever you wash up there's a herd of grazers grazing within a few hundred metres inland, so your first hunt and your first cooked meal are a short walk, not a trek across the island.
+- A hound circling you that bumps into a tree now turns and circles back the other way, instead of trotting straight in to stand at your feet without biting. Drop one of a pack and the rest really do give you room to breathe.
+- The dead that rise on the old battlefield and in the lime pit no longer thud like something falling over when you first see them. They stir with a low groan as they start to get up, so you hear the ground's dead coming before they stand.
 
 ### Behind the scenes
 - Your first camp is now played through on every test run: a fresh survivor washes up, clears a ruin, sets down a workbench and a campfire, and eats their first meal. If that ever breaks, the update doesn't ship.
@@ -30,9 +40,18 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - Behind the scenes: the test that checks a hound pack idles unaware at a feeding ground set its pack only 30 m off, and a hound wandering round the carcass could come within its own 24 m sight and spot the bot, failing the test though the game was fine. The test pack now lies far enough out that no amount of wandering brings it into sight, so the real check runs clean every time.
 - Behind the scenes: two of our automatic playtests stopped failing at random. The first-night test bot now walks out far enough for its shout to be heard when the dead keep their distance from its fire, and the dodge-into-a-second-Zombai check only expects the claw when the second one really stood on the lunge's line. Fewer false alarms means fixes reach you sooner.
 - Behind the scenes: the night test's bots stopped walking into the workbench in Spawn Meadow. Since trees, rocks and benches became solid, a bot whose watch lay past the bench stood pressed against it all night, too close to the meadow for any Zombai to rise, and the test failed though nothing in the game was broken. Each bot now picks a watch it can walk straight out to, so the real night fight gets tested every run.
+- Behind the scenes: our build bot now sleeps in the hut it builds. Knocked down, it comes to on its bedroll under its own roof, and every test run checks that it heals twice as fast there while its brazier burns. If a hut ever stops being the place you get your health back, the update doesn't ship.
+- Behind the scenes: the walk back for your sack is now played on the island itself every test run. A test traveller is put down by a ruin's guard, wakes a short walk off, waits for the Zombai to drift off the sack, and takes their things back.
+- Behind the scenes: every test run now lures a Zombai straight at a camp's stake pit and checks it goes down on the stakes and has to climb back out, so your pits keep doing their job update after update.
+- Behind the scenes: we can now film a night fight on the real game, a traveller parrying, blocking and dodging walkers and sprinters in the deep of the night, so every change to the fight gets a before and after you can watch, not just a test log.
+- Behind the scenes: our test bot now plays a new player's whole first day on next month's island, and it must bring down a deer and cook it every single time, wherever it washes up. If the first hunt ever breaks, the update doesn't ship.
+- Behind the scenes: our test bot now swings at the walker where it actually stands, not where it first rose, so a flaky check that held up fixes for everyone no longer cries wolf.
+- Behind the scenes: our test bots now step round the tree to reach their dropped sack, just like you would, so updates keep flowing.
 
 ### The ruins
 - **Ruins have real walls now.** You could walk straight through the houses of a town, a village's cottages and a castle's curtain wall. Not any more: every wall, post, chimney, crate and pew that stands knee-high or taller stops you, and stops the Zombai and your arrows too. Go in by the doors and the gaps where the stones have fallen. Rubble, footings and fallen beams you still step over, and every chest, crate, sack and body can still be reached on foot.
+- No more searching crates through walls: a crate, chest, sack or body behind a wall is out of reach until you find your way round to its side, and the "Search" prompt only shows when you could really lay a hand on it. Your own chests work the same way, so nobody opens your chest through your hut wall.
+- You can now duck under the slumped upper floor in a half-fallen townhouse, so the crate in there is reachable on foot instead of only through the wall.
 
 ### The woods
 - **Trees are solid.** Every ash, pine and drowned marsh tree in the wild now has a trunk you bump into and slide round, and so do the Zombai. Put a trunk between you and an archer's line and the arrow thunks into the bark instead of you.
@@ -48,6 +67,9 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 ### The fight
 - **Your blows land when they land.** The smack, the little catch in your swing and the Zombai's jerk now come the instant your weapon reaches it, not a moment later after the server has had its say. On a slow connection the difference is huge: hits finally feel like hits.
 - **A jab knocks a Zombai back a step.** A quick light swing used to take a bite of health while the walker kept coming as if you'd missed. Now it rocks back on its heels and you get half a breath of room. It still won't stop a grab you didn't see coming, and you can't jab one in place forever.
+- Your feet have weight now. You build up to a run over a moment, slide a step when you let go, and swing through a hard turn instead of snapping round. It feels more grounded, and every move still answers the instant you press.
+- The everyday dodge is a real roll. With a normal load you now tuck and roll over your shoulder, back or front, instead of skimming along the ground. A light pack still rolls further, and a heavy haul still hops.
+- The dodge is slower and shorter. Rolls, dashes and hops now take about half a second, cover about a quarter less ground, and ease into their landing instead of zipping and stopping dead, so they feel weighty instead of twitchy. The light roll now turns over the ground like a real roll rather than skating. It still gets you clear of a Zombai's grab and a brute's slam.
 
 ### Sneaking
 - **Crouch to sneak.** Hold **C** and you drop low and creep, your steps gone soft. The shambling dead only spot a crouched traveller half as far ahead by day, so you can work round a ruin's guard, creep in behind it and land the ambush. Sprinters and hounds still hear you, and at night the dead sense you nearly as far as ever. (Game update needed: protocol v28.)
@@ -82,6 +104,15 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - a new test player now plays a fresh character's first hour on the island every time we change the game: picks a look, washes up, makes a pickaxe and a club, walks to the nearest ruin, puts down its Zombai guard and searches it for loot. If any of that ever breaks, the update doesn't ship.
 - the automatic playtest that checks every change stopped failing at random (bots crowding a tree, a bench on someone's claimed land, three gatherers who never quite lined up, a save check that raced a nudge), so fixes reach the island without waiting on re-runs.
 
+
+### Your keys
+- **Space jumps now.** Hop over the little things in life. The dodge roll moved to **Ctrl**, so you can still tuck and roll out of a Zombai's arms.
+- **Tab opens your pack** (I still works), and **right-click anything in it to use it**: eat the berries, drink the waterskin, put on a bandage, or take an axe straight into your hands.
+
+### Your camp and the wipe
+- **Your hut survives our updates, and now we prove it every time.** Before any update ships, the test now shuts the server down in the middle of play, starts it back up, and checks every player comes back where they stood with the same pack, and every workbench, wall and chest (with what's in it) is still standing.
+- **When the island is wiped, you're told why.** Everyone online at a monthly wipe now actually gets the "The island is wiped" line before they're sent off; until now the connection closed so fast the message never arrived.
+- **Every update now plays a monthly wipe before it ships.** The test wipes a small island while players are on it and checks that your look stays, your old pack is kept safe in the archive, the old island's camps stay in the save, and you wash up on the new island with nothing, right where the beach should be.
 
 ## Week 02 — Hold the Camp
 
