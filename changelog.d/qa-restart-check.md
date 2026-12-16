@@ -1,0 +1,1 @@
+- **Your hut survives our updates, and now we prove it every time.** Before any update ships, the test now shuts the server down in the middle of play, starts it back up, and checks every player comes back where they stood with the same pack, and every workbench, wall and chest (with what's in it) is still standing.

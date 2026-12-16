@@ -107,6 +107,13 @@ ruin, draws the first Zombai it meets off the ruin and lets it knock it down, mu
 ground outside any ruin a short walk off, walks back (waiting out a Zombai over the sack), opens
 its sack and its pack must grow. Skip it with --no-island-fall.
 
+The restart (qa, hard rules 1 and 6): after the main server stops, the store is snapshotted
+(store_snapshot.gd), a fresh server starts on the same store (Postgres in CI) and every main bot
+logs back in once (behaviour qa_restart): standing where it came back, it must be where it was
+saved, with its pack, and see every saved workbench and built piece; the bench bot walks to its
+chest and opens it, and it must hold what its row holds; then they walk about. The restarted server must stand every saved structure back up,
+and a second snapshot after it stops must match the first. Skip it with --no-restart.
+
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
 WebSocket runs the bytes per second to and from each player, measured on the wire with `ss`.
@@ -135,6 +142,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fun_report  # noqa: E402
 import gather_report  # noqa: E402
 import perf_report  # noqa: E402
+import restart_check  # noqa: E402
 
 # The respawn probe waits at most this long after the bots for its node to come back.
 MAX_PROBE_WAIT = 150.0
@@ -152,6 +160,8 @@ TOOL_GATE_PLAY = 90.0
 CRAFT_HAUL_PLAY = 40.0
 # Chat-gate bots' run length: three commands per login, a reconnect, a couple of talk lines.
 GATE_PLAY = 30.0
+# The restart check: how long each main bot stands in the restarted server (one login).
+RESTART_PLAY = 35.0
 # Player-cap phase: the cap (keep equal to the Dockerfile's MAX_PLAYERS; a unit test checks),
 # how long the bot that leaves plays, how long the others stay, and the waiter's time budget
 # (it plays at least bot.gd's FULL_MIN_PLAY once let in).
@@ -626,6 +636,71 @@ def run_chat_gate(base_env: dict, transport: str, work: Path, run_tag: str) -> l
         print(f"[bot-test] chat gate {name}: typed={g.get('sent')} hints={g.get('hints')} "
               f"leaked={g.get('leaked')} talk_heard={r['stats'].get('chats_from_others')}")
     return [f"chat gate: {p}" for p in problems]
+
+
+def run_restart(base_env: dict, transport: str, work: Path, names: list) -> list:
+    """The restart: the main bots log back in to a fresh server on the same store."""
+    d = work / "restart"
+    d.mkdir()
+    env = dict(base_env)
+    port = free_port()
+    stop_file = d / "stop"
+    env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file)})  # same data dir / database
+
+    def snapshot(tag: str):
+        out, log = d / f"{tag}.json", d / f"snapshot_{tag}.log"
+        r = subprocess.run([GODOT, "--headless", "--path", str(GAME), "-s", "tests/bot_test/store_snapshot.gd", "--",
+                            f"--out={out}", f"--names={','.join(names)}"],
+                           stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env, timeout=120)
+        text = log.read_text(errors="replace")
+        if r.returncode != 0 or not out.exists():
+            return None, [f"could not snapshot the store ({tag}):\n{text}"]
+        print("[bot-test] restart " + tag + ": " + (text.strip().splitlines() or [""])[-1])
+        return json.loads(out.read_text()), scan_log(log, f"snapshot {tag}")
+
+    before, problems = snapshot("before")
+    if before is None:
+        return [f"restart: {p}" for p in problems]
+    log = d / "server.log"
+    server = start_server(env, log, "--dev-commands", "--gloam=0")
+    if server is None:
+        return ["restart: server did not start on the same store"]
+    problems += restart_check.log_problems(log.read_text(errors="replace"), before)
+    procs = []
+    for name in names:
+        result, blog = d / f"{name}.json", d / f"{name}.log"
+        cmd = bot_cmd(name, port, transport, RESTART_PLAY, result, "--expect-peers=0", "--single-login",
+                      "--only-behaviour=qa_restart", f"--restart-expect={d / 'before.json'}")
+        procs.append((name, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
+        time.sleep(0.3)
+    for name, p, _, _ in procs:
+        try:
+            p.wait(timeout=RESTART_PLAY + 90)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            problems.append(f"{name}: hung and was killed")
+    problems += stop_server(server, log, stop_file, "restarted server")
+    finals = {}
+    for name, _, result, blog in procs:
+        problems += scan_log(blog, name)
+        try:
+            r = json.loads(result.read_text())
+        except (OSError, ValueError):
+            problems.append(f"{name}: no result file")
+            continue
+        problems += restart_check.bot_problems(name, r)
+        if "final_position" in r["stats"]:
+            finals[name] = r["stats"]["final_position"]
+        s = r["stats"].get("behaviours", {}).get("qa_restart", {}) or {}
+        print(f"[bot-test] restart {name}: " + " ".join(f"{k}={v}" for k, v in sorted(s.items())))
+    after, found = snapshot("after")
+    problems += found
+    if after is not None:
+        problems += restart_check.snapshot_problems(before, after, finals)
+    benches, pieces = restart_check.counts(before)
+    print(f"[bot-test] restart: {len(before.get('characters', {}))} characters, {benches} workbench(es), "
+          f"{pieces} built piece(s) saved before; {len(problems)} problem(s)")
+    return [f"restart: {p}" for p in problems]
 
 
 def cap_log_problems(text: str, cap: int, leaver: str, waiter: str, stayers: list) -> list:
@@ -1187,6 +1262,8 @@ def main() -> int:
     ap.add_argument("--no-night", action="store_true", help="skip the night phase (walkers rising on their own)")
     ap.add_argument("--no-island", action="store_true", help="skip the island phase (the generated islands)")
     ap.add_argument("--no-basics", action="store_true", help="skip the basics run (one bot's first hour, end to end)")
+    ap.add_argument("--no-restart", action="store_true",
+                    help="skip the restart (the main bots log back in to a fresh server on the same store)")
     ap.add_argument("--no-island-fall", action="store_true",
                     help="skip the island fall (a bot knocked down at a ruin walks back for its sack)")
     a = ap.parse_args()
@@ -1413,6 +1490,8 @@ def main() -> int:
             problems.append("persistence check failed:\n" + vlog.read_text(errors="replace"))
         problems += scan_log(vlog, "verify")
 
+    if a.duration >= gather_report.LONG_RUN and not a.no_restart:
+        problems += run_restart(env, a.transport, work, [f"bot{run_tag}_{i + 1}" for i in range(a.bots)])
     if not a.no_chat_gate:
         problems += run_chat_gate(env, a.transport, work, run_tag)
     if a.duration >= gather_report.LONG_RUN and not a.no_player_cap:
