@@ -102,9 +102,8 @@ class Ground:
 	static func cell_of(p: Vector2i) -> Vector2i:
 		return Vector2i((p.x - posmod(p.x, Grass.STEPS)) / Grass.STEPS, (p.y - posmod(p.y, Grass.STEPS)) / Grass.STEPS)
 
-	## Where point `p` lives in the arrays (its cell gets a slot the first time).
-	func _at(p: Vector2i) -> int:
-		var c := cell_of(p)
+	## Where cell `c`'s slot starts in the arrays (it gets one the first time).
+	func _slot_of(c: Vector2i) -> int:
 		var o: int = _slot.get(c, -1)
 		if o < 0:
 			if _free.is_empty():
@@ -118,10 +117,18 @@ class Ground:
 				hs[o + i] = NAN
 				ws[o + i] = NAN
 			_slot[c] = o
-		return o + (p.y - c.y * Grass.STEPS) * Grass.STEPS + (p.x - c.x * Grass.STEPS)
+		return o
+
+	## Where point `p` lives in the arrays (its cell gets a slot the first time).
+	func _at(p: Vector2i) -> int:
+		var c := cell_of(p)
+		return _slot_of(c) + (p.y - c.y * Grass.STEPS) * Grass.STEPS + (p.x - c.x * Grass.STEPS)
 
 	func height(p: Vector2i) -> float:
-		var i := _at(p)
+		return _height_at(_at(p), p)
+
+	## The height of `p`, which lives at index `i`, read the first time.
+	func _height_at(i: int, p: Vector2i) -> float:
 		if is_nan(hs[i]):
 			hs[i] = Terrain.height(p.x * Grass.GRID, p.y * Grass.GRID)
 			read += 1
@@ -134,7 +141,7 @@ class Ground:
 		var i := _at(p)
 		if not is_nan(ws[i]):
 			return i
-		var h := height(p)
+		var h := _height_at(i, p)
 		if h < Terrain.water_level() + Grass.WATER_CLEAR:
 			# Under the water or on the wet shore: `growth()` says none whatever the slope, so
 			# the four heights beside it (only its normal needs them) aren't read for it.
@@ -149,29 +156,81 @@ class Ground:
 		var east := _near(o, lx + 1, ly, p + Vector2i(1, 0))
 		var north := _near(o, lx, ly - 1, p + Vector2i(0, -1))
 		var south := _near(o, lx, ly + 1, p + Vector2i(0, 1))
+		_grow(i, p, h, west, east, north, south)
+		return i
+
+	## Works out the growth and colour of `p` (at index `i`, height `h`) from the four heights
+	## beside it, for its normal.
+	func _grow(i: int, p: Vector2i, h: float, west: float, east: float, north: float, south: float) -> void:
 		var nrm := Vector3(west - east, 2.0 * Grass.GRID, north - south).normalized()
 		var x := p.x * Grass.GRID
 		var z := p.y * Grass.GRID
 		var w := Grass.growth(x, z, h, 1.0 - nrm.y)
 		var col := Color()
 		if w > 0.0:
-			col = Palette.ground_at(x, z, h, 1.0 - nrm.y, 0.0)
+			if Grass._dune >= 0.0:
+				col = Grass.beach_colour(h, Grass._dune) # marram on the beach: biome and dunes already read
+			else:
+				col = Palette.ground_at(x, z, h, 1.0 - nrm.y, 0.0)
 			if col.r > col.g * 1.12: # worn earth and sand: no turf
 				w = 0.0
 		ws[i] = w
 		cols[i] = col
-		return i
 
 	## The height at `p`, which is (lx, ly) in the cell whose slot starts at `o` if both are
 	## within 0..STEPS-1 (no lookup then), else in a neighbouring cell.
 	func _near(o: int, lx: int, ly: int, p: Vector2i) -> float:
 		if lx < 0 or ly < 0 or lx >= Grass.STEPS or ly >= Grass.STEPS:
 			return height(p)
-		var i := o + ly * Grass.STEPS + lx
-		if is_nan(hs[i]):
-			hs[i] = Terrain.height(p.x * Grass.GRID, p.y * Grass.GRID)
-			read += 1
-		return hs[i]
+		return _height_at(o + ly * Grass.STEPS + lx, p)
+
+	## filled() for all (STEPS + 1)^2 points of cell `c` at once, as a near cell needs (nearly
+	## every point there is under a tuft): their indices, row by row from the cell's north-west
+	## corner. The same numbers as point by point (each point's height, growth and colour
+	## depend only on the point), with the cell and its east, south and south-east neighbours'
+	## slots looked up once instead of once or twice a point and a neighbour, which was about a
+	## fifth of a near cell's fill (builder note 2026-12-16).
+	func whole(c: Vector2i) -> PackedInt32Array:
+		var s := Grass.STEPS
+		var n := s + 1
+		var o00 := _slot_of(c)
+		var o10 := _slot_of(c + Vector2i(1, 0))
+		var o01 := _slot_of(c + Vector2i(0, 1))
+		var o11 := _slot_of(c + Vector2i(1, 1))
+		# Indices of local points 0..n (one past the cell's far edge, for the normals there),
+		# (n + 1) a row; all of them live in those four slots.
+		var m := n + 1
+		var idx := PackedInt32Array()
+		idx.resize(m * m)
+		for ly in m:
+			for lx in m:
+				var o := (o00 if ly < s else o01) if lx < s else (o10 if ly < s else o11)
+				idx[ly * m + lx] = o + (ly % s) * s + (lx % s)
+		var bx := c.x * s
+		var bz := c.y * s
+		var wl := Terrain.water_level() + Grass.WATER_CLEAR
+		var at := PackedInt32Array()
+		at.resize(n * n)
+		for ly in n:
+			for lx in n:
+				var k := ly * m + lx
+				var i := idx[k]
+				at[ly * n + lx] = i
+				if not is_nan(ws[i]):
+					continue
+				var p := Vector2i(bx + lx, bz + ly)
+				var h := _height_at(i, p)
+				if h < wl:
+					ws[i] = 0.0
+					cols[i] = Color()
+					continue
+				# West and north of the cell's own edge are other cells: looked up as before.
+				var west := height(p + Vector2i(-1, 0)) if lx == 0 else _height_at(idx[k - 1], p + Vector2i(-1, 0))
+				var north := height(p + Vector2i(0, -1)) if ly == 0 else _height_at(idx[k - m], p + Vector2i(0, -1))
+				var east := _height_at(idx[k + 1], p + Vector2i(1, 0))
+				var south := _height_at(idx[k + m], p + Vector2i(0, 1))
+				_grow(i, p, h, west, east, north, south)
+		return at
 
 	## Forgets the ground of every cell `keep` (Callable(Vector2i) -> bool) says no to.
 	func forget(keep: Callable) -> void:
@@ -199,12 +258,11 @@ static func tufts_on(cx: int, cz: int, ground: Ground, density: float = 1.0, cap
 	# This cell's 9 x 9 points: where each lives in `ground`'s arrays, looked up (and the
 	# ground there read) the first time a tuft needs it. A cell with a big cap needs nearly
 	# all of them, so it looks them all up at once.
-	var at := PackedInt32Array()
-	at.resize(n * n)
+	var at: PackedInt32Array
 	if cap >= WHOLE_CAP:
-		for q in n * n:
-			at[q] = ground.filled(base + Vector2i(q % n, q / n))
+		at = ground.whole(Vector2i(cx, cz))
 	else:
+		at.resize(n * n)
 		at.fill(-1)
 	_ensure_patch()
 	var rng := RandomNumberGenerator.new()
@@ -295,8 +353,16 @@ static func cell_distance(c: Vector2i, center: Vector3) -> float:
 	return Vector2(px - center.x, pz - center.z).length()
 
 
+## The dune weight (`Palette.dune_weight`) the last growth() read on an island's beach where
+## marram grows, or -1 when its answer came from anywhere else. `Ground` colours such a point
+## from it (`beach_colour`) instead of asking `Palette.ground_at`, which would look the biome and
+## the dune weight up again. Main thread only, like the field.
+static var _dune := -1.0
+
+
 ## How much grass grows at a ground point, 0..1 (before the patch noise and the colour test).
 static func growth(x: float, z: float, h: float, slope: float) -> float:
+	_dune = -1.0
 	if h < Terrain.water_level() + WATER_CLEAR or slope > MAX_SLOPE:
 		return 0.0
 	var steep := 1.0 - smoothstep(MAX_SLOPE * 0.5, MAX_SLOPE, slope)
@@ -309,6 +375,7 @@ static func growth(x: float, z: float, h: float, slope: float) -> float:
 			var dw := Palette.dune_weight(x, z, h)
 			if dw <= 0.0 or steep <= 0.0 or RuinLayout.is_bare(x, z):
 				return 0.0
+			_dune = dw
 			return DUNE_DENSITY * dw * steep
 		if not BIOME_DENSITY.has(b):
 			return 0.0
@@ -325,6 +392,19 @@ static func growth(x: float, z: float, h: float, slope: float) -> float:
 		return 0.0
 	var forest := smoothstep(FloraParts.FOREST_MIN - 1.0, FloraParts.FOREST_MIN + 1.0, h)
 	return lerpf(1.0, 0.45, forest) * steep
+
+
+## `Palette.ground_at(x, z, h, slope, 0.0)` for a point of an island's beach where growth()
+## grew marram: what that gives on a "shore" point, read from its height `h` and its dune
+## weight `dw` (both already read). The same colour, bit for bit (`test_world_grass_ground`
+## holds it to `Palette.ground_at` on every such point round two landings); about a third of a
+## beach landing's grass colours, which were half the near cells' work (builder note 2026-12-16).
+## Kept here, not in `Palette`, because `palette.gd` is in the island file's key (a change there
+## rolls every player's cached island once).
+static func beach_colour(h: float, dw: float) -> Color:
+	var wl := Terrain.water_level()
+	var c := Palette.SAND.lerp(Palette.WET_SAND, 1.0 - smoothstep(wl + 0.15, wl + 0.65, h))
+	return c.lerp(Palette.DUNE_GRASS, Palette.DUNE_BACK * dw)
 
 
 ## The cells within RANGE (plus a cell's reach) of a point, nearest first.
