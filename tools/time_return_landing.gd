@@ -52,7 +52,7 @@ func _init() -> void:
 	_t("Motes.build", func(): nodes.append(Motes.build()))
 	_t("WorldSolids.all", func(): WorldSolids.all())
 	_t("RuinKit.build", func(): nodes.append(RuinKit.build()))
-	_t("MoveSolids.all", func(): MoveSolids.all())
+	_t("MoveSolids.ensure", func(): MoveSolids.ensure()) # the client files them; all() would make every one
 	print("== draw total %.0f ms" % ((Time.get_ticks_usec() - t1) / 1000.0))
 	print("== landing total %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 	for n in nodes:

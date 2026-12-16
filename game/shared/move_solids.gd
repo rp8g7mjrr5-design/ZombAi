@@ -137,9 +137,24 @@ static var _nodes_for := {}
 static var _node_grid := {} ## the same for node_solids(), filed once a world (its own: see near)
 static var _nodes_filed_for := {}
 static var _nodes_down := {} ## node id -> true: emptied right now, so out of everybody's way
+## The world's solids as the client's world file keeps them (`world_plan`, Basics 3): flat packed
+## arrays and the two grids as sorted cells, so a return landing reads them in a few
+## milliseconds instead of decoding and filing about 19,000 Dictionaries (about 0.12 s on a 3 km
+## v4 island). A solid is made a Dictionary only when a query reaches its cell, or a whole list
+## is asked for (ruin_solids() and the rest, all()). In force while `_pk_for` is the world.
+const PK_KINDS := ["ruins", "trees", "flora", "beach", "nodes"] ## the plan's lists, in order
+const _PK_STRIDE := 1 << 21 ## a grid cell's key: (x + _PK_OFF) * _PK_STRIDE + z + _PK_OFF
+const _PK_OFF := 1 << 20
+const _NONE: Array = [] ## an empty cell (read only: no reader changes what a cell gives)
+static var _pk := {} ## the packed plan set_world_plan took, else {}
+static var _pk_for := {}
+static var _pk_made: Array = [] ## solid index -> its Dictionary, or null until a query makes it
+static var _pk_start := PackedInt32Array() ## each list's first index in the plan (and the end)
+static var _pk_lists := {} ## list name -> true while that whole list is still unmade
 
 
-## Every solid in the world now: rebuilt only when the bench list or the world changes.
+## Every solid in the world now: rebuilt only when the bench list or the world changes. Makes
+## every solid of a packed plan (set_world_plan): the client's landing calls `ensure()` instead.
 static func all() -> Array:
 	_refresh()
 	_refresh_ruins()
@@ -151,39 +166,107 @@ static func all() -> Array:
 	return _all_with_ruins
 
 
-## The world's slow solids as one Dictionary, for the client's world file (WorldCache, Basics 3):
-## the ruins' walls (about 0.4 s on a 3 km v4 island, 0.15 s on v3: every part of every set
-## piece and bridge walked through `ruin_part_box`) and the resource nodes' trunks and rocks
-## (about 35 ms). The forest's, the flora's and the beach's are quick from their own cached
-## rolls and stay worked out here. Pure data from the world's roll, so the file's `solids_id`
-## (whose reach takes in this script and everything it reads) keys it.
+## The world's solids as one Dictionary of flat packed arrays, for the client's world file
+## (WorldCache, Basics 3): the ruins' walls (about 0.4 s on a 3 km v4 island to work out, every
+## part of every set piece and bridge walked through `ruin_part_box`), the forest's trunks, the
+## flora's boulders, birches and palms, the beach landmarks and the resource nodes, with the
+## grids queries read them by. Kept as Dictionaries this was about 40 ms of a return landing to
+## decode and 85 ms more to work out the rest and file it all (MoveSolids.all); packed, the
+## file reads it in a few milliseconds and a solid is made only when a body comes near it.
+## Pure data from the world's roll, so the file's `solids_id` (whose reach takes in this script
+## and everything it reads) keys it.
+##   counts: PackedInt32Array, how many solids each of PK_KINDS has (in that order)
+##   c, ax, half: PackedVector2Array, a solid each; y: PackedFloat64Array, its y0 and y1
+##   palm: PackedByteArray, 1 for a beach palm's foot; node: PackedInt64Array, each node's id
+##   ruin_cells, ruin_starts, ruin_ids: the ruins', trees', flora's and beach's grid (RUIN_CELL):
+##     sorted cell keys, where each cell's solids start in ruin_ids, and their indices in filing order
+##   node_cells, node_starts, node_ids: the resource nodes' grid, the same way
 static func world_plan() -> Dictionary:
-	return {"ruins": ruin_solids(), "nodes": node_solids()}
+	if _pk_for == WorldGen.config() and not _pk.is_empty():
+		return _pk # what the file gave, as it was
+	var lists := [ruin_solids(), tree_solids(), flora_solids(), beach_solids(), node_solids()]
+	var counts := PackedInt32Array()
+	var c := PackedVector2Array()
+	var ax := PackedVector2Array()
+	var half := PackedVector2Array()
+	var y := PackedFloat64Array()
+	var palm := PackedByteArray()
+	var node := PackedInt64Array()
+	for k in lists.size():
+		var list: Array = lists[k]
+		counts.append(list.size())
+		for s in list:
+			c.append(s.c)
+			ax.append(s.ax)
+			half.append(s.half)
+			y.append(float(s.y0))
+			y.append(float(s.y1))
+			palm.append(1 if s.has("palm") else 0)
+			if k == 4:
+				node.append(int(s.node))
+	var walls := counts[0] + counts[1] + counts[2] + counts[3]
+	var rg := _pk_grid(c, half, 0, walls)
+	var ng := _pk_grid(c, half, walls, walls + counts[4])
+	return {"counts": counts, "c": c, "ax": ax, "half": half, "y": y, "palm": palm, "node": node,
+		"ruin_cells": rg[0], "ruin_starts": rg[1], "ruin_ids": rg[2],
+		"node_cells": ng[0], "node_starts": ng[1], "node_ids": ng[2]}
+
+
+## Whether `plan` is a world_plan() as this build packs it (an older file's isn't).
+static func is_packed(plan: Variant) -> bool:
+	return plan is Dictionary and (plan as Dictionary).get("counts") is PackedInt32Array
 
 
 ## Takes a `world_plan()` read back from the world file as the world in force's, so a return
-## landing never walks the ruins again. False (and nothing changed) unless it is whole.
+## landing never walks the ruins, the forest or the grids again: nothing is made here, a solid
+## is made when a query reaches its cell. False (and nothing changed) unless it is whole.
 static func set_world_plan(plan: Variant) -> bool:
-	if not plan is Dictionary:
+	if not _pk_fits(plan):
 		return false
 	var p: Dictionary = plan
-	if not p.get("ruins") is Array or not p.get("nodes") is Array:
-		return false
 	var cfg := WorldGen.config()
-	_ruins = p.ruins
+	_pk = p
+	_pk_for = cfg
+	_pk_start = PackedInt32Array([0])
+	for n in p.counts:
+		_pk_start.append(_pk_start[_pk_start.size() - 1] + n)
+	_pk_made = []
+	_pk_made.resize(_pk_start[_pk_start.size() - 1])
+	_pk_lists = {}
+	for k in PK_KINDS:
+		_pk_lists[k] = true
+	_ruins = []
+	_trees = []
+	_flora = []
+	_beach = []
+	_nodes = []
 	_ruins_for = cfg
-	_nodes = p.nodes
+	_trees_for = cfg
+	_flora_for = cfg
+	_beach_for = cfg
 	_nodes_for = cfg
-	# Filed afresh from these lists on the next query, and `all()` joins them again.
-	_ruins_filed_for = {}
-	_nodes_filed_for = {}
+	# The grids are read from the plan, cell by cell as bodies reach them (_ruin_cell, _node_cell).
+	_ruin_grid = {}
+	_node_grid = {}
+	_ruins_filed_for = cfg
+	_nodes_filed_for = cfg
 	_all_ruins_for = {}
 	return true
+
+
+## Files every solid this world has where queries find it, making none it needn't: the
+## client's landing (under the cover, so the first step never waits). all() would also make
+## every solid of a packed plan.
+static func ensure() -> void:
+	_refresh()
+	_refresh_ruins()
+	_refresh_nodes()
 
 
 ## Forgets every world's solids (the client's world-file tests: the next query works them out,
 ## or takes them from `set_world_plan`, anew).
 static func reset_world() -> void:
+	_pk_drop()
 	_ruins_for = {}
 	_trees_for = {}
 	_flora_for = {}
@@ -203,8 +286,9 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 	if not p.is_finite():
 		return p
 	_refresh_nodes()
-	var near: Array = _grid.get(_cell(p.x, p.z), [])
-	var walls: Array = _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), []) + _node_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
+	var near: Array = _grid.get(_cell(p.x, p.z), _NONE)
+	var rk := _cell(p.x, p.z, RUIN_CELL)
+	var walls: Array = _ruin_cell(rk) + _node_cell(rk)
 	if near.is_empty():
 		near = walls
 	elif not walls.is_empty():
@@ -231,10 +315,10 @@ static func push_out(p: Vector3, radius: float = BODY_RADIUS) -> Vector3:
 static func near(p: Vector3, nodes: bool = true) -> Array:
 	_refresh()
 	_refresh_ruins()
-	var out: Array = _grid.get(_cell(p.x, p.z), []) + _ruin_grid.get(_cell(p.x, p.z, RUIN_CELL), [])
+	var out: Array = _grid.get(_cell(p.x, p.z), _NONE) + _ruin_cell(_cell(p.x, p.z, RUIN_CELL))
 	if nodes:
 		_refresh_nodes()
-		for s in _node_grid.get(_cell(p.x, p.z, RUIN_CELL), []):
+		for s in _node_cell(_cell(p.x, p.z, RUIN_CELL)):
 			if not is_down(s):
 				out.append(s)
 	return out
@@ -299,9 +383,9 @@ static func along(from: Vector2, dir: Vector2, length: float) -> Array:
 					if seen.has(kk):
 						continue
 					seen[kk] = true
-					out.append_array((_grid if size == CELL else _ruin_grid).get(kk[1], []))
+					out.append_array(_grid.get(kk[1], _NONE) if size == CELL else _ruin_cell(kk[1]))
 					if size == RUIN_CELL:
-						for s in _node_grid.get(kk[1], []):
+						for s in _node_cell(kk[1]):
 							if not is_down(s):
 								out.append(s)
 	return out
@@ -312,6 +396,7 @@ static func along(from: Vector2, dir: Vector2, length: float) -> Array:
 static func ruin_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _ruins_for:
+		_pk_drop()
 		_ruins_for = cfg
 		var kept: Variant = WorldKeep.fetch("ruin_solids", cfg)
 		if kept is Array:
@@ -331,6 +416,8 @@ static func ruin_solids() -> Array:
 				if not s.is_empty():
 					_ruins.append(s)
 		WorldKeep.store("ruin_solids", cfg, _ruins)
+	elif _pk_lists.has("ruins"):
+		_ruins = _pk_list(0)
 	return _ruins
 
 
@@ -396,6 +483,7 @@ static func ruin_part_box(part: Dictionary) -> Dictionary:
 static func tree_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _trees_for:
+		_pk_drop()
 		_trees_for = cfg
 		var kept: Variant = WorldKeep.fetch("tree_solids", cfg)
 		if kept is Array:
@@ -407,6 +495,8 @@ static func tree_solids() -> Array:
 			if not s.is_empty():
 				_trees.append(s)
 		WorldKeep.store("tree_solids", cfg, _trees)
+	elif _pk_lists.has("trees"):
+		_trees = _pk_list(1)
 	return _trees
 
 
@@ -430,6 +520,7 @@ static func tree_box(it: Dictionary) -> Dictionary:
 static func flora_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _flora_for:
+		_pk_drop()
 		_flora_for = cfg
 		var kept: Variant = WorldKeep.fetch("flora_solids", cfg)
 		if kept is Array:
@@ -441,6 +532,8 @@ static func flora_solids() -> Array:
 			if not s.is_empty():
 				_flora.append(s)
 		WorldKeep.store("flora_solids", cfg, _flora)
+	elif _pk_lists.has("flora"):
+		_flora = _pk_list(2)
 	return _flora
 
 
@@ -469,6 +562,7 @@ static func flora_box(sp: Dictionary) -> Dictionary:
 static func beach_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _beach_for:
+		_pk_drop()
 		_beach_for = cfg
 		_beach = []
 		for b in BeachGen.all():
@@ -477,6 +571,8 @@ static func beach_solids() -> Array:
 					var s := beach_part_box(part)
 					if not s.is_empty():
 						_beach.append(s)
+	elif _pk_lists.has("beach"):
+		_beach = _pk_list(3)
 	return _beach
 
 
@@ -502,6 +598,7 @@ static func beach_part_box(part: Dictionary) -> Dictionary:
 static func node_solids() -> Array:
 	var cfg := WorldGen.config()
 	if cfg != _nodes_for:
+		_pk_drop()
 		_nodes_for = cfg
 		var kept: Variant = WorldKeep.fetch("node_solids", cfg)
 		if kept is Array:
@@ -513,6 +610,8 @@ static func node_solids() -> Array:
 			if not s.is_empty():
 				_nodes.append(s)
 		WorldKeep.store("node_solids", cfg, _nodes)
+	elif _pk_lists.has("nodes"):
+		_nodes = _pk_list(4)
 	return _nodes
 
 
@@ -656,6 +755,7 @@ static func _refresh() -> void:
 static func _refresh_ruins() -> void:
 	if _ruins_filed_for == WorldGen.config():
 		return
+	_pk_drop() # another world: the plan in force was this one's
 	_ruins_filed_for = WorldGen.config()
 	var kept: Variant = WorldKeep.fetch("ruin_grid", _ruins_filed_for)
 	if kept is Dictionary:
@@ -677,6 +777,7 @@ static func _refresh_ruins() -> void:
 static func _refresh_nodes() -> void:
 	if _nodes_filed_for == WorldGen.config():
 		return
+	_pk_drop()
 	_nodes_filed_for = WorldGen.config()
 	var kept: Variant = WorldKeep.fetch("node_grid", _nodes_filed_for)
 	if kept is Dictionary:
@@ -729,3 +830,159 @@ static func palm_box(sp: Dictionary) -> Dictionary:
 	return {"c": c, "ax": ax, "half": Vector2((x1 - x0) * 0.5, half_z),
 		"y0": pos.y - 0.2, "y1": pos.y + top, "top": false, "flora": true, "palm": true}
 
+
+
+## The ruins', trees', flora's and beach's solids filed in grid cell `k` (RUIN_CELL), in filing
+## order: from the grid, or, under a packed plan, made from it the first time a body reaches it.
+static func _ruin_cell(k: Vector2i) -> Array:
+	var got: Variant = _ruin_grid.get(k)
+	if got != null:
+		return got
+	if _pk.is_empty():
+		return _NONE
+	got = _pk_cell(k, _pk.ruin_cells, _pk.ruin_starts, _pk.ruin_ids)
+	if not (got as Array).is_empty():
+		_ruin_grid[k] = got
+	return got
+
+
+## The resource nodes' solids filed in grid cell `k`, the same way.
+static func _node_cell(k: Vector2i) -> Array:
+	var got: Variant = _node_grid.get(k)
+	if got != null:
+		return got
+	if _pk.is_empty():
+		return _NONE
+	got = _pk_cell(k, _pk.node_cells, _pk.node_starts, _pk.node_ids)
+	if not (got as Array).is_empty():
+		_node_grid[k] = got
+	return got
+
+
+static func _pk_key(cx: int, cz: int) -> int:
+	return (cx + _PK_OFF) * _PK_STRIDE + cz + _PK_OFF
+
+
+static func _pk_cell(k: Vector2i, cells: PackedInt64Array, starts: PackedInt32Array, ids: PackedInt32Array) -> Array:
+	var key := _pk_key(k.x, k.y)
+	var j := cells.bsearch(key)
+	if j >= cells.size() or cells[j] != key:
+		return _NONE
+	var out: Array = []
+	for at in range(starts[j], starts[j + 1]):
+		out.append(_pk_solid(ids[at]))
+	return out
+
+
+## Solid `i` of the packed plan, made the first time it is asked for and kept, so every cell
+## and list that holds it holds the very same Dictionary (as filing an Array of them did).
+static func _pk_solid(i: int) -> Dictionary:
+	var made: Variant = _pk_made[i]
+	if made != null:
+		return made
+	var s := {"c": _pk.c[i], "ax": _pk.ax[i], "half": _pk.half[i], "y0": _pk.y[i * 2], "y1": _pk.y[i * 2 + 1], "top": false}
+	if i < _pk_start[1]:
+		s["ruin"] = true
+	elif i < _pk_start[2]:
+		s["tree"] = true
+	elif i < _pk_start[3]:
+		s["flora"] = true
+		if _pk.palm[i] == 1:
+			s["palm"] = true
+	elif i < _pk_start[4]:
+		s["beach"] = true
+	else:
+		s["node"] = int(_pk.node[i - _pk_start[4]])
+	_pk_made[i] = s
+	return s
+
+
+## The whole list `k` of PK_KINDS (making what no query has yet), once: then it is the list.
+static func _pk_list(k: int) -> Array:
+	_pk_lists.erase(PK_KINDS[k])
+	var out: Array = []
+	for i in range(_pk_start[k], _pk_start[k + 1]):
+		out.append(_pk_solid(i))
+	return out
+
+
+## Drops the packed plan (another world, or reset_world). Lists still unmade from it are
+## worked out again by whoever asks, as their world's no longer the one in force.
+static func _pk_drop() -> void:
+	if _pk.is_empty():
+		return
+	_pk = {}
+	_pk_for = {}
+	_pk_made = []
+	_pk_lists = {}
+
+
+## The grid of the plan's solids `from` to `to` (RUIN_CELL), as `_file` would fill it: [sorted
+## cell keys, where each cell starts in the ids (and the end), the ids in filing order].
+static func _pk_grid(c: PackedVector2Array, half: PackedVector2Array, from: int, to: int) -> Array:
+	var cells := {}
+	for i in range(from, to):
+		var reach: float = half[i].length() + maxf(BODY_RADIUS, WALKER_RADIUS) + 0.01
+		var at: Vector2 = c[i]
+		var lo := _cell(at.x - reach, at.y - reach, RUIN_CELL)
+		var hi := _cell(at.x + reach, at.y + reach, RUIN_CELL)
+		for cx in range(lo.x, hi.x + 1):
+			for cz in range(lo.y, hi.y + 1):
+				var key := _pk_key(cx, cz)
+				if not cells.has(key):
+					cells[key] = []
+				cells[key].append(i)
+	var keys := PackedInt64Array(cells.keys())
+	keys.sort()
+	var starts := PackedInt32Array()
+	var ids := PackedInt32Array()
+	for key in keys:
+		starts.append(ids.size())
+		ids.append_array(PackedInt32Array(cells[key]))
+	starts.append(ids.size())
+	return [keys, starts, ids]
+
+
+## Whether `plan` is a whole packed plan: every array there, of its type and length, the grids'
+## cells sorted, their starts in order from 0 to the end, and every id inside its own lists.
+static func _pk_fits(plan: Variant) -> bool:
+	if not is_packed(plan):
+		return false
+	var p: Dictionary = plan
+	var types := {"c": TYPE_PACKED_VECTOR2_ARRAY, "ax": TYPE_PACKED_VECTOR2_ARRAY, "half": TYPE_PACKED_VECTOR2_ARRAY,
+		"y": TYPE_PACKED_FLOAT64_ARRAY, "palm": TYPE_PACKED_BYTE_ARRAY, "node": TYPE_PACKED_INT64_ARRAY,
+		"ruin_cells": TYPE_PACKED_INT64_ARRAY, "ruin_starts": TYPE_PACKED_INT32_ARRAY, "ruin_ids": TYPE_PACKED_INT32_ARRAY,
+		"node_cells": TYPE_PACKED_INT64_ARRAY, "node_starts": TYPE_PACKED_INT32_ARRAY, "node_ids": TYPE_PACKED_INT32_ARRAY}
+	for k in types:
+		if typeof(p.get(k)) != types[k]:
+			return false
+	var counts: PackedInt32Array = p.counts
+	if counts.size() != PK_KINDS.size():
+		return false
+	var n := 0
+	for k in counts:
+		if k < 0:
+			return false
+		n += k
+	if p.c.size() != n or p.ax.size() != n or p.half.size() != n or p.palm.size() != n \
+			or p.y.size() != n * 2 or p.node.size() != counts[4]:
+		return false
+	var walls := n - counts[4]
+	return _pk_grid_fits(p.ruin_cells, p.ruin_starts, p.ruin_ids, 0, walls) \
+		and _pk_grid_fits(p.node_cells, p.node_starts, p.node_ids, walls, n)
+
+
+static func _pk_grid_fits(cells: PackedInt64Array, starts: PackedInt32Array, ids: PackedInt32Array, lo: int, hi: int) -> bool:
+	if starts.size() != cells.size() + 1 or starts[0] != 0 or starts[starts.size() - 1] != ids.size():
+		return false
+	var sorted_cells := cells.duplicate()
+	sorted_cells.sort()
+	var sorted_starts := starts.duplicate()
+	sorted_starts.sort()
+	if sorted_cells != cells or sorted_starts != starts:
+		return false
+	if ids.is_empty():
+		return true
+	var sorted_ids := ids.duplicate()
+	sorted_ids.sort()
+	return sorted_ids[0] >= lo and sorted_ids[sorted_ids.size() - 1] < hi

@@ -409,20 +409,23 @@ func test_the_walls_you_walk_round_come_back_from_the_file() -> void:
 	_begin()
 	_landed()
 	var moves: Dictionary = _kept.moves
-	check(moves.ruins.size() > 100, "a big island's ruins have walls (%d)" % moves.ruins.size())
-	check(moves.nodes.size() > 100, "and its trees and stones have trunks and rocks (%d)" % moves.nodes.size())
+	var ruins: Array = _kept.ruins
+	check(ruins.size() > 100, "a big island's ruins have walls (%d)" % ruins.size())
+	check(_kept.move_nodes.size() > 100, "and its trees and stones have trunks and rocks (%d)" % _kept.move_nodes.size())
+	check(MoveSolids.is_packed(moves), "the file keeps them packed")
 	_forget()
 	check_eq(WorldCache.warm(), "file", "second visit reads the file")
 	check(WorldCache.moves_read, "and the movement solids came with it")
-	check(MoveSolids.ruin_solids() == moves.ruins, "the ruins' walls come back exactly as worked out")
-	check(MoveSolids.node_solids() == moves.nodes, "and the nodes' trunks and rocks")
-	var read_all := MoveSolids.all().duplicate(true)
-	# Pushed out of a wall the same way: probe at a few walls' middles.
+	# Pushed out of a wall the same way: probe at a few walls' middles (before anything else
+	# asks, so these are made from the file cell by cell).
 	var probes := []
-	for i in range(0, moves.ruins.size(), maxi(1, moves.ruins.size() / 12)):
-		var c: Vector2 = moves.ruins[i].c
-		probes.append(Vector3(c.x, float(moves.ruins[i].y0) + 0.1, c.y))
+	for i in range(0, ruins.size(), maxi(1, ruins.size() / 12)):
+		var c: Vector2 = ruins[i].c
+		probes.append(Vector3(c.x, float(ruins[i].y0) + 0.1, c.y))
 	var read_out := probes.map(func(q): return MoveSolids.push_out(q))
+	check(MoveSolids.ruin_solids() == ruins, "the ruins' walls come back exactly as worked out")
+	check(MoveSolids.node_solids() == _kept.move_nodes, "and the nodes' trunks and rocks")
+	var read_all := MoveSolids.all().duplicate(true)
 	# Worked out afresh, with nothing kept: the very same solids, and the same push-outs.
 	var keep := WorldKeep.worlds
 	WorldKeep.worlds = 0
@@ -596,6 +599,8 @@ func _landed() -> void:
 			"solids": WorldSolids.all().duplicate(true),
 			"plan": NodeProps.world_plan().duplicate(true),
 			"moves": MoveSolids.world_plan().duplicate(true),
+			"ruins": MoveSolids.ruin_solids().duplicate(true),
+			"move_nodes": MoveSolids.node_solids().duplicate(true),
 		}
 		return
 	DirAccess.make_dir_recursive_absolute(DIR)
