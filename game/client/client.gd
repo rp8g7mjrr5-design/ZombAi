@@ -99,6 +99,7 @@ var notice_line: NoticeLine ## centre-screen system notices (chat is for talking
 var sfx_nope: AudioStreamPlayer
 var sfx_miss: AudioStreamPlayer ## a left-click that did nothing (GatherPrompt.click_missed)
 var sfx_close_call: AudioStreamPlayer ## a grab's hands slapping shut on air behind your dodge (Sfx.close_call)
+var _ramped_move := Vector2.ZERO ## the move you hold, eased by Momentum: what is predicted and sent
 var _pack := {} ## your pack's counts (s2c_inventory): its weight picks your dodge (Burden)
 var sfx_hurt: AudioStreamPlayer ## you lost health (VitalsBar thump)
 var grime := Grime.new() ## mud and blood on every traveller in view (looks only)
@@ -693,7 +694,13 @@ func _move_vector() -> Vector2:
 	var r := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 	# You face where the camera looks while you move, so backing off is a walk, not a run
 	# (Movement.limit_for_facing; the server caps it the same way).
-	var m := Movement.limit_for_facing(ActionCamera.move_vector(f, r, cam.move_yaw()), ActionCamera.facing_yaw(cam.move_yaw()))
+	return _capped_move(ActionCamera.move_vector(f, r, cam.move_yaw()))
+
+
+## `m` capped as the server caps it: by your facing, a crouch and a raised guard. The eased
+## move (Momentum) is capped again, so a turn or a raised guard never runs ahead of the server.
+func _capped_move(m: Vector2) -> Vector2:
+	m = Movement.limit_for_facing(m, ActionCamera.facing_yaw(cam.move_yaw()))
 	if crouch_input.up:
 		m = Crouch.limit_move(m) # crouched, you creep, as on the server
 	return Guard.limit_move(m) if guard_input.up else m # a guard is held at a walk, as on the server
@@ -736,7 +743,11 @@ func _process(delta: float) -> void:
 	zombai_figures.sync(zombai, _now(), delta)
 	if logged_in and night_rounds_cue.step(delta, TimeDial.current_seconds()):
 		sfx_rising.play()
-	var move := _move_vector() if logged_in else Vector2.ZERO
+	# What you hold, eased in and out (Momentum): you build to a run and slow to a stop with
+	# some weight, and that eased move is what is predicted and sent.
+	_ramped_move = Momentum.toward(_ramped_move, _move_vector(), delta) if logged_in else Vector2.ZERO
+	_ramped_move = _capped_move(_ramped_move) if _ramped_move != Vector2.ZERO else _ramped_move
+	var move := _ramped_move
 	if logged_in and prediction.has_position:
 		# seq + 1 is the input that will carry this frame's walk to the server.
 		prediction.advance(seq + 1, move, delta)
@@ -3002,7 +3013,7 @@ func _jump_land(token: int) -> void:
 ## (Prediction.start_dash), your body dodges and the air rushes, the same frame, and its stamina
 ## leaves the bar (VitalsBar.spend, given back if the server refuses). Always asks the server,
 ## which answers with s2c_dodge. Your pack's weight picks the dodge (Burden): a light pack
-## rolls, a medium one dashes, a heavy one hops.
+## and a medium one roll, a heavy one hops.
 func _dodge(yaw: float) -> void:
 	var kind := Burden.class_of(_pack)
 	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \

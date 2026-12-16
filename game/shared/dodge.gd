@@ -17,7 +17,7 @@ class_name Dodge
 ## is capped by its cost and by RECOVER_SECONDS between dodges, so you can't skate on them.
 ##
 ## Your weight picks the dodge (owner, 2026-12-07; Burden): KINDS holds one per load class.
-## Light, a long quick tuck roll; medium, the low skimming dash (DISTANCE, DASH_SECONDS,
+## Light, a long quick tuck roll; medium, the same roll a little shorter (2026-12-16) (DISTANCE, DASH_SECONDS,
 ## RECOVER_SECONDS, kept as the medium numbers); heavy, a short braced hop that costs more and
 ## recovers slower. Every kind clears a raised grab (tests). The dash's length in seconds is
 ## different for each kind, so s2c_dodge's `seconds` also tells a watching client which body

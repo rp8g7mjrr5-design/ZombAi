@@ -174,17 +174,18 @@ func test_only_a_dodge_the_server_will_allow_is_shown_early() -> void:
 	check(Client.dodge_predictable(true, 50, 5, 10.6, 10.5), "the wind is back")
 
 
-func test_the_dodge_clip_drops_leans_and_stands_again() -> void:
-	var back := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.7, PI)
+func test_the_dodge_clip_drops_rolls_and_stands_again() -> void:
+	# The everyday (medium) dodge is a roll now (2026-12-16), not a skimming dash.
+	var back := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.5, PI)
 	for k in back:
 		var v = back[k]
 		if v is Vector3:
 			check((v as Vector3).is_finite(), "finite %s" % k)
-	check(float(back.root_pos.y) < -0.05, "the hips drop into the dash")
-	var left := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.7, PI * 0.5)
-	var right := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.7, -PI * 0.5)
-	check(float(left.Spine.z) < -0.05 and float(right.Spine.z) > 0.05, "the spine tilts over the side it dashes to")
-	check(float(left.LeftUpperLeg.z) > 0.1 and float(right.RightUpperLeg.z) < -0.1, "the leading leg reaches out to the side")
+	check(float(back.root_pos.y) < -0.05, "the body drops into the roll")
+	check(float(back.Hips.x) < -2.0, "going back it rolls over backwards")
+	var left := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.5, PI * 0.5)
+	var right := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.5, -PI * 0.5)
+	check(float(left.Hips.z) < -2.0 and float(right.Hips.z) > 2.0, "to a side it is a shoulder roll that way")
 	var end := AvatarClips.dodge(AvatarClips.DODGE, PI)
 	check(absf(float(end.root_pos.y)) < 0.01, "standing again at the end")
 	check(is_equal_approx(AvatarClips.DODGE, Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS), "as long as the dash and its recovery")
@@ -225,17 +226,22 @@ func test_each_load_has_its_own_body() -> void:
 
 
 func test_the_roll_goes_over_once_and_stays_on_the_turf() -> void:
-	var dash := float(Dodge.KINDS.light.dash)
-	var mid := AvatarClips.dodge(dash * 0.5, 0.0, "light")
+	for kind in ["light", "medium"]:
+		_roll_stays_on_the_turf(kind)
+
+
+func _roll_stays_on_the_turf(kind: String) -> void:
+	var dash := float(Dodge.KINDS[kind].dash)
+	var mid := AvatarClips.dodge(dash * 0.5, 0.0, kind)
 	check(float(mid.Hips.x) > 2.0 and float(mid.Hips.x) < 4.5, "about upside down half way: %.2f" % float(mid.Hips.x))
-	var back := AvatarClips.dodge(dash * 0.5, PI, "light")
+	var back := AvatarClips.dodge(dash * 0.5, PI, kind)
 	check(float(back.Hips.x) < -2.0, "going back it rolls over backwards")
-	var side := AvatarClips.dodge(dash * 0.5, PI * 0.5, "light")
+	var side := AvatarClips.dodge(dash * 0.5, PI * 0.5, kind)
 	check(absf(float(side.Hips.z)) > 2.0, "to a side it is a shoulder roll")
 	var t := 0.1
 	while t < dash - 0.02:
 		for rel in [0.0, PI, PI * 0.5]:
-			var low := AvatarClips.lowest_point(AvatarClips.dodge(t, rel, "light"))
+			var low := AvatarClips.lowest_point(AvatarClips.dodge(t, rel, kind))
 			check(absf(low) < 0.04, "the ball touches the turf, no deeper, no higher, at %.2f: %.3f" % [t, low])
 		t += 0.03
 
@@ -243,8 +249,7 @@ func test_the_roll_goes_over_once_and_stays_on_the_turf() -> void:
 func test_the_hop_lands_heavy() -> void:
 	var dash := float(Dodge.KINDS.heavy.dash)
 	var land := AvatarClips.dodge(dash + 0.02, PI * 0.5, "heavy")
-	var dash_catch := AvatarClips.dodge(Dodge.DASH_SECONDS + 0.03, PI * 0.5, "medium")
-	check(float(land.root_pos.y) < float(dash_catch.root_pos.y), "the hop sinks deeper than the dash")
+	check(float(land.root_pos.y) < -0.2, "the hop lands sinking deep")
 	check(float(land.LeftUpperArm.z) > 0.6 and float(land.RightUpperArm.z) < -0.6, "arms out for balance")
 
 
