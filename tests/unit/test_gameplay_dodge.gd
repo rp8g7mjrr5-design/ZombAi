@@ -53,7 +53,7 @@ func _sent(srv: Node, method: String) -> Array:
 
 func test_the_dash_covers_its_distance_in_any_ticks() -> void:
 	check(Dodge.DISTANCE > Gloam.GRAB_REACH - Gloam.GRAB_START + 0.5, "far enough to leave a raised grab's reach")
-	check(Dodge.DASH_SECONDS <= 0.35, "a burst, not a walk")
+	check(Dodge.DASH_SECONDS <= 0.6, "a burst, not a stroll")
 	for step in [0.05, 0.033, 0.11]:
 		var d := Dodge.start(0.0, 10.0)
 		var p := Vector3(5, 0, 5)
@@ -205,7 +205,7 @@ func test_lighter_is_further_cheaper_and_quicker_to_recover() -> void:
 		var d: Dictionary = Dodge.KINDS[k]
 		# Every kind leaves a raised grab: from where its windup starts to past its reach.
 		check(float(d.distance) > Gloam.GRAB_REACH - Gloam.GRAB_START + 0.5, "%s clears a raised grab" % k)
-		check(float(d.distance) / float(d.dash) > GameConfig.WALK_SPEED, "%s is still a burst" % k)
+		check(2.0 * float(d.distance) / float(d.dash) > GameConfig.WALK_SPEED, "%s's push is still a burst" % k)
 		check(not seen.has(float(d.dash)), "%s's dash seconds are its own" % k)
 		seen[float(d.dash)] = true
 		check_eq(Dodge.kind_of_seconds(float(d.dash)), k)
@@ -268,3 +268,34 @@ func test_a_close_call_gives_stamina_back() -> void:
 		else:
 			check_eq(int(srv.sessions[1].get("close_calls", 0)), 0, "an early roll is no close call")
 		srv.free()
+
+
+func test_slower_and_shorter_than_before() -> void:
+	# Owner, 2026-12-16: the dodge looked too quick and went too far. Each kind now goes less
+	# far than it did (light 4.2, medium 3.2, heavy 2.3 m) and takes longer (0.30, 0.25, 0.34 s).
+	var before := {"light": [4.2, 0.30], "medium": [3.2, 0.25], "heavy": [2.3, 0.34]}
+	for k in Dodge.KINDS:
+		var d: Dictionary = Dodge.KINDS[k]
+		check(float(d.distance) < float(before[k][0]), "%s goes less far" % k)
+		check(float(d.dash) > float(before[k][1]) * 1.3, "%s takes clearly longer" % k)
+	# The light roll is one turn of the curled body over the ground, not a skate.
+	check_near(float(Dodge.KINDS.light.distance), TAU * AvatarClips.ROLL_RADIUS, 0.05, "the roll's length is one turn")
+
+
+func test_the_dash_eases_into_its_landing() -> void:
+	check_near(Dodge.eased(0.0), 0.0, 0.0001)
+	check_near(Dodge.eased(1.0), 1.0, 0.0001)
+	check(Dodge.eased(0.5) > 0.7, "most of the ground goes in the push")
+	check_near(Dodge.eased(2.0), 1.0, 0.0001, "clamped")
+	var d := Dodge.start(0.0, 10.0, "medium")
+	var p := Vector3.ZERO
+	var last := INF
+	var t := 10.0
+	while t < 10.0 + Dodge.DASH_SECONDS:
+		t += 0.05
+		var q := Dodge.advance(d, p, t)
+		var step := q.z - p.z
+		check(step <= last + 0.0001, "it never speeds up (%.2f s in)" % (t - 10.0))
+		last = step
+		p = q
+	check_near(p.z, Dodge.DISTANCE, 0.01, "and still lands its whole distance")

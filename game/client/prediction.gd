@@ -202,7 +202,7 @@ func dash_unseen() -> Vector3:
 		return Vector3.ZERO
 	var seen := 0.0
 	if float(dash.answered) >= 0.0:
-		seen = clampf((clock - float(dash.answered)) / Dodge.dash_of(dash), 0.0, 1.0)
+		seen = Dodge.eased((clock - float(dash.answered)) / Dodge.dash_of(dash))
 	var unseen := float(dash.done) - seen
 	if unseen <= 0.0:
 		return Vector3.ZERO
