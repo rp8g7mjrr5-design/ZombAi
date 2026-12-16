@@ -1065,8 +1065,10 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 	var dir := to.normalized() if to.length() > 0.01 else Vector2.ZERO
 	if st in ["hunt", "drawn"] and dir != Vector2.ZERO:
 		dir = dir.rotated(-weave(w, now, to.length())) # (yaw = atan2(x, y): +yaw turns the other way round)
-		if now < float(w.get("detour_until", -INF)):
-			dir = dir.rotated(float(w.get("detour_side", 1.0)) * DETOUR_TURN) # stepping round what's in the way
+		if now < float(w.get("detour_until", -INF)) and not circling(w):
+			# Stepping round what's in the way. Never a hound on its ring: a quarter turn off the
+			# ring points straight at its prey, so it ran in without a dart (2026-12-16).
+			dir = dir.rotated(float(w.get("detour_side", 1.0)) * DETOUR_TURN)
 	# Ember keeps them wary: inside a fire's ring, walk straight out of it; heading into one,
 	# stop at its edge.
 	for f in fires:
@@ -1098,6 +1100,8 @@ static func _move(w: Dictionary, fires: Array, dt: float, night: bool, now: floa
 		var pid := BuildPieces.blocking(w.pos, dir, MoveSolids.WALKER_RADIUS)
 		if pid >= 0 and BuildPieces.bash_damage(str(w.kind), BuildPieces.placed_piece(pid)) > 0.0:
 			_start_bash(w, pid, now) # (stone holds against all but a brute)
+		elif circling(w):
+			w.orbit = -float(w.get("orbit", 1.0)) # a trunk on its ring: it circles back the other way
 		else:
 			_detour(w, now)
 

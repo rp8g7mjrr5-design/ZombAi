@@ -8,7 +8,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   3. for HOUND_COWED less a margin, the wire must show none of the rest come in to bite
 ##      (closer than its bite's start plus slack) and we must lose no health;
 ##   4. "/gloam rest": "The pack crumbles".
-## A bite already in its windup when the hound fell still comes: that try is counted, not failed.
+## A bite already under way when the hound fell (its windup, or the recover after it) still
+## comes and holds that hound close: that hound is counted, not watched (see `_committed`).
 
 const MY_SUFFIX := "_4"
 const LONG_RUN := 120.0
@@ -18,6 +19,9 @@ const ANSWER_TIMEOUT := 4.0
 const RING_WAIT := 4.0
 const MARGIN := 0.5 ## seconds off HOUND_COWED for the wire and the round trip
 const NEAR_SLACK := 0.4
+## Seconds after the answer to /gloam fell that a hound shown mid-bite (grab or recover) is still
+## taken as one whose bite was under way when the server cowed the pack: about one wire frame.
+const COMMIT_SLACK := 0.3
 
 enum Step { WAIT, SUMMON, RING, FELL, WATCH, REST, DONE }
 
@@ -37,7 +41,15 @@ var _watch_from := -1.0 ## when the answer to /gloam fell came (bot seconds)
 ## slow reply pushed the watch past the cowed time: two runs failed a dart at 2.2 and 2.5 s.
 var _watch_until := -1.0
 var _fell_sent := -1.0
-var _biting_at_fell := false
+var _biting_at_fell := false ## any packmate's bite under way (see _committed)
+## Hound ids whose bite was under way when the server cowed the pack. The bot can't know the
+## instant the server ran /gloam fell, only that it was after the send and before the answer, so
+## a hound the wire shows in "grab" or "recover" from the last frame before the send until just
+## after the answer had its bite going then. A cowed hound can't start a new bite (no dart before
+## HOUND_COWED), so these are the only ones that may come close. Until 2026-12-16 only a "grab" on
+## the last frame before the send was excused: on a busy CI server a hound that wound up between
+## the send and the server's turn came in to 0.9 and 1.0 m and failed the run (three red runs).
+var _committed := {}
 var _last := {} ## hound id -> {pos, state} on the last wire
 var summoned := 0
 var backed_off := 0
@@ -110,14 +122,18 @@ func on_play(_delta: float) -> void:
 				_release(Step.DONE)
 		Step.RING:
 			if _ringed() or bot.elapsed - _risen_at > RING_WAIT:
-				_biting_at_fell = _any_biting()
-				if _biting_at_fell:
-					biting_at_fell += 1
+				_committed = {}
+				for hid in _last:
+					if bite_under_way(str(_last[hid].state)):
+						_committed[hid] = true
 				_step = Step.FELL
 				_send("/gloam fell")
 		Step.WATCH:
 			if bot.elapsed > _watch_until:
-				if not _biting_at_fell:
+				_biting_at_fell = not _committed.is_empty()
+				if _biting_at_fell:
+					biting_at_fell += 1
+				else:
 					held_off += 1
 				_rest()
 		Step.FELL, Step.REST:
@@ -141,11 +157,16 @@ func _ringed() -> bool:
 	return true
 
 
-func _any_biting() -> bool:
-	for hid in _last:
-		if str(_last[hid].state) == "grab":
-			return true
-	return false
+## Whether a hound in wire state `state` has a bite going (its windup or the recover after it),
+## which cowing doesn't call off.
+static func bite_under_way(state: String) -> bool:
+	return state in ["grab", "recover"]
+
+
+## Whether hound `hid`, seen at `dist` metres, breaks the cowed promise: closer than its bite's
+## start (less slack) without a bite that was under way when the pack was cowed.
+static func came_in(hid: int, dist: float, committed: Dictionary) -> bool:
+	return not committed.has(hid) and dist < Gloam.blow_start("hound") - NEAR_SLACK
 
 
 func _rest() -> void:
@@ -199,7 +220,7 @@ func _on_system(text: String) -> void:
 func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
 	if _step == Step.WATCH and _hp >= 0 and hp < _hp and bot.elapsed <= _watch_until:
 		bitten += 1
-		if not _biting_at_fell:
+		if _committed.is_empty():
 			fail("a cowed hound bit us %.1f s after we asked its packmate to fall" % (bot.elapsed - _fell_sent))
 			_rest()
 	_hp = hp
@@ -215,9 +236,14 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			continue
 		var at := Vector2(float(w.x), float(w.z))
 		_last[hid] = {"pos": at, "state": str(w.state)}
+		if bite_under_way(str(w.state)) and (_step == Step.FELL \
+				or (_step == Step.WATCH and bot.elapsed <= _watch_from + COMMIT_SLACK)):
+			_committed[hid] = true
 		if _step == Step.WATCH and bot.elapsed - _watch_from > 0.4 and bot.elapsed <= _watch_until:
+			if _committed.has(hid):
+				continue
 			closest = minf(closest, at.distance_to(me))
-			if not _biting_at_fell and at.distance_to(me) < Gloam.blow_start("hound") - NEAR_SLACK:
+			if came_in(hid, at.distance_to(me), _committed):
 				fail("cowed hound %d came in to %.1f m within %.1f s of asking its packmate to fall" % [hid, at.distance_to(me), bot.elapsed - _fell_sent])
 				_rest()
 				return
