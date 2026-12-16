@@ -27,6 +27,13 @@ const NO_SHADOW := ["BeachBits", "BeachPools", "BeachFar"]
 
 ## Every part of every beach on the island: Array of {layer, xform, color}. Pure.
 static func parts() -> Array:
+	var out := landing_parts()
+	out.append_array(CoastPack.world_parts()) # the rest of the coast, between the landing beaches
+	return out
+
+
+## The landing beaches' parts (`parts()` without the rest of the coast).
+static func landing_parts() -> Array:
 	var out: Array = []
 	for b in BeachGen.all():
 		for lm in b.landmarks:
@@ -40,7 +47,6 @@ static func parts() -> Array:
 	for spot in BeachGen.loot_spots():
 		if not bool(spot.drawn):
 			out.append_array(loot_parts(spot))
-	out.append_array(CoastDress.parts()) # the rest of the coast, between the landing beaches
 	return out
 
 
@@ -207,14 +213,32 @@ static func layer_material(layer: String) -> Material:
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Beaches"
-	var all := parts()
-	if all.is_empty():
-		return root
 	var by_layer := {}
 	for l in LAYERS:
 		by_layer[l] = []
-	for p in all:
+	var any := false
+	for p in landing_parts():
 		(by_layer[p.layer] as Array).append([p.xform, p.color])
+		any = true
+	# The rest of the coast (about 20,000 parts on a 3 km island): straight from the packed
+	# arrays when the island's file gave them (CoastPack), so a return landing never makes their
+	# Dictionaries; in the same order as parts(), so the same chunks hold the same instances.
+	if CoastPack.held():
+		var c := CoastPack.world_packed()
+		var lists: Array = []
+		for name in c.names:
+			lists.append(by_layer[name])
+		var layer: PackedByteArray = c.layer
+		var colors: PackedColorArray = c.colors
+		for i in layer.size():
+			(lists[layer[i]] as Array).append([CoastPack.xform(c, i), colors[i]])
+		any = any or not layer.is_empty()
+	else:
+		for p in CoastDress.parts():
+			(by_layer[p.layer] as Array).append([p.xform, p.color])
+			any = true
+	if not any:
+		return root
 	var ms := meshes()
 	var scale := Chunks.quality_range_scale()
 	for l in LAYERS:
