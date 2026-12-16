@@ -48,7 +48,9 @@ class_name WorldCache
 ## (`RuinKit.world_plan`, every set piece laid out part by part, about 0.25 s of a 3 km v4
 ## island's landing): `WorldSolids` reaches `RuinKit`. And the beaches' and the coast's draw
 ## (`BeachProps.world_plan`, about 20,000 parts in their chunks' buffers, 40 to 53 ms of a 3 km
-## island's return landing): `WorldSolids` reaches `BeachProps`.
+## island's return landing): `WorldSolids` reaches `BeachProps`. And the ground's first chunks round
+## the spawn (`TerrainStream.world_plan`, 19 chunks' finished surfaces on a 3 km island, about
+## 0.2 s of a return landing): `WorldSolids` reaches `TerrainStream` through `WorldBuilder`.
 ##
 ## The island's layout itself (`WorldGen.layout_snapshot`: its lakes, rivers, roads, every
 ## place and its pad) rides in the file too. Generator v4's forty-odd places took it from
@@ -79,6 +81,7 @@ static var country_read := false ## ...and the country dressing's
 static var ruins_read := false ## ...and the ruins' and bridges'
 static var moves_read := false ## ...and the ruins' and nodes' movement solids (MoveSolids)
 static var beach_read := false ## ...and the beaches' and coast's chunk buffers (BeachProps)
+static var terrain_read := false ## ...and the ground's first chunks round the spawn (TerrainStream)
 static var solids_old := false ## ...but as the older Array of Dictionaries (written back packed)
 static var layout_old := false ## the nodes' layout was the older {layers, slots} (written back packed)
 static var coast_old := false ## the coast was the older Array of Dictionaries (written back packed)
@@ -230,7 +233,7 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if read_old or solids_old or layout_old or coast_old or ranked_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not ruins_read or not moves_read or not beach_read:
+		if read_old or solids_old or layout_old or coast_old or ranked_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not ruins_read or not moves_read or not beach_read or not terrain_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
@@ -241,6 +244,7 @@ static func warm() -> String:
 			RuinKit.world_plan()
 			MoveSolids.world_plan()
 			BeachProps.world_plan()
+			TerrainStream.world_plan()
 			save_file() # (and a file in the old wrapping is written in the new one, once)
 		return "file"
 	roll()
@@ -267,6 +271,7 @@ static func roll() -> void:
 	CountryDressing.world_plan() # after the walls: it keeps off their runs
 	RuinKit.world_plan()
 	BeachProps.world_plan()
+	TerrainStream.world_plan()
 	WorldSolids.all()
 
 
@@ -294,6 +299,7 @@ static func snapshot() -> Dictionary:
 		"ruin_plan": RuinKit.world_plan(),
 		"move_solids": MoveSolids.world_plan(),
 		"beach_chunks": BeachProps.world_plan(),
+		"terrain_start": TerrainStream.world_plan(),
 	}
 
 
@@ -391,6 +397,10 @@ static func install(data: Variant) -> bool:
 	# The beaches' and the coast's chunk buffers (about 40 to 53 ms of a return landing on a 3 km
 	# island), the same way. A file from before holds none: planned again and written back once.
 	beach_read = solids_read and BeachProps.set_world_plan(d.get("beach_chunks"))
+	# The ground's first chunks round the spawn (about 0.2 s of a return landing on a 3 km island:
+	# their heights and ground colours), the same way: `WorldSolids` reaches `TerrainStream`
+	# through `WorldBuilder`. A file from before holds none: worked out again and written back once.
+	terrain_read = solids_read and TerrainStream.set_world_plan(d.get("terrain_start"))
 	return true
 
 
@@ -411,6 +421,7 @@ static func load_file() -> bool:
 	ruins_read = false
 	moves_read = false
 	beach_read = false
+	terrain_read = false
 	return install(read_data(path()))
 
 
