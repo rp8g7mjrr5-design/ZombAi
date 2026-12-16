@@ -43,7 +43,8 @@ class_name WorldCache
 ## the ground and each haycock, stone and barrow dressed on it, about 0.2 s on a 3 km v4 island):
 ## `WorldBuilder` reaches `CountryDressing`. And the solids bodies walk round (`MoveSolids.world_plan`:
 ## every ruin wall and bridge parapet, about 0.4 s on a 3 km v4 island and 0.15 s on v3, and the
-## resource nodes' trunks and rocks): `SOLIDS_ROOTS` names `MoveSolids` as well. And the ruins' and bridges' draw
+## resource nodes' trunks and rocks, with the forest's, flora's and beach's and the grids they're
+## read by, packed since 2026-12-16): `SOLIDS_ROOTS` names `MoveSolids` as well. And the ruins' and bridges' draw
 ## (`RuinKit.world_plan`, every set piece laid out part by part, about 0.25 s of a 3 km v4
 ## island's landing): `WorldSolids` reaches `RuinKit`.
 ##
@@ -375,8 +376,11 @@ static func install(data: Variant) -> bool:
 	country_read = solids_read and CountryDressing.set_world_plan(d.get("country_chunks"))
 	# The ruins' and bridges' draw (0.25 s on v4), the same way.
 	ruins_read = solids_read and RuinKit.set_world_plan(d.get("ruin_plan"))
-	# The ruins' walls and the nodes' trunks bodies walk round (0.4 s on v4), the same way: the
-	# client works them all out under the landing's cover (MoveSolids.all), now it only files them.
+	# Every solid bodies walk round (the ruins' walls, 0.4 s on v4 to work out, and the forest's,
+	# flora's, beach's and nodes'), the same way. Packed since 2026-12-16 with the grids they're
+	# read by (about 0.12 s of a return landing before): a solid is made when a body comes near
+	# it. An older file's plan isn't taken (its solids_id is another anyway): worked out again
+	# and written back.
 	moves_read = solids_read and MoveSolids.set_world_plan(d.get("move_solids"))
 	return true
 

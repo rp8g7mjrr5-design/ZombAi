@@ -54,7 +54,7 @@ func _init() -> void:
 	_t("BeachProps.build", func(): nodes.append(BeachProps.build()))
 	_t("Lamps.build", func(): nodes.append(Lamps.build()))
 	_t("RuinKit.build", func(): nodes.append(RuinKit.build()))
-	_t("MoveSolids.all", func(): MoveSolids.all())
+	_t("MoveSolids.ensure", func(): MoveSolids.ensure()) # what the client does
 	print("== draw total %.0f ms" % ((Time.get_ticks_usec() - t1) / 1000.0))
 	print("== landing total %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
 	for n in nodes:

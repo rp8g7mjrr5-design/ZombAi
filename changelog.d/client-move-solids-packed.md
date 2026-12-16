@@ -1,0 +1,1 @@
+- **Coming back to the island is quicker again.** Every wall, trunk and rock you walk round now comes back from your machine's copy of the island ready to use, instead of being worked out on every landing: about a tenth of a second off each return. Nothing you see or bump into changes.
