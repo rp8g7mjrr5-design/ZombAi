@@ -40,7 +40,8 @@ func test_second_visit_reads_the_same_world_back() -> void:
 	for k in ["node_spots", "beaches", "props", "flora", "coast", "node_layout", "flora_ranked"]:
 		check(read[k] == rolled[k], "%s come back exactly as rolled" % k)
 	check(ResourceNodes.all() == nodes, "the resource nodes stand where they did")
-	check(NodeParts.world_layout() == NodeParts.layout(nodes), "the trees' and stones' parts are the ones these nodes lay out")
+	check(NodeLayoutPack.is_packed(NodeParts.world_layout()), "the trees' and stones' parts come back packed")
+	check(NodeLayoutPack.unpack(NodeParts.world_layout()) == NodeParts.layout(nodes), "and are the ones these nodes lay out")
 	check(FloraParts.world_ranked() == FloraParts.ranked_layout(FloraParts.spots()), "and the wildflowers the ones these spots lay out")
 	_end()
 
@@ -473,6 +474,36 @@ func test_a_file_with_the_solids_unpacked_keeps_them_and_packs_them_once() -> vo
 	check(WorldCache.solids_read and not WorldCache.solids_old, "packed now: it was written back once")
 	check(WorldSolids.all() == built, "and the solids are still the very ones built")
 	_end()
+
+func test_a_file_with_the_nodes_layout_unpacked_keeps_it_and_packs_it_once() -> void:
+	# Basics 3, a quicker return landing: the resource nodes' layout is kept as flat packed
+	# arrays since 2026-12-16 (NodeLayoutPack). A file from before holds it as {layers, slots}:
+	# still taken (the island isn't rolled again), and written back packed once.
+	_begin()
+	_landed()
+	var plain := NodeParts.layout(_kept.nodes)
+	var data: Dictionary = WorldCache.read_data(WorldCache.path())
+	check(NodeLayoutPack.packed_ok(data.node_layout), "the file keeps the nodes' layout packed")
+	data.node_layout = plain.duplicate(true)
+	check(WorldCache.write_data(WorldCache.path(), data), "a file from before is written")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the island is read from it")
+	check(WorldCache.layout_old and not NodeLayoutPack.is_packed(NodeParts.world_layout()), "with the nodes' layout in the older shape")
+	check(NodeParts.world_layout() == plain, "the very layout laid out")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the next landing reads it again")
+	check(not WorldCache.layout_old and NodeLayoutPack.is_packed(NodeParts.world_layout()), "packed now: it was written back once")
+	check(NodeLayoutPack.unpack(NodeParts.world_layout()) == plain, "and it is still the very layout")
+	# A broken packed layout is never taken: the parts are laid out again from the nodes.
+	data = WorldCache.read_data(WorldCache.path())
+	(data.node_layout as Dictionary).erase("starts")
+	check(WorldCache.write_data(WorldCache.path(), data), "a broken file is written")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the island is still read from it")
+	check(WorldCache.layout_old, "but its broken layout is not taken")
+	check(NodeParts.world_layout() == plain, "the parts are laid out again, the same")
+	_end()
+
 
 ## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it
 ## (and checks that a first visit rolls and saves); later calls write the same bytes back and
