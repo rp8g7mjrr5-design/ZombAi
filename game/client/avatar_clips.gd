@@ -955,8 +955,8 @@ static func jump_land(t: float, hard: float = 1.0) -> Dictionary:
 ## grab). Your load picks the body (`kind`, Burden and Dodge.KINDS):
 ## - **light**, a tuck roll: drop, curl into a ball and go over once along the line (a back
 ##   roll going back, a shoulder roll to a side), and come up out of it on bent knees.
-## - **medium**, the dash: the hips drop to load, a low skimming push along the line with the
-##   leading foot reaching and the chest leaning in, the feet set wide to catch it, up again.
+## - **medium**, the same roll over a little more time (owner, 2026-12-16: the everyday dodge
+##   should be a real roll, the way grounded third-person shooters do it, not a skimming dash).
 ## - **heavy**, a braced hop: a deep load, a short low hop, and a heavy landing that sinks the
 ##   hips and throws the arms out to keep the balance, then a slow straighten.
 ## It never turns the body: you keep facing what you are fighting. dodge_length(kind) long,
@@ -968,21 +968,9 @@ static func dodge_length(kind: String = "medium") -> float:
 
 
 static func dodge(t: float, rel: float, kind: String = "medium") -> Dictionary:
-	match kind:
-		"light":
-			return _dodge_roll(t, rel)
-		"heavy":
-			return _dodge_hop(t, rel)
-	var f := cos(rel)
-	var s := sin(rel)
-	var stand := make({})
-	stand_legs(stand, 0.0)
-	var dash := Dodge.DASH_SECONDS
-	var load := _dodge_pose(f, s, 0.2, 0.35, 0.0, 0.1)
-	var drive := _dodge_pose(f, s, 0.14, 1.0, 0.1, 0.42)
-	var catch := _dodge_pose(f, s, 0.26, 0.6, 0.0, 0.32)
-	return timeline([[0.0, stand], [0.045, load, "out"], [dash * 0.72, drive, "smooth"],
-		[dash + 0.03, catch, "in"], [DODGE, stand, "smooth"]], t)
+	if kind == "heavy":
+		return _dodge_hop(t, rel)
+	return _dodge_roll(t, rel, "light" if kind == "light" else "medium")
 
 
 ## The heavy hop (see dodge): `t` seconds in, heading `rel`.
@@ -1013,19 +1001,19 @@ static func _dodge_hop(t: float, rel: float) -> Dictionary:
 		[dash + 0.02, thud, "in"], [dash + 0.16, settle, "smooth"], [total, stand, "smooth"]], t)
 
 
-## The light roll (see dodge): `t` seconds in, heading `rel`. The body curls into a ball about
+## The roll (see dodge), light or medium (`kind`'s dash and recovery time it): `t` seconds in, heading `rel`. The body curls into a ball about
 ## ROLL_RADIUS round and the hips turn one full circle about the axis across the line of
 ## travel (ahead or back: a somersault; to a side: a shoulder roll), so it goes over the ground
 ## the way a ball would. The turn is worked out here, not blended between keys, so it never
 ## unwinds; at the end it is a whole turn, which is the same as none.
 const ROLL_RADIUS := 0.46 ## m: the hip joint's height while curled
 const ROLL_MIDDLE := Vector3(0.0, 0.14, 0.18) ## the curled ball's middle from the hip joint (m, body space)
-static func _dodge_roll(t: float, rel: float) -> Dictionary:
+static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Dictionary:
 	var f := cos(rel)
 	var s := sin(rel)
-	var k := Dodge.kind_data("light")
+	var k := Dodge.kind_data(kind)
 	var dash := float(k.dash)
-	var total := dodge_length("light")
+	var total := dodge_length(kind)
 	var stand := make({})
 	stand_legs(stand, 0.0)
 	var dip := _dodge_pose(f, s, 0.3, 0.6, 0.0, 0.22) # the first step in, low
