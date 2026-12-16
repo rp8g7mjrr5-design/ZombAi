@@ -35,6 +35,9 @@ const CLEAR_M := 12.0 ## a Zombai this near the sack is standing over it (SIGHT_
 const HOLD_M := 25.0 ## wait this far off the sack until it is clear
 const KEEP_CLEAR := 15.0 ## done: step away from a Zombai this close
 const REACH := 1.4 ## stop this close to the sack (Loot.REACH is 2.5)
+## After a "none" (ReachSight, #676: a trunk or a wall stands between us and the sack) walk right
+## up onto the sack and open it from there, the way a player steps round the tree.
+const CLOSE := 0.35
 const OPEN_SETTLE := 0.4 ## stand still this long before pressing (a search stops if you move)
 const ANSWER_TIMEOUT := 6.0 ## the search itself takes Loot.SEARCH_SECONDS
 const MAX_OPENS := 4
@@ -86,6 +89,7 @@ var _grow_at := -1.0 ## when to check the pack grew after a take-back; -1 = noth
 var sack := {"fell": 0, "fell_at": -1.0, "came_to_m": -1.0, "walk_secs": -1.0, "fetched": 0, "opened": 0,
 	"waited_secs": 0.0, "lured_m": 0.0, "ruin": "", "met": ""}
 var detours := 0
+var _stop_at := REACH ## REACH, or CLOSE once the server said "none" from where we stood
 
 
 func setup(net: Node) -> void:
@@ -144,6 +148,7 @@ func on_play(delta: float) -> void:
 				_wait_from = -1.0
 				_waited_walk = 0.0
 				_reset_walk()
+				_stop_at = REACH
 				_set_off_at = bot.elapsed
 		"back":
 			_play_back(delta)
@@ -312,7 +317,7 @@ func _play_back(_delta: float) -> void:
 		_waited_walk += bot.elapsed - _wait_from
 		sack.waited_secs = snappedf(float(sack.waited_secs) + bot.elapsed - _wait_from, 0.1)
 		_wait_from = -1.0
-	if _walk_to(p, REACH):
+	if _walk_to(p, _stop_at):
 		if float(sack.walk_secs) < 0.0:
 			sack.walk_secs = snappedf(bot.elapsed - _set_off_at - _waited_walk, 0.1)
 		step = "open"
@@ -343,6 +348,8 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 	if not ok:
 		if reason in ["moved", "none", "busy"] and _opens < MAX_OPENS:
 			step = "back" # nudged off it: walk up again
+			if reason == "none":
+				_stop_at = CLOSE # something stands between: step onto the sack
 			return
 		fail("opening our sack on the island was refused: %s %s" % [reason, text])
 		step = "stopped"

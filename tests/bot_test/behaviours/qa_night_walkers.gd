@@ -91,6 +91,9 @@ const LATE_ANSWER := 1.5 ## an answer this long after a raised try settled still
 ## The walk back: stop this close to the sack (Loot.REACH is 2.5), wait this long for the search's
 ## answer (Loot.SEARCH_SECONDS is 1.8), and try this many times when nudged off it.
 const SACK_REACH := 1.4
+## After a "none" (ReachSight, #676: a trunk, a wall or a built piece stands between us and the
+## sack) walk right up onto the sack and open it from there.
+const SACK_CLOSE := 0.35
 const SACK_ANSWER := 6.0
 const SACK_TRIES := 3
 const FALL_CALL_EVERY := 1.5 ## the fallen bot calls louder and more often, to be found before the wave ends
@@ -497,7 +500,7 @@ func _play_sack(me: Vector2) -> void:
 			_sack_sent_at = -1.0
 			sack.gave_up = true
 		return
-	if me.distance_to(at) > SACK_REACH:
+	if me.distance_to(at) > (SACK_CLOSE if int(sack.refused.get("none", 0)) > 0 else SACK_REACH):
 		bot.move = (at - me).normalized()
 		bot.yaw = yaw_to(me, at)
 		return

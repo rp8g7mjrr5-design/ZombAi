@@ -11,6 +11,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 
 const WALK_AFTER := 1.5 ## let gameplay_vitals see us home first (its HOME check)
 const REACH := 1.4 ## stop this close (Loot.REACH is 2.5)
+## After a "none" (ReachSight, #676: a trunk, a wall or someone's built piece stands between us
+## and the sack, so the server can't see our hand reach it) walk right up onto the sack, the
+## way a player steps round the tree, and open it from there.
+const CLOSE := 0.35
 const WALK_TIMEOUT := 25.0
 const ANSWER_TIMEOUT := 6.0 ## the search itself takes Loot.SEARCH_SECONDS
 const MAX_OPENS := 3
@@ -28,6 +32,8 @@ var _seen_at := 0.0
 var _walk_from := 0.0
 var _sent_at := -1.0
 var _opens := 0
+var _stop_at := REACH ## REACH, or CLOSE once the server said "none" from where we stood
+var stepped_close := 0
 var _holding := false
 var _pack := {}
 var _pack_before := 0
@@ -83,6 +89,7 @@ func _on_sack(entries: PackedFloat32Array) -> void:
 		_step = Step.WALK
 		_walk_from = bot.elapsed + WALK_AFTER
 		_opens = 0
+		_stop_at = REACH
 
 
 func on_play(_delta: float) -> void:
@@ -115,7 +122,7 @@ func on_play(_delta: float) -> void:
 		return
 	var p: Vector3 = _sack.pos
 	var d := Vector2(p.x - bot.my_pos.x, p.z - bot.my_pos.z)
-	if d.length() <= REACH:
+	if d.length() <= _stop_at:
 		bot.move = Vector2.ZERO
 		if bot.phase == "playing_1" and bot.disconnect_at - bot.elapsed < QUIET_BEFORE_HANGUP:
 			return # wait at the sack; after the reconnect on_login counts this walk as cut short
@@ -140,6 +147,9 @@ func _on_place_result(item: String, ok: bool, reason: String, text: String) -> v
 				_release(Step.DONE)
 			else:
 				_step = Step.WALK # nudged off it: walk up again
+				if reason == "none" and _stop_at > CLOSE:
+					_stop_at = CLOSE # something stands between: step onto the sack
+					stepped_close += 1
 			return
 		fail("opening our sack was refused: %s %s" % [reason, text])
 		_release(Step.DONE)
@@ -174,3 +184,4 @@ func on_finish() -> void:
 	stat("sacks_fetched", fetched)
 	stat("sack_walks_cut", cut_short)
 	stat("sack_leftovers", leftover)
+	stat("sack_stepped_close", stepped_close)
