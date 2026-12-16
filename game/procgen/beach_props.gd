@@ -209,20 +209,66 @@ static func layer_material(layer: String) -> Material:
 			return Emberlight.material("solid")
 
 
-## The beaches as one node of chunked layers (empty on a world with no beaches).
+## The beaches as one node of chunked layers (empty on a world with no beaches), drawn from the
+## world's chunk plan (`world_plan`): on a return landing that is the island file's, so nothing
+## is worked out part by part.
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Beaches"
+	var plan := world_plan()
+	var layers: Dictionary = plan.layers
+	var any := false
+	for l in LAYERS:
+		any = any or not (layers[l].keys as Array).is_empty()
+	if not any:
+		return root
+	var ms := meshes()
+	var scale := Chunks.quality_range_scale()
+	for l in LAYERS:
+		var p: Dictionary = layers[l]
+		var keys: Array = p.keys
+		if keys.is_empty():
+			continue
+		var layer_node := Node3D.new()
+		layer_node.name = l
+		var mat := layer_material(l)
+		for i in keys.size():
+			var k: Vector2i = keys[i]
+			var buf: PackedFloat32Array = p.bufs[i]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = ms[l]
+			mm.instance_count = buf.size() / 16
+			mm.buffer = buf # (copied: a kept plan is never written through)
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "c%d_%d" % [k.x, k.y]
+			mmi.multimesh = mm
+			mmi.material_override = mat
+			mmi.position = Chunks.centre(k, CHUNK)
+			Chunks.set_range(mmi, float(RANGES.get(l, 0.0)), CHUNK, scale)
+			if NO_SHADOW.has(l):
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			layer_node.add_child(mmi)
+		root.add_child(layer_node)
+	return root
+
+
+## Every beach layer's chunks as plain data, ready to draw (Basics 3: sorting about 20,000 parts
+## into their chunks and filling the buffers was 40 to 53 ms of every return landing on a 3 km
+## island): {"layers": {layer: {"keys": sorted chunk keys (Vector2i), "bufs": a
+## PackedFloat32Array a chunk (Chunks.instance_buffer, relative to the chunk's centre)}}}, every
+## layer in LAYERS (an empty one has no keys). The landing beaches' parts first, then the rest of
+## the coast, in the order `parts()` gives them, so each chunk holds the very instances in the
+## very slots the parts did.
+static func chunk_plan() -> Dictionary:
 	var by_layer := {}
 	for l in LAYERS:
 		by_layer[l] = []
-	var any := false
 	for p in landing_parts():
 		(by_layer[p.layer] as Array).append([p.xform, p.color])
-		any = true
 	# The rest of the coast (about 20,000 parts on a 3 km island): straight from the packed
-	# arrays when the island's file gave them (CoastPack), so a return landing never makes their
-	# Dictionaries; in the same order as parts(), so the same chunks hold the same instances.
+	# arrays when the island's file gave them (CoastPack), so they're never made Dictionaries.
 	if CoastPack.held():
 		var c := CoastPack.world_packed()
 		var lists: Array = []
@@ -232,44 +278,75 @@ static func build() -> Node3D:
 		var colors: PackedColorArray = c.colors
 		for i in layer.size():
 			(lists[layer[i]] as Array).append([CoastPack.xform(c, i), colors[i]])
-		any = any or not layer.is_empty()
 	else:
 		for p in CoastDress.parts():
 			(by_layer[p.layer] as Array).append([p.xform, p.color])
-			any = true
-	if not any:
-		return root
-	var ms := meshes()
-	var scale := Chunks.quality_range_scale()
+	var layers := {}
 	for l in LAYERS:
-		var inst: Array = by_layer[l]
-		if inst.is_empty():
-			continue
-		var layer_node := Node3D.new()
-		layer_node.name = l
-		var split := Chunks.split(inst, CHUNK)
+		var split := Chunks.split(by_layer[l], CHUNK)
 		var keys := split.keys()
 		keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+		var bufs: Array = []
 		for k in keys:
-			var at := Chunks.centre(k, CHUNK)
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = ms[l]
-			var list: Array = split[k]
-			mm.instance_count = list.size()
-			for i in list.size():
-				var t: Transform3D = list[i][0]
-				mm.set_instance_transform(i, Transform3D(t.basis, t.origin - at))
-				mm.set_instance_color(i, (list[i][1] as Color).srgb_to_linear())
-			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "c%d_%d" % [k.x, k.y]
-			mmi.multimesh = mm
-			mmi.material_override = layer_material(l)
-			mmi.position = at
-			Chunks.set_range(mmi, float(RANGES.get(l, 0.0)), CHUNK, scale)
-			if NO_SHADOW.has(l):
-				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			layer_node.add_child(mmi)
-		root.add_child(layer_node)
-	return root
+			bufs.append(Chunks.instance_buffer(split[k], Chunks.centre(k, CHUNK)))
+		layers[l] = {"keys": keys, "bufs": bufs}
+	return {"layers": layers}
+
+
+static var _world_plan := {}
+static var _world_plan_for: Array = [] ## [config, beaches, coast] the plan was made from
+
+
+## The chunk plan of the world in force (`chunk_plan`), worked out once per world, or read back
+## from WorldCache's file with `set_world_plan`. Made again if the beaches or the coast it came
+## from were rolled or read anew.
+static func world_plan() -> Dictionary:
+	if _world_plan.is_empty() or not _made_from_now():
+		_world_plan = chunk_plan()
+		_world_plan_for = _now()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now. False (and nothing
+## changed) unless it is whole (`plan_fits`).
+static func set_world_plan(plan: Variant) -> bool:
+	if not plan_fits(plan):
+		return false
+	_world_plan = plan
+	_world_plan_for = _now()
+	return true
+
+
+## Whether `plan` is a whole beach plan for the world in force: every layer, every chunk's
+## buffer whole, and parts in it exactly when this world has beaches (a cheap check, not a
+## re-roll: the file's key already says the same code made it from the same world).
+static func plan_fits(plan: Variant) -> bool:
+	if not plan is Dictionary or not plan.get("layers") is Dictionary:
+		return false
+	var n := 0
+	for l in LAYERS:
+		var p: Variant = plan.layers.get(l)
+		if not Chunks.plan_ok(p):
+			return false
+		n += Chunks.plan_count(p)
+	var beaches := not BeachGen.all().is_empty()
+	return (n > 0) == beaches
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = []
+
+
+## What a plan is made from, by identity: never rolls anything (the coast is the file's packed
+## one when held, otherwise whatever CoastDress has rolled so far).
+static func _now() -> Array:
+	return [WorldGen.config(), BeachGen.all(), CoastPack._world if CoastPack.held() else CoastDress._parts]
+
+
+static func _made_from_now() -> bool:
+	if _world_plan_for.size() != 3 or _world_plan_for[0] != WorldGen.config():
+		return false
+	var now := _now()
+	return is_same(_world_plan_for[1], now[1]) and is_same(_world_plan_for[2], now[2])

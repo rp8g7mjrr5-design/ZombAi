@@ -583,6 +583,84 @@ func test_the_beaches_draw_the_same_from_a_packed_coast() -> void:
 	_end()
 
 
+func test_the_beaches_chunks_come_back_from_the_file() -> void:
+	# Basics 3, the rest of a return landing: BeachProps.build sorted about 20,000 beach and coast
+	# parts into chunks and filled their buffers on every landing (40 to 53 ms on a 3 km island).
+	# Now the chunks' buffers come back with the island, the very ones a fresh roll fills.
+	_begin()
+	_landed()
+	_forget()
+	check_eq(WorldCache.warm(), "file", "a return landing reads the file")
+	check(WorldCache.beach_read and CoastPack.held(), "the beaches' chunks came with the island")
+	var read := BeachProps.world_plan()
+	BeachProps.reset_world_plan()
+	var fresh := BeachProps.chunk_plan() # from the file's packed coast
+	check(read == fresh, "the very buffers a fresh plan fills")
+	var plain := CoastPack.world_parts()
+	CoastPack.reset()
+	CoastDress._parts = plain # as CoastDress rolled it (the island's first landing)
+	CoastDress._built_for = WorldGen.config()
+	check(BeachProps.chunk_plan() == read, "and the very ones the plain coast fills")
+	var n := 0
+	var layers := 0
+	for l in BeachProps.LAYERS:
+		var p: Dictionary = read.layers[l]
+		n += Chunks.plan_count(p)
+		layers += 0 if (p.keys as Array).is_empty() else 1
+	check_eq(n, BeachProps.parts().size(), "every beach and coast part, once")
+	check(layers >= 6, "on most of the beach layers (%d)" % layers)
+	# Drawn from the plan: every chunk holds its buffer, where the plan says.
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the next landing reads the file")
+	var root := BeachProps.build()
+	var plan := BeachProps.world_plan()
+	var chunks := 0
+	for l in BeachProps.LAYERS:
+		var p: Dictionary = plan.layers[l]
+		var node := root.get_node_or_null(NodePath(l))
+		check_eq(node != null, not (p.keys as Array).is_empty(), "%s: a layer exactly when it has parts" % l)
+		if node == null:
+			continue
+		check_eq(node.get_child_count(), (p.keys as Array).size(), "%s: a chunk a key" % l)
+		for i in (p.keys as Array).size():
+			var k: Vector2i = p.keys[i]
+			var c := node.get_node_or_null("c%d_%d" % [k.x, k.y]) as MultiMeshInstance3D
+			check(c != null and c.multimesh.instance_count * 16 == (p.bufs[i] as PackedFloat32Array).size(), "%s/%s: its instances" % [l, k])
+			if c != null:
+				check(c.position == Chunks.centre(k, BeachProps.CHUNK), "%s/%s: at its centre" % [l, k])
+				check_eq(c.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, BeachProps.NO_SHADOW.has(l), "%s: shadows as before" % l)
+			chunks += 1
+	check(chunks > 10, "there are beach chunks (%d)" % chunks)
+	root.free()
+	_end()
+
+
+func test_a_file_without_the_beaches_chunks_keeps_the_island_and_adds_them_once() -> void:
+	_begin()
+	_landed()
+	var plan := BeachProps.world_plan().duplicate(true)
+	for case in ["none", "broken", "empty"]:
+		var data: Dictionary = WorldCache.read_data(WorldCache.path())
+		if case == "none":
+			data.erase("beach_chunks") # a file from before they were kept
+		elif case == "broken":
+			var lay: Dictionary = data.beach_chunks.layers
+			(lay[BeachProps.LAYERS[0]] as Dictionary).bufs = [PackedFloat32Array([1.0, 2.0])]
+		else:
+			for l in BeachProps.LAYERS:
+				data.beach_chunks.layers[l] = {"keys": [], "bufs": []} # an island with no beaches drawn
+		check(WorldCache.write_data(WorldCache.path(), data), "%s: the edited file is written" % case)
+		_forget()
+		check_eq(WorldCache.warm(), "file", "%s: the island itself is still read from the file" % case)
+		check(WorldCache.moves_read, "%s: and the rest of its plans" % case)
+		check(not WorldCache.beach_read, "%s: but not the beaches' chunks" % case)
+		check(BeachProps.world_plan() == plan, "%s: they are planned fresh, the same" % case)
+		_forget()
+		WorldCache.warm()
+		check(WorldCache.beach_read, "%s: and written back, so the next landing reads them" % case)
+	_end()
+
+
 ## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it
 ## (and checks that a first visit rolls and saves); later calls write the same bytes back and
 ## read them, which is what a second landing does.
@@ -623,6 +701,7 @@ func _forget() -> void:
 	WorldSolids.reset()
 	NodeProps.reset_world_plan()
 	MoveSolids.reset_world()
+	BeachProps.reset_world_plan()
 	var cfg := WorldGen.config()
 	WorldGen.configure(int(cfg.seed), float(cfg.size_m), int(cfg.gen_version)) # the layout and its node spots
 
