@@ -1,1 +1,0 @@
-- **Back on your island a little sooner.** The island your game keeps on disk now stores every tree and stone in a much quicker shape to read, so a return landing loses about another twentieth of a second of waiting. Nothing about the trees changes: same spots, same looks, same stumps when you fell them.

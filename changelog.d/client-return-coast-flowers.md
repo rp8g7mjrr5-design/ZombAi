@@ -1,1 +1,0 @@
-- **Coming back to the island is a little quicker again.** The washed-up wrack along the whole coast and every wildflower on the island now come back from your machine's copy of the island in a blink, about 60 ms off every return landing. Nothing you see changes.

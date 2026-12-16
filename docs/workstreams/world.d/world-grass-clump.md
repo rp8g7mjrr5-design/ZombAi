@@ -1,5 +1,0 @@
-Done (part): "Basics 3, the rest of the grass's first fill" (follow-up from the grass's shared ground) (claude/project-thread-ygkzxj)
-A tuft the clump noise alone turns down no longer reads the ground, and a point under the water skips the four heights for its normal: about 15% off the first fill (v3 1126 249 to 210 ms CPU, v4 330 to 276), same tufts bit for bit.
-
-Follow-ups:
-- [ ] **Basics 3, the grass's first fill, the near cells** (what is left after the clump skip): about 7,300 lattice points are still worked out at a landing, nearly all in the 89 near cells (cap 0.3 and up), at about 12 µs a height, 7 µs a growth and 8 µs a colour. On the beach (7,000 of 10,800 points at seed 1126's landing) `Palette.ground_at` looks up the biome and `dune_weight` again after `Grass.growth` did (about 4.7 µs a growing point); passing them in cuts that, but `palette.gd` is in the island file's hash (`WorldCache.ROOTS` reach it), so do it in the same PR as another change that rolls the island anyway (for example the Palette half of the island cache key), never on its own.

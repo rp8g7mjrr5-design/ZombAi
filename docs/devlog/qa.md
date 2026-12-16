@@ -2564,3 +2564,292 @@ while it holds `wildlife_stalking`.
 - **Tests:** `test_gameplay_swat.test_the_client_raises_a_fresh_bite_right_after_a_swat` and `test_a_late_bite_just_under_the_last_is_still_held`; `test_gameplay_check.test_the_client_raises_a_fresh_swipe_right_after_a_check`. The bot's `client_zombai` count already follows the view, so it needs no new rule; its comment says what's held now. No server or protocol change, so no bot test run locally; CI's bot test is the real check.
 - **Also on this PR, a bot check that cried wolf:** this PR's first bot test failed on `gameplay_feeding` ("hound 34 wandered 12.5 m off the carcass"), outside the diff. A hound wanders at `WANDER_SPEED` 0.8 m/s, and the watch had run about 2 s (11 updates), so it ran there: another bot's noise (`Gloam.noise`, 25 m, bound walkers hear it too) drew it, as the feeding-rig note of 2026-12-15 guessed. A hound shown "drawn" now ends the watch with no verdict (`drawn_off` stat); the idle wander check is unchanged for the rest. If `drawn_off` is often above 0 in CI, move the rig to face away from the other bots' work, or have `/gloam feeding` pick a quiet spot.
 - **And a second one:** the next bot test failed on `qa_gather_ledger`'s probe ("could not walk to node 106 (8.1 m left)"). The probe and pair walked a straight line to their node, and trees, boulders and nodes are solid now (#616, #634), so one in the way held it for the whole 25 s. Both walks now step round when they stop gaining ground (`_step_toward`, the same 75° alternate-side detour as `qa_basics_run`), counted in a `detours` stat.
+
+## 2026-12-15 — basics-hunts-v4
+
+**Item:** The basics run hunts every run (qa backlog, top item; follow-ups from #648 and #650).
+
+Why this one: the builder budget had one PR left this week (34 of 35), no open builder PRs, `main` green, nothing new in `docs/playtest.md`. The top qa item is a basic (zombie survival's first meal) that CI checked about one run in seven. The owner's open #667 (head blows) touches server, client and `gameplay_brain`, not the basics run's files.
+
+What shipped:
+- `run_bot_test.BASICS_WORLD` is `1126:4:3000` (generator v4, the island players get at the 7 January wipe). The night leg reads the same constant, so it moves too.
+- `qa_basics_run.HUNT_REACH` 700 m to 350 m, and a camp with no herd in reach now `_stop`s the run (a failure) instead of skipping the hunt and the cook. The `skipped` field and the Python/fun-report handling of skipped steps stay (empty today), so a later step a world can't play can still be reported rather than failed.
+- `test_qa_basics_run.test_every_landing_has_a_herd_in_reach`: for every landing on seeds 1126, 7 and 42 (v4), the camp is the ruin `Ruins.nearest()` picks from the landing (what the bot does), and a herd home lies within `HUNT_REACH` of it. `test_no_herd_in_reach_fails_the_run_and_says_why` replaces the skip test.
+
+Probe numbers (camp = nearest ruin to the landing, distance to the nearest herd home):
+- 1126 v4: 100, 99, 159, 124, 219, 92, 98 m. v3 for comparison: 217, then 860 to 2213 m.
+- 7 v4: at most 339 m (Wrecked Cart at landing 1). 42 v4: at most 298 m.
+So 350 m holds on all three with a margin on 1126; seed 7 is close, which is why the test checks it (a v4 change that moves its landing herds would show up here first).
+
+Local run (websocket, json store, the basics phase alone through `run_basics`): ruin Burned Farmstead 254 m off; pickaxe 19.4, fight 42.2, loot 67.3, camp 143.7, eat 156.1, bow 199.8, hunt 231.4 (1 shot, 1 hit, 2 raw meat), cook 231.7 s; night leg fire 299.5, night 429.6 s; no problems. Unit tests: 2436 passed. One local run sees one landing only; the unit test covers the rest.
+
+What didn't work first: my first local run failed to connect, because a driver that calls `run_basics` directly must set `AIMMO_TRANSPORT` itself (`main()` does it for the full run).
+
+Next self: after the 7 January wipe v4 is the live island; only the comments calling it "the next wipe's island" need changing (backlog follow-up). If CI fails with "no herd within 350 m of the camp", the bot picked a ruin other than `Ruins.nearest()` from its landing (it walks from where it stands after the pickaxe, a few tens of metres off): check the log's `ruin=` line against the probe.
+
+## 2026-12-15 — gloam-aim
+
+# gameplay_gloam: haymakers aimed at the walker (ws/builder/gloam-aim)
+
+Main's run 49487764254 (fb255bc, #662) went red on attempt 1 and green on re-run. Bot _3's
+`gameplay_gloam` said "walker 18 still standing after 10 haymakers: 30/30 health, 1.5 m from you,
+grab", then `gameplay_falter`, `gameplay_risen` and `gameplay_feeding` all said "no answer".
+
+What happened (from the code; CI's artifact host is blocked from this sandbox, so no wire log):
+- The fight swung every haymaker down `_face`, the yaw the bot held at /gloam. Bare hands sweep
+  only a 70 degree arc (`Weapons` "fists"), and after the dodge, block and parry steps the walker
+  stood 1.5 m away but off that line, so all ten whiffed (`swing_landed` still fires on a whiff,
+  so the fight counted them as swings). The walker wasn't refused or immune: `Gloam.strike` takes
+  damage in every state, it just never got called.
+- Failing left the walker standing and bound to the bot. `Server.gloam_command` answers any later
+  /gloam word (falter, risen, feeding) with that walker's status line while it stands, so the next
+  three rigs never heard their own answer. One flake, four failures.
+
+The fix (test only, no game code):
+- Each haymaker aims at the walker's last wire spot (`haymaker_yaw`); past bare-hand reach plus
+  the walker's radius less 0.15 m (`past_reach`) the bot walks up first, for at most 4 s, then
+  counts the fight as skipped. New stats `stepped_in` and `laid_to_rest`.
+- Giving up with the walker standing (any fail or the "never reached us" skip) sends
+  "/gloam rest", so the later rigs start clean. A logout doesn't (the walker crumbles with us).
+- Unit tests in `test_qa_ci_flakes.gd`: a walker 60 degrees off the line at 1.5 m is a whiff down
+  the old line and a hit aimed; a walker past reach is walked up to.
+
+Not done, for next time: the backlog's other watch items (`gameplay_claw`'s `off_line`, the first
+night's `came`, `gameplay_rescue`'s `meddled`, `gameplay_feeding`'s `drawn_off`,
+`gameplay_cowed`) weren't touched. Other rigs that swing down a fixed `_face` (falter's SWING
+step) could whiff the same way if a walker drifts; they count a miss rather than fail, so left.
+
+## 2026-12-15 — basics-sparse-scrub
+
+Fix on PR #671 (client-only change), whose bot test went red in the basics run: "nothing left in
+reach to gather (short plant_fibre 2)" at the bow step. Not the PR's code: the bot's landing is
+picked by its name's hash and the name carries the run tag (last 5 digits of the clock), so each
+CI run plays one of seed 1126 v4's seven beaches. Run tag 69131 lands on the east beach
+(1361, 273), whose camp (Lone Grave, 193 m off) has only two or three dry scrub within the
+bot's widest search of 140 m. The pickaxe, club and berries strip them, and the bow had nothing.
+#669 checked every landing for a herd, not for fibre.
+
+Fix: `SEARCH_RADII` gains 220 and 320 m (every camp on seeds 1126, 7 and 42 has at least four
+dry scrub within 320 m; eight or more on 1126), and a far node gets `walk_allowance` (1.6 times
+the straight walk at `WALK_SPEED`, never under the old 25 s) before it counts as unreachable.
+Replayed with the run tag pinned to 69131 locally (basics only, two main bots): bow at 185 s,
+hunt and cook at 215 s, night passed, PASSED in 714 s. New unit tests:
+`test_every_camp_has_scrub_for_the_bow_in_reach` and `test_a_far_node_gets_time_to_walk_to`.
+
+Next self: if a basics run ever stops for another item, count that item's nodes per camp the
+same way before widening anything.
+
+## 2026-12-15 — sack-step-close
+
+# Sack bots step onto the sack after a "none" (ws/builder/sack-step-close)
+
+**Why:** `main` went red on 693d129 (#676, the owner's "no searching crates through walls"):
+`gameplay_sack` on bot74514_6 failed "couldn't open our sack: none" (run 49664321645). #676 made
+`Loot.nearest` ask `ReachSight.clear` by default, and `search_start` checks your own sack through
+it too, so a trunk, boulder or someone's built wall between the bot and its sack now refuses
+the open, rightly. The bot stopped at 1.4 m and retried three times from the same spot.
+`gameplay_island_sack` (#673) and `qa_night_walkers` had the same habit: the island one would
+even loop forever, because reaching the stop distance again resets `_opens`.
+
+**What:** all three keep their 1.4 m first try; after a "none" they walk to 0.35 m (onto the
+sack) and open from there. The server's rule is untouched: the walk round the tree is what a
+player does. `gameplay_sack` counts it as `sack_stepped_close`. The new unit test
+`test_bot_sack_step_close` pins why it works: with a built wall beside the sack, 1.4 m on the
+far side is out of sight, and 0.35 m on any open side is in reach.
+
+**Not done / notes to next run:**
+- `gameplay_sack` walks straight; if a solid blocks the straight walk to 0.35 m the walk times
+  out and is counted as cut short (not failed). If `sack_walks_cut` climbs in CI, give it the
+  island sack's step-round (`_walk_to` with detours).
+- Didn't run the full 3-minute bot test locally (CI does); ran the unit tests (no server change, so no local bot test).
+- The next `main` run (ec65ec7, #673) went green, so the failure is intermittent: it needs bot_6's
+  fall to land with a solid between the sack and the way back. This fix stops it coming back.
+- My test's first version filtered "inside a solid" points and also dropped every point over
+  the foundation (a floor is a MoveSolids solid seen from above); it now checks the open sides
+  by direction instead.
+
+## 2026-12-15 — restart-check
+
+# A real restart in the bot test (claude/project-thread-l6rtmv)
+
+**Why:** hard rules 1 and 6 were only checked by reading the store in a fresh process
+(`verify_store.gd`) and by a unit test of the restart (#375). Nothing booted a real server on a
+store a real run had written and had players come back to it, so a bug in the server's own load
+path (`Server.load_structures`, a chest's `items_from_save`, a stone tier, `CharacterData.normalize`
+on login) could lose a hut and every test would stay green.
+
+**What:** a new phase in `run_bot_test.py`, `run_restart`, right after the persistence check
+(long runs only, `--no-restart` skips it):
+1. `store_snapshot.gd` writes every structure row of the server's world and each main bot's
+   saved place and pack (`before.json`);
+2. a fresh server starts on the same store (same data dir, or the same Postgres in CI); its
+   `[structures]` lines must stand back up as many workbenches and built pieces as the store holds;
+3. every main bot logs in once (`qa_restart`, `--single-login`) and, standing still, checks it is
+   where it was saved, its first `s2c_inventory` is its saved pack, its first `s2c_pieces` holds
+   every saved piece (kind, place, stone tier, its own flag) and `s2c_benches` every bench. The
+   bench bot (`_6`) then walks to its chest and opens it; it must hold what its row holds. Then
+   they all walk about, so the restarted world is played, not just loaded;
+4. after the server stops, a second snapshot must match the first: every row unchanged, every
+   character's pack the same and its place where the bot last saw itself (within 1 m).
+
+Verdicts are in `restart_check.py` (Python unit tests in `test_restart_check.py`); the bot's own
+checks are static functions in `qa_restart.gd`, tested in `tests/unit/test_qa_restart.gd`.
+
+**Local runs** (JSON store, `--no-chat-gate --no-player-cap --no-night --no-island --no-basics
+--no-island-fall`, 8 bots x 180 s):
+- run 1 failed on my own check: the store calls a bench `workbench` (`Benches.ITEM`), not
+  `bench`, so the log counts disagreed; and bot.gd fails a bot that walks under 5 m ("barely
+  moved"), so restart bots can't stand still for the whole login. The snapshot now carries
+  `bench_kind`, and bots stand still only until their lists are checked (at most 6 s).
+- run 2 passed: 2 benches, 10 built pieces, 8 characters back; the chest walk was cut (the bench
+  bot ends the main run near spawn, about 60 m from its camp, and 8 s wasn't enough). The walk
+  now has 25 s and the phase 35 s.
+- run 3 passed: 2 benches, 5 built pieces, 8 characters back, and the bench bot walked to its
+  chest, opened it and found what its row holds (`chest=checked chest_ok=True`).
+
+**Not done / notes to next run:**
+- The wipe half of the item is a follow-up in the backlog note.
+- The bench bot takes its ash wood back out of the chest in the main run, so the chest it checks
+  after the restart is empty. A chest that still holds something would be a stronger check: leave
+  one stack in it in `gameplay_build` (that bot's own tests count the chest exactly, so change
+  them together).
+- The phase adds about 50 s to the long CI run (35 s of play, a server start and two snapshots).
+
+## 2026-12-15 — flaky-ci
+
+# Random CI failures: root causes, not retries (claude/project-thread-g1b4uj)
+
+**Why:** the owner asked for the random bot-test failures to stop (2026-12-15). I read every
+failed CI run since 2026-12-09 (about 40) and every first attempt that passed on a re-run. Most
+were real catches already fixed by later PRs; these kept coming back on unchanged code.
+
+**What, one root cause each:**
+- **The first night, "no walker came to the fire" (7 runs, the most common).** Every one read
+  seen=4, the nearest 47 to 58 m from the fire, 30 calls, came=0. The walkers that rise in the
+  night leg's first minute can't rise within `Gloam.ASHORE_RADIUS` (40 m) of the landing, which
+  is where the camp is. They fill the player's cap out there and never crumble (the bot is
+  inside 70 m), so nothing rises nearer all wave. The call stopped at `CALL_OUT_MAX` 28 m, a
+  swing's 25 m noise short of them. Now 45 m. And a walker that heard us hunts at 3.4 m/s
+  against our 6, so running straight home lost it past `LOSE_RADIUS`: the bot now leads it
+  home, walking only while it is within `TOW_GAP` (8 m) and waiting, facing it, when it lags.
+- **The hunt, "no grazer brought down within 200 s ... 0 shots" (2 runs, one landing).**
+  46 detours walking at one grazer for the whole timeout. A stalk that hasn't come 2 m nearer
+  in 15 s now shoots from where it stands if the grazer is within 24 m with a clear line, or
+  gives that grazer (and its herd's home) up for another. New stat `quarries_given_up`.
+- **The cowed hound check (2 runs: a dart at 2.2 and 2.5 s).** The watch ran 2.5 s from the
+  bot *receiving* the answer to `/gloam fell`; a slow reply on a loaded server pushed it past
+  the server's 3 s cowed time. It now ends 2.5 s after the command was *sent*, which is before
+  the server cowed the pack, so it is right whatever the latency.
+- **Speed checks.** The coast check lost best-of-three in a full local unit run (1567 ms
+  threaded, 1415 ms one thread, 4 cores): the threads are busy with earlier tests' work.
+  `check_quicker` takes a `slack`; the threaded coast uses 1.25 (no more than a quarter
+  slower). The biome, v4 node pass and birch checks timed once (or best of two) and now go
+  through `check_quicker` too.
+- **Docker Hub refused the Postgres pull** (a Cloudflare page). The service containers now pull
+  `public.ecr.aws/docker/library/postgres:16`, the same official image from AWS's mirror.
+
+**Already fixed, not touched:** plant fibre on a sparse beach (#671's wider search), the sack
+"none" (sack-step-close). The island fall that never fell (once, 2026-12-15) is left for now.
+
+**Checked locally:** the basics run (day and night) on four landings, two of them CI's failing
+ones (71497, the hunt; 96268 and 91414, the night): all passed. The full unit suite. Didn't
+run the whole 3-minute bot test locally; CI does.
+
+**Seen once, left for now (watch for repeats):** `gameplay_feeding` (a hound hunting from 30 m,
+one wandering 12.5 m off the carcass), the gather-ledger probe ("could not walk to node 106"),
+the image test's two-bot `gameplay_roster_v5` ("told we're in Spawn Meadow 47.9 m from
+spawn"), `gameplay_bolt`/`gameplay_rescue`, the client smoke's feedback timings (old, last on
+2026-12-14).
+
+## 2026-12-15 — wipe-middle
+
+# The wipe in the middle of the bot test (ws/builder/wipe-middle)
+
+**Why:** hard rules 1 and 6 for wipes were only unit tests (`test_world_wipes.gd` drives
+`wipe_now` on a server with no network). Nothing wiped a real server with real players on it, so
+the network side and the Postgres side of a wipe were never played.
+
+**What:**
+- `Server.parse_wipe_in` / `--wipe-in=N` (test only, CLI only, never an env var): at start-up, with
+  wipes on, `unix_offset` moves `now_unix()` so the running world wipes N s after listening. The
+  first `_tick_wipe` (5 s in) marks the 60 and 10 minute warnings at once and says the 10 minute
+  one; the one-minute warning goes out about 35 s in.
+- `run_bot_test.run_wipe` (beside the basics run, on its own thread like the island fall):
+  `--world=1126:4:1500 --wipe=monthly --wipe-in=95 --dev-commands --gloam=0`, two bots
+  (`--only-behaviour=qa_wipe`): `_wipeOn` (`--expect-wipe=online --wipe-bench`) borrows a bow
+  (`/archery`), sets a bench down (`/bench`) and is sent off by the wipe; `_wipeOff`
+  (`--expect-wipe=offline`) borrows a bow and logs out at the one-minute warning, back 80 s later.
+  Both must land on the new island at their name's landing, with an empty first pack and
+  `WASHED_UP_TEXT`. After the server stops, `wipe_snapshot.gd` reads the store (Postgres in CI)
+  and `wipe_check.py` judges: current world is the new one, both characters on it with empty
+  packs, each old pack in `wipe_archive` for the old world exactly, the old island's bench row
+  still there, the new island has no rows; the log shows the wipe, a new id and a new seed, and
+  the new island stood nothing up.
+- `bot.gd --expect-wipe=online|offline`: a server disconnect after `WIPE_TEXT` is expected and the
+  bot logs straight back in; the login after the wipe gets `WIPE_REJOIN_MAX` (120 s) and retries a
+  failed connection (the server may still be rolling the island); its place is not checked
+  against where it left (qa_wipe checks the landing instead).
+
+**Found and fixed (a real bug):** the first local run failed with "server disconnected us in
+phase playing_1" and no wipe line. `wipe_now` sent `WIPE_TEXT` and called `disconnect_peer` in
+the same frame; ENet's disconnect resets the peer's queues, so the line was thrown away unsent
+and every player at a wipe was dropped without a word. Now the session ends at once (saved, out
+of the world) but the connection is closed `WIPE_SEND_OFF` (1 s) after the new island is rolled
+(`_send_off`, `_drop_sent_off` in `_process`). Rolling the island blocks the main loop, so the
+deadline is stamped after it. With the fix both transports pass.
+
+**Local runs** (4-core box, the phase alone through a driver calling `run_wipe`): ENet and
+WebSocket each passed in about 210 s; server listening after about 6 s, the wipe line at about
+85 s of bot time, both logins after the wipe answered in about 0.1 s, landing off 0 m.
+
+**Notes to next run:**
+- The phase costs no wall time while the basics run (480 s) is longer; it adds a third island
+  server to the runner for about 3.5 minutes. If the basics run or the island fall start to flake
+  on CPU, move the wipe phase after them (it would add about 3.5 minutes).
+- In Postgres the wipe phase writes `worlds` rows into the CI database; no other phase runs
+  wipes, and `load_structures` filters by world id, so nothing else sees them.
+
+## 2026-12-16 — cowed-bite-under-way
+
+# The cowed pack check excuses a bite already under way (claude/project-thread-inxpa0)
+
+**Why:** `gameplay_cowed` failed three CI runs, one of them on `main` (49712486381 on 16615aa,
+49730180265, 49389125525): "cowed hound N came in to 0.9 m (1.0 m) within 2.0 to 2.5 s of its
+packmate falling". The 2026-12-16 fix before this one (timing the watch from the send, not the
+answer) did not stop it: run 49730180265 already had it.
+
+**Cause:** the server (`Gloam._cow_pack`) calls off darts, never a bite that is already wound up:
+a hound in "grab" lands its bite and then stands in "recover" for 0.6 s at about 1 m before it
+springs back out. The bot decided "a bite was under way" from the last wire frame *before* it
+sent `/gloam fell`, and only from "grab". On a busy CI server the command reaches the server's
+turn a good while after the send, so a packmate that darted in and wound up in between was
+cowed mid-bite, stayed close, and failed the check. A cowed hound can't start a new bite
+(no dart before `HOUND_COWED`, and `_hound_hunt` returns before the grab check when it isn't
+darting), so any hound the wire shows mid-bite between the send and the answer is one of those.
+
+**What:** `gameplay_cowed` keeps `_committed`, the hounds the wire shows in "grab" or "recover"
+from the last frame before the send until `COMMIT_SLACK` (0.3 s) after the answer. Those are
+counted (`biting_at_fell`) and not watched; every other packmate is still failed if it comes
+within its bite's start less 0.4 m, and a bite is still failed if no packmate had one under way.
+Two static helpers (`bite_under_way`, `came_in`) carry the rule, and
+`test_gameplay_cowed.test_the_bot_excuses_only_a_bite_already_under_way` runs the real `Gloam`
+with a packmate mid-windup at the fell and reads the wire the way the bot does.
+
+**The real cause (found when CI failed again on this PR, run 49751524959, "hound 10 came in to
+1.0 m within 2.2 s", nothing mid-bite):** a game bug in `Gloam._move`. A hound circling its ring
+that runs into a trunk took the walkers' detour, a quarter turn off its way, and on a ring a
+quarter turn points straight at the prey: it ran in to about 1 m without a dart and stood at the
+player's feet. A scratch sweep of 600 Ashgrove spots, fell times and bearings found 53 such
+hounds; with the fix, none. Fixed: a circling hound ignores the detour turn, and when a trunk
+stops it on its ring it circles back the other way (`orbit` flips). New unit test
+`test_a_trunk_on_the_ring_doesnt_turn_a_cowed_hound_in` replays five of those spots.
+The bite-under-way excuse above is kept: it is still true of the server.
+
+**Owner's work:** `game/shared/gloam.gd` and `game/server/server.gd` are in the owner's open #667,
+so the first fix stayed in the bot. The real fix has to be in `gloam.gd`: it changes only
+`_move`'s detour lines (about 1068 and 1100), which #667's hunks don't touch, so the two merge
+cleanly. Telling the bot which hounds were mid-bite in the `/gloam fell` reply would still be
+exact but touches `server.gd`; leave it unless the check flakes again.
+
+**Branch:** built from an owner-started project thread, so it is on `claude/project-thread-inxpa0`
+(the session's branch), not `ws/builder/`.
