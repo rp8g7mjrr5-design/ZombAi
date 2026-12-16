@@ -135,6 +135,11 @@ func test_a_monthly_wipe_end_to_end() -> void:
 	srv._tick_wipe(at + 2)
 	check(_texts(srv, 1).has(ServerScript.WIPE_TEXT), "everyone is told why they're sent off")
 	check(srv.sessions.is_empty(), "and sent off")
+	check(srv._send_off.has(1), "their connection is closed a moment later, once the line has gone out")
+	check(float(srv._send_off.get(1, 0.0)) >= srv.now_seconds() + ServerScript.WIPE_SEND_OFF - 0.001, "not at once")
+	srv.test_now += ServerScript.WIPE_SEND_OFF
+	srv._drop_sent_off()
+	check(srv._send_off.is_empty(), "and then dropped")
 	check(int(srv.world_record.seed) != old_seed, "a new seed")
 	check_eq(int(srv.world_record.wipes_at), _unix(2027, 1, 7, 19), "next wipe in January")
 	check_eq(WorldGen.config().seed, srv.world_record.seed, "the server runs the new island")
