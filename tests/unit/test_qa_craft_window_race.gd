@@ -9,7 +9,7 @@ const BotScript := preload("res://tests/bot_test/bot.gd")
 
 
 func test_pack_changing_lines() -> void:
-	for line in ["/gather", "/gather pine", "/craft axe", "/craft ember axe", "/channel", "/channel stop"]:
+	for line in ["/gather", "/gather pine", "/craft axe", "/craft ember axe", "/channel", "/channel stop", "/raise floor", "/bench", "/hurt 1000"]:
 		check(Behaviour.changes_pack(line), "%s can change the pack" % line)
 	for line in ["/time", "/bag", "/who", "/skills", "/help", "hello there", "gather some wood"]:
 		check(not Behaviour.changes_pack(line), "%s leaves the pack alone" % line)

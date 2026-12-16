@@ -38,3 +38,10 @@ the offline half); this run did the first two, the rest are follow-ups in the ba
 - `tests/unit/test_gameplay_hut_lived_in.gd` builds the whole camp through `/raise` on Ashgrove
   (the first spot it tries, (45, 0), works) and checks the bedroll's spot, the hearth reading
   and the two healing rates.
+- CI's first run: the new steps all played (rebuilt=1, rested_hearth=1, mend_rate 1.00,
+  mended_seen=1), but `client_craft_window` failed on the build bot: its window predicted one
+  plant fibre short of what the server had. The craft window only treated /gather, /craft and
+  /channel as pack-changing lines that can race a Craft press; the build bot's /raise (lends and
+  takes back a piece's cost), /bench and /hurt (a knock-down drops a sack) change the pack too,
+  and this PR sends more of them. `changes_pack` now counts them, so a press that races one is
+  counted (`raced_presses`), not failed.
