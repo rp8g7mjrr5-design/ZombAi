@@ -1,0 +1,2 @@
+- **When the island is wiped, you're told why.** Everyone online at a monthly wipe now actually gets the "The island is wiped" line before they're sent off; until now the connection closed so fast the message never arrived.
+- **Every update now plays a monthly wipe before it ships.** The test wipes a small island while players are on it and checks that your look stays, your old pack is kept safe in the archive, the old island's camps stay in the save, and you wash up on the new island with nothing, right where the beach should be.

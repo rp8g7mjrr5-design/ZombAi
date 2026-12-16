@@ -77,6 +77,8 @@ static var ruins_read := false ## ...and the ruins' and bridges'
 static var moves_read := false ## ...and the ruins' and nodes' movement solids (MoveSolids)
 static var solids_old := false ## ...but as the older Array of Dictionaries (written back packed)
 static var layout_old := false ## the nodes' layout was the older {layers, slots} (written back packed)
+static var coast_old := false ## the coast was the older Array of Dictionaries (written back packed)
+static var ranked_old := false ## the wildflowers' ranked layout was the older plain one (written back packed)
 static var layout_read := false ## ...and the island's layout (so it wasn't rolled at all)
 static var read_old := false ## the last read_data() read a file in the older, slower wrapping
 
@@ -224,7 +226,7 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if read_old or solids_old or layout_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not ruins_read or not moves_read:
+		if read_old or solids_old or layout_old or coast_old or ranked_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not ruins_read or not moves_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
@@ -272,9 +274,9 @@ static func snapshot() -> Dictionary:
 		"beaches": BeachGen.all(),
 		"props": Props.scatter(),
 		"flora": FloraParts.spots(),
-		"coast": CoastDress.parts(),
+		"coast": CoastPack.world_packed(), # flat arrays: as 20,000 Dictionaries it was slow to read
 		"node_layout": NodeLayoutPack.pack(NodeParts.world_layout()), # flat arrays: as {layers, slots} it was the slowest piece to read
-		"flora_ranked": FloraParts.world_ranked(),
+		"flora_ranked": FloraRankPack.pack(FloraParts.world_ranked()), # flat arrays, the same way
 		"solids_id": solids_id(),
 		"solids": WorldSolids.packed(), # flat arrays: as an Array of Dictionaries it was the slowest piece to read
 		"node_chunks": NodeProps.world_plan(),
@@ -294,9 +296,11 @@ static func install(data: Variant) -> bool:
 	if not data is Dictionary:
 		return false
 	var d: Dictionary = data
-	for k in ["node_spots", "beaches", "props", "flora", "coast"]:
+	for k in ["node_spots", "beaches", "props", "flora"]:
 		if not d.get(k) is Array:
 			return false
+	if not d.get("coast") is Array and not d.get("coast") is Dictionary:
+		return false
 	for k in ["node_layout", "flora_ranked"]:
 		if not d.get(k) is Dictionary:
 			return false
@@ -315,8 +319,18 @@ static func install(data: Variant) -> bool:
 	ForestScatter._cache_key = [cfg, 1800] # Props.scatter()'s default count, the one the world draws
 	FloraSpots._spots = d.flora
 	FloraSpots._built_for = cfg
-	CoastDress._parts = d.coast
-	CoastDress._built_for = WorldGen.config()
+	# The coast's dressing, packed since 2026-12-16 (CoastPack, held there: CoastDress is one of
+	# the ROOTS and keeps its Array); a file from before holds the Array of Dictionaries, still
+	# taken, and written back packed once (coast_old). A broken packed one is rolled again.
+	CoastPack.reset()
+	coast_old = d.coast is Array
+	if coast_old:
+		CoastDress._parts = d.coast
+		CoastDress._built_for = WorldGen.config()
+	elif CoastPack.packed_ok(d.coast):
+		CoastPack.set_world(d.coast)
+	else:
+		coast_old = true # rolled by whoever asks (CoastDress.parts), and written back
 	ResourceNodes.reset() # rolled again from the beaches above (about 20 ms)
 	# The trees' and stones' parts (0.37 s on a big island). Packed since 2026-12-16
 	# (NodeLayoutPack); a file from before holds them as {layers, slots}, still taken, and
@@ -326,7 +340,14 @@ static func install(data: Variant) -> bool:
 		NodeParts.set_world_layout(d.node_layout)
 	else:
 		layout_old = true # rolled below by whoever asks (world_layout), and written back
-	FloraParts.set_world_ranked(d.flora_ranked) # every wildflower stood on its ground (0.25 s)
+	# Every wildflower stood on its ground (0.25 s), packed since 2026-12-16 (FloraRankPack); a
+	# file from before holds the plain layout, still taken, and written back packed once
+	# (ranked_old). A broken packed one is laid out again.
+	ranked_old = not FloraRankPack.is_packed(d.flora_ranked)
+	if ranked_old or FloraRankPack.packed_ok(d.flora_ranked):
+		FloraParts.set_world_ranked(d.flora_ranked)
+	else:
+		ranked_old = true # laid out again by whoever asks (world_ranked), and written back
 	# The camera's solids, only if this build makes them the same way (a file from before they
 	# were kept, or from a build that changed them, is still a good island: they're built anew).
 	# Packed since 2026-12-15 (WorldSolids.packed); a file from before holds them as an Array of
@@ -366,6 +387,8 @@ static func load_file() -> bool:
 	solids_read = false
 	solids_old = false
 	layout_old = false
+	coast_old = false
+	ranked_old = false
 	chunks_read = false
 	flora_read = false
 	scatter_read = false

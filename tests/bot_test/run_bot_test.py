@@ -114,6 +114,16 @@ saved, with its pack, and see every saved workbench and built piece; the bench b
 chest and opens it, and it must hold what its row holds; then they walk about. The restarted server must stand every saved structure back up,
 and a second snapshot after it stops must match the first. Skip it with --no-restart.
 
+The wipe in the middle (qa, hard rules 1 and 6): a server on a small island (WIPE_WORLD) with
+monthly wipes on and its date moved so the wipe falls WIPE_IN seconds after it starts listening
+(--wipe-in, test only). Two bots (behaviour qa_wipe) borrow a bow and arrows; one also sets a
+workbench down and is still playing when the wipe sends it off; the other logs out at the
+one-minute warning. Both log back in to the new island and must wash up at its landing with an
+empty pack and the "wash up with nothing" line. The log must show the wipe and a new island
+with a new seed that stands nothing of the old one up, and the store (wipe_snapshot.gd, Postgres
+in CI) must still hold the old island's workbench row and each bot's old pack in the wipe
+archive. It plays side by side with the basics run. Skip it with --no-wipe.
+
 Every run also samples the server process while the bots play (tests/bot_test/perf_report.py):
 CPU milliseconds per tick, ticks per second the bots saw, peak memory and its growth, and on
 WebSocket runs the bytes per second to and from each player, measured on the wire with `ss`.
@@ -143,6 +153,7 @@ import fun_report  # noqa: E402
 import gather_report  # noqa: E402
 import perf_report  # noqa: E402
 import restart_check  # noqa: E402
+import wipe_check  # noqa: E402
 
 # The respawn probe waits at most this long after the bots for its node to come back.
 MAX_PROBE_WAIT = 150.0
@@ -254,6 +265,14 @@ BASICS_NIGHT_PLAY = BASICS_DUSK_LEAD + ROUND_WAVE + 30.0 + 25.0
 # Farmstead). Under the basics run's BASICS_PLAY, so it costs no wall time.
 ISLAND_FALL_CARRY = NIGHT_FALL_CARRY
 ISLAND_FALL_PLAY = 420.0
+# The wipe in the middle (qa, hard rules 1 and 6): the smallest island (quick to roll twice: at
+# start and at the wipe), the seconds after the server listens that its wipe falls (past one
+# minute, so the bots are online for the one-minute warning), and how long each wipe bot plays in
+# all: the wipe, the new island rolled (bot.gd waits up to WIPE_REJOIN_MAX for it), the login
+# after it (the offline bot is back WIPE_OFFLINE_BACK after the warning) and some walking on it.
+WIPE_WORLD = "1126:4:1500"
+WIPE_IN = 95
+WIPE_PLAY = 190.0
 
 REPO = Path(__file__).resolve().parents[2]
 GAME = REPO / "game"
@@ -701,6 +720,74 @@ def run_restart(base_env: dict, transport: str, work: Path, names: list) -> list
     print(f"[bot-test] restart: {len(before.get('characters', {}))} characters, {benches} workbench(es), "
           f"{pieces} built piece(s) saved before; {len(problems)} problem(s)")
     return [f"restart: {p}" for p in problems]
+
+
+def run_wipe(base_env: dict, transport: str, work: Path, run_tag: str) -> list:
+    """The wipe in the middle: a server's island is wiped while two bots play (wipe_check)."""
+    d = work / "wipe"
+    d.mkdir()
+    port = free_port()
+    stop_file = d / "stop"
+    env = dict(base_env)  # the same Postgres as every phase in CI: the world rows are its own
+    env.update({"AIMMO_PORT": str(port), "AIMMO_STOP_FILE": str(stop_file), "AIMMO_DATA_DIR": str(d / "data")})
+    log = d / "server.log"
+    t0 = time.time()
+    server = start_server(env, log, f"--world={WIPE_WORLD}", "--wipe=monthly", f"--wipe-in={WIPE_IN}",
+                          "--dev-commands", "--gloam=0")
+    if server is None:
+        return ["wipe: server did not start"]
+    print(f"[bot-test] wipe: server listening after {time.time() - t0:.1f}s, the wipe falls in {WIPE_IN}s")
+    bots = [(f"bot{run_tag}_wipeOn", True, ["--expect-wipe=online", "--wipe-bench"]),
+            (f"bot{run_tag}_wipeOff", False, ["--expect-wipe=offline"])]
+    procs = []
+    for name, online, extra in bots:
+        result, blog = d / f"{name}.json", d / f"{name}.log"
+        cmd = bot_cmd(name, port, transport, WIPE_PLAY, result, "--expect-peers=0", "--only-behaviour=qa_wipe", *extra)
+        procs.append((name, online, subprocess.Popen(cmd, stdout=open(blog, "w"), stderr=subprocess.STDOUT, env=env), result, blog))
+        time.sleep(0.3)
+    problems = []
+    for name, _, p, _, _ in procs:
+        try:
+            p.wait(timeout=WIPE_PLAY + 120)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            problems.append(f"{name}: hung and was killed")
+    problems += stop_server(server, log, stop_file, "wipe server")
+    text = log.read_text(errors="replace")
+    problems += wipe_check.log_problems(text)
+    before, benches = {}, 0
+    for name, online, _, result, blog in procs:
+        problems += scan_log(blog, name)
+        try:
+            r = json.loads(result.read_text())
+        except (OSError, ValueError):
+            problems.append(f"{name}: no result file")
+            continue
+        problems += wipe_check.bot_problems(name, r, online)
+        row = r.get("stats", {}).get("behaviours", {}).get("qa_wipe", {}) or {}
+        before[name] = row.get("pack_before", {})
+        benches += 1 if row.get("bench") else 0
+        st = r.get("stats", {})
+        print(f"[bot-test] wipe {name}: warned={st.get('warned_at')} sent_off={st.get('wipe_line_at')} "
+              f"logins={st.get('login_waits')} retries={st.get('rejoin_retries', 0)} "
+              + " ".join(f"{k}={v}" for k, v in sorted(row.items())))
+    old, new = wipe_check.worlds(text)
+    if old is None or new is None:
+        problems.append(f"could not tell the old and new islands from the log (old {old}, new {new})")
+    else:
+        out, slog = d / "after.json", d / "snapshot.log"
+        r = subprocess.run([GODOT, "--headless", "--path", str(GAME), "-s", "tests/bot_test/wipe_snapshot.gd", "--",
+                            f"--out={out}", f"--names={','.join(before)}", f"--old={old}", f"--new={new}"],
+                           stdout=open(slog, "w"), stderr=subprocess.STDOUT, env=env, timeout=120)
+        stext = slog.read_text(errors="replace")
+        if r.returncode != 0 or not out.exists():
+            problems.append(f"could not snapshot the store after the wipe:\n{stext}")
+        else:
+            print("[bot-test] wipe: " + (stext.strip().splitlines() or [""])[-1])
+            problems += scan_log(slog, "wipe snapshot")
+            problems += wipe_check.snapshot_problems(json.loads(out.read_text()), before, benches)
+    print(f"[bot-test] wipe: islands {old} -> {new}, {benches} workbench(es) on the old one; {len(problems)} problem(s)")
+    return [f"wipe: {p}" for p in problems]
 
 
 def cap_log_problems(text: str, cap: int, leaver: str, waiter: str, stayers: list) -> list:
@@ -1264,6 +1351,8 @@ def main() -> int:
     ap.add_argument("--no-basics", action="store_true", help="skip the basics run (one bot's first hour, end to end)")
     ap.add_argument("--no-restart", action="store_true",
                     help="skip the restart (the main bots log back in to a fresh server on the same store)")
+    ap.add_argument("--no-wipe", action="store_true",
+                    help="skip the wipe in the middle (a server's island is wiped while two bots play)")
     ap.add_argument("--no-island-fall", action="store_true",
                     help="skip the island fall (a bot knocked down at a ruin walks back for its sack)")
     a = ap.parse_args()
@@ -1510,8 +1599,19 @@ def main() -> int:
         h = start_island_fall(env, a.transport, work, run_tag)
         fall = threading.Thread(target=lambda: fall_found.extend(finish_island_fall(h)), daemon=True)
         fall.start()
+    # The wipe in the middle plays side by side with the basics run's day too (a small island).
+    wipe_found = []
+    wipe = None
+    if a.duration >= gather_report.LONG_RUN and not a.no_wipe:
+        wipe = threading.Thread(target=lambda: wipe_found.extend(run_wipe(env, a.transport, work, run_tag)), daemon=True)
+        wipe.start()
     if a.duration >= gather_report.LONG_RUN and not a.no_basics:
         problems += run_basics(env, a.transport, work, run_tag, basics)
+    if wipe is not None:
+        wipe.join(timeout=WIPE_PLAY + 400)
+        if wipe.is_alive():
+            wipe_found.append("wipe: never finished")
+        problems += wipe_found
     if fall is not None:
         fall.join(timeout=ISLAND_FALL_PLAY + 180)
         if fall.is_alive():
