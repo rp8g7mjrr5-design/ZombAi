@@ -217,6 +217,10 @@ func test_a_call_goes_out_far_enough_to_be_heard() -> void:
 	check(Night.CALL_OUT_MAX + Gloam.NOISE_RADIUS >= Gloam.RISE_MAX, "a call from the furthest out reaches one risen as far as they rise")
 	check_eq(Night.call_out(200.0), Night.CALL_OUT_MAX, "never further than CALL_OUT_MAX from the fire")
 	check(47.2 - Night.call_out(47.2) < Gloam.NOISE_RADIUS, "one 47 m off (CI, 2026-12-14: 30 calls, none came) hears the call")
+	for m in [54.2, 58.5, 62.0]: # CI, 2026-12-15: the nearest of the four seen, 30 calls, none came
+		check(m - Night.call_out(m) < Gloam.NOISE_RADIUS, "one %.1f m off hears the call" % m)
+	check(Night.CALL_OUT_MAX + Night.CALL_REACH < Gloam.CRUMBLE_RADIUS, "and it is called before it would crumble")
+	check(Night.TOW_GAP < Gloam.SIGHT_NIGHT and Night.TOW_GAP > Gloam.GRAB_REACH + 2.0, "led home inside its sight, out of its grab")
 	check(Night.CALL_BACK > Gloam.SIGHT_NIGHT and Night.CALL_BACK < Night.CALL_REACH, "back to the fire once it can see us, before it is on us")
 
 
@@ -244,7 +248,12 @@ func test_a_far_call_and_back_to_the_fire() -> void:
 	net.gloam_changed.emit(_walker_wire(21, bot.my_pos.x + Night.CALL_BACK - 1.0, fire.z))
 	bot.elapsed += 0.5
 	b.on_play(0.1)
-	check(bot.move.x < -0.5, "it heard: back to the fire to meet it")
+	check_eq(bot.move, Vector2.ZERO, "it heard and comes: wait for it, or it loses us on the way back")
+	check(absf(bot.yaw - PI / 2.0) < 0.01, "facing it")
+	net.gloam_changed.emit(_walker_wire(21, bot.my_pos.x + Night.TOW_GAP - 1.0, fire.z))
+	bot.elapsed += 0.5
+	b.on_play(0.1)
+	check(bot.move.x < -0.5, "it is close behind: lead it back to the fire")
 	_free_fakes()
 
 

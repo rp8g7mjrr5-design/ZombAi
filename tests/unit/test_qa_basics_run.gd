@@ -383,6 +383,52 @@ func test_hunts_cooks_and_eats() -> void:
 	_free_fakes()
 
 
+## CI, 2026-12-15 (two runs, one landing): 200 s walking at one grazer, 46 detours, no shot.
+func test_a_stalk_that_gets_nowhere_shoots_long_or_gives_the_grazer_up() -> void:
+	var made := _behaviour({"basics": true})
+	var b = made[0]
+	var bot = made[1]
+	var net = made[2]
+	b.on_login(false, {"x": 0.0, "y": 0.0, "z": 0.0, "inventory": {}, "look": {}})
+	b.step = "hunt"
+	b._hunt_from = 0.0
+	b._meat_before = 0
+	b._hands = PackedStringArray([Basics.BOW])
+	b._held = 0
+	b._pack = {Basics.BOW: 1, Weapons.ARROW: 4}
+	bot.elapsed = 10.0
+	# Grazer 4 grazes 40 m north and we never get nearer (something in the way).
+	var far := PackedFloat32Array([4.0, 0.0, 40.0, 0.0, float(Wildlife.STATES.find("graze"))])
+	net.wildlife_changed.emit(far)
+	b.on_play(0.1)
+	check(bot.move.y > 0.5, "stalks it")
+	bot.elapsed += Basics.QUARRY_STUCK + 1.0
+	net.wildlife_changed.emit(far)
+	b.on_play(0.1)
+	check(b._given_up.has(4) and b.quarries_given_up == 1, "no nearer in QUARRY_STUCK and too far to shoot: given up")
+	check_eq(b._quarry, -1, "not stalked any more")
+	net.wildlife_changed.emit(far)
+	b.on_play(0.1)
+	check(b._home_goal >= 0 and not b._homes_tried.has(b._home_goal), "with only it in view: on to a herd not tried")
+	# Grazer 5, 22 m off, the same: within SHOOT_FAR the bot shoots from where it stalled.
+	var near := PackedFloat32Array([5.0, 0.0, 22.0, 0.0, float(Wildlife.STATES.find("graze"))])
+	net.wildlife_changed.emit(near)
+	b.on_play(0.1)
+	check_eq(b._quarry, 5, "the next one")
+	bot.elapsed += Basics.QUARRY_STUCK + 1.0
+	net.wildlife_changed.emit(near)
+	b.on_play(0.1)
+	check(b._far_shot, "stalled within SHOOT_FAR: a long shot")
+	check_eq(bot.move, Vector2.ZERO, "standing for it")
+	bot.elapsed += Basics.SHOT_SETTLE + 0.05
+	net.wildlife_changed.emit(near)
+	b.on_play(0.1)
+	check_eq(bot.sent.back()[0], "c2s_attack", "and loosed")
+	check(Basics.SHOOT_FAR < Weapons.reach(Basics.BOW, Basics.DRAW), "a long shot is still inside a full draw's flight")
+	check(bot.failures.is_empty(), "no failures: %s" % [bot.failures])
+	_free_fakes()
+
+
 func test_nothing_in_view_walks_to_a_herd() -> void:
 	var made := _behaviour({"basics": true})
 	var b = made[0]

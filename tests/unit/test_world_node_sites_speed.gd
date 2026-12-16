@@ -78,15 +78,15 @@ func test_the_grid_is_gone_after_placing_and_never_in_the_layout() -> void:
 func test_quicker_than_the_old_pass_on_version_four() -> void:
 	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
 	WorldGen._ensure()
-	var t0 := Time.get_ticks_usec()
-	_old_place_nodes()
-	var old_us := Time.get_ticks_usec() - t0
-	WorldGen._L.erase("nodes")
-	t0 = Time.get_ticks_usec()
-	WorldGen.node_spots()
-	var new_us := Time.get_ticks_usec() - t0
-	# About 1.03 s to 0.78 s here; asked only to be quicker, so a busy CI box can't flake it.
-	check(new_us < old_us, "the v4 node pass is quicker (%d ms, was %d ms)" % [new_us / 1000, old_us / 1000])
+	var run_old := func() -> void:
+		_old_place_nodes()
+	var run_new := func() -> void:
+		WorldGen._L.erase("nodes")
+		WorldGen.node_spots()
+	# About 1.03 s to 0.78 s here; asked only to be quicker, best of up to three each
+	# (TestCase.check_quicker), so a busy CI box can't flake it.
+	var old_us := time_us(run_old)
+	check_quicker(time_us(run_new), old_us, run_new, run_old, "the v4 node pass is quicker")
 	WorldGen.reset()
 
 

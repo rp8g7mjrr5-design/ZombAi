@@ -57,9 +57,19 @@ const CALL_EVERY := 5.0
 ## CALL_OUT_MAX was 18 m: main's run on #651 and #652's run (2026-12-14) called 30 times with the
 ## nearest walker 47.2 m from the fire, 29 m from the bot, past a swing's noise, and none came.
 ## Out to 28 m a call reaches one 49 m off; _defend still fights one on us where we stand.
+## CI kept failing at 28 m all the same (seven runs, 2026-12-14 and 15: seen=4, the nearest
+## 47 to 58 m from the fire, 30 calls, none came). The walkers that rise in the first minute
+## can't rise within Gloam.ASHORE_RADIUS (40 m) of our landing, by the fire; they fill our cap
+## out there and never crumble, so nothing rises nearer all wave. CALL_OUT_MAX is now 45 m, a
+## call's reach of a walker 66 m off, still inside its crumble ring.
+## A walker that heard us and hunts is slower than our walk (Gloam.NIGHT_SPEED 3.4 against
+## 6 m/s): run straight back and it loses us past LOSE_RADIUS on the way. So the bot leads it
+## home: it walks to the fire only while the walker is within TOW_GAP, and waits for it
+## (facing it) when it falls further behind.
 const CALL_REACH := Gloam.NOISE_RADIUS - 4.0
-const CALL_OUT_MAX := 28.0
+const CALL_OUT_MAX := 45.0
 const CALL_BACK := Gloam.SIGHT_NIGHT + 4.0
+const TOW_GAP := 8.0
 
 var _camp := Vector3.INF ## where we logged in (where the day leg logged out)
 var _benches: Array = [] ## the last s2c_benches, [{id, pos, rot}]
@@ -247,12 +257,18 @@ func _call_them_in() -> void:
 	var out_m := call_out(off.length())
 	var me_off := Vector2(bot.my_pos.x - _fire.x, bot.my_pos.z - _fire.z).length()
 	if me_off > CALL_OUT + 1.0 and _walker_m(w) <= CALL_BACK:
-		_walk_to(_fire, FIRE_HOLD) # it has heard us and is close: back to the fire to meet it
-		return
-	var spot := _fire + Vector3(to.x, 0.0, to.y) * out_m
-	if not _walk_to(spot, 0.6):
-		return
-	bot.yaw = atan2(to.x, to.y)
+		# It has heard us and is close: lead it back to the fire, never further ahead than TOW_GAP.
+		# Waiting, it calls again when a call is due (one that only drifted near still hears it).
+		if _walker_m(w) <= TOW_GAP:
+			_walk_to(_fire, FIRE_HOLD)
+			return
+		bot.move = Vector2.ZERO
+		bot.yaw = atan2(float(w.x) - bot.my_pos.x, float(w.z) - bot.my_pos.z)
+	else:
+		var spot := _fire + Vector3(to.x, 0.0, to.y) * out_m
+		if not _walk_to(spot, 0.6):
+			return
+		bot.yaw = atan2(to.x, to.y)
 	if bot.elapsed < _next_call or bot.elapsed < _next_swing or _swing_sent_at > 0.0 or not _hold(WEAPON):
 		return
 	_next_call = bot.elapsed + CALL_EVERY
