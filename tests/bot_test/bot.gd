@@ -10,6 +10,7 @@ extends Node
 ## disconnect/reconnect cycle (one login expected); --retry-when-full treats "The world is
 ## full" as a wait, not a failure: it reconnects every FULL_RETRY seconds until let in, then
 ## plays at least FULL_MIN_PLAY seconds.
+## Wipe phase (run_bot_test.run_wipe): --expect-wipe=online|offline, see expect_wipe.
 
 const BotBehaviour := preload("res://tests/bot_test/bot_behaviour.gd")
 ## Slash commands go out one at a time, at least this far apart, so behaviours never trip the
@@ -24,6 +25,14 @@ const MAX_QUEUED_COMMANDS := 16
 const FULL_RETRY := 2.0
 ## --retry-when-full: once let in, play at least this long (walk, chat, see the others).
 const FULL_MIN_PLAY := 15.0
+## Server.WIPE_TEXT, the line everyone online gets as the wipe sends them off (a unit test
+## keeps the two equal).
+const WIPE_TEXT := "The island is wiped. Log back in to wash up on a new one."
+## --expect-wipe: the longest a login after the wipe may take (the server rolls the new island
+## before it answers anyone), and how long an =offline bot stays away after the one-minute
+## warning (the wipe comes at most 65 s after it: the server checks every 5 s).
+const WIPE_REJOIN_MAX := 120.0
+const WIPE_OFFLINE_BACK := 80.0
 
 ## Emitted the moment a queued command goes out (qa_fun_metrics times answers from here).
 signal command_sent(text: String)
@@ -50,6 +59,12 @@ var only_behaviours := PackedStringArray()
 var single_login := false
 ## --retry-when-full: a "world is full" refusal means wait and try again.
 var retry_when_full := false
+## --expect-wipe=online|offline: the server wipes its island while this bot plays, and its
+## second login is on the new island (so its place there is not checked against where it left;
+## qa_wipe checks it). "online": it is still playing when the wipe sends it off with WIPE_TEXT,
+## and logs straight back in. "offline": it logs out at the one-minute warning and comes back
+## WIPE_OFFLINE_BACK seconds later, after the wipe. "" (the default): no wipe expected.
+var expect_wipe := ""
 
 var phase := "connecting"
 var elapsed := 0.0
@@ -86,6 +101,8 @@ var _spaced_queue: Array = [] ## [method, args] held for SPACED_GAP
 var _commands: Array = [] ## [text, on_sent: Callable, queued_at] waiting for the command gap
 var _last_command_at := -INF
 var _connect_at := 0.0 ## when the last connect began: stats.login_waits times each login from it
+var _wiped := false ## heard WIPE_TEXT (--expect-wipe)
+var _rejoin_from := 0.0 ## when the login after the wipe began (--expect-wipe): retries keep it
 
 
 func start(p_net: Node, p_args: Dictionary) -> void:
@@ -104,8 +121,12 @@ func start(p_net: Node, p_args: Dictionary) -> void:
 		only_behaviours = str(args["only-behaviour"]).split(",", false)
 	single_login = args.has("single-login")
 	retry_when_full = args.has("retry-when-full")
+	expect_wipe = str(args.get("expect-wipe", "")).strip_edges().to_lower()
+	if expect_wipe not in ["", "online", "offline"]:
+		_fail("--expect-wipe must be online or offline, got " + expect_wipe)
+		expect_wipe = ""
 	rng.seed = hash(bot_name)
-	disconnect_at = INF if single_login else duration * rng.randf_range(0.35, 0.55)
+	disconnect_at = INF if single_login or expect_wipe != "" else duration * rng.randf_range(0.35, 0.55)
 	next_chat = rng.randf_range(3.0, 8.0)
 
 	net.login_result.connect(_on_login_result)
@@ -127,7 +148,7 @@ func start(p_net: Node, p_args: Dictionary) -> void:
 	net.player_joined.connect(func(id, _n, _s): _others[id] = true)
 	net.player_left.connect(func(id): _others.erase(id))
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): _fail("connection failed in phase " + phase))
+	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	_load_behaviours()
 	_connect()
@@ -155,6 +176,17 @@ func _connect() -> void:
 	multiplayer.multiplayer_peer = made[0]
 	_phase_started = elapsed
 	_connect_at = elapsed
+
+
+## A login after the wipe can find the server still rolling the new island, too busy to finish
+## the handshake: try again until WIPE_REJOIN_MAX. Anywhere else a failed connection fails.
+func _on_connection_failed() -> void:
+	if expect_wipe != "" and phase == "reconnecting" and elapsed - _rejoin_from < WIPE_REJOIN_MAX:
+		stats.rejoin_retries = int(stats.get("rejoin_retries", 0)) + 1
+		multiplayer.multiplayer_peer = null
+		_connect()
+		return
+	_fail("connection failed in phase " + phase)
 
 
 func _on_connected() -> void:
@@ -185,7 +217,9 @@ func _on_login_result(ok: bool, message: String, id: int, character: Dictionary)
 	var p := Vector3(character.x, character.y, character.z)
 	if phase == "reconnecting":
 		stats.spawn_after_reconnect = [p.x, p.y, p.z]
-		if p.distance_to(_pos_at_disconnect) > 0.05:
+		if expect_wipe != "":
+			pass # a new island: qa_wipe checks where it washed up
+		elif p.distance_to(_pos_at_disconnect) > 0.05:
 			_fail("position not restored: had %s at disconnect, got %s" % [_pos_at_disconnect, p])
 		else:
 			stats.position_restored = true
@@ -230,6 +264,13 @@ func _on_snapshot(t: int, entries: Array) -> void:
 func _on_system(text: String) -> void:
 	if text == Vitals.KNOCKED_DOWN_TEXT:
 		set_meta("knocked_down_at", elapsed)
+	elif expect_wipe != "" and text == WIPE_TEXT and phase == "playing_1":
+		_wiped = true
+		stats.wipe_line_at = snappedf(elapsed, 0.1)
+	elif expect_wipe != "" and text == WipeSchedule.warning(1) and phase == "playing_1":
+		stats.warned_at = snappedf(elapsed, 0.1)
+		if expect_wipe == "offline":
+			disconnect_at = elapsed # logs out now, back after the wipe (WIPE_OFFLINE_BACK)
 
 
 ## The lit fires in an s2c_campfires payload ([id, x, y, z, seconds_left] each).
@@ -255,6 +296,16 @@ func _on_chat(from_name: String, text: String) -> void:
 
 
 func _on_server_disconnected() -> void:
+	if expect_wipe == "online" and _wiped and phase == "playing_1":
+		# Sent off by the wipe, as everyone online is: log straight back in to the new island.
+		_pos_at_disconnect = my_pos
+		stats.spawn_before_disconnect = [my_pos.x, my_pos.y, my_pos.z]
+		multiplayer.multiplayer_peer = null
+		move = Vector2.ZERO
+		phase = "offline"
+		_phase_started = elapsed
+		reconnect_at = elapsed + rng.randf_range(1.0, 3.0)
+		return
 	if phase != "done":
 		_fail("server disconnected us in phase " + phase)
 		_finish()
@@ -269,7 +320,8 @@ func _process(delta: float) -> void:
 		_fail("bot timed out in phase " + phase)
 		_finish()
 		return
-	if (phase == "connecting" or phase == "reconnecting") and elapsed - _phase_started > 20.0:
+	var login_max := WIPE_REJOIN_MAX if expect_wipe != "" and phase == "reconnecting" else 20.0
+	if (phase == "connecting" or phase == "reconnecting") and elapsed - _phase_started > login_max:
 		_fail("timed out waiting to log in (%s)" % phase)
 		_finish()
 		return
@@ -289,11 +341,12 @@ func _process(delta: float) -> void:
 				multiplayer.multiplayer_peer = null
 				phase = "offline"
 				_phase_started = elapsed
-				reconnect_at = elapsed + rng.randf_range(2.0, 5.0)
+				reconnect_at = elapsed + (WIPE_OFFLINE_BACK if expect_wipe == "offline" else rng.randf_range(2.0, 5.0))
 		"offline":
 			if elapsed >= reconnect_at:
 				phase = "reconnecting"
 				_connect()
+				_rejoin_from = elapsed
 		"full_wait":
 			if elapsed >= reconnect_at:
 				phase = "connecting"

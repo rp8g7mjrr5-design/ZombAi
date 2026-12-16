@@ -79,7 +79,9 @@ static func chunk_plan() -> Dictionary:
 	# The flowers' parts all go on the THINNED layers, which come from the ranked layout, so the
 	# plain layout skips them (the same instances, about 0.2 s less on a 3 km island).
 	var lay := FloraParts.layout(FloraParts.spots().filter(func(sp): return sp.kind != "flowers"))
-	var ranked := FloraParts.world_ranked() # kept in WorldCache's file on a big island
+	# Kept in WorldCache's file on a big island, packed (FloraRankPack): only made into
+	# instances here, when the file's chunk plan couldn't be used.
+	var ranked := FloraRankPack.unpack(FloraParts.world_ranked())
 	var layers := {}
 	for l in FloraParts.LAYERS:
 		var insts: Array = ranked[l] if ranked.has(l) else lay[l]
@@ -127,19 +129,19 @@ static func set_world_plan(plan: Variant) -> bool:
 static func plan_fits(plan: Variant) -> bool:
 	if not plan is Dictionary or not plan.get("layers") is Dictionary:
 		return false
-	var ranked := FloraParts.world_ranked()
+	var ranked := FloraParts.world_ranked() # either shape (FloraRankPack): only counted here
 	for l in FloraParts.LAYERS:
 		var p: Variant = plan.layers.get(l)
 		if not Chunks.plan_ok(p):
 			return false
-		if not ranked.has(l):
+		if not FloraRankPack.has(ranked, l):
 			continue
 		if not p.get("ranks") is Array or (p.ranks as Array).size() != (p.bufs as Array).size():
 			return false
 		for i in (p.ranks as Array).size():
 			if not p.ranks[i] is PackedFloat32Array or (p.ranks[i] as PackedFloat32Array).size() * 16 != (p.bufs[i] as PackedFloat32Array).size():
 				return false
-		if Chunks.plan_count(p) != (ranked[l] as Array).size():
+		if Chunks.plan_count(p) != FloraRankPack.count(ranked, l):
 			return false
 	return true
 

@@ -33,7 +33,7 @@ func test_second_visit_reads_the_same_world_back() -> void:
 	var rolled: Dictionary = _kept.snapshot
 	var nodes: Array = _kept.nodes
 	check(not (rolled.props as Array).is_empty() and not (rolled.flora as Array).is_empty(), "there is a forest and flora to keep")
-	check(not (rolled.coast as Array).is_empty() and not (rolled.beaches as Array).is_empty(), "and beaches and a coast")
+	check(CoastPack.count(rolled.coast) > 0 and not (rolled.beaches as Array).is_empty(), "and beaches and a coast")
 	_forget()
 	check_eq(WorldCache.warm(), "file", "second visit reads the file")
 	var read := WorldCache.snapshot()
@@ -42,7 +42,9 @@ func test_second_visit_reads_the_same_world_back() -> void:
 	check(ResourceNodes.all() == nodes, "the resource nodes stand where they did")
 	check(NodeLayoutPack.is_packed(NodeParts.world_layout()), "the trees' and stones' parts come back packed")
 	check(NodeLayoutPack.unpack(NodeParts.world_layout()) == NodeParts.layout(nodes), "and are the ones these nodes lay out")
-	check(FloraParts.world_ranked() == FloraParts.ranked_layout(FloraParts.spots()), "and the wildflowers the ones these spots lay out")
+	check(CoastPack.held() and CoastPack.world_parts() == CoastPack.unpack(rolled.coast), "the coast comes back packed, the one this island dressed")
+	check(FloraRankPack.is_packed(FloraParts.world_ranked()), "the wildflowers come back packed")
+	check(FloraRankPack.unpack(FloraParts.world_ranked()) == FloraParts.ranked_layout(FloraParts.spots()), "and are the ones these spots lay out")
 	_end()
 
 
@@ -505,6 +507,79 @@ func test_a_file_with_the_nodes_layout_unpacked_keeps_it_and_packs_it_once() -> 
 	_end()
 
 
+func test_a_file_with_the_coast_and_flowers_unpacked_keeps_them_and_packs_them_once() -> void:
+	# Basics 3, a quicker return landing: the coast's dressing (CoastPack) and the wildflowers'
+	# ranked layout (FloraRankPack) are kept as flat arrays since 2026-12-16. A file from before
+	# holds them plain: still taken (the island isn't rolled again), and written back packed once.
+	_begin()
+	_landed()
+	var coast := CoastPack.unpack(_kept.snapshot.coast) # as CoastDress rolled it
+	var ranked := FloraParts.ranked_layout(FloraParts.spots())
+	var data: Dictionary = WorldCache.read_data(WorldCache.path())
+	check(CoastPack.packed_ok(data.coast) and FloraRankPack.packed_ok(data.flora_ranked), "the file keeps both packed")
+	data.coast = coast.duplicate(true)
+	data.flora_ranked = ranked.duplicate(true)
+	check(WorldCache.write_data(WorldCache.path(), data), "a file from before is written")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the island is read from it")
+	check(WorldCache.coast_old and WorldCache.ranked_old, "with both in the older shape")
+	check(WorldCache.flora_read, "the flora's chunk plan still fits the plain wildflowers")
+	check(BeachProps.parts().slice(BeachProps.landing_parts().size()) == coast, "the very coast")
+	check(FloraParts.world_ranked() == ranked, "and the very wildflowers")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the next landing reads it again")
+	check(not WorldCache.coast_old and not WorldCache.ranked_old, "packed now: written back once")
+	check(CoastPack.held() and CoastPack.world_parts() == coast, "and it is still the very coast")
+	check(WorldCache.flora_read, "and the flora's chunk plan fits the packed wildflowers")
+	check(FloraRankPack.unpack(FloraParts.world_ranked()) == ranked, "and still the very wildflowers")
+	# A broken packed one is never taken: each is rolled again, the same.
+	for what in ["coast", "flora_ranked"]:
+		data = WorldCache.read_data(WorldCache.path())
+		if what == "coast":
+			(data.coast as Dictionary).erase("colors")
+		else:
+			var lays: Dictionary = data.flora_ranked.layers
+			(lays[lays.keys()[0]] as Dictionary).ranks = PackedFloat64Array([0.5])
+		check(WorldCache.write_data(WorldCache.path(), data), "%s: a broken file is written" % what)
+		_forget()
+		check_eq(WorldCache.warm(), "file", "%s: the island is still read from it" % what)
+		if what == "coast":
+			check(WorldCache.coast_old and not CoastPack.held(), "coast: the broken one is not taken")
+			check(BeachProps.parts().slice(BeachProps.landing_parts().size()) == coast, "coast: dressed again, the same")
+		else:
+			check(WorldCache.ranked_old, "flora_ranked: the broken one is not taken")
+			check(FloraRankPack.unpack(FloraParts.world_ranked()) == ranked, "flora_ranked: laid out again, the same")
+	_end()
+
+
+func test_the_beaches_draw_the_same_from_a_packed_coast() -> void:
+	# BeachProps draws the coast straight from the file's packed arrays: every chunk must hold
+	# the very instances, in the very slots, that the plain parts gave.
+	_begin()
+	_landed()
+	check(CoastPack.held(), "the coast came packed from the file")
+	var packed_root := BeachProps.build()
+	var plain := CoastPack.world_parts()
+	CoastPack.reset()
+	CoastDress._parts = plain # as CoastDress rolled it (the island's first landing)
+	CoastDress._built_for = WorldGen.config()
+	var plain_root := BeachProps.build()
+	var compared := 0
+	for layer in plain_root.get_children():
+		var other := packed_root.get_node_or_null(NodePath(layer.name))
+		check(other != null and other.get_child_count() == layer.get_child_count(), "%s: as many chunks" % layer.name)
+		if other == null:
+			continue
+		for c in layer.get_children():
+			var o := other.get_node_or_null(NodePath(c.name)) as MultiMeshInstance3D
+			check(o != null and o.multimesh.buffer == (c as MultiMeshInstance3D).multimesh.buffer, "%s/%s: the same instances" % [layer.name, c.name])
+			compared += 1
+	check(compared > 10, "there are beach chunks to compare (%d)" % compared)
+	packed_root.free()
+	plain_root.free()
+	_end()
+
+
 ## Seed 5's 1.5 km island on disk (this world's file) and in memory. The first call rolls it
 ## (and checks that a first visit rolls and saves); later calls write the same bytes back and
 ## read them, which is what a second landing does.
@@ -537,6 +612,7 @@ func _forget() -> void:
 	ForestScatter._cache_key = []
 	FloraSpots._built_for = {}
 	CoastDress._built_for = {}
+	CoastPack.reset()
 	NodeParts._world_for = {}
 	FloraParts._ranked_for = {}
 	WorldSolids.reset()

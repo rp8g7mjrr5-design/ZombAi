@@ -72,6 +72,10 @@ static func cell(cx: int, cz: int, density: float = 1.0, cap: float = 1.0) -> Pa
 ## from lattice point (cx * STEPS, cz * STEPS) to ((cx + 1) * STEPS, (cz + 1) * STEPS).
 const STEPS := int(CELL / GRID)
 const WHOLE_CAP := 0.3 ## a cell built with a cap this big or bigger looks its whole ground up at once
+## How far past the clump's own share a tuft's keep roll must be before it is turned down
+## unread. growth() is at most 1, so the clump's share is the most a tuft can get; the margin
+## only keeps 32-bit rounding in the ground's lerp from ever changing a tuft.
+const CLUMP_MARGIN := 1.0e-5
 
 
 ## The ground under the grass on one GRID-metre lattice that every cell shares, read lazily:
@@ -131,6 +135,12 @@ class Ground:
 		if not is_nan(ws[i]):
 			return i
 		var h := height(p)
+		if h < Terrain.water_level() + Grass.WATER_CLEAR:
+			# Under the water or on the wet shore: `growth()` says none whatever the slope, so
+			# the four heights beside it (only its normal needs them) aren't read for it.
+			ws[i] = 0.0
+			cols[i] = Color()
+			return i
 		var lx := posmod(p.x, Grass.STEPS)
 		var ly := posmod(p.y, Grass.STEPS)
 		var o := i - ly * Grass.STEPS - lx # this cell's slot
@@ -210,6 +220,14 @@ static func tufts_on(cx: int, cz: int, ground: Ground, density: float = 1.0, cap
 		var rank := rng.randf()
 		if rank >= cap:
 			continue
+		var x := x0 + fx
+		var z := z0 + fz
+		var p := _patch.get_noise_2d(x, z) # meadows in clumps: thick patches, thin gaps
+		var clump := clampf(0.55 + p * 0.9, 0.0, 1.0)
+		# The ground grows at most a whole tuft (growth() is 0..1), so a tuft the clump alone
+		# turns down is turned down whatever the ground says: don't read the ground for it.
+		if keep >= clump + CLUMP_MARGIN:
+			continue
 		var gx := fx / GRID
 		var gz := fz / GRID
 		var i0 := mini(int(gx), n - 2)
@@ -232,10 +250,7 @@ static func tufts_on(cx: int, cz: int, ground: Ground, density: float = 1.0, cap
 		var w := lerpf(lerpf(ground.ws[a00], ground.ws[a10], u), lerpf(ground.ws[a01], ground.ws[a11], u), v)
 		if w <= 0.0:
 			continue
-		var x := x0 + fx
-		var z := z0 + fz
-		var p := _patch.get_noise_2d(x, z) # meadows in clumps: thick patches, thin gaps
-		w *= clampf(0.55 + p * 0.9, 0.0, 1.0)
+		w *= clump
 		if keep >= w:
 			continue
 		var y := lerpf(lerpf(ground.hs[a00], ground.hs[a10], u), lerpf(ground.hs[a01], ground.hs[a11], u), v)
@@ -289,10 +304,12 @@ static func growth(x: float, z: float, h: float, slope: float) -> float:
 		var b := WorldGen.biome_for(x, z, h)
 		if b == "shore" and WorldGen.is_island():
 			# Marram on the back of the beach, thickening toward the turf (Palette.DUNE_GRASS),
-			# but not where a set piece keeps the sand bare (a wreck's scour).
-			if RuinLayout.is_bare(x, z):
+			# but not where a set piece keeps the sand bare (a wreck's scour). The bare check
+			# only where a dune would grow (the lower beach has none either way).
+			var dw := Palette.dune_weight(x, z, h)
+			if dw <= 0.0 or steep <= 0.0 or RuinLayout.is_bare(x, z):
 				return 0.0
-			return DUNE_DENSITY * Palette.dune_weight(x, z, h) * steep
+			return DUNE_DENSITY * dw * steep
 		if not BIOME_DENSITY.has(b):
 			return 0.0
 		var road := WorldGen.road_distance(x, z) - WorldGen.ROAD_HALF_WIDTH
