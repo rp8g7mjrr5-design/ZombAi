@@ -154,3 +154,26 @@ static func door_text(door: Dictionary, key: String = "E") -> String:
 	if door.is_empty():
 		return ""
 	return "[%s] %s the %s" % [key, "Shut" if bool(door.get("open", false)) else "Open", "gate" if str(door.get("kind", "")) == "gate" else "door"]
+
+
+## The hearth ward as the client sees it: the claims a lit brazier of yours wards, by the
+## server's own rule (BuildPieces.ward_centres) on `mine` (BuildPieces.mine_state) with each
+## brazier lit when one of `fires` (PlaceGhost.fires_from_wire: {id, pos, left}) burns in its
+## basin. [Vector3(x, z, the claim's radius)].
+const LIT_NEAR := 0.6 ## metres between a fire and a basin's top that make it that brazier's
+
+
+static func lit_wards(mine: Dictionary, fires: Array) -> Array:
+	if fires.is_empty():
+		return []
+	var lit: Array = []
+	for id in mine.get("pieces", {}):
+		var p: Dictionary = mine.pieces[id]
+		if str(p.kind) != "brazier":
+			continue
+		var top := BuildPieces.brazier_fire(p)
+		for f in fires:
+			if (f.pos as Vector3).distance_to(top) <= LIT_NEAR:
+				lit.append(id)
+				break
+	return BuildPieces.ward_centres(mine, lit) if not lit.is_empty() else []

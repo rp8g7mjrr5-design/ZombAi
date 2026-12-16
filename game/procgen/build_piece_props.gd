@@ -301,5 +301,40 @@ static func claim_pegs(at: Vector2, radius: float = BuildPieces.CLAIM_RADIUS) ->
 	return out
 
 
+## The hearth ward, seen in build mode: while a lit brazier of yours wards your claim (nothing
+## rises inside it, BuildPieces.ward_centres), a faint warm band of light lies on the ground just
+## inside the pegs, so you see the line the Zombai can't rise inside. Short flat strips about
+## WARD_STEP long laid end to end round `at`, `radius` out, each tilted to the ground under its
+## two ends and none over water. [Transform3D] for a MultiMesh of unit boxes.
+const WARD_STEP := 1.2
+const WARD_BAND := Vector2(0.32, 0.02) ## the band's width across the edge and its thickness
+const WARD_IN := 0.35 ## metres inside the pegs, so it reads as the claim's own light
+const WARD_LIFT := 0.04 ## over the ground, clear of the terrain's facets
+
+
+static func ward_band(at: Vector2, radius: float) -> Array:
+	var out: Array = []
+	var r := maxf(radius - WARD_IN, 1.0)
+	var n := maxi(ceili(TAU * r / WARD_STEP), 8)
+	for i in n:
+		var a0 := TAU * float(i) / float(n)
+		var a1 := TAU * float(i + 1) / float(n)
+		var p0 := at + Vector2(cos(a0), sin(a0)) * r
+		var p1 := at + Vector2(cos(a1), sin(a1)) * r
+		var h0 := Terrain.height(p0.x, p0.y)
+		var h1 := Terrain.height(p1.x, p1.y)
+		if minf(h0, h1) < Terrain.water_level():
+			continue
+		var a := Vector3(p0.x, h0, p0.y)
+		var b := Vector3(p1.x, h1, p1.y)
+		var along := b - a
+		var x := along.normalized()
+		var z := x.cross(Vector3.UP).normalized() # across the edge, level
+		var y := z.cross(x).normalized()
+		var basis := Basis(x * along.length() * 1.04, y * WARD_BAND.y, z * WARD_BAND.x)
+		out.append(Transform3D(basis, (a + b) * 0.5 + Vector3(0.0, WARD_LIFT, 0.0)))
+	return out
+
+
 static func mesh() -> Mesh:
 	return Emberlight.bake(BoxMesh.new(), 0.25)

@@ -1931,7 +1931,7 @@ func _update_build(my_pos: Vector3) -> void:
 	var ok := bool(plan.ok) and BuildPieces.can_pay(gather_prompt.pack, building)
 	var shown := BuildMode.ghost_piece(plan, building, _my_build)
 	built_pieces.show_ghost(shown, ok)
-	built_pieces.show_claims(_pieces, my_pos)
+	built_pieces.show_claims(_pieces, my_pos, BuildMode.lit_wards(_my_build, fires))
 	# E takes down the piece of yours you aim at (Building 4); the server finds it the same way.
 	var yaw := ActionCamera.facing_yaw(cam.move_yaw())
 	var target := BuildPieces.target(_my_build, "me", my_pos, yaw)

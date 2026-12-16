@@ -54,6 +54,9 @@ var _bits: Array = [] ## flying chips: NodeFx bit dicts plus "slot" and "age"
 var _next_chip := 0
 var _blows := 0 ## blows seen, so each burst flies differently
 var _rings_key := ""
+var _ward: MultiMeshInstance3D ## the hearth ward's warm band inside your pegs, in build mode
+var _ward_key := ""
+const WARD_ALPHA := 0.2 ## faint: a glow on the ground, never a painted line
 ## Your land grows (the claim grows as you build it up): when a new list has your stone's growth
 ## (its legs, BuildPieces.claim_radius_in) up on the last, the ring of pegs stands out round it
 ## for GROW_SHOW seconds, build mode or not, with a soft rising call (Sfx.land_grows).
@@ -394,7 +397,7 @@ func show_ghost(p: Dictionary, ok: bool) -> void:
 const CLAIM_RING_RANGE := 120.0
 
 
-func show_claims(pieces: Array, near: Vector3) -> int:
+func show_claims(pieces: Array, near: Vector3, wards: Array = []) -> int:
 	if _rings.is_empty():
 		for side in 2:
 			var tint := PlaceGhost.tint("" if side == 0 else "taken")
@@ -430,6 +433,7 @@ func show_claims(pieces: Array, near: Vector3) -> int:
 			mm.instance_count = xs.size()
 			for i in xs.size():
 				mm.set_instance_transform(i, xs[i])
+	_show_ward(wards)
 	var n := 0
 	for r in _rings:
 		r.visible = r.multimesh.instance_count > 0
@@ -437,9 +441,44 @@ func show_claims(pieces: Array, near: Vector3) -> int:
 	return n
 
 
+## The hearth ward (follow-up from the hearth ward): a faint warm band just inside your pegs
+## while a lit brazier of yours wards the claim (`wards`: BuildMode.lit_wards), so the brazier's
+## promise is something you see. Laid out again only when the wards change.
+func _show_ward(wards: Array) -> void:
+	if _ward == null:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = BoxMesh.new()
+		_ward = MultiMeshInstance3D.new()
+		_ward.name = "WardRing"
+		_ward.multimesh = mm
+		_ward.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ward.material_override = PlaceGhost._material(Color(Palette.EMBER, WARD_ALPHA))
+		add_child(_ward)
+	var key := ""
+	for w in wards:
+		key += "%.1f:%.1f:%.1f;" % [w.x, w.y, w.z]
+	if key != _ward_key:
+		_ward_key = key
+		var xs: Array = []
+		for w in wards:
+			xs.append_array(BuildPieceProps.ward_band(Vector2(w.x, w.y), w.z))
+		_ward.multimesh.instance_count = xs.size()
+		for i in xs.size():
+			_ward.multimesh.set_instance_transform(i, xs[i])
+	_ward.visible = _ward.multimesh.instance_count > 0
+
+
+## Whether the hearth ward's band shows (tests).
+func ward_shown() -> bool:
+	return _ward != null and _ward.visible
+
+
 func hide_claims() -> void:
 	for r in _rings:
 		r.visible = false
+	if _ward != null:
+		_ward.visible = false
 
 
 func hide_ghost() -> void:
