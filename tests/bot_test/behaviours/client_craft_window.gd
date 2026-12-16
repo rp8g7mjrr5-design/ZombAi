@@ -183,9 +183,12 @@ static func haul_mode(args: Dictionary) -> bool:
 
 
 ## True for chat lines the server may answer by changing the pack (instant /gather, /craft,
-## and /channel, the timed gather). Static so tests/unit/test_qa_craft_window_race.gd can check it.
+## and /channel, the timed gather; the build bot's /bench and /raise, which lend and take back
+## a piece's cost, and /hurt, whose knock-down drops a sack). Static so
+## tests/unit/test_qa_craft_window_race.gd can check it.
 static func changes_pack(text: String) -> bool:
-	return ChatCommands.is_gather(text) or ChatCommands.is_craft(text) or ChatCommands.is_channel(text)
+	return ChatCommands.is_gather(text) or ChatCommands.is_craft(text) or ChatCommands.is_channel(text) \
+		or ChatCommands.is_raise(text) or ChatCommands.is_bench(text) or ChatCommands.is_hurt(text)
 
 
 func on_finish() -> void:
