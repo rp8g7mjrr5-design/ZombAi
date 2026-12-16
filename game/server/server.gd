@@ -32,6 +32,9 @@ var test_now := -1.0
 var test_outbox: Array = []
 ## Unit tests only: when >= 0, now_unix() returns this (Unix seconds) instead of the real date.
 var test_unix := -1
+## The bot test's wipe phase only (--wipe-in, never an environment variable): seconds added to
+## the real date so this world's wipe falls a set time after the server starts listening.
+var unix_offset := 0
 ## Monthly wipes (WorldWipe): the rule (AIMMO_WIPE / --wipe, "never" unless set), the world
 ## spec it rolls new worlds from, and the store's record of the world running now ({} with
 ## wipes off, which is always the case on Ashgrove).
@@ -40,6 +43,11 @@ var world_record := {}
 var _wipe_cfg := {}
 var _wipe_check := 0.0
 var _wipe_warned := {}
+## Peers the wipe sent off (peer id -> now_seconds() when they are dropped): the wipe's line goes
+## out first and the connection is closed WIPE_SEND_OFF later, because closing at once threw the
+## line away unsent (the bot test's wipe phase caught it: nobody was ever told why).
+var _send_off := {}
+const WIPE_SEND_OFF := 1.0
 ## Seconds until the next respawn sweep (see _respawn_nodes).
 var _respawn_timer := 0.0
 ## Messages the server already produces but the current protocol has no RPC for yet (see
@@ -199,6 +207,10 @@ func start(p_net: Node, args: Dictionary) -> void:
 	net.build_requested.connect(_on_build)
 	net.chest_requested.connect(_on_chest)
 	get_tree().set_auto_accept_quit(false)
+	var wipe_in := parse_wipe_in(args)
+	if wipe_in >= 0 and not world_record.is_empty():
+		unix_offset = wipe_test_offset(int(world_record.wipes_at), int(Time.get_unix_time_from_system()), wipe_in)
+		print("[server] test only: the date is moved so world %d wipes in %d s" % [int(world_record.id), wipe_in])
 	print("[server] listening on port %d via %s, protocol v%d" % [port, transport, GameConfig.PROTOCOL_VERSION])
 	print("[server] world clock: ", WorldClock.describe(world_seconds()))
 	print("[server] world: ", describe_world())
@@ -254,7 +266,22 @@ func start_wipes(rule: String, cfg: Dictionary) -> void:
 
 ## Unix seconds (UTC) now, for the wipe schedule.
 func now_unix() -> int:
-	return test_unix if test_unix >= 0 else int(Time.get_unix_time_from_system())
+	return test_unix if test_unix >= 0 else int(Time.get_unix_time_from_system()) + unix_offset
+
+
+## --wipe-in=N (test only, never an environment variable): the bot test's wipe phase moves the
+## date so the running world's wipe falls N seconds after the server starts listening. -1 when
+## unset or not a whole number; never below 0.
+static func parse_wipe_in(args: Dictionary) -> int:
+	if not args.has("wipe-in"):
+		return -1
+	var v := str(args["wipe-in"]).strip_edges()
+	return maxi(0, int(v)) if v.is_valid_int() else -1
+
+
+## The unix_offset that puts a world wiping at `wipes_at` `wipe_in` seconds after `real_now`.
+static func wipe_test_offset(wipes_at: int, real_now: int, wipe_in: int) -> int:
+	return wipes_at - real_now - wipe_in
 
 
 ## Warns everyone online at 60, 10 and 1 minutes, and wipes when the time comes.
@@ -280,22 +307,36 @@ func _tick_wipe(now: int) -> void:
 func wipe_now(now: int) -> void:
 	print("[server] wipe: world %d ends, saving and sending everyone off" % int(world_record.id))
 	_save_all()
+	var leaving: Array = []
 	for id in sessions.keys():
 		if sessions.has(id) and sessions[id].logged_in:
 			_send(id, "s2c_system", [WIPE_TEXT])
-			_on_peer_disconnected(id)
-			if net != null and multiplayer.multiplayer_peer != null:
-				multiplayer.multiplayer_peer.disconnect_peer(id)
+			_on_peer_disconnected(id) # saved, and out of the world: nothing more reaches it
+			leaving.append(id)
 	var rec := WorldWipe.roll(store, _wipe_cfg, now, false)
 	if rec.is_empty():
 		push_error("[server] wipe: could not record the new world (%s); trying again in an hour" % store.last_error)
 		world_record.wipes_at = now + 3600
-		return
-	world_record = rec
-	_wipe_warned.clear()
-	use_world(WorldWipe.config_of(rec))
-	load_structures() # none yet: the old world's stay in the store with it
-	print("[server] wipe: new world %d, %s; next wipe %s" % [int(rec.id), describe_world(), WipeSchedule.describe(int(rec.wipes_at))])
+	else:
+		world_record = rec
+		_wipe_warned.clear()
+		use_world(WorldWipe.config_of(rec))
+		load_structures() # none yet: the old world's stay in the store with it
+		print("[server] wipe: new world %d, %s; next wipe %s" % [int(rec.id), describe_world(), WipeSchedule.describe(int(rec.wipes_at))])
+	for id in leaving: # dropped once the line has gone out (rolling the island can take seconds)
+		_send_off[id] = now_seconds() + WIPE_SEND_OFF
+
+
+## Closes the connections the wipe sent off once their WIPE_SEND_OFF has passed. A peer that
+## already left is skipped.
+func _drop_sent_off() -> void:
+	var now := now_seconds()
+	for id in _send_off.keys():
+		if now < float(_send_off[id]):
+			continue
+		_send_off.erase(id)
+		if net != null and multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(id):
+			multiplayer.multiplayer_peer.disconnect_peer(id)
 
 
 const WIPE_TEXT := "The island is wiped. Log back in to wash up on a new one."
@@ -401,6 +442,8 @@ func _notification(what: int) -> void:
 func _process(delta: float) -> void:
 	if store == null or _stopping:
 		return
+	if not _send_off.is_empty():
+		_drop_sent_off()
 	_accum += delta
 	var steps := 0
 	while _accum >= GameConfig.TICK_DT and steps < 5:
