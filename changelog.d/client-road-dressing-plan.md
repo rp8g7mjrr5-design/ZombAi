@@ -1,0 +1,1 @@
+- From the 7 January island on, coming back is a little quicker: the milestones, wayside crosses and dropped bundles along the king's roads are kept with your island instead of being worked out again every time you land.

@@ -41,7 +41,9 @@ class_name WorldCache
 ## 0.35 s on a 3 km v4 island, with the runs CountryDressing reads): `WorldBuilder` reaches
 ## `FieldWalls`. And v4's country dressing (`CountryDressing.world_plan`, every cell rolled over
 ## the ground and each haycock, stone and barrow dressed on it, about 0.2 s on a 3 km v4 island):
-## `WorldBuilder` reaches `CountryDressing`. And the solids bodies walk round (`MoveSolids.world_plan`:
+## `WorldBuilder` reaches `CountryDressing`. And v4's road dressing (`RoadDressing.world_plan`,
+## every road walked for its milestones and crosses, about 36 ms of a 3 km v4 island's landing):
+## `WorldBuilder` reaches `RoadDressing`. And the solids bodies walk round (`MoveSolids.world_plan`:
 ## every ruin wall and bridge parapet, about 0.4 s on a 3 km v4 island and 0.15 s on v3, and the
 ## resource nodes' trunks and rocks, with the forest's, flora's and beach's and the grids they're
 ## read by, packed since 2026-12-16): `SOLIDS_ROOTS` names `MoveSolids` as well. And the ruins' and bridges' draw
@@ -81,6 +83,7 @@ static var scatter_read := false ## ...and the scatter forest's
 static var ruts_read := false ## ...and the cart ruts'
 static var walls_read := false ## ...and the field walls'
 static var country_read := false ## ...and the country dressing's
+static var roads_read := false ## ...and the road dressing's
 static var ruins_read := false ## ...and the ruins' and bridges'
 static var moves_read := false ## ...and the ruins' and nodes' movement solids (MoveSolids)
 static var beach_read := false ## ...and the beaches' and coast's chunk buffers (BeachProps)
@@ -236,7 +239,7 @@ static func warm() -> String:
 	if WorldGen.size_m() <= MIN_SIZE_M:
 		return "small"
 	if enabled() and load_file():
-		if read_old or solids_old or layout_old or coast_old or ranked_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not ruins_read or not moves_read or not beach_read or not terrain_read:
+		if read_old or solids_old or layout_old or coast_old or ranked_old or not layout_read or not solids_read or not chunks_read or not flora_read or not scatter_read or not ruts_read or not walls_read or not country_read or not roads_read or not ruins_read or not moves_read or not beach_read or not terrain_read:
 			WorldSolids.all() # an update changed how the solids are built: once, then kept
 			NodeProps.world_plan()
 			Flora.world_plan()
@@ -244,6 +247,7 @@ static func warm() -> String:
 			RoadRuts.world_plan()
 			FieldWalls.world_plan()
 			CountryDressing.world_plan()
+			RoadDressing.world_plan()
 			RuinKit.world_plan()
 			MoveSolids.world_plan()
 			BeachProps.world_plan()
@@ -272,6 +276,7 @@ static func roll() -> void:
 	RoadRuts.world_plan()
 	FieldWalls.world_plan()
 	CountryDressing.world_plan() # after the walls: it keeps off their runs
+	RoadDressing.world_plan()
 	RuinKit.world_plan()
 	BeachProps.world_plan()
 	TerrainStream.world_plan()
@@ -299,6 +304,7 @@ static func snapshot() -> Dictionary:
 		"rut_chunks": RoadRuts.world_plan(),
 		"wall_chunks": FieldWalls.world_plan(),
 		"country_chunks": CountryDressing.world_plan(),
+		"road_chunks": RoadDressing.world_plan(),
 		"ruin_plan": RuinKit.world_plan(),
 		"move_solids": MoveSolids.world_plan(),
 		"beach_chunks": BeachProps.world_plan(),
@@ -389,6 +395,9 @@ static func install(data: Variant) -> bool:
 	walls_read = solids_read and FieldWalls.set_world_plan(d.get("wall_chunks"))
 	# v4's country dressing (0.2 s), the same way; after the walls, whose runs it keeps off.
 	country_read = solids_read and CountryDressing.set_world_plan(d.get("country_chunks"))
+	# v4's road dressing (about 36 ms: every road walked for its milestones and crosses), the same
+	# way. A file from before holds none: planned again and written back once.
+	roads_read = solids_read and RoadDressing.set_world_plan(d.get("road_chunks"))
 	# The ruins' and bridges' draw (0.25 s on v4), the same way.
 	ruins_read = solids_read and RuinKit.set_world_plan(d.get("ruin_plan"))
 	# Every solid bodies walk round (the ruins' walls, 0.4 s on v4 to work out, and the forest's,
@@ -421,6 +430,7 @@ static func load_file() -> bool:
 	ruts_read = false
 	walls_read = false
 	country_read = false
+	roads_read = false
 	ruins_read = false
 	moves_read = false
 	beach_read = false
