@@ -65,6 +65,12 @@ const CHEST_KEEP := 0.75 ## share of the legs' turn the spine and chest undo
 const BACK_FROM := 1.9 ## rad off your facing past which a move is a backpedal (about 110 deg)
 const GETUP_BREAK := 1.2 ## m/s: walking off while getting up cuts it short (after GETUP_MIN)
 const GETUP_MIN := 0.45
+## A dodge's recovery (coming up out of the roll, or straightening after the hop) is broken off
+## into the run once its dash is over and you are already moving off at DODGE_BREAK m/s: you
+## roll out into your stride instead of gliding along half-crouched while the clip finishes
+## (owner, 2026-12-17: "the dodge roll still needs polish").
+const DODGE_BREAK := 1.2
+const DODGE_BREAK_AFTER := 0.1 ## s after the dash ends: the feet are under you, and the dash's own speed has faded from `speed`
 const JOLT_EASE := 5.0 ## 1/s: a blow on the guard settles in a fifth of a second
 const SHOVE_SECONDS := 0.32 ## a parry's shove: the forearms thrown out and back to the guard
 const SHOVE_OUT := 0.25 ## the share of it spent throwing them out (fast), the rest easing back
@@ -537,7 +543,8 @@ func _body_transitions() -> void:
 			if body_t >= AvatarClips.LAND:
 				_go("move")
 		"dodge":
-			if body_t >= AvatarClips.dodge_length(dodge_kind):
+			if body_t >= AvatarClips.dodge_length(dodge_kind) \
+					or (speed > DODGE_BREAK and body_t >= float(Dodge.kind_data(dodge_kind).dash) + DODGE_BREAK_AFTER):
 				_go("move")
 		"getup":
 			# Walking off cuts getting up short (the cross-fade carries it), so you never

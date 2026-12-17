@@ -66,6 +66,21 @@ func test_the_dash_covers_its_distance_in_any_ticks() -> void:
 		check_eq(Dodge.advance(d, p, t + 1.0), p, "over: it moves nothing more")
 
 
+func test_a_press_just_before_the_last_dodge_is_over_is_held() -> void:
+	# owner, 2026-12-17: the roll "still needs polish"; an early press used to be dropped.
+	var d := Dodge.start(PI, 10.0, "medium")
+	var over := 10.0 + Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS
+	check(not Dodge.buffers(d, 10.1), "mashing mid-dash holds nothing")
+	check(Dodge.buffers(d, over - Dodge.BUFFER + 0.01), "a press just before the end is held")
+	check(not Dodge.buffers(d, over + 0.01), "nothing to hold once it is over")
+	check(not Dodge.buffers({}, 10.0), "nothing to hold with no dodge")
+	check_near(Dodge.busy_left(d, over - 0.1), 0.1, 0.0001, "busy_left counts down")
+	check(not Dodge.buffer_ready(d, over), "a held press waits past the end ...")
+	check(Dodge.buffer_ready(d, over + Dodge.BUFFER_MARGIN + 0.001), "... by a tick, then goes")
+	check(not Dodge.is_busy(d, over + Dodge.BUFFER_MARGIN), "and the server would take it then")
+	check(Dodge.buffer_ready({}, 10.0), "no dodge: ready at once")
+
+
 func test_heading_follows_the_keys_else_steps_back() -> void:
 	check_near(Dodge.heading(Vector2(1, 0), 0.0), PI / 2.0, 0.001, "held right: dash right")
 	check_near(absf(Dodge.heading(Vector2.ZERO, 0.0)), PI, 0.001, "nothing held: straight back")

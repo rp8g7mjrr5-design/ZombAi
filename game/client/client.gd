@@ -109,6 +109,7 @@ var reticle: Reticle
 ## under it) since the last frame, and whether that press is still held.
 var _click_tap := false
 var _click_down := false
+var _dodge_held_until := -INF ## a dodge pressed just before the last one was over goes then (Dodge.BUFFER), until this clock
 var _winded_until := -INF ## when the stamina bar last ran dry, plus Vitals.WINDED_SECONDS
 ## The attack keys (AttackInput): a right-click the game took since the last frame, when your
 ## own swing ends (from s2c_swing, on the _now() clock), and when the last c2s_attack went out.
@@ -751,6 +752,7 @@ func _process(delta: float) -> void:
 	if logged_in and prediction.has_position:
 		# seq + 1 is the input that will carry this frame's walk to the server.
 		prediction.advance(seq + 1, move, delta)
+		_step_held_dodge()
 	var t := 1.0 - exp(-14.0 * delta)
 	var ear: Vector3 = prediction.position if logged_in and prediction.has_position else camera.position
 	for id in avatars:
@@ -3015,6 +3017,7 @@ func _jump_land(token: int) -> void:
 ## which answers with s2c_dodge. Your pack's weight picks the dodge (Burden): a light pack
 ## and a medium one roll, a heavy one hops.
 func _dodge(yaw: float) -> void:
+	_dodge_held_until = -INF
 	var kind := Burden.class_of(_pack)
 	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \
 			and avatars.has(my_id) and prediction.start_dash(yaw, kind):
@@ -3022,8 +3025,24 @@ func _dodge(yaw: float) -> void:
 		vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina, kind), "dodge") # the cost leaves the bar as you roll
 		_watch_close_calls()
 	elif Dodge.is_busy(prediction.dash, prediction.clock):
-		return # mashing the dodge key mid-dash: the server would only say "busy"
+		# Mid-dash the server would only say "busy". Pressed just before the roll is over, the
+		# press is held and goes the moment it may (_step_held_dodge), heading where the keys
+		# point then; mashing earlier than that does nothing.
+		if Dodge.buffers(prediction.dash, prediction.clock):
+			_dodge_held_until = prediction.clock + Dodge.BUFFER + Dodge.BUFFER_MARGIN
+		return
 	net.play.c2s_dodge.rpc_id(1, yaw)
+
+
+## A held dodge press (Dodge.BUFFER) goes as soon as the last dodge is over, heading the way
+## the move keys point now (Dodge.heading). Run every frame.
+func _step_held_dodge() -> void:
+	if _dodge_held_until == -INF:
+		return
+	if prediction.clock > _dodge_held_until or not logged_in:
+		_dodge_held_until = -INF
+	elif Dodge.buffer_ready(prediction.dash, prediction.clock):
+		_dodge(Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
 
 
 ## Whether a dodge pressed now is shown before the server answers: only when it will almost
