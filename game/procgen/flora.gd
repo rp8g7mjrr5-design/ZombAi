@@ -29,7 +29,9 @@ static func apply_density(flora_root: Node, d: float) -> void:
 			var mm := (c as MultiMeshInstance3D).multimesh
 			var ranks: PackedFloat32Array = c.get_meta("ranks", PackedFloat32Array())
 			var n := FloraParts.shown_count(ranks, d)
-			mm.visible_instance_count = -1 if n >= mm.instance_count else n
+			var want := -1 if n >= mm.instance_count else n
+			if mm.visible_instance_count != want: # a fresh chunk is already -1 (all): no call
+				mm.visible_instance_count = want
 	flora_root.set_meta("density", d)
 
 
@@ -57,12 +59,11 @@ static func build() -> Node3D:
 		if p.has("ranks"):
 			# Each chunk of a thinned layer remembers the rank of every instance it holds (the
 			# same order as its buffer), so `apply_density` is one visible count a chunk.
-			var keys: Array = p.keys
-			for i in keys.size():
-				var k: Vector2i = keys[i]
-				var c := layer.get_node_or_null("c%d_%d" % [k.x, k.y])
-				if c != null:
-					c.set_meta("ranks", p.ranks[i])
+			# `build_planned` adds one chunk a key, in key order, so chunk i is child i (no name
+			# made and looked up again for each of about 2,000 flower chunks).
+			var ranks: Array = p.ranks
+			for i in mini(ranks.size(), layer.get_child_count()):
+				layer.get_child(i).set_meta("ranks", ranks[i])
 		root.add_child(layer)
 	var watch := _QualityWatch.new()
 	watch.name = "QualityWatch"
