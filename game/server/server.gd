@@ -3443,7 +3443,7 @@ func dodge_request(id: int, yaw: float) -> Dictionary:
 	var cut: bool = not s.get("swing", {}).is_empty() and not bool(s.swing.landed)
 	s.swing = {}
 	_lower_guard(id) # dodging out of a guard drops it
-	s.dodge = Dodge.start(yaw, now, kind)
+	s.dodge = Dodge.start(yaw, now, kind, Dodge.carry(s.get("move", Vector2.ZERO), yaw)) # out of a run it goes further
 	s.dodge.close = _close_call_walkers(id, now)
 	s.dodges = int(s.get("dodges", 0)) + 1
 	_send_vitals_if_changed(id)

@@ -28,6 +28,10 @@ const PITCH_MIN := -1.25 ## looking down
 const PITCH_MAX := 0.85 ## looking up
 const PITCH_DEFAULT := -0.18
 const FOLLOW_RATE := 16.0 ## pivot easing after the character (1/s, exponential)
+## Mid-roll the camera trails the body a little more loosely (owner, 2026-12-17: the roll "as
+## close to ARC Raiders as possible"; grounded shooters let the roll pull away from a steady
+## camera and settle back, instead of the view riding glued to the dash). No shake, no tilt.
+const ROLL_FOLLOW_RATE := 10.0
 const PULL_IN_RATE := 30.0 ## the arm shortens fast so the camera never sits inside a hill
 const EASE_OUT_RATE := 4.0 ## and grows back slowly so it doesn't bounce
 const SHOULDER_RATE := 8.0 ## shoulder swap slides across instead of snapping
@@ -35,6 +39,7 @@ const RETURN_RATE := 10.0 ## after free-look the camera swings back to your head
 ## Look-to-interact: a node counts as "under the reticle" within this angle of the look ray.
 const AIM_CONE := deg_to_rad(28.0)
 
+var rolling := false ## set each frame by the client while your own dodge dashes (ROLL_FOLLOW_RATE)
 var yaw := 0.0
 var pitch := PITCH_DEFAULT
 var distance := DIST_DEFAULT ## the zoom the player asked for
@@ -236,7 +241,7 @@ func step(feet: Vector3, delta: float, height: Callable, props: Array = []) -> T
 			_returning = false
 	elif not free_look:
 		heading = yaw
-	pivot = follow(pivot, feet, FOLLOW_RATE, delta)
+	pivot = follow(pivot, feet, ROLL_FOLLOW_RATE if rolling else FOLLOW_RATE, delta)
 	side_eased = lerpf(side_eased, side, 1.0 - exp(-SHOULDER_RATE * delta))
 	var shoulder := shoulder_point(pivot, yaw, side_eased)
 	var want := clear_arm(shoulder, yaw, pitch, distance, height, props)
