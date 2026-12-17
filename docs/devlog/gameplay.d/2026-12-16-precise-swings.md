@@ -35,7 +35,7 @@ closed fists.
   at the hands' 1.2 cm cell the gaps can't be sculpted.
 - `MAX_TRIS` now counts what is drawn (`RealBody.shown_tris`): the fist pair (~1.8k to 1.9k
   triangles, always fewer than the open hands) is carried but folded away when the hands are
-  open. The busiest look carried 30,948 with both; it draws at most 29,7xx.
+  open. The busiest look carries 30,948 with both and draws about 29,000.
 
 **Tried and dropped:** sampling the fists coarser (1.55x the hand's cell) to fit the old count:
 the fingers melted into a stump. Kept them at the hands' cell and counted what is drawn instead.
