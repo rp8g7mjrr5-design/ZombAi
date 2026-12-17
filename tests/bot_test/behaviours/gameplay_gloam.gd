@@ -34,7 +34,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## walker's feet, a step from us (Server.cloth_spot), so once /gloam status says it is down the
 ## bot presses E, c2s_place("pickup"): s2c_gather_result("cloth", 1) comes within CLOTH_WITHIN
 ## of the put-down and the next s2c_inventory holds one more cloth. A pack with no room for it
-## is counted, not failed.
+## is counted, not failed. E is pressed again every PICKUP_GAP until the toast comes (main's red
+## run 50107632351, 2026-12-17: one press, no toast, no cloth, and no way to tell why): the
+## server drops a c2s_place sent within PLAY_REQUEST_GAP of another, and E takes the nearest
+## stack, which may not be the cloth. The verdict then says which it was: no cloth ever lay in
+## reach on s2c_drops (the rule broke), or it lay there and every press was refused (and why).
 ## The clumsy dead (2026-12-07): as soon as our walker shows on the wire, the bot types
 ## "/gloam trip". If the answer is "Zombai N trips." s2c_gloam must show it "trip" with its
 ## seconds left (no more than Gloam.TRIP_SECONDS), then on its feet again, and only then the
@@ -59,6 +63,8 @@ const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_
 const PARRY_TRIES := 3
 const STAGGER_WITHIN := 1.0 ## from the parry to s2c_gloam showing our walker reel
 const CLOTH_WITHIN := 3.0 ## from the put-down to the cloth's toast and pack
+const PICKUP_GAP := 0.6 ## between two presses of E while no cloth toast came
+const CLOTH_NEAR := GroundDrops.REACH + 0.5 ## a cloth on s2c_drops this close counts as ours
 ## The fight aims each haymaker at where the wire last showed our walker (CI 2026-12-15, run
 ## 49487764254: ten haymakers swung down the /gloam line missed a walker 1.5 m off it, as
 ## bare hands sweep only Weapons "arc" 70 degrees), and steps in when it stands past reach.
@@ -129,6 +135,10 @@ var cloth_toasts := 0
 var cloth_pickups := 0
 var cloth_in_pack := false
 var cloth_no_room := 0
+var cloth_on_ground := false ## the last s2c_drops held a cloth in reach when no toast came
+var _drops: Array = [] ## the last s2c_drops (GroundDrops.from_wire)
+var _next_pickup_at := -1.0 ## when to press E again; -1 = not pressing
+var _pickup_refusals: Array = [] ## s2c_place_result("pickup") reasons while waiting for the cloth
 
 
 func setup(net: Node) -> void:
@@ -142,11 +152,14 @@ func setup(net: Node) -> void:
 	net.block_changed.connect(_on_block)
 	net.gather_result.connect(_on_gather_result)
 	net.inventory_changed.connect(_on_inventory)
+	net.drops_changed.connect(_on_drops)
+	net.place_result.connect(_on_place_result)
 
 
 func on_login(reconnect: bool, _character: Dictionary) -> void:
 	_me = str(bot.bot_name).ends_with(MY_SUFFIX) and float(bot.duration) >= LONG_RUN
 	_hp = -1
+	_next_pickup_at = -1.0
 	if _step != Step.WAIT and _step != Step.DONE:
 		skipped += 1 # logged out mid-fight: the walker crumbled with us
 		_release(Step.DONE, false)
@@ -197,11 +210,18 @@ func on_play(_delta: float) -> void:
 	if _parried_at >= 0.0 and not parry_stagger_seen and bot.elapsed - _parried_at > STAGGER_WITHIN:
 		fail("walker %d never reeled after our parry" % _walker)
 		_parried_at = -1.0
+	if _next_pickup_at >= 0.0 and cloth_toasts == 0 and bot.elapsed >= _next_pickup_at:
+		_press_pickup()
 	if _cloth_before >= 0 and _down_at >= 0.0 and bot.elapsed - _down_at > CLOTH_WITHIN:
+		_next_pickup_at = -1.0
+		cloth_on_ground = cloth_toasts == 0 and cloth_near(_drops, bot.my_pos)
 		if cloth_toasts == 0 and PackGrid.room_for(_inv, [], Gloam.CLOTH_ITEM) <= 0:
 			cloth_no_room += 1
-		elif cloth_toasts == 0:
+		elif cloth_toasts == 0 and not cloth_on_ground:
 			fail("walker %d went down and left no cloth (the first in a login always does)" % _walker)
+		elif cloth_toasts == 0:
+			fail("walker %d's cloth lay in reach but %d presses of E never took it (refused: %s)" \
+				% [_walker, cloth_pickups, _pickup_refusals])
 		elif not cloth_in_pack:
 			fail("the cloth toast came but the pack never held it")
 		_cloth_before = -1
@@ -354,8 +374,7 @@ func _on_system(text: String) -> void:
 				_cloth_before = Inventory.count(_inv, Gloam.CLOTH_ITEM)
 			_down_at = bot.elapsed
 			if cloth_toasts == 0:
-				bot.send_play("c2s_place", ["pickup"]) # its cloth lies a step away
-				cloth_pickups += 1
+				_press_pickup() # its cloth lies a step away
 			_release(Step.DONE)
 		elif text.begins_with("Zombai %d:" % _walker):
 			_sent_at = -1.0
@@ -549,8 +568,35 @@ func _on_gather_result(item: String, count: int) -> void:
 	if count != 1:
 		fail("a walker left %d cloth, not 1" % count)
 	cloth_toasts += 1
+	_next_pickup_at = -1.0
 	if _cloth_before < 0:
 		_cloth_before = Inventory.count(_inv, Gloam.CLOTH_ITEM)
+
+
+## E: c2s_place("pickup"), and again PICKUP_GAP later until the cloth's toast comes.
+func _press_pickup() -> void:
+	bot.send_play("c2s_place", ["pickup"])
+	cloth_pickups += 1
+	_next_pickup_at = bot.elapsed + PICKUP_GAP
+
+
+## s2c_drops comes in the tick of the put-down, before /gloam status answers, so keep the last.
+func _on_drops(entries: PackedFloat32Array) -> void:
+	_drops = GroundDrops.from_wire(entries)
+
+
+## Whether the last s2c_drops held a cloth within `near` (flat) of `me`.
+static func cloth_near(drops: Array, me: Vector3, near: float = CLOTH_NEAR) -> bool:
+	for d in drops:
+		var p: Vector3 = d.pos
+		if str(d.item) == Gloam.CLOTH_ITEM and Vector2(p.x - me.x, p.z - me.z).length() <= near:
+			return true
+	return false
+
+
+func _on_place_result(item: String, ok: bool, reason: String, _text: String) -> void:
+	if item == "pickup" and not ok and _next_pickup_at >= 0.0 and cloth_toasts == 0:
+		_pickup_refusals.append(reason)
 
 
 func _on_inventory(items: Dictionary) -> void:
@@ -572,6 +618,7 @@ func on_finish() -> void:
 	stat("cloth_toasts", cloth_toasts)
 	stat("cloth_in_pack", cloth_in_pack)
 	stat("cloth_no_room", cloth_no_room)
+	stat("cloth_on_ground", cloth_on_ground)
 	stat("summoned", summoned)
 	stat("grabs", grabs)
 	stat("swings", swings)
