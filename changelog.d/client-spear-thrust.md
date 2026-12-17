@@ -1,0 +1,1 @@
+- Your spear finally fights like a spear. A tap drives it straight out at whatever's in front of you, and holding the button sinks you into a long lunge. No more punching with your empty hand while the spear just waves about.

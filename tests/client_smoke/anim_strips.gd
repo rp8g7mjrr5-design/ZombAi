@@ -30,6 +30,8 @@ const CLIPS := {
 	"swing_light": [0.75, "Light swing (jab)"],
 	"swing_heavy": [1.35, "Heavy swing (haymaker)"],
 	"swing_run": [1.2, "Jab while running"],
+	"spear_light": [0.85, "Spear light (tap): the thrust"],
+	"spear_heavy": [1.4, "Spear heavy (hold): the lunge"],
 	"jump": [1.45, "Jump"],
 	"dodge_back": [0.9, "Dodge back (Ctrl, no keys), medium load: the dash"],
 	"dodge_side": [0.9, "Dodge left (Ctrl + A), medium load: the dash"],
@@ -202,6 +204,16 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 		"swing_run":
 			if t >= 0.4 and not state.has("fired"):
 				anim.swing("light", 0.12, 0.10, 0.22)
+				state.fired = true
+		"spear_light", "spear_heavy":
+			# A weapon in hand, swung as the client swings it (AvatarClips.clip_for).
+			var weapon := "stone_spear"
+			var kind := "heavy" if clip.ends_with("heavy") else "light"
+			if HeldItems.held(skel) != weapon:
+				HeldItems.attach(skel, weapon)
+			if t >= 0.1 and not state.has("fired"):
+				var a := Weapons.attack(weapon, kind)
+				anim.swing(AvatarClips.clip_for(kind, weapon), float(a.windup), float(a.active), float(a.recovery))
 				state.fired = true
 		"jump":
 			# What a server jump would send: a ballistic arc after the take-off dip.
