@@ -26,10 +26,10 @@ extends RefCounted
 const S = preload("res://procgen/real_sculpt.gd")
 const VERSION := 1
 const RANGES := [12.0, 32.0] ## metres: LOD 0 inside the first, LOD 1 to the second, the carved figure past it
-const MAX_TRIS := 30000 ## LOD 0 for any look (tests; 26,000 until the owner asked for more detail, 2026-12-03)
+const MAX_TRIS := 30000 ## LOD 0 for any look, as drawn (shown_tris; tests; 26,000 until the owner asked for more detail, 2026-12-03)
 const MAX_TRIS_FAR := 5000 ## LOD 1 for any look (tests)
 const LOD_SCALE := [1.0, 2.2] ## how much coarser each LOD samples
-const FINE := ["head", "hair", "beard", "hands", "belt"] ## parts sampled finer than the clothes (face, fingers, buckle)
+const FINE := ["head", "hair", "beard", "hands", "fists", "belt"] ## parts sampled finer than the clothes (face, fingers, buckle)
 const FINE_SCALE := 1.25 ## the fine parts, against the cells written in part() (the near face
 ## and a hood's thin cowl keep the cell written there)
 const FAR_INSET := 0.006 ## metres the far body sits inside the near one (it casts both shadows)
@@ -41,7 +41,7 @@ enum { SKIN, HAIR, TUNIC, TROUSERS, LEATHER, METAL, EYE, CLOTH, ZSKIN }
 ## shader draws that garment's seams, stitching, panels and weave per pixel from the rest
 ## position, detail a 2 cm vertex grid cannot hold (owner, 2026-12-03: "everything looks too
 ## smooth").
-enum { R_NONE, R_SLEEVE, R_JERKIN, R_BELT, R_BOOT, R_PACK, R_HOOD, R_SHIRT, R_TROUSER, R_CAP, R_ZSHIRT, R_BRACER, R_WRAP, R_MANTLE, R_SATCHEL }
+enum { R_NONE, R_SLEEVE, R_JERKIN, R_BELT, R_BOOT, R_PACK, R_HOOD, R_SHIRT, R_TROUSER, R_CAP, R_ZSHIRT, R_BRACER, R_WRAP, R_MANTLE, R_SATCHEL, R_HAND, R_FIST }
 
 ## Joints at rest (AvatarSkeleton).
 const SHOULDER := Vector3(0.235, 1.42, 0.0)
@@ -153,6 +153,7 @@ static func parts_of(shape: Dictionary) -> Array:
 		"shirt:%d:%s" % [shape.build, zb], "sleeves:%d:%s" % [shape.build, zb], "belt:%d" % shape.build,
 		"trousers:%d:%s" % [shape.build, zb], "boots", "eyes:%s" % z]
 	if not shape.zombai:
+		out.append("fists:%d" % shape.build) # near body only (figure_arrays), shown by set_fist
 		out.append("jerkin:%d" % shape.build)
 		out.append(("satchel:%d" if shape.get("satchel", false) else "pack:%d") % shape.build)
 		out.append("bracers:%d" % shape.build)
@@ -301,6 +302,42 @@ static func _hand(x: float, b: float, z := true) -> Array:
 	return o
 
 
+## A closed fist (owner, 2026-12-17: "when we block our hands should be in a fist"): the same
+## palm and wrist as _hand, the four fingers rolled tight into the palm (knuckles out, the
+## middle bones back along the palm, the tips tucked in) and the thumb laid across the front of
+## the first two. Shown in place of the open hand while you guard or fight bare-handed
+## (set_fist); near body only.
+static func _fist(x: float, b: float) -> Array:
+	var wr := _m(WRIST, x)
+	var o := [S.box(wr + Vector3(-0.004 * x, -0.052, 0.004), Vector3(0.0125, 0.046, 0.039), 0.012),
+		S.rc(wr + Vector3(0, 0.02, 0), wr + Vector3(0, -0.01, 0.002), 0.026 * b, 0.024, S.UNION, 0.015),
+		S.ell(wr + Vector3(-0.008 * x, -0.035, 0.03), Vector3(0.012, 0.03, 0.016), S.UNION, 0.01)]
+	var fz := [0.027, 0.009, -0.009, -0.026]
+	var fl := [[0.042, 0.026, 0.018], [0.045, 0.028, 0.019], [0.043, 0.026, 0.018], [0.034, 0.02, 0.016]]
+	var fr := [0.0094, 0.0098, 0.0092, 0.0082]
+	var curl := [1.5, 1.55, 1.25]
+	for i in 4:
+		var a: Vector3 = wr + Vector3(-0.002 * x, -0.092 - (0.003 if i in [1, 2] else 0.0), fz[i])
+		o.append(S.sphere(a + Vector3(0.003 * x, -0.004, 0), fr[i] * 1.12, S.UNION, 0.004)) # the knuckle
+		var ang := 0.05 * i
+		var r: float = fr[i]
+		for s in 3:
+			ang += curl[s]
+			var dv := Vector3(-sin(ang) * x, -cos(ang), -0.004 * (i - 1.5))
+			var e: Vector3 = a + dv.normalized() * fl[i][s]
+			o.append(S.rc(a, e, r, r * 0.9, S.UNION, 0.005))
+			a = e
+			r *= 0.9
+	var t := wr + Vector3(-0.006 * x, -0.03, 0.03)
+	for seg in [[0.036, Vector3(-0.35 * x, -0.8, 0.35)], [0.03, Vector3(-0.55 * x, -0.45, -0.35)], [0.024, Vector3(-0.3 * x, -0.1, -0.95)]]:
+		var e2: Vector3 = t + (seg[1] as Vector3).normalized() * seg[0]
+		o.append(S.rc(t, e2, 0.0115, 0.0105, S.UNION, 0.006))
+		t = e2
+	o.append(S.rc(_m(ELBOW, x), wr, 0.037 * b, 0.026 * b, S.UNION, 0.02))
+	o.append(S.plane(Vector3.UP, 0.92, S.CLIP, 0.003)) # (inside a bracer from there)
+	return o
+
+
 static func _leg(x: float, b: float, g: float) -> Array:
 	var hp := _m(HIP, x)
 	var kn := _m(KNEE, x)
@@ -337,7 +374,13 @@ static func part(key: String) -> Dictionary:
 			var hr := _hand(-1.0, b)
 			return {"fn": func(p: Vector3) -> float: return minf(S.eval(hl, p), S.eval(hr, p)),
 				"lo": Vector3(-0.37, 0.6, -0.08), "hi": Vector3(0.37, 0.95, 0.1), "cell": 0.0095,
-				"kind": SKIN, "zkind": ZSKIN, "paint": func(p: Vector3) -> Color: return _paint_skin(p, false, false, false)}
+				"kind": SKIN, "zkind": ZSKIN, "region": R_HAND, "paint": func(p: Vector3) -> Color: return _paint_skin(p, false, false, false)}
+		"fists":
+			var fl := _fist(1.0, b)
+			var fr := _fist(-1.0, b)
+			return {"fn": func(p: Vector3) -> float: return minf(S.eval(fl, p), S.eval(fr, p)),
+				"lo": Vector3(-0.37, 0.6, -0.08), "hi": Vector3(0.37, 0.95, 0.1), "cell": 0.0095,
+				"kind": SKIN, "region": R_FIST, "paint": func(p: Vector3) -> Color: return _paint_skin(p, false, false, false)}
 		"body":
 			var gb := BRUTE_LIMB if brute else 0.86 # a walker wasted, a brute's limbs packed
 			var t := _torso(b, 0.86)
@@ -1140,7 +1183,7 @@ static func _limb_of(name: String, p: Vector3, lo: Dictionary) -> String:
 		return "head" if p.y > 1.5 or name in ["head", "eyes", "beard", "cap"] else "torso"
 	if name in ["pack", "mantle", "satchel", "scarf"]:
 		return "torso"
-	if name in ["hands", "sleeves", "bracers"]:
+	if name in ["hands", "fists", "sleeves", "bracers"]:
 		return "Left" if p.x > 0.0 else "Right"
 	var best := "torso"
 	var bd := S.eval(lo.torso, p)
@@ -1176,7 +1219,7 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 	var z := key.ends_with(":z") or key.ends_with(":zb")
 	var bi := 1
 	var a := key.split(":")
-	if a.size() > 1 and a[1].is_valid_int() and name in ["hands", "shirt", "sleeves", "belt", "trousers", "jerkin", "pack", "body", "bracers", "wraps"]:
+	if a.size() > 1 and a[1].is_valid_int() and name in ["hands", "fists", "shirt", "sleeves", "belt", "trousers", "jerkin", "pack", "body", "bracers", "wraps"]:
 		bi = int(a[1])
 	var b := girth(bi)
 	var geo: Dictionary
@@ -1261,8 +1304,8 @@ static func figure_arrays(shape: Dictionary, lod: int) -> Dictionary:
 	for key in parts_of(shape):
 		if _stop:
 			break
-		if lod == 1 and key.begins_with("eyes"):
-			continue # too small to see past 12 m
+		if lod == 1 and (key.begins_with("eyes") or key.begins_with("fists")):
+			continue # too small to see past 12 m (a far body's hands stay open)
 		var a := part_arrays(key, lod)
 		var base: int = out.verts.size()
 		for f in ["verts", "normals", "colors", "uvs", "uv2", "bones", "weights"]:
@@ -1272,6 +1315,19 @@ static func figure_arrays(shape: Dictionary, lod: int) -> Dictionary:
 			t[i] += base
 		out.tris.append_array(t)
 	return out
+
+
+## Triangles of `a` (figure_arrays) drawn at once: the fists and the open hands are both
+## carried on a near body but only one pair ever shows (set_fist), so the fists don't count;
+## they are never more than the open hands they stand in for (tests).
+static func shown_tris(a: Dictionary) -> int:
+	var tris: PackedInt32Array = a.tris
+	var uvs: PackedVector2Array = a.uvs
+	var n := 0
+	for i in range(0, tris.size(), 3):
+		if int(uvs[tris[i]].y + 0.5) != R_FIST:
+			n += 1
+	return n
 
 
 static func mesh_from(a: Dictionary) -> ArrayMesh:
@@ -1507,6 +1563,16 @@ static func set_pant(sk: Skeleton3D, amount: float) -> int:
 	return lvl
 
 
+## Closes `sk`'s hands into fists (`on`) or opens them, on the near body (the far one's hands
+## stay open: a fist is a few centimetres past 12 m). Like the wince, a material swap only when
+## it changes. Returns whether the fists show.
+static func set_fist(sk: Skeleton3D, on: bool) -> bool:
+	if bool(sk.get_meta("fist", false)) != on:
+		sk.set_meta("fist", on)
+		_apply_state(sk)
+	return on
+
+
 static func set_wince(sk: Skeleton3D, amount: float) -> int:
 	var lvl := _step(amount, WINCE_STEPS)
 	if int(sk.get_meta("wince_step", 0)) != lvl:
@@ -1544,7 +1610,8 @@ static func _apply_state(sk: Skeleton3D) -> void:
 	var b := int(sk.get_meta("blood_step", 0))
 	var wt := int(sk.get_meta("wet_step", 0))
 	var pa := int(sk.get_meta("pant_step", 0))
-	var want := {"Real0": state_material(base, w, m, b, wt, pa), "Real1": state_material(base, 0, m, b, wt), "RealShadow": base}
+	var fi := 1 if bool(sk.get_meta("fist", false)) else 0
+	var want := {"Real0": state_material(base, w, m, b, wt, pa, fi), "Real1": state_material(base, 0, m, b, wt), "RealShadow": base}
 	for n in want:
 		var mi := sk.get_node_or_null(n) as MeshInstance3D
 		if mi != null:
@@ -1553,10 +1620,10 @@ static func _apply_state(sk: Skeleton3D) -> void:
 
 ## `base` (a look's material) at wince level `w`, mud level `m` and blood level `b`: the same
 ## material when all are 0, else a copy, shared by everyone wearing that look in that state.
-static func state_material(base: ShaderMaterial, w: int, m: int, b: int, wt := 0, pa := 0) -> ShaderMaterial:
-	if w <= 0 and m <= 0 and b <= 0 and wt <= 0 and pa <= 0:
+static func state_material(base: ShaderMaterial, w: int, m: int, b: int, wt := 0, pa := 0, fi := 0) -> ShaderMaterial:
+	if w <= 0 and m <= 0 and b <= 0 and wt <= 0 and pa <= 0 and fi <= 0:
 		return base
-	var key := "%d|%d|%d|%d|%d|%d" % [base.get_instance_id(), w, m, b, wt, pa]
+	var key := "%d|%d|%d|%d|%d|%d|%d" % [base.get_instance_id(), w, m, b, wt, pa, fi]
 	if not _state_materials.has(key):
 		var mat := base.duplicate() as ShaderMaterial
 		mat.set_shader_parameter("wince", float(w) / float(WINCE_STEPS - 1))
@@ -1564,6 +1631,7 @@ static func state_material(base: ShaderMaterial, w: int, m: int, b: int, wt := 0
 		mat.set_shader_parameter("blood", float(b) / float(BLOOD_STEPS - 1))
 		mat.set_shader_parameter("wet", float(wt) / float(WET_STEPS - 1))
 		mat.set_shader_parameter("pant", float(pa) / float(PANT_STEPS - 1))
+		mat.set_shader_parameter("fist", 1.0 if fi > 0 else 0.0)
 		_state_materials[key] = mat
 	return _state_materials[key]
 
@@ -1627,6 +1695,7 @@ uniform float carry = 0.0; // 0: the pack's two straps down the front; 1: the sa
 uniform vec3 leather_tint = vec3(1.0); // how this traveller's leathers were tanned (Carved.leather_tint)
 uniform float blink_seed = 0.0; // a look's own blink rhythm (RealBody.look_material)
 uniform float pant = 0.0; // 0..1: a winded mouth hanging open (RealBody.set_pant)
+uniform float fist = 0.0; // 1: the hands closed (RealBody.set_fist), 0: open
 uniform float wince = 0.0; // 0..1: the face screwed up, straining or hurt (RealBody.set_wince)
 uniform float mud = 0.0; // 0..1: mud from the boots up (RealBody.set_wear)
 uniform float wet = 0.0; // 0..1: soaked from the feet up to WET_HEIGHT times it (RealBody.set_wear)
@@ -1815,6 +1884,11 @@ void vertex() {
 	ln = NORMAL;
 	kind = int(UV.x + 0.5);
 	region = int(UV.y + 0.5);
+	// the near body carries both an open hand and a fist: the one not shown folds to a point,
+	// so its triangles draw nothing (RealBody.set_fist)
+	if ((region == %R_HAND% && fist > 0.5) || (region == %R_FIST% && fist < 0.5)) {
+		VERTEX = vec3(0.0);
+	}
 }
 void fragment() {
 	int k = kind;
@@ -1828,6 +1902,11 @@ void fragment() {
 	float amp = 0.00008;
 	if (k == 0) {
 		c = skin_dye.rgb * pat * 2.0; rough = 0.56; spec = 0.45; amp = 0.00022;
+		if (region == %R_FIST% && lp.y < 0.775) {
+			// the creases between the rolled fingers, and the knuckles' lighter ridge
+			float cr = max(max(line1(lp.z - 0.018, 0.0016), line1(lp.z, 0.0016)), line1(lp.z + 0.0175, 0.0016));
+			c *= 1.0 - 0.45 * cr;
+		}
 		if (lp.y > 1.55 && lp.z > 0.05) {
 			// brows the colour of the hair, thinning toward the temple
 			// (a wince draws them down and the inner ends together)
@@ -2047,7 +2126,8 @@ static func material() -> ShaderMaterial:
 				.replace("%ROT_VEIN%", "%.4f" % ROT_VEIN) \
 				.replace("%WINCE_SQUINT%", "%.4f" % WINCE_SQUINT) \
 				.replace("%MUD_HEIGHT%", "%.4f" % MUD_HEIGHT).replace("%WET_HEIGHT%", "%.4f" % WET_HEIGHT).replace("%MUD_COL%", _lin(Palette.MUD.darkened(0.5))) \
-				.replace("%BLOOD_COL%", _lin(Palette.BLOOD_DRY))
+				.replace("%BLOOD_COL%", _lin(Palette.BLOOD_DRY)) \
+				.replace("%R_HAND%", str(R_HAND)).replace("%R_FIST%", str(R_FIST))
 		_material = ShaderMaterial.new()
 		_material.shader = sh
 		_material.set_shader_parameter("eye_white", Palette.REAL_EYE_WHITE)

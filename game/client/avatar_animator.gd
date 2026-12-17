@@ -281,6 +281,13 @@ func block(up: bool) -> void:
 		action = ""
 
 
+## Whether the hands are closed into fists (RealBody.set_fist; owner, 2026-12-17): while the
+## guard is up, and through a swing with nothing in hand (`holding` is what the hand holds, ""
+## for bare hands). Otherwise they hang open.
+func fists(holding: String) -> bool:
+	return action == "block" or (action == "swing" and holding == "")
+
+
 ## A blow landed on the raised guard: the chest rocks back and the forearms take it.
 func block_hit() -> void:
 	if action == "block":

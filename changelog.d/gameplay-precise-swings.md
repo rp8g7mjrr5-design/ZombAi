@@ -1,0 +1,3 @@
+- Your blows go where you look: a swing now crosses the middle of your screen instead of a shoulder's width beside it, and when a Zombai is right under your aim the blow lands square on it. Spear thrusts you aimed dead on no longer whiff.
+- You stay turned into your swing until it lands, so you never see your body swing one way while the hit is checked another.
+- Raise your guard and your hands close into fists; throw a punch bare-handed and you hit with a fist, not an open claw.
