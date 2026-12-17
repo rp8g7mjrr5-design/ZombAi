@@ -1,3 +1,0 @@
-- Rolls go where you go. Dodge to the side or on a slant and you turn and dive into a forward shoulder roll that way, then come up facing your aim again. Rolling straight back is still a back roll, so you keep your eyes on what you're backing away from.
-- Roll out of a run and you carry it: up to a third further, just as quick. Standing rolls are unchanged.
-- The camera now trails a roll a little and settles back on you, so the roll reads as speed instead of the view sliding along with it.

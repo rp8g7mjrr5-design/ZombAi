@@ -1,1 +1,0 @@
-- **Back on the island a little sooner.** The beaches and the whole dressed coast now come back ready to draw from your saved island, so a return landing skips about 45 ms of sorting shells, wrack and wreck timbers. Your first landing after this update rebuilds the saved plans once (about a second); the island itself is kept.

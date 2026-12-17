@@ -1,1 +1,0 @@
-- The dodge roll flows now. Your body turns over as fast as it travels and opens out onto your feet as the roll ends, so there's no stall with your head tucked and no pop up out of it. Hold a direction and you roll straight into your run. Press dodge a moment before your last roll is over and the next one goes as soon as it can, so a quick press is no longer lost.
