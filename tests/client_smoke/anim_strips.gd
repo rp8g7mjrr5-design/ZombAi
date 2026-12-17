@@ -36,6 +36,8 @@ const CLIPS := {
 	"roll_back": [0.9, "Dodge back, light load: the roll"],
 	"roll_side": [0.9, "Dodge left, light load: the roll"],
 	"roll_fwd": [0.9, "Dodge ahead (Ctrl + W), light load: the roll"],
+	"roll_med": [1.0, "Dodge left (Ctrl + A), medium load: the everyday roll"],
+	"roll_run": [1.6, "Run, roll ahead out of it (medium), run on"],
 	"hop_back": [1.0, "Dodge back, heavy load: the hop"],
 	"hop_side": [1.0, "Dodge left, heavy load: the hop"],
 	"block": [1.6, "Block (right click held), a grab on it"],
@@ -152,6 +154,16 @@ func _run() -> void:
 
 ## Drives the clip for one frame at time t: returns the ctx for AvatarAnimator.step and fires
 ## events. `travel` is how far the body has moved along +z so far.
+## The dash's speed (m/s) `u` seconds into a dodge of numbers `k` carrying `carry` of a run:
+## the slope of Dodge.eased, as the server moves it. 0 outside the dash.
+static func _dash_speed(k: Dictionary, u: float, carry: float) -> float:
+	var dash := float(k.dash)
+	if u < 0.0 or u >= dash:
+		return 0.0
+	var e := Dodge.EXIT_SPEED
+	return float(k.distance) * (1.0 + Dodge.RUN_CARRY * carry) / dash * ((2.0 - e) - 2.0 * (1.0 - e) * u / dash)
+
+
 func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 	var v := 0.0
 	var dir := Vector3(0, 0, 1) # facing +z; the line of travel
@@ -173,11 +185,16 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 		"strafe": # holding D
 			v = GameConfig.WALK_SPEED * Movement.SIDE_SPEED
 			dir = Vector3(-1, 0, 0)
+		"roll_med":
+			v = _dash_speed(Dodge.kind_data("medium"), t - 0.1, 0.0)
+			dir = Vector3(1, 0, 0)
+		"roll_run": # running ahead; the roll at 0.5 s carries the run (Dodge.carry), then the run goes on
+			var k := Dodge.kind_data("medium")
+			v = 6.0 if t < 0.5 or t >= 0.5 + float(k.dash) else _dash_speed(k, t - 0.5, 1.0)
 		"dodge_back", "dodge_side", "roll_back", "roll_side", "roll_fwd", "hop_back", "hop_side":
 			# the dash (Dodge.KINDS by load): its distance in its dash seconds from t = 0.1
 			var k := Dodge.kind_data(_dodge_kind(clip))
-			if t >= 0.1 and t < 0.1 + float(k.dash):
-				v = float(k.distance) / float(k.dash)
+			v = _dash_speed(k, t - 0.1, 0.0)
 			dir = Vector3(0, 0, 1) if clip.ends_with("fwd") else (Vector3(0, 0, -1) if clip.ends_with("back") else Vector3(1, 0, 0))
 	var ctx := {}
 	match clip:
@@ -215,6 +232,14 @@ func _drive(clip: String, t: float, dt: float, state: Dictionary) -> Dictionary:
 				var g := 15.0
 				ctx.height = maxf(vy0 * ta - 0.5 * g * ta * ta, 0.0)
 				v = 2.0
+		"roll_med":
+			if t >= 0.1 and not state.has("fired"):
+				anim.dodge(PI * 0.5, "medium")
+				state.fired = true
+		"roll_run":
+			if t >= 0.5 and not state.has("fired"):
+				anim.dodge(0.0, "medium")
+				state.fired = true
 		"dodge_back", "dodge_side", "roll_back", "roll_side", "roll_fwd", "hop_back", "hop_side":
 			if t >= 0.1 and not state.has("fired"):
 				anim.dodge(0.0 if clip.ends_with("fwd") else (PI if clip.ends_with("back") else PI * 0.5), _dodge_kind(clip))

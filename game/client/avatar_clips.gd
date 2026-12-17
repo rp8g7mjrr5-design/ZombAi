@@ -1024,7 +1024,7 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 	var total := dodge_length(kind)
 	var stand := make({})
 	stand_legs(stand, 0.0)
-	var dip := _dodge_pose(f, s, 0.3, 0.6, 0.0, 0.22) # the first step in, low
+	var dip := _dodge_pose(f, s, 0.32, 1.0, 0.0, 0.3) # the long low step in, diving over the lead knee
 	var ball := make({
 		"root": Vector3(0.0, ROLL_RADIUS - HIP, 0.0),
 		"Spine": Vector3(0.85, 0.0, 0.0), "Chest": Vector3(0.65, 0.0, 0.0),
@@ -1039,7 +1039,7 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 		"arms": {"x": -0.55, "z": 0.3, "elbow": -1.1},
 	})
 	plant_legs(kneel, {"Left": Vector2(0.16, ANKLE), "Right": Vector2(-0.12, ANKLE)}, {"Left": 0.0, "Right": 0.5})
-	var tuck_in := 0.07
+	var tuck_in := ROLL_DIVE
 	var p: Dictionary
 	var share := roll_turn(t, dash)
 	if t < dash:
@@ -1049,15 +1049,18 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 		# head-down in a tuck and popping up after it (owner, 2026-12-17: "still needs polish").
 		p = blend(p, kneel, roll_open(share))
 	else:
-		# Up out of the crouch quickly, then settle: holding a move key breaks off into the
-		# run before this ends (AvatarAnimator, DODGE_BREAK).
-		p = timeline([[dash, kneel], [total, stand, "out"]], t)
+		# Holding a move key breaks off into the run before this ends (AvatarAnimator, DODGE_BREAK).
+		# Up out of the crouch leaning into the line, still low (rise), then tall: a run broken
+		# off from here goes into the stride from a low lean, not from standing bolt upright.
+		var rise := _dodge_pose(f, s, 0.16, 0.8, 0.0, 0.26)
+		p = timeline([[dash, kneel], [dash + float(k.recover) * 0.5, rise, "smooth"], [total, stand, "smooth"]], t)
 	# One turn over the ground, following the ground the dash covers (Dodge.eased, softened at
 	# the push so the body tips over instead of snapping): done as the dash ends.
 	var spin := TAU * share if share < 1.0 else 0.0 # a whole turn is no turn: upright again
 	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
 	# Swung onto the line as the body drops, back round as it comes up (the get-up's first part).
-	var swing := smoothstep(0.0, tuck_in + 0.03, t) * (1.0 - smoothstep(dash, dash + float(k.recover) * 0.5, t))
+	# The turn goes with the dive (no snap round on the press) and starts back as the ball opens.
+	var swing := smoothstep(0.0, tuck_in * 0.9, t) * (1.0 - smoothstep(dash - 0.05, dash + float(k.recover) * 0.6, t))
 	var turn := Vector3(spin * f, face * swing, 0.0) # ahead: tip forward; back: over backwards
 	p["Hips"] = hips + turn
 	# Turn about the ball's middle, not the hip joint: the curled body sits ahead of and above
@@ -1069,7 +1072,9 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 	var mid := ROLL_MIDDLE * curl
 	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + Basis.from_euler(Vector3(0.0, turn.y, 0.0)) * mid - Basis.from_euler(turn) * mid
 	p["root_pos"] = root
-	var grounded := tucked * (1.0 - clampf((t - dash) / 0.06, 0.0, 1.0))
+	# From the press: through the dive the feet are on the turf anyway, and as the legs fold
+	# under the falling body it is set down on what touches first instead of hanging in the air.
+	var grounded := maxf(tucked, smoothstep(0.0, tuck_in * 0.6, t)) * (1.0 - clampf((t - dash) / 0.06, 0.0, 1.0))
 	root.y -= lowest_point(p) * grounded
 	p["root_pos"] = root
 	return p
@@ -1088,6 +1093,10 @@ static func roll_turn(t: float, dash: float) -> float:
 static func roll_open(share: float) -> float:
 	return smoothstep(ROLL_OPEN_FROM, 1.0, share)
 const ROLL_OPEN_FROM := 0.8
+## Seconds from the press until the body is curled (owner, 2026-12-17: the roll "still feels
+## off", match ARC Raiders): a low dive over the lead knee onto the shoulder, not a drop
+## straight onto the head the frame you press (it was 0.07 s).
+const ROLL_DIVE := 0.12
 const ROLL_BACK_FROM := PI * 0.75 ## rad off your facing: from here round to straight back, a back roll
 
 

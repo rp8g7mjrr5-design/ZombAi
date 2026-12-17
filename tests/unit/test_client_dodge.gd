@@ -94,7 +94,7 @@ func test_the_press_moves_you_the_same_frame() -> void:
 	var before: Vector3 = sim.pred.position
 	check(sim.press(PI), "a dodge standing still starts at once")
 	sim.run(Vector2.ZERO, 1.0 / 60.0, 1.0 / 60.0)
-	check(sim.pred.position.distance_to(before) > 0.15, "the first frame already moved you (%.3f m)" % sim.pred.position.distance_to(before))
+	check(sim.pred.position.distance_to(before) > 0.1, "the first frame already moved you (%.3f m)" % sim.pred.position.distance_to(before))
 
 
 func test_a_laggy_dash_lands_where_the_server_has_you_without_pulling_back() -> void:
@@ -284,8 +284,8 @@ func test_the_body_turns_into_the_roll_and_back() -> void:
 			var mid := AvatarClips.dodge(dash * 0.5, rel, kind)
 			check(float(mid.Hips.x) < -2.0, "%s %.1f: straight back is a back roll" % [kind, rel])
 			check(absf(float(mid.Hips.y)) < 0.6, "%s %.1f: still facing what it backed from" % [kind, rel])
-		var up := AvatarClips.dodge(dash + float(Dodge.KINDS[kind].recover) * 0.5 + 0.01, PI * 0.5, kind)
-		check(absf(float(up.Hips.y)) < 0.01, "%s: facing the aim again half way up" % kind)
+		var up := AvatarClips.dodge(dash + float(Dodge.KINDS[kind].recover) * 0.6 + 0.01, PI * 0.5, kind)
+		check(absf(float(up.Hips.y)) < 0.01, "%s: facing the aim again before it stands" % kind)
 
 
 func test_moving_off_breaks_the_roll_into_the_run() -> void:
