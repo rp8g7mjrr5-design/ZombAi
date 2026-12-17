@@ -1,0 +1,1 @@
+- Coming back to the island is a little quicker again: the flowers, trees and resource nodes go up about a third faster while the shore cover is still on.

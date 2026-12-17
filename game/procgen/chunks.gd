@@ -101,11 +101,23 @@ static func quality_range_scale() -> float:
 ## Marks a chunk with its layer's range and chunk side so `apply_range_scale` can redo its cut,
 ## and sets its cut for `scale`.
 static func set_range(mmi: GeometryInstance3D, r: float, size: float, scale: float) -> void:
-	if r <= 0.0 or size <= 0.0:
+	set_cut(mmi, r, size, cut_for(r, size, scale))
+
+
+## `set_range` with the cut already worked out (`cut_for`): it is the same for every chunk of a
+## layer, so a layer's build works it out once instead of once a chunk. A cut of 0 sets nothing.
+static func set_cut(mmi: GeometryInstance3D, r: float, size: float, cut: float) -> void:
+	if cut <= 0.0:
 		return
 	mmi.set_meta("range", r)
 	mmi.set_meta("chunk", size)
-	mmi.visibility_range_end = cut_for(r, size, scale)
+	mmi.visibility_range_end = cut
+
+
+## Chunk `k`'s node name, "c<x>_<z>" (the same as `"c%d_%d" % [k.x, k.y]`, made a little
+## quicker: a big island names about 6,000 chunks on every landing).
+static func chunk_name(k: Vector2i) -> String:
+	return "c" + String.num_int64(k.x) + "_" + String.num_int64(k.y)
 
 
 ## Redoes the cut of every ranged chunk under `root` for range scale `scale` (Settings change).
@@ -198,18 +210,35 @@ static func plan_count(p: Dictionary) -> int:
 static func build_planned(layer: String, mesh: Mesh, p: Dictionary, material: Material) -> Node3D:
 	var root := Node3D.new()
 	root.name = layer
+	# Everything that is the same for the whole layer is worked out once, and the loop calls
+	# nothing it doesn't need: on a return landing this loop makes about 5,000 chunks (flora,
+	# scatter, roads, country), and the per-chunk calls were a third of its time (Basics 3).
 	var size := size_of(layer)
 	var r := range_of(layer)
-	var scale := quality_range_scale()
+	var cut := cut_for(r, size, quality_range_scale())
+	var no_shadow := NO_SHADOW.has(layer)
 	var keys: Array = p.keys
+	var bufs: Array = p.bufs
 	for i in keys.size():
 		var k: Vector2i = keys[i]
-		var at := centre(k, size)
-		var mmi := _multimesh_of(mesh, p.bufs[i], material)
-		mmi.name = "c%d_%d" % [k.x, k.y]
-		mmi.position = at
-		set_range(mmi, r, size, scale)
-		if NO_SHADOW.has(layer):
+		var buf: PackedFloat32Array = bufs[i]
+		# _multimesh_of and set_cut, written out: a GDScript call a chunk is not free.
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = buf.size() / 16
+		mm.buffer = buf # (copied: a kept plan is never written through)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = material
+		mmi.name = "c" + String.num_int64(k.x) + "_" + String.num_int64(k.y) # chunk_name(k)
+		mmi.position = Vector3((k.x + 0.5) * size, 0.0, (k.y + 0.5) * size) # centre(k, size)
+		if cut > 0.0:
+			mmi.set_meta("range", r)
+			mmi.set_meta("chunk", size)
+			mmi.visibility_range_end = cut
+		if no_shadow:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mmi)
 	return root

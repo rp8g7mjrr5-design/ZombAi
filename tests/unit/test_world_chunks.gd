@@ -116,3 +116,50 @@ func test_glow_still_reaches_chunked_ash_crowns() -> void:
 	var day: float = mat.get_shader_parameter("emission_energy")
 	check(night > day, "ash crowns glow at night through the chunked layer (%.2f > %.2f)" % [night, day])
 	world.free()
+
+
+## Basics 3 (2026-12-17): the chunk loops make names and cuts without a call a chunk; they must
+## still be the names, ranges and shadows the old per-chunk calls gave.
+func test_lean_chunk_build_names_and_ranges_as_before() -> void:
+	for k in [Vector2i(0, 0), Vector2i(-3, 7), Vector2i(12, -40), Vector2i(-1, -1)]:
+		check_eq(Chunks.chunk_name(k), "c%d_%d" % [k.x, k.y], "chunk %s named as before" % k)
+	var inst := []
+	for i in 40:
+		inst.append([Transform3D(Basis(), Vector3(-300.0 + i * 17.0, 0.0, 150.0 - i * 13.0)), Color(0.3, 0.4, 0.2)])
+	var mesh := BoxMesh.new()
+	var mat := Emberlight.material("solid")
+	for l in ["FlowerStems", "BirchBark"]:
+		var n := Chunks.build_planned(l, mesh, Chunks.plan(l, inst), mat)
+		var size := Chunks.size_of(l)
+		var want_cut := Chunks.cut_of(l, Chunks.quality_range_scale())
+		var p := Chunks.plan(l, inst)
+		check_eq(n.get_child_count(), (p.keys as Array).size(), "%s: a chunk a key" % l)
+		for i in n.get_child_count():
+			var c := n.get_child(i) as MultiMeshInstance3D
+			var k: Vector2i = p.keys[i]
+			check_eq(String(c.name), "c%d_%d" % [k.x, k.y], "%s: chunk %d is key %d, named for it" % [l, i, i])
+			check_eq(c.position, Chunks.centre(k, size), "%s: at its centre" % l)
+			check(absf(c.visibility_range_end - want_cut) < 0.001, "%s: the layer's cut (%.3f, want %.3f)" % [l, c.visibility_range_end, want_cut])
+			if want_cut > 0.0:
+				check_eq(float(c.get_meta("range", -1.0)), Chunks.range_of(l), "%s: remembers its range" % l)
+				check_eq(float(c.get_meta("chunk", -1.0)), size, "%s: remembers its chunk side" % l)
+			var off := c.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			check_eq(off, Chunks.NO_SHADOW.has(l), "%s: shadows as the layer says" % l)
+		n.free()
+
+
+## Flora's thinned chunks take their ranks by child order now: chunk i holds plan rank list i.
+func test_flora_chunks_keep_their_own_ranks() -> void:
+	var root := Flora.build()
+	var plan := Flora.world_plan()
+	for l in FloraParts.THINNED:
+		var p: Dictionary = plan.layers[l]
+		var layer := root.get_node_or_null(l)
+		if layer == null or not p.has("ranks"):
+			continue
+		for i in layer.get_child_count():
+			var k: Vector2i = p.keys[i]
+			var c := layer.get_child(i)
+			check_eq(String(c.name), "c%d_%d" % [k.x, k.y], "%s chunk %d is key %d" % [l, i, i])
+			check_eq(c.get_meta("ranks", null), p.ranks[i], "%s chunk %d holds its own ranks" % [l, i])
+	root.free()

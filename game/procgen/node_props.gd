@@ -349,16 +349,40 @@ static func plan_fits(plan: Dictionary, lay: Dictionary) -> bool:
 static func _from_plan(l: String, mesh: Mesh, p: Dictionary) -> Node3D:
 	var layer_node := Node3D.new()
 	layer_node.name = l
+	# The layer's material, range cut and chunk side are worked out once, not once a chunk
+	# (about 840 chunks on a 3 km island, every landing; Basics 3).
 	var r: float = RANGES.get(l, 0.0)
-	var scale := Chunks.quality_range_scale()
+	var size := chunk_size(l)
+	var cut := Chunks.cut_for(r, size, Chunks.quality_range_scale())
+	var mat := layer_material(l)
 	var keys: Array = p.keys
+	var bufs: Array = p.bufs
+	var shown_by: Array = p.shown
+	var no_shadow := l == GLOW_LAYER or l == DETAIL_LAYER or l == VEIN_LAYER
+	# chunk_centre(l, k) is Chunks' grid shifted back by half a chunk (0 for a whole layer).
+	var half := size * 0.5 if size > 0.0 else 0.0
 	for c in keys.size():
 		var k: Vector2i = keys[c]
-		var buf: PackedFloat32Array = p.bufs[c]
-		var mmi := _multimesh_from("c%d_%d" % [k.x, k.y], mesh, buf.size() / 16, buf, l)
-		mmi.position = chunk_centre(l, k)
-		Chunks.set_range(mmi, r, chunk_size(l), scale)
-		var shown: int = p.shown[c]
+		var buf: PackedFloat32Array = bufs[c]
+		# _multimesh_from and Chunks.set_cut, written out: a GDScript call a chunk is not free.
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = buf.size() / 16
+		mm.buffer = buf
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		if no_shadow:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.name = "c" + String.num_int64(k.x) + "_" + String.num_int64(k.y) # Chunks.chunk_name(k)
+		mmi.position = Vector3((k.x + 0.5) * size - half, 0.0, (k.y + 0.5) * size - half) if size > 0.0 else Vector3.ZERO
+		if cut > 0.0:
+			mmi.set_meta("range", r)
+			mmi.set_meta("chunk", size)
+			mmi.visibility_range_end = cut
+		var shown: int = shown_by[c]
 		mmi.set_meta("shown", shown)
 		mmi.visible = shown > 0 # a chunk with nothing to show costs nothing
 		layer_node.add_child(mmi)
