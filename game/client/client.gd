@@ -126,6 +126,9 @@ var _swing_until := 0.0
 var _jump_at := -INF ## when Space last started your hop (Jump), on _now()'s clock
 var _jump_token := 0 ## moves on with every hop, so a landing scuff belongs to its own jump
 var _attack_sent_at := -INF
+const SWING_TURN_RATE := 32.0 ## 1/s: how fast your body turns into your own swing (else 14)
+var _swing_yaw := 0.0 ## the yaw your last swing went out with (SwingAim)
+var _face_swing_until := -INF ## you face _swing_yaw until then: the swing's blow has landed
 var sfx_whoosh_light: AudioStreamPlayer
 var sfx_whoosh_heavy: AudioStreamPlayer
 var sfx_thwack: AudioStreamPlayer ## your swing landed on something
@@ -701,10 +704,28 @@ func _move_vector() -> Vector2:
 ## `m` capped as the server caps it: by your facing, a crouch and a raised guard. The eased
 ## move (Momentum) is capped again, so a turn or a raised guard never runs ahead of the server.
 func _capped_move(m: Vector2) -> Vector2:
-	m = Movement.limit_for_facing(m, ActionCamera.facing_yaw(cam.move_yaw()))
+	m = Movement.limit_for_facing(m, _swing_yaw if _facing_swing() else ActionCamera.facing_yaw(cam.move_yaw()))
 	if crouch_input.up:
 		m = Crouch.limit_move(m) # crouched, you creep, as on the server
 	return Guard.limit_move(m) if guard_input.up else m # a guard is held at a walk, as on the server
+
+
+## Whether your body is still committed to your last swing: from the press until its blow
+## lands (Server._on_input holds your facing the same way).
+func _facing_swing() -> bool:
+	return _now() < _face_swing_until
+
+
+## What a swing may settle on (SwingAim): the walkers and grazers you see, where you see them.
+func _swing_targets() -> Array:
+	var now := _now()
+	var out := []
+	for id in zombai.walkers.keys():
+		var k := zombai.kind(int(id))
+		out.append({"id": int(id), "pos": zombai.position(int(id), now), "radius": float(Gloam.KINDS.get(k, Gloam.KINDS.walker).radius)})
+	for cid in herd.ids():
+		out.append({"id": int(cid), "pos": herd.position(int(cid), now), "radius": Wildlife.BODY_RADIUS})
+	return out
 
 
 func _process(delta: float) -> void:
@@ -764,7 +785,9 @@ func _process(delta: float) -> void:
 			n.position = prediction.position + Vector3(0, hop, 0)
 		else:
 			n.position = n.position.lerp(a.target, t)
-		n.rotation.y = lerp_angle(n.rotation.y, a.yaw, t)
+		# Into your own swing the body turns fast (SWING_TURN_RATE): it is square on the line
+		# the blow is checked along before the windup ends, even a quick jab's.
+		n.rotation.y = lerp_angle(n.rotation.y, a.yaw, 1.0 - exp(-SWING_TURN_RATE * delta) if id == my_id and _facing_swing() else t)
 		# The whole body moves on its skeleton: idle, walk and run by rendered speed; while
 		# gathering it turns to the node and works it (AvatarAnimator).
 		var anim: AvatarAnimator = a.anim
@@ -801,6 +824,8 @@ func _process(delta: float) -> void:
 			# While moving you face where the camera looks (or your kept heading in free-look);
 			# while placing a campfire you turn to aim it, standing still.
 			var yaw: float = ActionCamera.facing_yaw(cam.move_yaw()) if move != Vector2.ZERO or placing else (avatars[my_id].yaw if avatars.has(my_id) else 0.0)
+			if _facing_swing():
+				yaw = _swing_yaw # committed to the blow until it lands (the server holds it too)
 			net.c2s_input.rpc_id(1, seq, move, yaw)
 			_last_sent = move
 			if avatars.has(my_id):
@@ -881,9 +906,16 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 		# The server never cuts a gather short for a swing: cancel it first (reliable, ordered).
 		if bool(attack.cancel_gather) and str(op.get("op", "")) != "cancel":
 			net.play.c2s_gather_cancel.rpc_id(1)
-		var swing_yaw := ActionCamera.facing_yaw(cam.move_yaw())
-		net.play.c2s_attack.rpc_id(1, str(attack.kind), swing_yaw) # face where the camera looks, like c2s_input
+		# The blow goes where the reticle points, and settles on the walker it is on (SwingAim).
+		var weapon := SwingPrediction.weapon_for(gather_prompt.pack, hands)
+		var swing_yaw := SwingAim.yaw_for(my_pos, eye, look, weapon, str(attack.kind), _swing_targets(), ActionCamera.facing_yaw(cam.move_yaw()))
+		net.play.c2s_attack.rpc_id(1, str(attack.kind), swing_yaw)
 		_attack_sent_at = _now()
+		# You face the blow until it lands (the server holds it too): the body never turns
+		# off the line the blow is checked along.
+		_swing_yaw = swing_yaw
+		var a := Weapons.attack(weapon, str(attack.kind))
+		_face_swing_until = _now() + (float(a.windup) + float(a.active) if not a.is_empty() else 0.0)
 		if avatars.has(my_id):
 			avatars[my_id].yaw = swing_yaw # turn into the blow now, not the old heading
 			_predict_swing(str(attack.kind))
@@ -2186,6 +2218,7 @@ func _update_hand(id: int, a: Dictionary) -> void:
 	# Mid-draw, the old item stays until the hand reaches the hip, where the new one comes out.
 	if HeldItems.held(skel) != want and (a.anim as AvatarAnimator).swap_due():
 		HeldItems.attach(skel, want)
+	RealBody.set_fist(skel, (a.anim as AvatarAnimator).fists(HeldItems.held(skel))) # guarding, or punching
 	var t := DayNight.now_world_seconds()
 	HeldItems.light_torch(skel, id == my_id, t, Lamps.night_glow(DayNight.now_fraction()))
 	HeldItems.animate_flame(skel, t)
@@ -3019,6 +3052,7 @@ func _jump_land(token: int) -> void:
 func _dodge(yaw: float) -> void:
 	_dodge_held_until = -INF
 	var kind := Burden.class_of(_pack)
+	_face_swing_until = -INF # a dodge cuts the swing: you are free to turn
 	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \
 			and avatars.has(my_id) and prediction.start_dash(yaw, kind):
 		_show_dodge(my_id, yaw, kind)
@@ -3361,6 +3395,7 @@ func _step_hurt_edge() -> void:
 ## owner, 2026-11-25).
 func _on_attack_refused(_kind: String, reason: String) -> void:
 	vitals_bar.release() # a refused swing costs nothing: the points held on the press come back
+	_face_swing_until = -INF # no swing: nothing to face
 	if swing_prediction.on_refused(_now()) and avatars.has(my_id):
 		# The swing shown on the press is taken back: the arms ease out of it, no blow sounds.
 		avatars[my_id].swing_token = int(avatars[my_id].get("swing_token", 0)) + 1

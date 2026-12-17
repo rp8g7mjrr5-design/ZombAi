@@ -2114,6 +2114,11 @@ func _on_input(id: int, seq: int, move: Vector2, yaw: float) -> void:
 	if not is_finite(move.x) or not is_finite(move.y):
 		move = Vector2.ZERO
 	s.yaw = wrapf(yaw, -PI, PI) if is_finite(yaw) else s.yaw
+	# Your body is committed to a swing until its blow lands: you face the way you swung, so
+	# what everyone sees you swing at is what the blow is checked against (_land_swing).
+	var sw: Dictionary = s.get("swing", {})
+	if not sw.is_empty() and not bool(sw.landed):
+		s.yaw = float(sw.yaw)
 	# Full speed only where you face: a backpedal is a walk (Movement.limit_for_facing).
 	s.move = Movement.limit_for_facing(move, float(s.yaw))
 	if Guard.is_up(s.get("guard", {})):
