@@ -34,7 +34,9 @@ const MIN_PART := 0.3 ## metres: landmark parts smaller than this every way (a r
 
 static var _all: Array = [] ## every solid; null where a packed list (set_packed) hasn't made it yet
 static var _built_for: Dictionary = {} ## the WorldGen config `_all` was built for
-static var _grid: Dictionary = {} ## cell -> indices into `_all`, in order
+static var _grid: Dictionary = {} ## cell -> indices into `_all`, in order (or, from set_packed, the cell's number in grid_at)
+static var _grid_at := PackedInt32Array() ## set_packed's grid_at: where each cell's run starts in _grid_ids
+static var _grid_ids := PackedInt32Array() ## set_packed's grid_ids
 static var _pos := PackedVector3Array() ## each solid's pos, so near() makes only the solids it finds
 static var _reach := PackedFloat64Array() ## and its reach
 static var _max_reach := 0.0
@@ -70,7 +72,12 @@ static func near(pos: Vector3, radius: float) -> Array:
 	var c1 := _cell(pos.x + reach, pos.z + reach)
 	for cx in range(c0.x, c1.x + 1):
 		for cz in range(c0.y, c1.y + 1):
-			for i in _grid.get(Vector2i(cx, cz), []):
+			var cell: Variant = _grid.get(Vector2i(cx, cz))
+			if cell == null:
+				continue
+			# A packed list's cell (set_packed) is its number: its run of grid_ids.
+			var ids: Variant = _grid_ids.slice(_grid_at[cell], _grid_at[cell + 1]) if cell is int else cell
+			for i in ids:
 				var at := _pos[i]
 				var d := Vector2(at.x - pos.x, at.z - pos.z).length()
 				if d <= radius + _reach[i]:
@@ -176,11 +183,13 @@ static func set_packed(p: Variant) -> bool:
 	_pos = p.pos
 	_reach = p.reach
 	_max_reach = p.max_reach
+	# Each cell keeps only its number: near() reads its run of grid_ids straight from the packed
+	# list, so no Array is cut a cell (about 6 ms of a 3 km v4 island's landing, 7,000 cells).
+	_grid_at = p.grid_at
+	_grid_ids = p.grid_ids
 	var keys: PackedInt32Array = p.grid_keys
-	var at: PackedInt32Array = p.grid_at
-	var ids: PackedInt32Array = p.grid_ids
-	for c in at.size() - 1:
-		_grid[Vector2i(keys[c * 2], keys[c * 2 + 1])] = Array(ids.slice(at[c], at[c + 1]))
+	for c in _grid_at.size() - 1:
+		_grid[Vector2i(keys[c * 2], keys[c * 2 + 1])] = c
 	return true
 
 
@@ -201,19 +210,34 @@ static func _fits(p: Variant) -> bool:
 	var col_at: PackedInt32Array = p.col_at
 	if col_at.size() != n + 1 or col_at[0] != 0 or col_at[n] * 5 != p.cols.size():
 		return false
-	for i in n:
-		if col_at[i + 1] < col_at[i] or p.kind[i] < 0 or p.kind[i] >= p.kinds.size() or p.source[i] < 0 or p.source[i] >= p.sources.size():
-			return false
+	# Read through typed locals, and the index ranges by their lowest and highest (a sorted copy,
+	# sorted in the engine): the same checks as one loop reading `p` a solid, in about a fifth
+	# of the time (that loop was about 14 ms of a 3 km v4 island's landing).
+	if not _ascending(col_at) or not _within(p.kind, p.kinds.size()) or not _within(p.source, p.sources.size()):
+		return false
 	var at: PackedInt32Array = p.grid_at
 	if at.size() < 1 or p.grid_keys.size() != (at.size() - 1) * 2 or at[0] != 0 or at[at.size() - 1] != p.grid_ids.size():
 		return false
-	for c in at.size() - 1:
-		if at[c + 1] < at[c]:
+	return _ascending(at) and _within(p.grid_ids, n)
+
+
+## True when no entry of `a` is smaller than the one before it.
+static func _ascending(a: PackedInt32Array) -> bool:
+	var last := a[0] if not a.is_empty() else 0
+	for v in a:
+		if v < last:
 			return false
-	for i in p.grid_ids:
-		if i < 0 or i >= n:
-			return false
+		last = v
 	return true
+
+
+## True when every entry of `a` is in [0, `count`) (an empty `a` is).
+static func _within(a: PackedInt32Array, count: int) -> bool:
+	if a.is_empty():
+		return true
+	var s := a.duplicate()
+	s.sort()
+	return s[0] >= 0 and s[s.size() - 1] < count
 
 
 ## Solid `i` of `_all`, made from the packed list the first time it is asked for.
@@ -244,6 +268,8 @@ static func reset() -> void:
 static func _clear() -> void:
 	_all = []
 	_grid = {}
+	_grid_at = PackedInt32Array()
+	_grid_ids = PackedInt32Array()
 	_pos = PackedVector3Array()
 	_reach = PackedFloat64Array()
 	_max_reach = 0.0

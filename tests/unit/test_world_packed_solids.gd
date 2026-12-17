@@ -72,6 +72,11 @@ func test_a_broken_packed_list_is_never_taken() -> void:
 		"a grid id past the list": _with(good, "grid_ids", _bump(good.grid_ids, 0, n)),
 		"a grid cell short": _with(good, "grid_keys", (good.grid_keys as PackedInt32Array).slice(0, good.grid_keys.size() - 2)),
 		"no count": _without(good, "n"),
+		"columns out of order": _with(good, "col_at", _bump(good.col_at, 1, good.col_at[2] + 1)),
+		"a grid run out of order": _with(good, "grid_at", _bump(good.grid_at, 1, good.grid_at[2] + 1)),
+		"a source below zero": _with(good, "source", _bump(good.source, n - 1, -1)),
+		"a kind past the names": _with(good, "kind", _bump(good.kind, n - 1, good.kinds.size())),
+		"a grid id below zero": _with(good, "grid_ids", _bump(good.grid_ids, n - 1, -1)),
 	}
 	for c in cases:
 		WorldSolids.reset()
@@ -96,3 +101,34 @@ func _bump(a: PackedInt32Array, i: int, v: int) -> PackedInt32Array:
 	var out := a.duplicate()
 	out[i] = v
 	return out
+
+
+func test_the_quick_checks_read_like_the_loop() -> void:
+	# Basics 3 (install's biggest steps, 2026-12-17): _fits reads the index ranges by a sorted
+	# copy and the runs through typed locals; it must still say what the old loop said.
+	check(WorldSolids._ascending(PackedInt32Array([0, 0, 2, 5, 5])), "level steps are in order")
+	check(not WorldSolids._ascending(PackedInt32Array([0, 3, 2])), "one step back is not")
+	check(WorldSolids._ascending(PackedInt32Array()), "nothing is in order")
+	check(WorldSolids._within(PackedInt32Array([0, 4, 2]), 5), "all inside the count")
+	check(not WorldSolids._within(PackedInt32Array([0, 5, 2]), 5), "the count itself is past the end")
+	check(not WorldSolids._within(PackedInt32Array([3, -1]), 5), "below zero is out")
+	var a := PackedInt32Array([4, 1, 3])
+	WorldSolids._within(a, 5)
+	check(a == PackedInt32Array([4, 1, 3]), "the list it checks is left as it was")
+
+
+func test_a_packed_grid_is_not_cut_into_arrays() -> void:
+	WorldSolids.reset()
+	var packed := WorldSolids.packed().duplicate(true)
+	WorldSolids.reset()
+	check(WorldSolids.set_packed(packed), "taken")
+	var cells := 0
+	for k in WorldSolids._grid:
+		check(WorldSolids._grid[k] is int, "cell %s keeps its number, not a cut Array" % k)
+		cells += 1
+		if cells > 20:
+			break
+	check(cells > 0, "the grid has cells")
+	WorldSolids.reset()
+	check(WorldSolids._grid_ids.is_empty() and WorldSolids._grid_at.is_empty(), "reset forgets the packed runs")
+	WorldSolids.reset()

@@ -304,21 +304,22 @@ static func scatter_plan_fits(plan: Variant) -> bool:
 ## How many parts each scatter layer holds for `items` (what `scatter_parts` lays out: an ash is
 ## a trunk and two crown lobes, a pine a trunk and three tiers, a snag a trunk and a limb, a rock
 ## one rock), counted without laying anything out.
+## Counted into plain ints, one Dictionary read an item: a `match` adding into the Dictionary was
+## about 7 ms of a 3 km v4 island's landing (9,000 items), this about a third of that.
 static func scatter_counts(items: Array) -> Dictionary:
-	var n := {"Trunks": 0, "AshCrowns": 0, "PineTiers": 0, "Rocks": 0}
+	var ash := 0
+	var pine := 0
+	var snag := 0
 	for it in items:
-		match it.kind:
-			"ash":
-				n.Trunks += 1
-				n.AshCrowns += 2
-			"pine":
-				n.Trunks += 1
-				n.PineTiers += 3
-			"snag":
-				n.Trunks += 2
-			_:
-				n.Rocks += 1
-	return n
+		var k: String = it.kind
+		if k == "ash":
+			ash += 1
+		elif k == "pine":
+			pine += 1
+		elif k == "snag":
+			snag += 1
+	return {"Trunks": ash + pine + snag * 2, "AshCrowns": ash * 2, "PineTiers": pine * 3,
+		"Rocks": items.size() - ash - pine - snag}
 
 
 ## Forget the world's scatter plan (tests).
