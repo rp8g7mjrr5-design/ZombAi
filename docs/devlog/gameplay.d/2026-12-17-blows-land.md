@@ -47,3 +47,10 @@ Checking now OR along the path never takes a hit away.
   bound is the cheat cap; if it is abused, send the lock id with c2s_attack (a protocol bump).
 - Only blows on walkers and grazers use the path. Walkers' grabs on players are unchanged (still
   where the server has you), so this never makes a fight less fair for the player.
+
+**CI note.** The merged branch's bot test failed `gameplay_bow`: "our first walker was shoved back
+into the second ... but it never stumbled" (shoved_m=0.8, knocked_into=0). The check expected a
+knock whenever the pair's second stood within 1.38 m of ours, in any direction, but the shove runs
+straight away from the shooter (`Gloam._shove`), so a second beside or in front is passed by.
+`knock_expected` now asks for the second behind ours on that line, within a body's width (unit
+tested in test_bot_bow_screen.gd). The same code passed the bot test on the branch before the merge.
