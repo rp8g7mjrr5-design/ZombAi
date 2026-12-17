@@ -358,7 +358,7 @@ func wince() -> float:
 		var a := action_args
 		var wu := float(a.get("windup", 0.3))
 		var land := wu + float(a.get("active", 0.1))
-		var heavy := str(a.get("kind", "")) == "heavy"
+		var heavy := str(a.get("kind", "")) in ["heavy", "lunge"] # a spear's lunge strains like a haymaker
 		if action_t < wu:
 			w = maxf(w, WINCE_HEAVY * (action_t / maxf(wu, 0.01)) if heavy else 0.0)
 		elif action_t < land:
