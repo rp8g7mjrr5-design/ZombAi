@@ -2991,17 +2991,17 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 
 ## Which body clip a swing plays: a haymaker at a Zombai down on the ground in front of the
 ## swinger is a downward finishing chop ("finish", AvatarClips.swing), so the killing blow on
-## a crawler or a tripped walker looks like one. A bow always plays "shoot". Everything else
-## plays as swung.
+## a crawler or a tripped walker looks like one. Otherwise the weapon picks it
+## (AvatarClips.clip_for): a bow always plays "shoot", a spear thrusts ("thrust", "lunge"),
+## everything else plays as swung.
 func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
-	if Weapons.ranged(weapon):
-		return "shoot" # a bow is drawn and loosed, whatever the click
-	if kind != "heavy" or not avatars.has(peer_id):
-		return kind
+	var clip := AvatarClips.clip_for(kind, weapon)
+	if Weapons.ranged(weapon) or kind != "heavy" or not avatars.has(peer_id):
+		return clip
 	var n: Node3D = avatars[peer_id].node
 	if zombai.grounded_in_swing(n.position, float(avatars[peer_id].yaw), weapon, _now()):
 		return "finish"
-	return kind
+	return clip
 
 
 var sfx_twang := {} ## heavy (bool) -> AudioStreamPlayer: your own bow loosing (Sfx.twang)

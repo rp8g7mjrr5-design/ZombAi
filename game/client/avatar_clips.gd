@@ -690,10 +690,67 @@ static func block(jolt: float = 0.0, shove: float = 0.0) -> Dictionary:
 	return out
 
 
+## Which body clip a swing of `kind` with `weapon` plays (before client.swing_clip's "finish"):
+## a spear thrusts ("thrust" on a tap, "lunge" on a hold), a bow shoots, everything else is
+## swung as its kind says.
+static func clip_for(kind: String, weapon: String) -> String:
+	if Weapons.ranged(weapon):
+		return "shoot"
+	if weapon in SPEARS:
+		return "lunge" if kind == "heavy" else "thrust"
+	return kind
+
+
+const SPEARS := ["wooden_spear", "stone_spear"]
+
+
+## The spear's ready stance: side-on, the right hand back at the hip and the left forward
+## under the shaft, the point level at the walker's chest.
+static func spear_ready() -> Dictionary:
+	var out := make({
+		"Spine": Vector3(0.08, -0.3, 0.0), "Chest": Vector3(0.06, -0.2, 0.0),
+		"Neck": Vector3(-0.04, 0.28, 0.0), "Head": Vector3(-0.02, 0.2, 0.0),
+		"armLeft": {"x": -0.95, "z": -0.2, "elbow": -0.7, "hand": -0.2},
+		"armRight": {"x": 0.15, "z": 0.2, "elbow": -1.3, "hand": 1.2},
+	})
+	out.crouch = 0.08
+	out.feet = Vector2(0.24, -0.2)
+	return out
+
+
+## A spear's thrust (`heavy` false, a tap) or lunge (true, a hold) `t` seconds in. The right
+## hand draws back past the hip in the windup, then drives the shaft out straight through the
+## left hand, the right shoulder coming round behind it; the lunge sinks lower, steps the lead
+## foot long and reaches as far as the arm goes.
+static func spear(heavy: bool, t: float, windup: float, active: float, recovery: float) -> Dictionary:
+	var ready := spear_ready()
+	var d := 1.0 if heavy else 0.0
+	var draw := make({
+		"Spine": Vector3(0.06, -0.45 - 0.15 * d, 0.0), "Chest": Vector3(0.04, -0.32 - 0.1 * d, 0.0),
+		"Neck": Vector3(-0.04, 0.42 + 0.12 * d, 0.0), "Head": Vector3(-0.02, 0.3 + 0.1 * d, 0.0),
+		"armLeft": {"x": -0.9, "z": -0.22, "elbow": -0.8, "hand": -0.2},
+		"armRight": {"x": 0.45 + 0.15 * d, "z": 0.25, "elbow": -1.55, "hand": 1.0 - 0.15 * d},
+	})
+	draw.crouch = 0.1 + 0.06 * d
+	draw.feet = Vector2(0.26 + 0.04 * d, -0.22 - 0.04 * d)
+	var drive := make({
+		"Spine": Vector3(0.18 + 0.12 * d, 0.2 + 0.15 * d, 0.0), "Chest": Vector3(0.12 + 0.08 * d, 0.15 + 0.1 * d, 0.0),
+		"Neck": Vector3(-0.12 - 0.08 * d, -0.2 - 0.15 * d, 0.0), "Head": Vector3(-0.08 - 0.06 * d, -0.14 - 0.1 * d, 0.0),
+		"armLeft": {"x": -1.15 - 0.15 * d, "z": -0.25, "elbow": -0.35, "hand": -0.2},
+		"armRight": {"x": -1.0 - 0.25 * d, "z": 0.1, "elbow": -0.35, "hand": 1.0},
+	})
+	drive.crouch = 0.1 + 0.12 * d
+	drive.feet = Vector2(0.3 + 0.16 * d, -0.22 - 0.1 * d)
+	var follow := blend(drive, ready, 0.3)
+	var keys := [[0.0, ready], [windup, draw, "smooth"], [windup + active, drive, "snap"],
+		[windup + active + recovery * 0.35, follow, "out"], [windup + active + recovery, ready, "smooth"]]
+	return timeline(keys, t)
+
+
 const FINISH_DROP := 0.22 ## how far the hips drop as the finishing chop lands (m)
 
 
-## A swing of `kind` ("light", "heavy", "finish" or "shoot") `t` seconds in, with the weapon's phase lengths
+## A swing of `kind` ("light", "heavy", "finish", "shoot", or a spear's "thrust" and "lunge") `t` seconds in, with the weapon's phase lengths
 ## (Weapons: windup, active, recovery). Bare-handed for now, like the server (PR 180):
 ## light is a quick left jab, heavy a loaded right haymaker that turns the whole body.
 ## "finish" is the heavy aimed at a Zombai down on the ground (client.swing_clip): the right
@@ -701,6 +758,8 @@ const FINISH_DROP := 0.22 ## how far the hips drop as the finishing chop lands (
 ## "shoot" is the short bow (client.swing_clip): the bow arm comes up at the target, the other
 ## hand draws the string back to the cheek, holds through the windup and flies open as it looses.
 static func swing(kind: String, t: float, windup: float, active: float, recovery: float) -> Dictionary:
+	if kind == "thrust" or kind == "lunge":
+		return spear(kind == "lunge", t, windup, active, recovery)
 	var g := guard()
 	var keys: Array
 	if kind == "shoot":
@@ -1024,7 +1083,7 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 	var total := dodge_length(kind)
 	var stand := make({})
 	stand_legs(stand, 0.0)
-	var dip := _dodge_pose(f, s, 0.3, 0.6, 0.0, 0.22) # the first step in, low
+	var dip := _dodge_pose(f, s, 0.32, 1.0, 0.0, 0.3) # the long low step in, diving over the lead knee
 	var ball := make({
 		"root": Vector3(0.0, ROLL_RADIUS - HIP, 0.0),
 		"Spine": Vector3(0.85, 0.0, 0.0), "Chest": Vector3(0.65, 0.0, 0.0),
@@ -1039,7 +1098,7 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 		"arms": {"x": -0.55, "z": 0.3, "elbow": -1.1},
 	})
 	plant_legs(kneel, {"Left": Vector2(0.16, ANKLE), "Right": Vector2(-0.12, ANKLE)}, {"Left": 0.0, "Right": 0.5})
-	var tuck_in := 0.07
+	var tuck_in := ROLL_DIVE
 	var p: Dictionary
 	var share := roll_turn(t, dash)
 	if t < dash:
@@ -1049,15 +1108,18 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 		# head-down in a tuck and popping up after it (owner, 2026-12-17: "still needs polish").
 		p = blend(p, kneel, roll_open(share))
 	else:
-		# Up out of the crouch quickly, then settle: holding a move key breaks off into the
-		# run before this ends (AvatarAnimator, DODGE_BREAK).
-		p = timeline([[dash, kneel], [total, stand, "out"]], t)
+		# Holding a move key breaks off into the run before this ends (AvatarAnimator, DODGE_BREAK).
+		# Up out of the crouch leaning into the line, still low (rise), then tall: a run broken
+		# off from here goes into the stride from a low lean, not from standing bolt upright.
+		var rise := _dodge_pose(f, s, 0.16, 0.8, 0.0, 0.26)
+		p = timeline([[dash, kneel], [dash + float(k.recover) * 0.5, rise, "smooth"], [total, stand, "smooth"]], t)
 	# One turn over the ground, following the ground the dash covers (Dodge.eased, softened at
 	# the push so the body tips over instead of snapping): done as the dash ends.
 	var spin := TAU * share if share < 1.0 else 0.0 # a whole turn is no turn: upright again
 	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
 	# Swung onto the line as the body drops, back round as it comes up (the get-up's first part).
-	var swing := smoothstep(0.0, tuck_in + 0.03, t) * (1.0 - smoothstep(dash, dash + float(k.recover) * 0.5, t))
+	# The turn goes with the dive (no snap round on the press) and starts back as the ball opens.
+	var swing := smoothstep(0.0, tuck_in * 0.9, t) * (1.0 - smoothstep(dash - 0.05, dash + float(k.recover) * 0.6, t))
 	var turn := Vector3(spin * f, face * swing, 0.0) # ahead: tip forward; back: over backwards
 	p["Hips"] = hips + turn
 	# Turn about the ball's middle, not the hip joint: the curled body sits ahead of and above
@@ -1069,7 +1131,9 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 	var mid := ROLL_MIDDLE * curl
 	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + Basis.from_euler(Vector3(0.0, turn.y, 0.0)) * mid - Basis.from_euler(turn) * mid
 	p["root_pos"] = root
-	var grounded := tucked * (1.0 - clampf((t - dash) / 0.06, 0.0, 1.0))
+	# From the press: through the dive the feet are on the turf anyway, and as the legs fold
+	# under the falling body it is set down on what touches first instead of hanging in the air.
+	var grounded := maxf(tucked, smoothstep(0.0, tuck_in * 0.6, t)) * (1.0 - clampf((t - dash) / 0.06, 0.0, 1.0))
 	root.y -= lowest_point(p) * grounded
 	p["root_pos"] = root
 	return p
@@ -1088,6 +1152,10 @@ static func roll_turn(t: float, dash: float) -> float:
 static func roll_open(share: float) -> float:
 	return smoothstep(ROLL_OPEN_FROM, 1.0, share)
 const ROLL_OPEN_FROM := 0.8
+## Seconds from the press until the body is curled (owner, 2026-12-17: the roll "still feels
+## off", match ARC Raiders): a low dive over the lead knee onto the shoulder, not a drop
+## straight onto the head the frame you press (it was 0.07 s).
+const ROLL_DIVE := 0.12
 const ROLL_BACK_FROM := PI * 0.75 ## rad off your facing: from here round to straight back, a back roll
 
 

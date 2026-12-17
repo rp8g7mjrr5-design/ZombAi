@@ -43,10 +43,14 @@ const RECOVER_SECONDS := 0.3 ## after the dash before the next dodge can start
 ## The light roll's 2.9 m is one turn of the curled body (AvatarClips.ROLL_RADIUS 0.46 m), so
 ## the roll goes over the ground the way a ball would instead of skating.
 const KINDS := {
-	"light": {"distance": 2.9, "dash": 0.48, "recover": 0.22, "cost": 0.8},
-	"medium": {"distance": DISTANCE, "dash": DASH_SECONDS, "recover": RECOVER_SECONDS, "cost": 1.0},
-	"heavy": {"distance": 1.8, "dash": 0.52, "recover": 0.45, "cost": 1.3},
+	"light": {"distance": 2.9, "dash": 0.48, "recover": 0.22, "cost": 0.8, "exit": EXIT_SPEED},
+	"medium": {"distance": DISTANCE, "dash": DASH_SECONDS, "recover": RECOVER_SECONDS, "cost": 1.0, "exit": EXIT_SPEED},
+	"heavy": {"distance": 1.8, "dash": 0.52, "recover": 0.45, "cost": 1.3, "exit": 0.0},
 }
+## The rolls' speed as their dash ends, as a share of its average (Dodge.eased): about a jog for
+## a standing roll (the landing crouch soaks it up) and most of a run out of a run (RUN_CARRY),
+## which the run you hold picks straight up. The heavy hop keeps 0: it lands and stops, braced.
+const EXIT_SPEED := 0.6
 ## Rolling out of a run (owner, 2026-12-17: "as close to ARC Raiders as possible"; in the
 ## grounded shooters we take after, a roll out of a sprint goes further and faster than one
 ## from standing): a dodge carries the run you hold its way, up to this share more distance in
@@ -126,12 +130,23 @@ static func is_close_call(grab_left: float) -> bool:
 	return grab_left > 0.0 and grab_left <= CLOSE_CALL
 
 
-## How much of a dash's distance is covered `share` (0..1) of the way through its seconds:
-## an ease-out, quickest at the push and slowing into the landing, so the body carries weight
-## instead of sliding at one speed and stopping dead. Its top speed is twice the average.
-static func eased(share: float) -> float:
+## How much of a dash's distance is covered `share` (0..1) of the way through its seconds,
+## for a dash that ends at `exit` of its average speed. Quickest at the push, then holding its
+## speed into the landing (owner, 2026-12-17: the roll "still feels off", match ARC Raiders):
+## the speed falls in a straight line from (2 - exit) times the average to exit times it, so a
+## roll comes out still moving and runs on instead of braking to a dead stop and lurching into
+## the run. exit 0 is the plain ease-out every dodge had before (top speed twice the average).
+static func eased(share: float, exit: float = EXIT_SPEED) -> float:
 	var x := clampf(share, 0.0, 1.0)
-	return 1.0 - (1.0 - x) * (1.0 - x)
+	if x >= 1.0:
+		return 1.0 # exactly: done reaches 1 and the dash is over, whatever rounding says
+	var e := clampf(exit, 0.0, 1.0)
+	return (2.0 - e) * x - (1.0 - e) * x * x
+
+
+## The share of its average speed dodge `d` ends at (its kind's "exit"; an older dict: a roll's).
+static func exit_of(d: Dictionary) -> float:
+	return float(kind_data(str(d.get("kind", "medium"))).get("exit", EXIT_SPEED))
 
 
 ## Whether `d` (a dodge in flight, or {}) still moves you at `now`.
@@ -194,7 +209,7 @@ static func direction(yaw: float) -> Vector2:
 static func advance(d: Dictionary, pos: Vector3, now: float) -> Vector3:
 	if d.is_empty():
 		return pos
-	var share := eased((now - float(d.started)) / dash_of(d))
+	var share := eased((now - float(d.started)) / dash_of(d), exit_of(d))
 	var step := share - float(d.done)
 	if step <= 0.0:
 		return pos

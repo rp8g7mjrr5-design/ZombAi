@@ -1,0 +1,3 @@
+- Rolls flow now. A roll keeps its speed all the way to the ground instead of braking to a stop, so roll out of a run and you come up already running, leaning into your stride instead of standing up straight first.
+- The roll starts with a low dive over your front knee onto your shoulder, rather than dropping straight onto your head the moment you press, and a side roll turns into its line through that dive instead of snapping round.
+- Heavy hops are unchanged: they still land and stop, braced.
