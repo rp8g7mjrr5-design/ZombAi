@@ -33,3 +33,16 @@ func test_spares_fit_in_the_quiver() -> void:
 	# The ambush round, the hunting round and every spare must fit in the arrows /archery hands out.
 	check(BowBehaviour.FAR_SHOTS + BowBehaviour.MAX_SHOTS + BowBehaviour.SCREEN_SPARES <= ServerScript.ARCHERY_ARROWS,
 		"every shot the bow round may loose is in the quiver")
+
+
+## The knock is only expected where the shove can drive ours into the second: behind it on the
+## line away from the shooter, not beside it or between us (CI 2026-12-17, #709).
+func test_a_knock_is_expected_only_behind_on_the_shove_line() -> void:
+	var me := Vector2.ZERO
+	var ours := Vector2(0.0, 10.0)
+	check(BowBehaviour.knock_expected(me, ours, Vector2(0.0, 11.0)), "right behind it: knocked")
+	check(BowBehaviour.knock_expected(me, ours, Vector2(0.5, 11.0)), "a little off the line still touches")
+	check(not BowBehaviour.knock_expected(me, ours, Vector2(1.2, 10.3)), "beside it: the shove passes by")
+	check(not BowBehaviour.knock_expected(me, ours, Vector2(0.0, 9.0)), "between us: it is shoved away from it")
+	check(not BowBehaviour.knock_expected(me, ours, Vector2(0.0, 12.5)), "too far back for the shove")
+	check(not BowBehaviour.knock_expected(me, ours, Vector2.INF), "no second seen")

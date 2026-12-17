@@ -430,10 +430,26 @@ func _on_struck(peer: int, _kind: String, ids: Array, downs: Array) -> void:
 		_shove_from = _unshoved if _unshoved.is_finite() else _seen
 		_shove_until = bot.elapsed + Gloam.STAGGER_SECONDS
 		# The second stands behind within the shove's reach: it should be knocked off balance.
-		_expect_knock = _partner_seen.is_finite() and _partner_seen.distance_to(_seen) <= Gloam.radius("walker") * 2.0 + Gloam.STAGGER_SHOVE * 0.6
+		_expect_knock = knock_expected(Vector2(bot.my_pos.x, bot.my_pos.z), _seen, _partner_seen)
 	if downs.has(_walker):
 		downed += 1
 		_down = true
+
+
+## Whether the shove of a full draw from `me` should drive our walker at `ours` into the second
+## at `partner`: the shove runs straight away from the shooter (Gloam._shove), so the second must
+## stand behind ours on that line, within a body's width of it, and close enough that the shove's
+## first part reaches it. Within that distance but beside or in front of ours, the shove passes
+## it by (CI 2026-12-17, #709: "shoved back into the second but it never stumbled" with the
+## second off to one side: this check only measured the distance between the two).
+static func knock_expected(me: Vector2, ours: Vector2, partner: Vector2) -> bool:
+	if not partner.is_finite() or not ours.is_finite() or me.distance_to(ours) < 0.01:
+		return false
+	var dir := (ours - me).normalized()
+	var rel := partner - ours
+	var along := rel.dot(dir)
+	var contact := Gloam.radius("walker") * 2.0
+	return along > 0.0 and absf(rel.cross(dir)) <= contact and along <= contact + Gloam.STAGGER_SHOVE * 0.6
 
 
 ## Whether a shot's struck ids show the pair's second walker took the arrow meant for ours: a bow

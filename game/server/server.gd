@@ -59,6 +59,9 @@ var wildlife := Wildlife.new_state()
 ## Ticks between s2c_wildlife sends: 4 at 20 Hz is 5 a second, plenty for animals that the
 ## client interpolates, at a quarter of the snapshot's bandwidth.
 const WILDLIFE_SEND_TICKS := 4
+## Where the grazers and walkers were sent over the last SwingTrack.SEEN_SECONDS (SwingTrack.remember):
+## a blow lands on one where its swinger saw it, not only where it is now (_land_swing).
+var seen_targets := {}
 ## After the last grazer leaves a player's view, the empty s2c_wildlife goes out this many
 ## sends in a row (it is unreliable, so one lost packet must not leave a herd frozen on screen).
 const WILDLIFE_GOODBYES := 3
@@ -508,6 +511,8 @@ func _tick() -> void:
 	if tick % WILDLIFE_SEND_TICKS == 0:
 		_send_wildlife()
 		_send_gloam(gloam_now)
+		# Where everyone is shown the grazers and walkers now: a blow checks them there too.
+		SwingTrack.remember(seen_targets, Wildlife.targets(wildlife) + Gloam.targets(gloam), gloam_now)
 	_flush_inventories()
 	_flush_roster()
 	entries = snapshot_entries()
@@ -2118,6 +2123,9 @@ func _on_input(id: int, seq: int, move: Vector2, yaw: float) -> void:
 	# what everyone sees you swing at is what the blow is checked against (_land_swing).
 	var sw: Dictionary = s.get("swing", {})
 	if not sw.is_empty() and not bool(sw.landed):
+		# ... turning only after the walker it settled on, within SwingTrack's bound.
+		if is_finite(yaw) and SwingTrack.tracks(str(sw.weapon)):
+			sw.yaw = SwingTrack.follow(float(sw.get("yaw0", sw.yaw)), wrapf(yaw, -PI, PI), float(sw.started), now_seconds(), float(sw.lands_at))
 		s.yaw = float(sw.yaw)
 	# Full speed only where you face: a backpedal is a walk (Movement.limit_for_facing).
 	s.move = Movement.limit_for_facing(move, float(s.yaw))
@@ -3410,7 +3418,7 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 	yaw = wrapf(yaw, -PI, PI)
 	s.yaw = yaw
 	_lower_guard(id) # a swing drops the guard (Guard: it never locks you in)
-	s.swing = {"weapon": weapon, "kind": kind, "yaw": yaw, "started": now,
+	s.swing = {"weapon": weapon, "kind": kind, "yaw": yaw, "yaw0": yaw, "started": now,
 		"lands_at": now + Weapons.hit_at(weapon, kind), "done_at": now + Weapons.swing_seconds(weapon, kind), "landed": false}
 	s.swings = int(s.get("swings", 0)) + 1
 	_send_vitals_if_changed(id)
@@ -3616,7 +3624,8 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var s: Dictionary = sessions[id]
 	var pos := CharacterData.position(s.character)
 	var bow := Weapons.ranged(str(sw.weapon))
-	var targets: Array = Wildlife.targets(wildlife) + Gloam.targets(gloam)
+	# Each target where it is now, or where the swinger was shown it a moment ago (SwingTrack).
+	var targets: Array = SwingTrack.as_seen(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), Wildlife.targets(wildlife) + Gloam.targets(gloam), seen_targets, now)
 	var flight := Weapons.reach(str(sw.weapon), str(sw.kind))
 	if bow:
 		# Arrows stop at walls (ArrowPath): nothing behind the first solid in the way is struck.
