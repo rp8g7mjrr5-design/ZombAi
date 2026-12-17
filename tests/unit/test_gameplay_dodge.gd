@@ -81,6 +81,39 @@ func test_a_press_just_before_the_last_dodge_is_over_is_held() -> void:
 	check(Dodge.buffer_ready({}, 10.0), "no dodge: ready at once")
 
 
+func test_a_roll_carries_the_run_its_way() -> void:
+	# owner, 2026-12-17: "as close to ARC Raiders as possible": out of a run a roll goes further.
+	check_near(Dodge.carry(Vector2(0, 1), 0.0), 1.0, 0.0001, "running ahead, rolling ahead: all of it")
+	check_near(Dodge.carry(Vector2(0, 1), PI * 0.5), 0.0, 0.0001, "rolling across the run: none")
+	check_near(Dodge.carry(Vector2(0, 1), PI), 0.0, 0.0001, "rolling back against it: none, never less")
+	check_near(Dodge.carry(Vector2(0, 0.5), 0.0), 0.5, 0.0001, "a walk carries half")
+	check_near(Dodge.carry(Vector2(0, 3), 0.0), 1.0, 0.0001, "a too-long move is capped")
+	check(Dodge.carry(Vector2(NAN, 1), 0.0) == 0.0, "not a number carries nothing")
+	for kind in Dodge.KINDS:
+		var standing := Dodge.start(0.0, 0.0, kind)
+		var running := Dodge.start(0.0, 0.0, kind, 1.0)
+		check_near(Dodge.distance_of(standing), float(Dodge.KINDS[kind].distance), 0.0001, "%s: standing is unchanged" % kind)
+		check_near(Dodge.distance_of(running), float(Dodge.KINDS[kind].distance) * (1.0 + Dodge.RUN_CARRY), 0.0001, "%s: running goes further" % kind)
+		check_near(Dodge.dash_of(running), Dodge.dash_of(standing), 0.0001, "%s: in the same time (watchers still read its kind)" % kind)
+	check_near(Dodge.distance_of(Dodge.start(0.0, 0.0, "medium", 7.0)), Dodge.DISTANCE * (1.0 + Dodge.RUN_CARRY), 0.0001, "carry is capped at 1")
+
+
+func test_the_server_rolls_further_out_of_a_run() -> void:
+	var srv := _server(_field())
+	srv.sessions[1].character.inventory = {"stone": 40} # a medium load
+	srv.sessions[1].move = Vector2(1, 0) # running along +x
+	var r: Dictionary = srv.dodge_request(1, PI / 2.0) # and rolling that way
+	check(bool(r.ok), "dodged: %s" % r)
+	check_near(Dodge.distance_of(srv.sessions[1].dodge), Dodge.DISTANCE * (1.0 + Dodge.RUN_CARRY), 0.001, "it carries the run")
+	srv.sessions[1].dodge = {}
+	srv.test_now += 5.0
+	srv.sessions[1].move = Vector2(0, 1) # running along +z, rolling across it along +x
+	r = srv.dodge_request(1, PI / 2.0)
+	check(bool(r.ok), "dodged again: %s" % r)
+	check_near(Dodge.distance_of(srv.sessions[1].dodge), Dodge.DISTANCE, 0.001, "across the run it carries none")
+	srv.free()
+
+
 func test_heading_follows_the_keys_else_steps_back() -> void:
 	check_near(Dodge.heading(Vector2(1, 0), 0.0), PI / 2.0, 0.001, "held right: dash right")
 	check_near(absf(Dodge.heading(Vector2.ZERO, 0.0)), PI, 0.001, "nothing held: straight back")

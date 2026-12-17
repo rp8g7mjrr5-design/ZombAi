@@ -834,6 +834,7 @@ func _process(delta: float) -> void:
 			seq += 1
 	if avatars.has(my_id):
 		var me: Node3D = avatars[my_id].node
+		cam.rolling = Dodge.is_dashing(prediction.dash, prediction.clock)
 		var xf := cam.step(me.position, delta, Callable(Terrain, "height"), ActionCamera.camera_solids(me.position))
 		if look_window.visible:
 			# The appearance window: face your traveller from the front, a little to one side.
@@ -3054,7 +3055,7 @@ func _dodge(yaw: float) -> void:
 	var kind := Burden.class_of(_pack)
 	_face_swing_until = -INF # a dodge cuts the swing: you are free to turn
 	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \
-			and avatars.has(my_id) and prediction.start_dash(yaw, kind):
+			and avatars.has(my_id) and prediction.start_dash(yaw, kind, Dodge.carry(_ramped_move, yaw)):
 		_show_dodge(my_id, yaw, kind)
 		vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina, kind), "dodge") # the cost leaves the bar as you roll
 		_watch_close_calls()

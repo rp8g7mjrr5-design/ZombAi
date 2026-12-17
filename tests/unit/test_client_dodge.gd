@@ -185,7 +185,9 @@ func test_the_dodge_clip_drops_rolls_and_stands_again() -> void:
 	check(float(back.Hips.x) < -2.0, "going back it rolls over backwards")
 	var left := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.5, PI * 0.5)
 	var right := AvatarClips.dodge(Dodge.DASH_SECONDS * 0.5, -PI * 0.5)
-	check(float(left.Hips.z) < -2.0 and float(right.Hips.z) > 2.0, "to a side it is a shoulder roll that way")
+	check(float(left.Hips.x) > 2.0 and float(right.Hips.x) > 2.0, "to a side it is a forward roll ...")
+	check_near(float(left.Hips.y), PI * 0.5, 0.05, "... the body turned left into it")
+	check_near(float(right.Hips.y), -PI * 0.5, 0.05, "... or right")
 	var end := AvatarClips.dodge(AvatarClips.DODGE, PI)
 	check(absf(float(end.root_pos.y)) < 0.01, "standing again at the end")
 	check(is_equal_approx(AvatarClips.DODGE, Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS), "as long as the dash and its recovery")
@@ -237,7 +239,7 @@ func _roll_stays_on_the_turf(kind: String) -> void:
 	var back := AvatarClips.dodge(dash * 0.5, PI, kind)
 	check(float(back.Hips.x) < -2.0, "going back it rolls over backwards")
 	var side := AvatarClips.dodge(dash * 0.5, PI * 0.5, kind)
-	check(absf(float(side.Hips.z)) > 2.0, "to a side it is a shoulder roll")
+	check(float(side.Hips.x) > 2.0 and absf(float(side.Hips.y) - PI * 0.5) < 0.05, "to a side it turns into a forward roll")
 	var t := 0.1
 	while t < dash - 0.02:
 		for rel in [0.0, PI, PI * 0.5]:
@@ -269,6 +271,23 @@ func test_the_roll_turns_with_the_ground_and_opens_onto_the_feet() -> void:
 			check((landed.root_pos as Vector3).distance_to(late.root_pos as Vector3) < 0.08, "%s %.2f: no pop into the crouch" % [kind, rel])
 
 
+func test_the_body_turns_into_the_roll_and_back() -> void:
+	# owner, 2026-12-17: "as close to ARC Raiders as possible". Any way but straight back is a
+	# forward roll with the body turned onto the line; straight back stays a back roll.
+	for kind in ["light", "medium"]:
+		var dash := float(Dodge.KINDS[kind].dash)
+		for rel in [0.0, 0.6, PI * 0.5, -PI * 0.5, 2.2, -2.2]:
+			var mid := AvatarClips.dodge(dash * 0.5, rel, kind)
+			check(float(mid.Hips.x) > 2.0, "%s %.1f: a forward roll" % [kind, rel])
+			check_near(float(mid.Hips.y), rel, 0.05, "%s %.1f: turned onto the line" % [kind, rel])
+		for rel in [PI, 2.6, -2.6]:
+			var mid := AvatarClips.dodge(dash * 0.5, rel, kind)
+			check(float(mid.Hips.x) < -2.0, "%s %.1f: straight back is a back roll" % [kind, rel])
+			check(absf(float(mid.Hips.y)) < 0.6, "%s %.1f: still facing what it backed from" % [kind, rel])
+		var up := AvatarClips.dodge(dash + float(Dodge.KINDS[kind].recover) * 0.5 + 0.01, PI * 0.5, kind)
+		check(absf(float(up.Hips.y)) < 0.01, "%s: facing the aim again half way up" % kind)
+
+
 func test_moving_off_breaks_the_roll_into_the_run() -> void:
 	for moving in [false, true]:
 		var anim := AvatarAnimator.new()
@@ -292,6 +311,15 @@ func test_moving_off_breaks_the_roll_into_the_run() -> void:
 			check(left_at >= Dodge.DASH_SECONDS, "but never mid-dash")
 		else:
 			check(left_at >= AvatarClips.dodge_length("medium") - 0.02, "standing still, the roll plays out (%.2f s)" % left_at)
+
+
+func test_a_roll_out_of_a_run_goes_further_and_agrees_with_the_server() -> void:
+	var p := Prediction.new()
+	p.place(START)
+	var run := Vector2(0, 1)
+	check(p.start_dash(0.0, "medium", Dodge.carry(run, 0.0)), "a roll out of a run")
+	p.advance(1, Vector2.ZERO, Dodge.DASH_SECONDS + 0.05)
+	check_near(along(p.position, 0.0), Dodge.DISTANCE * (1.0 + Dodge.RUN_CARRY), 0.05, "it carries the run")
 
 
 func test_the_hop_lands_heavy() -> void:

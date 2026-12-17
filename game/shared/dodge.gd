@@ -47,6 +47,12 @@ const KINDS := {
 	"medium": {"distance": DISTANCE, "dash": DASH_SECONDS, "recover": RECOVER_SECONDS, "cost": 1.0},
 	"heavy": {"distance": 1.8, "dash": 0.52, "recover": 0.45, "cost": 1.3},
 }
+## Rolling out of a run (owner, 2026-12-17: "as close to ARC Raiders as possible"; in the
+## grounded shooters we take after, a roll out of a sprint goes further and faster than one
+## from standing): a dodge carries the run you hold its way, up to this share more distance in
+## the same seconds (Dodge.carry). A standing roll is unchanged, so every kind still clears a
+## grab from standing, and running only adds.
+const RUN_CARRY := 0.3
 const CLOSE_CALL := 0.35 ## seconds before a grab closes that count as reading it
 const CLOSE_CALL_REFUND := 0.6 ## share of the dodge's stamina a close call gives back
 ## What a dodger is told when it can't (s2c_dodge's reason): never shown as text in a fight
@@ -59,12 +65,24 @@ static func kind_data(kind: String) -> Dictionary:
 	return KINDS.get(kind, KINDS.medium)
 
 
-## A new dodge heading `yaw`, started at `now`, of kind `kind` (Burden.class_of your pack).
-static func start(yaw: float, now: float, kind: String = "medium") -> Dictionary:
+## A new dodge heading `yaw`, started at `now`, of kind `kind` (Burden.class_of your pack),
+## carrying `carry` (0..1, Dodge.carry) of a run into it: that share of RUN_CARRY is added to
+## its distance, over the same seconds (so it is quicker too).
+static func start(yaw: float, now: float, kind: String = "medium", carry_share: float = 0.0) -> Dictionary:
 	var k := kind if KINDS.has(kind) else "medium"
 	var data: Dictionary = KINDS[k]
+	var c := clampf(carry_share, 0.0, 1.0) if is_finite(carry_share) else 0.0
 	return {"yaw": wrapf(yaw, -PI, PI), "started": now, "done": 0.0, "kind": k,
-		"distance": float(data.distance), "dash": float(data.dash), "recover": float(data.recover)}
+		"distance": float(data.distance) * (1.0 + RUN_CARRY * c), "dash": float(data.dash), "recover": float(data.recover)}
+
+
+## The run a dodge heading `yaw` carries (0..1): how much of the move you hold (`move`, world
+## x, z as c2s_input, length up to 1 at a full run) already goes that way. Rolling out of a
+## run goes further; rolling across it, or from standing, doesn't.
+static func carry(move: Vector2, yaw: float) -> float:
+	if not is_finite(move.x) or not is_finite(move.y) or not is_finite(yaw):
+		return 0.0
+	return clampf(move.limit_length(1.0).dot(direction(yaw)), 0.0, 1.0)
 
 
 ## Seconds dodge `d` dashes for.

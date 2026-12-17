@@ -953,13 +953,15 @@ static func jump_land(t: float, hard: float = 1.0) -> Dictionary:
 ## The dodge (Dodge, protocol v16), `t` seconds after the press, dashing `rel` rad off where
 ## the body faces (0 ahead, +PI/2 to its own left, +-PI straight back: the usual step out of a
 ## grab). Your load picks the body (`kind`, Burden and Dodge.KINDS):
-## - **light**, a tuck roll: drop, curl into a ball and go over once along the line (a back
-##   roll going back, a shoulder roll to a side), and come up out of it on bent knees.
+## - **light**, a tuck roll: drop, turn into the line and go over once along it as a ball (a
+##   forward shoulder roll any way but straight back, a back roll straight back), and come up
+##   out of it on bent knees, turning back to your facing.
 ## - **medium**, the same roll over a little more time (owner, 2026-12-16: the everyday dodge
 ##   should be a real roll, the way grounded third-person shooters do it, not a skimming dash).
 ## - **heavy**, a braced hop: a deep load, a short low hop, and a heavy landing that sinks the
 ##   hips and throws the arms out to keep the balance, then a slow straighten.
-## It never turns the body: you keep facing what you are fighting. dodge_length(kind) long,
+## The hop never turns the body; the roll turns only for its own length and comes back to
+## where you were facing (the camera's aim) as you stand. dodge_length(kind) long,
 ## the dash and its recovery (Dodge), so you are standing just as the next one is allowed.
 const DODGE := Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS
 static func dodge_length(kind: String = "medium") -> float:
@@ -1009,8 +1011,14 @@ static func _dodge_hop(t: float, rel: float) -> Dictionary:
 const ROLL_RADIUS := 0.46 ## m: the hip joint's height while curled
 const ROLL_MIDDLE := Vector3(0.0, 0.14, 0.18) ## the curled ball's middle from the hip joint (m, body space)
 static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Dictionary:
-	var f := cos(rel)
-	var s := sin(rel)
+	# The body turns into the roll (owner, 2026-12-17: "as close to ARC Raiders as possible"):
+	# ahead, to a side or on a slant it is always a forward shoulder roll the way you go, the
+	# hips swung round onto the line in the dip and back to your facing as you come up. Only
+	# straight back (ROLL_BACK_FROM) stays a back roll, still facing what you backed away from.
+	var back := absf(wrapf(rel, -PI, PI)) > ROLL_BACK_FROM
+	var face := wrapf(rel - PI, -PI, PI) if back else wrapf(rel, -PI, PI)
+	var f := -1.0 if back else 1.0
+	var s := 0.0
 	var k := Dodge.kind_data(kind)
 	var dash := float(k.dash)
 	var total := dodge_length(kind)
@@ -1048,11 +1056,9 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 	# the push so the body tips over instead of snapping): done as the dash ends.
 	var spin := TAU * share if share < 1.0 else 0.0 # a whole turn is no turn: upright again
 	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
-	var turn := Vector3.ZERO
-	if absf(f) >= absf(s):
-		turn.x = spin * signf(f if f != 0.0 else 1.0) # ahead: tip forward; back: over backwards
-	else:
-		turn.z = -spin * signf(s) # +z tilts to its own right: rolling left tips the other way
+	# Swung onto the line as the body drops, back round as it comes up (the get-up's first part).
+	var swing := smoothstep(0.0, tuck_in + 0.03, t) * (1.0 - smoothstep(dash, dash + float(k.recover) * 0.5, t))
+	var turn := Vector3(spin * f, face * swing, 0.0) # ahead: tip forward; back: over backwards
 	p["Hips"] = hips + turn
 	# Turn about the ball's middle, not the hip joint: the curled body sits ahead of and above
 	# the hips, so the root moves to keep that middle where it was; then the whole body is
@@ -1061,7 +1067,7 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 	var tucked := clampf((t - tuck_in * 0.6) / 0.06, 0.0, 1.0)
 	var curl := tucked * (1.0 - roll_open(share))
 	var mid := ROLL_MIDDLE * curl
-	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + mid - Basis.from_euler(turn) * mid
+	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + Basis.from_euler(Vector3(0.0, turn.y, 0.0)) * mid - Basis.from_euler(turn) * mid
 	p["root_pos"] = root
 	var grounded := tucked * (1.0 - clampf((t - dash) / 0.06, 0.0, 1.0))
 	root.y -= lowest_point(p) * grounded
@@ -1082,6 +1088,7 @@ static func roll_turn(t: float, dash: float) -> float:
 static func roll_open(share: float) -> float:
 	return smoothstep(ROLL_OPEN_FROM, 1.0, share)
 const ROLL_OPEN_FROM := 0.8
+const ROLL_BACK_FROM := PI * 0.75 ## rad off your facing: from here round to straight back, a back roll
 
 
 ## Points on the body, as [bone, offset from that bone's joint in its own space, how far the

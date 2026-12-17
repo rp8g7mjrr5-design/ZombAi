@@ -109,7 +109,9 @@ func _on_play_sent(method: String, args: Array) -> void:
 	if method != "c2s_dodge" or args.is_empty() or not _pred.has_position:
 		return
 	_kind = Burden.class_of(_pack)
-	if _pred.start_dash(float(args[0]), _kind):
+	# The run it carries (Dodge.carry), from the move the bot last sent, capped as the server caps it.
+	var carry := Dodge.carry(Movement.limit_for_facing(bot.move, float(bot.yaw)), float(args[0]))
+	if _pred.start_dash(float(args[0]), _kind, carry):
 		predicted += 1
 		_pressed_at = bot.elapsed
 		_answered_at = -1.0
