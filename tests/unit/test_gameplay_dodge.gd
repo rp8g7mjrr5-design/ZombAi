@@ -333,7 +333,8 @@ func test_slower_and_shorter_than_before() -> void:
 func test_the_dash_eases_into_its_landing() -> void:
 	check_near(Dodge.eased(0.0), 0.0, 0.0001)
 	check_near(Dodge.eased(1.0), 1.0, 0.0001)
-	check(Dodge.eased(0.5) > 0.7, "most of the ground goes in the push")
+	check(Dodge.eased(0.5) >= 0.6, "more of the ground goes in the push")
+	check(Dodge.eased(0.5, 0.0) > 0.7, "and the hop's (exit 0) more still")
 	check_near(Dodge.eased(2.0), 1.0, 0.0001, "clamped")
 	var d := Dodge.start(0.0, 10.0, "medium")
 	var p := Vector3.ZERO
@@ -347,3 +348,24 @@ func test_the_dash_eases_into_its_landing() -> void:
 		last = step
 		p = q
 	check_near(p.z, Dodge.DISTANCE, 0.01, "and still lands its whole distance")
+
+
+func test_the_roll_keeps_its_speed_into_the_run() -> void:
+	# Owner, 2026-12-17: the roll "still feels off", match ARC Raiders. The dash no longer brakes
+	# to a dead stop: it ends at EXIT_SPEED of its average and hands that to the walk.
+	check(Dodge.EXIT_SPEED > 0.3 and Dodge.EXIT_SPEED < 1.0, "quickest at the push, still moving at the end")
+	var dt := 0.001
+	check_eq(Dodge.exit_of(Dodge.start(0.0, 0.0, "heavy")), 0.0, "the heavy hop lands and stops, braced")
+	check_eq(Dodge.exit_of({}), Dodge.EXIT_SPEED, "an older dict is a roll")
+	var end_speed := (Dodge.eased(1.0) - Dodge.eased(1.0 - dt)) / dt
+	var start_speed := (Dodge.eased(dt) - Dodge.eased(0.0)) / dt
+	check_near(end_speed, Dodge.EXIT_SPEED, 0.01, "ends at EXIT_SPEED of the average")
+	check_near(start_speed, 2.0 - Dodge.EXIT_SPEED, 0.01, "starts as far above it")
+	var run := Dodge.start(0.0, 0.0, "medium", 1.0)
+	var exit_ms := Dodge.EXIT_SPEED * Dodge.distance_of(run) / Dodge.dash_of(run)
+	check(exit_ms > 0.6 * GameConfig.WALK_SPEED, "out of a run it is still most of a run as it lands (%.1f m/s)" % exit_ms)
+	# Every kind still clears a raised grab in time: half way through the dash it is out of reach.
+	for k in Dodge.KINDS:
+		var d := Dodge.start(0.0, 0.0, k)
+		var p := Dodge.advance(d, Vector3.ZERO, Dodge.dash_of(d) * 0.5)
+		check(p.z > Gloam.GRAB_REACH - Gloam.GRAB_START, "%s: past a closing grab half way through (%.2f m)" % [k, p.z])
