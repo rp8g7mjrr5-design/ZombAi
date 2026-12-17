@@ -2184,6 +2184,9 @@ func _update_hand(id: int, a: Dictionary) -> void:
 	# Mid-draw, the old item stays until the hand reaches the hip, where the new one comes out.
 	if HeldItems.held(skel) != want and (a.anim as AvatarAnimator).swap_due():
 		HeldItems.attach(skel, want)
+	# Hands free, an axe or club hangs at your side where the camera behind you can see it; it
+	# comes up into the work grip as the arms go to a swing, chop, guard or draw.
+	HeldItems.set_carry(skel, HeldItems.carry_for((a.anim as AvatarAnimator).action_weight))
 	var t := DayNight.now_world_seconds()
 	HeldItems.light_torch(skel, id == my_id, t, Lamps.night_glow(DayNight.now_fraction()))
 	HeldItems.animate_flame(skel, t)

@@ -120,3 +120,41 @@ func test_attach_to_the_right_hand() -> void:
 	check(up.dot(Vector3.UP) > 0.99, "haft up in a raised hand (%s)" % up)
 	check(edge.dot(Vector3.BACK) > 0.99, "edge toward the swing, the figure's front (+Z) (%s)" % edge)
 	sk.free()
+
+
+func test_hands_free_an_axe_hangs_at_your_side() -> void:
+	# Owner playtest 2026-12-17: "I still dont see my tool or weapons in my hands in game". In the
+	# work grip the haft points ahead of the hand, straight away from the camera behind you, so
+	# the body hid it. Hands free, it hangs: the haft turns down and out, round the grip.
+	var work := HeldItems.grip("stone_axe", 0.0)
+	var hang := HeldItems.grip("stone_axe", 1.0)
+	check(work.is_equal_approx(HeldItems.GRIP), "mid-swing the axe is in the work grip")
+	var haft_work := work.basis * Vector3.UP
+	var haft_hang := hang.basis * Vector3.UP
+	check(rad_to_deg(haft_work.angle_to(haft_hang)) > 90.0, "hanging, the haft turns well away from where it points to work")
+	check(hang.origin.distance_to(work.origin) < 0.001, "the hand keeps hold of the grip: it turns about the palm")
+	check(absf(hang.basis.determinant() - 1.0) < 0.001, "a turn, not a stretch")
+	var half := HeldItems.grip("stone_axe", 0.5)
+	check(haft_work.angle_to(half.basis * Vector3.UP) < haft_work.angle_to(haft_hang), "half way up is between the two")
+	for id in ["wooden_spear", "stone_spear", "torch", "short_bow", "", "fists"]:
+		check(HeldItems.grip(id, 1.0).is_equal_approx(HeldItems.GRIP), "%s keeps the work grip (no spear in the dirt, no upside-down flame)" % id)
+
+
+func test_the_item_comes_up_before_the_blow() -> void:
+	check(is_equal_approx(HeldItems.carry_for(0.0), 1.0), "arms free: carried")
+	check(is_equal_approx(HeldItems.carry_for(0.5), 0.0), "half way into a swing it is already in the work grip")
+	check(is_equal_approx(HeldItems.carry_for(1.0), 0.0), "mid-swing: work grip")
+	check(HeldItems.carry_for(0.1) < 1.0 and HeldItems.carry_for(0.1) > 0.5, "it starts up at once")
+
+
+func test_set_carry_turns_the_item_in_the_hand() -> void:
+	var sk := AvatarSkeleton.build()
+	HeldItems.attach(sk, "wooden_club")
+	HeldItems.set_carry(sk, 1.0)
+	var mi := sk.get_node(HeldItems.NODE_NAME).get_child(0) as Node3D
+	check(mi.transform.is_equal_approx(HeldItems.grip("wooden_club", 1.0)), "hands free, the club hangs")
+	HeldItems.set_carry(sk, 0.0)
+	check(mi.transform.is_equal_approx(HeldItems.GRIP), "swinging, the club is in the work grip")
+	HeldItems.attach(sk, "")
+	HeldItems.set_carry(sk, 1.0) # an empty hand: nothing to turn, no error
+	sk.free()
