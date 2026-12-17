@@ -36,6 +36,43 @@ const BONE := "RightHand"
 ## m below the wrist).
 const GRIP := Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, -0.078, 0.012))
 const FROM_BACK := ["wooden_spear", "stone_spear"] ## carried across the back, drawn over the shoulder
+## Hands free (no swing, chop, guard or draw), an axe, pickaxe, club or maul hangs at your side,
+## head down by the knee and swung a little out from the thigh, the way a tool is carried. In
+## the work grip (`GRIP`) the haft points ahead of the hand, straight away from the camera over
+## your shoulder, so the body hid it and players saw an empty hand (owner playtest 2026-12-17).
+## Spears keep the work grip (hung down they would trail in the dirt), the torch stays up so its
+## flame burns upright, and the bow is held as it is.
+const CARRY_DOWN := ["wooden_axe", "wooden_pickaxe", "wooden_club", "stone_axe", "stone_pickaxe", "stone_maul"]
+const CARRY_PITCH := 1.9 ## rad the haft turns down from the work grip, round the hand's side axis
+const CARRY_OUT := 0.35 ## rad it swings out from the thigh, so it shows beside the leg from behind
+
+
+## The held item's transform in the hand bone's space: the work grip (`GRIP`) at `carry` 0,
+## hanging at your side (CARRY_DOWN items only) at 1, turned about the grip in the palm so the
+## hand never lets go of it. Pure, for tests.
+static func grip(id: String, carry: float) -> Transform3D:
+	var c := clampf(carry, 0.0, 1.0) if CARRY_DOWN.has(id) else 0.0
+	if c <= 0.0:
+		return GRIP
+	var r := Basis(Vector3.FORWARD, CARRY_OUT * c) * Basis(Vector3.RIGHT, CARRY_PITCH * c)
+	var p := GRIP.origin
+	return Transform3D(r, p - r * p) * GRIP
+
+
+## How far the held item hangs at your side (0 work grip, 1 carried) for an AvatarAnimator's
+## `action_weight`: the item comes up into the work grip in the first half of the arms going to
+## a swing, chop, guard or draw, so it is in place before the blow, and hangs again as they settle.
+static func carry_for(action_weight: float) -> float:
+	return 1.0 - smoothstep(0.0, 0.5, clampf(action_weight, 0.0, 1.0))
+
+
+## Sets the held item on `skeleton` to `grip(id, carry)` (nothing when the hand is empty).
+## Call it every frame after `attach`.
+static func set_carry(skeleton: Skeleton3D, carry: float) -> void:
+	var ba := skeleton.get_node_or_null(NODE_NAME)
+	if ba == null or ba.get_child_count() == 0:
+		return
+	(ba.get_child(0) as Node3D).transform = grip(str(ba.get_meta("item", "")), carry)
 
 
 ## Whether `id` is drawn from the back (over the shoulder) rather than the hip.
