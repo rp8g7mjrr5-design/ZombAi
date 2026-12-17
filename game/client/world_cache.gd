@@ -59,7 +59,10 @@ class_name WorldCache
 
 const DIR := "user://world_cache"
 const FORMAT := 3 ## bump when what goes in the file changes shape
-const MAGIC := "ZWC1" ## a file written whole-frame (write_data); older files are Godot's compressed files
+const MAGIC := "ZWC2" ## a file written piece by piece (write_data): each piece its own zstd frame, read side by side
+const MAGIC_ONE_FRAME := "ZWC1" ## the file from 2026-12-15 to 2026-12-17: the whole snapshot as one frame (still read, rewritten once)
+const MAX_PIECES := 256 ## a piece count past this is a broken file (a snapshot has about 20)
+const MAX_KEY := 64 ## the same for a piece's name
 const MAX_PLAIN := 1 << 30 ## a plain size past this is a broken file, never a world (a 3 km v4 island is about 50 MB)
 const KEEP := 3 ## newest files kept; older worlds and builds are deleted
 const MIN_SIZE_M := 1000.0 ## only worlds this big are worth a file (Ashgrove builds in a blink)
@@ -87,7 +90,7 @@ static var layout_old := false ## the nodes' layout was the older {layers, slots
 static var coast_old := false ## the coast was the older Array of Dictionaries (written back packed)
 static var ranked_old := false ## the wildflowers' ranked layout was the older plain one (written back packed)
 static var layout_read := false ## ...and the island's layout (so it wasn't rolled at all)
-static var read_old := false ## the last read_data() read a file in the older, slower wrapping
+static var read_old := false ## the last read_data() read a file in an older, slower wrapping (written back once)
 
 
 static func enabled() -> bool:
@@ -425,10 +428,11 @@ static func load_file() -> bool:
 	return install(read_data(path()))
 
 
-## A world file's snapshot, or null when there is none or it can't be read. Reads both shapes:
-## the current one (MAGIC, then the snapshot compressed whole) and the older Godot compressed
-## file (written before 2026-12-15), so a returning player's island is never rolled again just
-## because the file's wrapping changed.
+## A world file's snapshot, or null when there is none or it can't be read. Reads every shape
+## it was ever written in: the current one (MAGIC, then each piece as its own zstd frame), the
+## one frame of 2026-12-15 (MAGIC_ONE_FRAME) and the older Godot compressed file, so a returning
+## player's island is never rolled again just because the file's wrapping changed. Either older
+## shape sets `read_old`, and warm() writes the file back in the current one once.
 static func read_data(p: String) -> Variant:
 	read_old = false
 	if not FileAccess.file_exists(p):
@@ -437,8 +441,12 @@ static func read_data(p: String) -> Variant:
 	if f == null:
 		return null
 	var head := f.get_buffer(4)
-	read_old = head != MAGIC.to_ascii_buffer()
-	if read_old:
+	if head == MAGIC.to_ascii_buffer():
+		var got: Variant = _read_pieces(f)
+		f.close()
+		return got
+	read_old = true
+	if head != MAGIC_ONE_FRAME.to_ascii_buffer():
 		f.close()
 		var old := FileAccess.open_compressed(p, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
 		if old == null:
@@ -457,22 +465,103 @@ static func read_data(p: String) -> Variant:
 	return bytes_to_var(plain) # plain data only, never objects
 
 
-## Writes a snapshot as one zstd frame after MAGIC and its plain size. Godot's compressed
-## FileAccess cuts the data into 4 KB blocks and decompresses each on its own: about 280 ms of a
-## 3 km island's 40 MB on every landing, against about 50 ms for the same bytes in one frame
-## (and a smaller file).
+## The pieces after MAGIC: their count, then each one's name, plain size, packed size and zstd
+## frame. Every frame is decompressed and decoded on the worker threads side by side (about
+## 100 ms of a 3 km island's return landing in one frame on one thread; about 55 ms on four
+## cores). Null if anything is short, oversized, left over or doesn't decode.
+static func _read_pieces(f: FileAccess) -> Variant:
+	var n := f.get_32()
+	if n == 0 or n > MAX_PIECES:
+		return null
+	var names := PackedStringArray()
+	var sizes := PackedInt64Array()
+	var frames: Array[PackedByteArray] = []
+	var total := 0
+	for i in n:
+		var name_len := f.get_32()
+		if name_len == 0 or name_len > MAX_KEY or f.get_position() + name_len > f.get_length():
+			return null
+		names.append(f.get_buffer(name_len).get_string_from_utf8())
+		var plain_size := f.get_64()
+		var packed_size := f.get_64()
+		sizes.append(plain_size)
+		total += plain_size
+		if plain_size <= 0 or total > MAX_PLAIN or packed_size <= 0 or f.get_position() + packed_size > f.get_length():
+			return null
+		frames.append(f.get_buffer(packed_size))
+	if f.get_position() != f.get_length():
+		return null # not ours: something after the last piece
+	var got: Array[Array] = []
+	for i in n:
+		got.append([]) # one holder a piece, so no two threads ever write the same Array
+	_side_by_side(n, func(i: int) -> void:
+		var plain := frames[i].decompress(sizes[i], FileAccess.COMPRESSION_ZSTD)
+		if plain.size() == sizes[i]:
+			got[i].append(bytes_to_var(plain))) # plain data only, never objects
+	var out := {}
+	for i in n:
+		if got[i].size() != 1:
+			return null # cut short or not ours
+		out[names[i]] = got[i][0]
+	return out
+
+
+## Writes a snapshot piece by piece after MAGIC: each piece's name, plain size, packed size and
+## its own zstd frame, compressed side by side on the worker threads. Godot's compressed
+## FileAccess cut the data into 4 KB blocks (about 280 ms of a 3 km island's 40 MB on every
+## landing); one frame for the whole snapshot (2026-12-15) was about 100 ms decompressed and
+## decoded on one thread; a frame a piece lets the reader spread that over every core. The
+## pieces go heaviest to decode first (the Arrays of Dictionaries, then by size), so the long
+## ones start first and the short ones fill in round them.
 static func write_data(p: String, data: Variant) -> bool:
-	var plain := var_to_bytes(data)
-	var packed := plain.compress(FileAccess.COMPRESSION_ZSTD)
+	if not data is Dictionary or (data as Dictionary).is_empty() or (data as Dictionary).size() > MAX_PIECES:
+		return false
+	var d: Dictionary = data
+	var names: Array = d.keys()
+	var plains: Array[PackedByteArray] = []
+	for k in names:
+		if not k is String or (k as String).to_utf8_buffer().size() > MAX_KEY or (k as String).is_empty():
+			return false
+		plains.append(var_to_bytes(d[k]))
+	var order := range(names.size())
+	order.sort_custom(func(a: int, b: int) -> bool:
+		var a_slow: bool = d[names[a]] is Array
+		var b_slow: bool = d[names[b]] is Array
+		if a_slow != b_slow:
+			return a_slow
+		return plains[a].size() > plains[b].size())
+	var packed: Array[Array] = []
+	for i in names.size():
+		packed.append([])
+	_side_by_side(names.size(), func(i: int) -> void:
+		packed[i].append(plains[i].compress(FileAccess.COMPRESSION_ZSTD)))
 	var f := FileAccess.open(p, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_buffer(MAGIC.to_ascii_buffer())
-	f.store_64(plain.size())
-	f.store_buffer(packed)
+	f.store_32(names.size())
+	for i in order:
+		var name_bytes := (names[i] as String).to_utf8_buffer()
+		var frame: PackedByteArray = packed[i][0]
+		f.store_32(name_bytes.size())
+		f.store_buffer(name_bytes)
+		f.store_64(plains[i].size())
+		f.store_64(frame.size())
+		f.store_buffer(frame)
 	var ok := f.get_error() == OK
 	f.close()
 	return ok
+
+
+## Runs `task(i)` for every i below `n` on the worker threads and waits for them all (one at a
+## time here on a single core). Only for plain data work: nothing in the scene tree.
+static func _side_by_side(n: int, task: Callable) -> void:
+	if n < 2 or OS.get_processor_count() < 2:
+		for i in n:
+			task.call(i)
+		return
+	var id := WorkerThreadPool.add_group_task(task, n, -1, true, "world file")
+	WorkerThreadPool.wait_for_group_task_completion(id)
 
 
 ## Writes the caches to this world's file and drops the oldest files past KEEP.
