@@ -23,6 +23,10 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - Washing ashore is a little quicker again: the grass around you on landing skips looking at the ground under tufts that were never going to grow and under the sea, so the island's first frame is about a sixth quicker to fill in its meadows. Every blade still stands exactly where it did.
 - Washing ashore is a touch quicker again: the grass round your feet used to look at every scrap of ground near you twice before the island's first frame. Now it reads each spot once, and only where a blade will stand, so the beach shows a fifth of a second or so sooner. Every tuft stands exactly where it did, and the grass keeps up better when you run.
 - Landing on a beach is quicker again: the dune grass around you colours itself from what it already knows about the sand, so the island's first frame fills in its grass about a sixth faster on the live island (about a ninth on next month's). Every blade still stands, and looks, exactly as it did.
+- Coming back to your island is quicker again: the ground around the landing beach now comes back finished with the rest of your island instead of being worked out every time (about a fifth of a second down to 15 ms on a big island).
+- **Back on the island a little sooner.** The beaches and the whole dressed coast now come back ready to draw from your saved island, so a return landing skips about 45 ms of sorting shells, wrack and wreck timbers. Your first landing after this update rebuilds the saved plans once (about a second); the island itself is kept.
+- Coming back to your island is a touch quicker again: the night's ember sparks over the ash trees are laid out in one go instead of one by one (about 50 ms down to 15 on a big island).
+- **Your saved island opens on every core.** The island your machine keeps between visits is now stored in pieces that are unpacked side by side, so reading it back on a return landing takes about half as long (roughly 150 ms down to 75 ms on a four-core machine, and quicker still on more). Your first landing after this update reads your saved island as before and rewrites it in the new shape once; nothing is rolled again.
 
 ### The dead and the hunt
 - The brute's tread now shakes the ground: each heavy footfall lands with a deep, soft thud and a little puff of dust, so you hear one lumbering up behind you before you turn round.
@@ -70,6 +74,13 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - Your feet have weight now. You build up to a run over a moment, slide a step when you let go, and swing through a hard turn instead of snapping round. It feels more grounded, and every move still answers the instant you press.
 - The everyday dodge is a real roll. With a normal load you now tuck and roll over your shoulder, back or front, instead of skimming along the ground. A light pack still rolls further, and a heavy haul still hops.
 - The dodge is slower and shorter. Rolls, dashes and hops now take about half a second, cover about a quarter less ground, and ease into their landing instead of zipping and stopping dead, so they feel weighty instead of twitchy. The light roll now turns over the ground like a real roll rather than skating. It still gets you clear of a Zombai's grab and a brute's slam.
+- The dodge roll flows now. Your body turns over as fast as it travels and opens out onto your feet as the roll ends, so there's no stall with your head tucked and no pop up out of it. Hold a direction and you roll straight into your run. Press dodge a moment before your last roll is over and the next one goes as soon as it can, so a quick press is no longer lost.
+- Rolls go where you go. Dodge to the side or on a slant and you turn and dive into a forward shoulder roll that way, then come up facing your aim again. Rolling straight back is still a back roll, so you keep your eyes on what you're backing away from.
+- Roll out of a run and you carry it: up to a third further, just as quick. Standing rolls are unchanged.
+- The camera now trails a roll a little and settles back on you, so the roll reads as speed instead of the view sliding along with it.
+- Your blows go where you look: a swing now crosses the middle of your screen instead of a shoulder's width beside it, and when a Zombai is right under your aim the blow lands square on it. Spear thrusts you aimed dead on no longer whiff.
+- You stay turned into your swing until it lands, so you never see your body swing one way while the hit is checked another.
+- Raise your guard and your hands close into fists; throw a punch bare-handed and you hit with a fist, not an open claw.
 
 ### Sneaking
 - **Crouch to sneak.** Hold **C** and you drop low and creep, your steps gone soft. The shambling dead only spot a crouched traveller half as far ahead by day, so you can work round a ruin's guard, creep in behind it and land the ambush. Sprinters and hounds still hear you, and at night the dead sense you nearly as far as ever. (Game update needed: protocol v28.)
@@ -113,6 +124,7 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - **Your hut survives our updates, and now we prove it every time.** Before any update ships, the test now shuts the server down in the middle of play, starts it back up, and checks every player comes back where they stood with the same pack, and every workbench, wall and chest (with what's in it) is still standing.
 - **When the island is wiped, you're told why.** Everyone online at a monthly wipe now actually gets the "The island is wiped" line before they're sent off; until now the connection closed so fast the message never arrived.
 - **Every update now plays a monthly wipe before it ships.** The test wipes a small island while players are on it and checks that your look stays, your old pack is kept safe in the archive, the old island's camps stay in the save, and you wash up on the new island with nothing, right where the beach should be.
+- Light your brazier and take out your hammer: a faint warm band now glows just inside your claim's pegs, the line no Zombai can rise inside. Let the fire go out and the band goes with it.
 
 ## Week 02 — Hold the Camp
 

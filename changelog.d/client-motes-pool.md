@@ -1,1 +1,0 @@
-- Coming back to your island is a touch quicker again: the night's ember sparks over the ash trees are laid out in one go instead of one by one (about 50 ms down to 15 on a big island).

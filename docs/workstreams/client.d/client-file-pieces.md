@@ -1,6 +1,0 @@
-Done: **Basics 3, the island file's read** (follow-up from ws/builder/terrain-start): "`read_data` about 130 ms, `install` about 63 ms ... find the biggest pieces of the snapshot by size and decode time before choosing" (ws/builder/file-pieces)
-The island file is written a zstd frame a piece (`ZWC2`) and read side by side on the worker threads: `read_data` about 150 ms to about 74 ms on four cores (seed 1126, 3 km, v4). One-frame and Godot-compressed files still read and are rewritten once.
-
-Follow-ups:
-- [ ] **Basics 3, start the island file's read behind the login screen**: the official world's config is the same all month, so the client could start `WorldCache.read_data` for the newest file on a worker thread while the player logs in, and `warm()` take it if the key matches. That takes the whole read (about 75 ms) and most of the decode off the landing. Needs a call in `client.gd` (skipped today: two open owner PRs change it). *Fun: you're swinging an axe the moment you land.*
-- [ ] Basics 3, `install`'s biggest step: `NodeProps.set_world_plan` is about 19 ms of `install`'s 43 (with a baked id), most of it `plan_fits` reading `NodeParts.world_layout()`; then `WorldBuilder.set_scatter_world_plan` about 9 ms. Measure what `plan_fits` itself costs before cutting.
