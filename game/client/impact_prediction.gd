@@ -19,11 +19,14 @@ extends RefCounted
 ## not a smack on a walker that took nothing. Pure over the clock and positions it is given, so
 ## it is unit tested (test_client_impact_prediction.gd).
 
-## Metres the client's reach is shorter than the server's: the walker is drawn a blend behind
-## where the server has it (ZombaiView.BLEND) and you are predicted a little ahead.
-const REACH_MARGIN := 0.25
+## Metres the client's reach is shorter than the server's: you are predicted a little ahead of
+## where the server has you, and the walker is drawn between two of the spots the server sent.
+## Since the server checks a walker where you were shown it too (SwingTrack.as_seen, 2026-12-17)
+## the two agree far more often, so the client trusts more of the swing than it did (0.25 m and
+## 80% of the arc before).
+const REACH_MARGIN := 0.15
 ## The share of the weapon's arc the client trusts, for the same reason.
-const ARC_SHARE := 0.8
+const ARC_SHARE := 0.9
 ## Seconds after a felt blow within which s2c_gloam_hits counts as its answer (a round trip,
 ## generously).
 const CONFIRM_SECONDS := 1.0

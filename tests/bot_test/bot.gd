@@ -74,6 +74,11 @@ var have_pos := false
 var seq := 0
 var move := Vector2.ZERO
 var yaw := 0.0
+## After a c2s_attack the bot faces that swing's yaw on c2s_input until its blow could land, as
+## client.gd does (_facing_swing): the server turns a swing after the input yaw in its windup
+## (SwingTrack), so a bot walking off another way must not steer its own blow.
+var _swing_face := 0.0
+var _swing_face_until := -INF
 var rng := RandomNumberGenerator.new()
 var next_chat := 0.0
 var next_turn := 0.0
@@ -420,6 +425,11 @@ func _send_play_now(method: String, call_args: Array) -> bool:
 	if SPACED_PLAY.has(method):
 		_spaced_last[method] = elapsed
 	stats.play_sent += 1
+	if method == "c2s_attack" and call_args.size() >= 2:
+		_swing_face = float(call_args[1])
+		_swing_face_until = elapsed + Weapons.MAX_WINDUP
+	elif method == "c2s_dodge":
+		_swing_face_until = -INF # a dodge cuts the swing
 	play_sent.emit(method, call_args)
 	net.play.callv("rpc_id", [1, method] + call_args)
 	return true
@@ -469,7 +479,7 @@ func _send_input() -> void:
 	if multiplayer.multiplayer_peer == null:
 		return
 	seq += 1
-	net.c2s_input.rpc_id(1, seq, move, yaw)
+	net.c2s_input.rpc_id(1, seq, move, _swing_face if elapsed < _swing_face_until else yaw)
 
 
 func _fail(msg: String) -> void:

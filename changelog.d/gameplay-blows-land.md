@@ -1,0 +1,2 @@
+- What you see hit is what hits. When your weapon goes through a Zombai on screen, it now really strikes it: the server checks the walker where you saw it a moment ago, not only where it had already shuffled to. Swings that smacked a walker and then did nothing are gone.
+- Your blow follows the one you aimed at. Settle a swing on a Zombai and you turn with it through the wind-up, so a walker stepping sideways during your heavy thrust still takes it. Only a little turn, and only after the one you were aiming at, so every swing is still a commitment.
