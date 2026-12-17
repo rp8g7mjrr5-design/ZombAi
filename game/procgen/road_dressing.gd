@@ -15,6 +15,7 @@ const MIN_GAP := 60.0 ## metres between any two
 const SPAWN_CLEAR := 40.0
 const KINDS := ["milestone", "wayside_cross", "fallen_signpost", "cart_wheel", "dropped_bundles"]
 const WEIGHTS := [4.0, 1.5, 1.5, 1.5, 2.0]
+const LAYERS := ["RoadRound", "RoadStone", "RoadThatch", "RoadWood"] ## the chunk layers it draws in
 
 static var _cache: Array = []
 static var _cache_key := ""
@@ -171,21 +172,94 @@ static func _dress(out: Array, s: Dictionary) -> void:
 				Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, PI * 0.5))
 
 
-## The "RoadDressing" node WorldBuilder adds: one chunked layer per mesh, drawn to 200 m.
+## The "RoadDressing" node WorldBuilder adds: one chunked layer per mesh, drawn to 200 m, from
+## the world's plan (`world_plan`), so a return landing reads it from WorldCache's file.
 static func build() -> Node3D:
 	var root := Node3D.new()
 	root.name = "RoadDressing"
 	if not enabled():
 		return root
+	var layers: Dictionary = world_plan().layers
+	var meshes := RuinKit._meshes()
+	var keys := layers.keys()
+	keys.sort()
+	for layer in keys:
+		root.add_child(Chunks.build_planned(layer, meshes["Ruin" + str(layer).trim_prefix("Road")], layers[layer], Emberlight.material("solid")))
+	return root
+
+
+## Every part's [xform, color] by chunk layer ("RoadStone", "RoadRound"...), the instances the
+## old build drew.
+static func layout() -> Dictionary:
 	var by_layer := {}
 	for p in parts():
 		var layer := "Road" + str(p.layer).trim_prefix("Ruin")
 		if not by_layer.has(layer):
 			by_layer[layer] = []
 		by_layer[layer].append([p.xform, p.color])
-	var meshes := RuinKit._meshes()
-	var keys := by_layer.keys()
-	keys.sort()
-	for layer in keys:
-		root.add_child(Chunks.build(layer, meshes["Ruin" + str(layer).trim_prefix("Road")], by_layer[layer], Emberlight.material("solid")))
-	return root
+	return by_layer
+
+
+## The dressing as plain data, ready to draw: {"spots": `spots()`, "layers": {layer: its
+## `Chunks.plan`}}. Walking every road for its spots (a height, river, road and node lookup at
+## each try) was about 36 ms of every v4 landing on a 3 km island (Basics 3, measured
+## 2026-12-17); a big island keeps this in WorldCache's file instead. The spots ride along so
+## anything reading them doesn't walk the roads again.
+static func plan() -> Dictionary:
+	var layers := {}
+	var lay := layout()
+	for layer in lay:
+		layers[layer] = Chunks.plan(layer, lay[layer])
+	return {"spots": spots(), "layers": layers}
+
+
+static var _world_plan := {}
+static var _world_plan_for: Variant = null ## the WorldGen.config() the plan was made for
+
+
+## The plan of the world in force (`plan`), worked out once per world, or read back from
+## WorldCache's file with `set_world_plan`. The dressing comes from the world's config alone (its
+## roads, ground, rivers, sites and resource nodes), so a new config plans again.
+static func world_plan() -> Dictionary:
+	if _world_plan.is_empty() or _world_plan_for != WorldGen.config():
+		_world_plan = plan()
+		_world_plan_for = WorldGen.config()
+	return _world_plan
+
+
+## Takes a plan read back from WorldCache's file for the world in force now, and its spots with
+## it. False (and nothing changed) unless it is whole (`plan_fits`).
+static func set_world_plan(p: Variant) -> bool:
+	if not plan_fits(p):
+		return false
+	_world_plan = p
+	_world_plan_for = WorldGen.config()
+	_cache = p.spots
+	_cache_key = str(WorldGen.config())
+	return true
+
+
+## Whether `p` is a whole dressing plan for the world in force: every layer a road layer with its
+## buffers whole, every spot a known kind at a point, and nothing at all on a world without the
+## dressing or where no spot stands (a cheap check, not a re-roll: the file's key already says the
+## same code made it from the same world).
+static func plan_fits(p: Variant) -> bool:
+	if not p is Dictionary or not p.get("spots") is Array or not p.get("layers") is Dictionary:
+		return false
+	for layer in p.layers:
+		if not layer is String or not LAYERS.has(layer) or not Chunks.plan_ok(p.layers[layer]):
+			return false
+	for s in p.spots:
+		if not s is Dictionary or not KINDS.has(s.get("kind")) or not s.get("pos") is Vector2 or not s.get("yaw") is float or not s.get("seed") is int:
+			return false
+	if not enabled() and not (p.spots as Array).is_empty():
+		return false
+	if (p.spots as Array).is_empty() != (p.layers as Dictionary).is_empty():
+		return false
+	return true
+
+
+## Forget the world's plan (tests).
+static func reset_world_plan() -> void:
+	_world_plan = {}
+	_world_plan_for = null
