@@ -126,6 +126,35 @@ static func is_busy(d: Dictionary, now: float) -> bool:
 	return not d.is_empty() and now < float(d.started) + dash_of(d) + recover_of(d)
 
 
+## A dodge pressed this close (seconds) to the end of the last one's dash and recovery is
+## held and goes the moment it may (owner, 2026-12-17: the roll "still needs polish"): a press
+## a hair early used to be thrown away, which reads as the game eating the key. Client side:
+## the server only ever sees a dodge it may start.
+const BUFFER := 0.25
+## A held press goes this long after the client's own busy window ends, so it reaches the
+## server after the server's (started on the first press's arrival) has ended too: a tick.
+const BUFFER_MARGIN := 0.05
+
+
+## Seconds until a new dodge is no longer "busy" at `now` (0 if it isn't).
+static func busy_left(d: Dictionary, now: float) -> float:
+	if d.is_empty():
+		return 0.0
+	return maxf(float(d.started) + dash_of(d) + recover_of(d) - now, 0.0)
+
+
+## Whether a dodge pressed at `now`, while `d` is still busy, is held for later (BUFFER)
+## instead of thrown away.
+static func buffers(d: Dictionary, now: float) -> bool:
+	var left := busy_left(d, now)
+	return left > 0.0 and left <= BUFFER
+
+
+## Whether a held press may go at `now`: `d` has been over for BUFFER_MARGIN.
+static func buffer_ready(d: Dictionary, now: float) -> bool:
+	return busy_left(d, now - BUFFER_MARGIN) <= 0.0
+
+
 ## Why a dodge heading `yaw` can't start now, or "": "unknown" (not a number), "busy", then
 ## Vitals.check's "dead", "winded", "tired". Spends nothing.
 static func check(d: Dictionary, vitals: Dictionary, yaw: float, now: float) -> String:

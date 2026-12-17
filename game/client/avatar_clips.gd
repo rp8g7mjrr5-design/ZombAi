@@ -1032,14 +1032,21 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 	})
 	plant_legs(kneel, {"Left": Vector2(0.16, ANKLE), "Right": Vector2(-0.12, ANKLE)}, {"Left": 0.0, "Right": 0.5})
 	var tuck_in := 0.07
-	var open_at := dash - 0.02
-	var p: Dictionary = timeline([[0.0, stand], [tuck_in * 0.6, dip, "out"], [tuck_in + 0.05, ball, "smooth"],
-		[open_at, ball, "linear"], [dash + 0.06, kneel, "out"], [total, stand, "smooth"]], t)
-	# One turn over the ground: eased in as the body pitches over, quickest upside down,
-	# finished as the feet come round under it.
-	var spin := TAU * smoothstep(0.02, open_at + 0.04, t)
-	if t >= open_at + 0.04:
-		spin = 0.0 # a whole turn is no turn: the body is upright again
+	var p: Dictionary
+	var share := roll_turn(t, dash)
+	if t < dash:
+		p = timeline([[0.0, stand], [tuck_in * 0.6, dip, "out"], [tuck_in + 0.05, ball, "smooth"]], t)
+		# The last part of the turn opens the ball: the legs come round under you and the chest
+		# lifts, so you come out of it on your feet with the roll's speed instead of stalling
+		# head-down in a tuck and popping up after it (owner, 2026-12-17: "still needs polish").
+		p = blend(p, kneel, roll_open(share))
+	else:
+		# Up out of the crouch quickly, then settle: holding a move key breaks off into the
+		# run before this ends (AvatarAnimator, DODGE_BREAK).
+		p = timeline([[dash, kneel], [total, stand, "out"]], t)
+	# One turn over the ground, following the ground the dash covers (Dodge.eased, softened at
+	# the push so the body tips over instead of snapping): done as the dash ends.
+	var spin := TAU * share if share < 1.0 else 0.0 # a whole turn is no turn: upright again
 	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
 	var turn := Vector3.ZERO
 	if absf(f) >= absf(s):
@@ -1048,15 +1055,33 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 		turn.z = -spin * signf(s) # +z tilts to its own right: rolling left tips the other way
 	p["Hips"] = hips + turn
 	# Turn about the ball's middle, not the hip joint: the curled body sits ahead of and above
-	# the hips, so the root moves to keep that middle where it was; then the whole ball is
+	# the hips, so the root moves to keep that middle where it was; then the whole body is
 	# set on the turf (lowest_point), so the head never goes through it and nothing floats.
-	var curl := clampf((t - tuck_in * 0.6) / 0.06, 0.0, 1.0) * (1.0 - clampf((t - open_at) / 0.06, 0.0, 1.0))
+	# That holds until the feet are under you, then eases off into the plain crouch.
+	var tucked := clampf((t - tuck_in * 0.6) / 0.06, 0.0, 1.0)
+	var curl := tucked * (1.0 - roll_open(share))
 	var mid := ROLL_MIDDLE * curl
 	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + mid - Basis.from_euler(turn) * mid
 	p["root_pos"] = root
-	root.y -= lowest_point(p) * curl
+	var grounded := tucked * (1.0 - clampf((t - dash) / 0.06, 0.0, 1.0))
+	root.y -= lowest_point(p) * grounded
 	p["root_pos"] = root
 	return p
+
+
+## The share (0..1) of its one turn a roll of `dash` seconds has gone over `t` seconds in:
+## half the dash's own ease-out (Dodge.eased, so the ball turns as fast as it travels) and half
+## a smoothstep (so it tips over from standing rather than snapping round). 1 from the dash's end.
+static func roll_turn(t: float, dash: float) -> float:
+	var u := clampf((t - 0.03) / maxf(dash - 0.03, 0.001), 0.0, 1.0)
+	return 0.5 * Dodge.eased(u) + 0.5 * smoothstep(0.0, 1.0, u)
+
+
+## How far the ball has opened toward the landing crouch `share` of the way round (roll_turn):
+## shut until four fifths of the turn, the feet under you as it completes.
+static func roll_open(share: float) -> float:
+	return smoothstep(ROLL_OPEN_FROM, 1.0, share)
+const ROLL_OPEN_FROM := 0.8
 
 
 ## Points on the body, as [bone, offset from that bone's joint in its own space, how far the

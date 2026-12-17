@@ -246,6 +246,54 @@ func _roll_stays_on_the_turf(kind: String) -> void:
 		t += 0.03
 
 
+func test_the_roll_turns_with_the_ground_and_opens_onto_the_feet() -> void:
+	# owner, 2026-12-17: the roll "still needs polish". The turn follows the dash's ground and
+	# is done as the dash ends; the ball opens over the last part of the turn so you come out
+	# of it on your feet, not head-down in a tuck that pops up afterwards.
+	for kind in ["light", "medium"]:
+		var dash := float(Dodge.KINDS[kind].dash)
+		check_near(AvatarClips.roll_turn(0.0, dash), 0.0, 0.0001, "%s: no turn on the press" % kind)
+		check_near(AvatarClips.roll_turn(dash, dash), 1.0, 0.0001, "%s: one whole turn as the dash ends" % kind)
+		var last := 0.0
+		var t := 0.0
+		while t <= dash:
+			var share := AvatarClips.roll_turn(t, dash)
+			check(share >= last - 0.00001, "%s: the turn never unwinds (%.2f)" % [kind, t])
+			last = share
+			t += 0.01
+		check(AvatarClips.roll_open(AvatarClips.roll_turn(dash * 0.5, dash)) < 0.01, "%s: shut in a ball half way" % kind)
+		for rel in [0.0, PI, PI * 0.5]:
+			var late := AvatarClips.dodge(dash - 0.01, rel, kind)
+			check(float(late.Spine.x) < 0.45, "%s %.2f: opened from the tuck as the dash ends (spine %.2f)" % [kind, rel, float(late.Spine.x)])
+			var landed := AvatarClips.dodge(dash + 0.001, rel, kind)
+			check((landed.root_pos as Vector3).distance_to(late.root_pos as Vector3) < 0.08, "%s %.2f: no pop into the crouch" % [kind, rel])
+
+
+func test_moving_off_breaks_the_roll_into_the_run() -> void:
+	for moving in [false, true]:
+		var anim := AvatarAnimator.new()
+		var pos := Vector3.ZERO
+		anim.step(0.016, {"pos": pos, "yaw": 0.0})
+		anim.dodge(PI, "medium")
+		var d := Dodge.start(PI, 0.0, "medium")
+		var t := 0.0
+		var left_at := INF
+		while t < AvatarClips.dodge_length("medium") + 0.05:
+			t += 0.016
+			if Dodge.is_dashing(d, t) or float(d.done) < 1.0:
+				pos = Dodge.advance(d, pos, t)
+			elif moving:
+				pos += Vector3(0.0, 0.0, 6.0 * 0.016) # running off the moment it lands
+			anim.step(0.016, {"pos": pos, "yaw": 0.0})
+			if anim.body != "dodge" and left_at == INF:
+				left_at = t
+		if moving:
+			check(left_at < AvatarClips.dodge_length("medium") - 0.08, "running off cuts the get-up short (%.2f s)" % left_at)
+			check(left_at >= Dodge.DASH_SECONDS, "but never mid-dash")
+		else:
+			check(left_at >= AvatarClips.dodge_length("medium") - 0.02, "standing still, the roll plays out (%.2f s)" % left_at)
+
+
 func test_the_hop_lands_heavy() -> void:
 	var dash := float(Dodge.KINDS.heavy.dash)
 	var land := AvatarClips.dodge(dash + 0.02, PI * 0.5, "heavy")
