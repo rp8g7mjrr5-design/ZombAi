@@ -21,6 +21,10 @@ const LIE_SECONDS := 6.0 ## a body stays down this long ...
 const SINK_SECONDS := 2.0 ## ... then sinks into the ground over this long
 const SINK_DEPTH := 0.6 ## metres it sinks
 const FLINCH_SECONDS := 0.25 ## a struck walker jerks for this long
+## A blow that puts one down knocks it round as it goes (fall_yaw): it turns into the blow over this
+## long, easing out, at most FALL_TURN_MAX (a body spun right round reads as a cartoon).
+const FALL_TURN := 0.3
+const FALL_TURN_MAX := deg_to_rad(75.0)
 ## A heavy blow staggers a walker on the frame it lands (s2c_gloam_hits is reliable, s2c_gloam
 ## is not, so an update sent just before the blow can arrive after it): for this long an
 ## update that still says it is walking doesn't cancel the stagger and restart it.
@@ -152,22 +156,31 @@ static func _fresh_grab(c: Dictionary, left: float) -> bool:
 ## `jerked`: walkers whose jerk already played when your blow landed on screen (pre_struck,
 ## ImpactPrediction): they keep that jerk and hold instead of jerking a second time, and only
 ## what the blow did (a reel, a fall, a kill) plays now.
-func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0.0, jerked: Array = []) -> Array:
+##
+## `knocks`: walker id -> the way the blow drove it (Knockback.push, worked out from the swinger as
+## the server does): its reel leans and turns its head that way (push), and one put down turns
+## into the blow as it goes over, so it falls the way it was knocked.
+func struck(kind: String, ids: Array, downed: Array, now: float, hold: float = 0.0, jerked: Array = [], knocks: Dictionary = {}) -> Array:
 	var events: Array = []
 	var after := now + maxf(hold, 0.0)
 	for raw in ids:
 		var id := int(raw)
 		if not walkers.has(id):
 			continue
+		var knock: Vector2 = knocks.get(id, Vector2.ZERO)
 		if downed.has(raw) or downed.has(id):
 			var t := since_trip(id, now)
 			var prone := state(id) == "trip" and t >= Gloam.TRIP_FALL * 0.6 and t < Gloam.TRIP_FALL + Gloam.TRIP_LIE + Gloam.TRIP_GETUP * 0.5
-			fallen[id] = {"pos": position(id, now), "yaw": facing(id, now), "since": after, "prone": prone, "held_until": after}
+			var yaw := facing(id, now)
+			fallen[id] = {"pos": position(id, now), "yaw": yaw if prone else fall_yaw(yaw, knock), "from_yaw": yaw, "since": after, "prone": prone, "held_until": after}
 			walkers.erase(id)
 			downs += 1
 			events.append({"id": id, "event": "down"})
 			continue
 		var c: Dictionary = walkers[id]
+		if knock.length() > 0.01:
+			c.knock = Knockback.local(knock, facing(id, now))
+			c.knock_at = after
 		if not (jerked.has(id) and now - float(c.get("flinch_at", -INF)) < FLINCH_SECONDS + ImpactPrediction.CONFIRM_SECONDS):
 			c.flinch_at = after
 			c.held_until = after
@@ -349,7 +362,9 @@ func sink(id: int, now: float) -> float:
 
 func facing(id: int, now: float) -> float:
 	if fallen.has(id):
-		return float(fallen[id].yaw)
+		var f: Dictionary = fallen[id]
+		var k := clampf((now - float(f.since)) / FALL_TURN, 0.0, 1.0)
+		return lerp_angle(float(f.get("from_yaw", f.yaw)), float(f.yaw), 1.0 - (1.0 - k) * (1.0 - k))
 	var c: Dictionary = walkers.get(id, {})
 	if c.is_empty():
 		return 0.0
@@ -408,6 +423,26 @@ func since_flinch(id: int, now: float) -> float:
 
 func since_stagger(id: int, now: float) -> float:
 	return now - float(walkers.get(id, {}).get("stagger_at", -INF))
+
+
+## The way walker `id`'s last blow knocked it, in its own frame (Knockback.local: x to its left, y
+## back), while that blow's reel can still be playing; zero when no knock is known (a blow seen
+## only through s2c_gloam, or long ago): the reel then rocks straight back as it always did.
+func push(id: int, now: float) -> Vector2:
+	var c: Dictionary = walkers.get(id, {})
+	if c.is_empty() or now - float(c.get("knock_at", -INF)) > STAGGER_HOLD + ZombaiBody.STAGGER:
+		return Vector2.ZERO
+	return c.get("knock", Vector2.ZERO)
+
+
+## The yaw a walker facing `yaw` turns to as a blow knocking it along `knock` (world, flat) puts it
+## down: the fall (AvatarClips.knockdown) goes over backwards, so it turns until its back is to the
+## blow's way, at most FALL_TURN_MAX. No knock: it goes over where it faced.
+static func fall_yaw(yaw: float, knock: Vector2) -> float:
+	if knock.length() < 0.01:
+		return yaw
+	var want := atan2(-knock.x, -knock.y) # facing away from the way it goes: it falls back along it
+	return wrapf(yaw + clampf(wrapf(want - yaw, -PI, PI), -FALL_TURN_MAX, FALL_TURN_MAX), -PI, PI)
 
 
 ## Seconds since a walker's stumble or trip began (INF when it isn't stumbling or tripping).

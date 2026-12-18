@@ -1419,7 +1419,7 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		hold = 0.0
 	if bool(bf.ambush):
 		ambushes_seen += 1
-	var events := zombai.struck(kind, walker_ids, downed, _now(), hold, answered.get("walkers", []))
+	var events := zombai.struck(kind, walker_ids, downed, _now(), hold, answered.get("walkers", []), blow_knocks(peer_id, kind, walker_ids))
 	if zombai_figures != null:
 		zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)
 	var ranged := Weapons.ranged(hand_kit.weapon_of(peer_id))
@@ -1432,6 +1432,25 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		_feel_blow(feel)
 	elif peer_id != my_id and not events.is_empty():
 		_play_hit_at(peer_id, Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
+
+
+## Which way `peer_id`'s `kind` blow knocks each of `walker_ids` (walker id -> Knockback.push), as
+## the server works it out: from where they stand, the way they swung, with what's in their hand.
+## Empty when we don't see the swinger (the reels then rock straight back).
+func blow_knocks(peer_id: int, kind: String, walker_ids: Array) -> Dictionary:
+	var out := {}
+	if not avatars.has(peer_id):
+		return out
+	var n: Node3D = avatars[peer_id].node
+	if n == null or not is_instance_valid(n):
+		return out
+	var yaw := _swing_yaw if peer_id == my_id else float(avatars[peer_id].get("yaw", n.rotation.y))
+	var weapon := hand_kit.weapon_of(peer_id) if hand_kit != null else ""
+	for w in walker_ids:
+		var id := int(w)
+		if zombai.has(id):
+			out[id] = Knockback.push(n.position, yaw, weapon, kind, zombai.position(id, _now()))
+	return out
 
 
 ## How a `kind` blow landing on `walker_ids` now feels (HitFeel): {feel, finish, ambush}.

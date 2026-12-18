@@ -140,7 +140,8 @@ func setup() -> void:
 ## a flinch and going down; `kind` the view's kind ("walker", "sprinter", "brute", "crawler"); `since_trip`
 ## the seconds since a stumble or trip began; `prone_body` a body put down face down.
 static func pose_for(st: String, phase: float, speed: float, t: float, k: float, since_stagger: float,
-		since_flinch: float, since_down: float, sd: float, kind: String = "walker", since_trip: float = 0.0, prone_body: bool = false) -> Dictionary:
+		since_flinch: float, since_down: float, sd: float, kind: String = "walker", since_trip: float = 0.0, prone_body: bool = false,
+		push: Vector2 = Vector2.ZERO) -> Dictionary:
 	var p: Dictionary
 	var sprinter := kind == "sprinter"
 	var brute := kind == "brute"
@@ -168,7 +169,7 @@ static func pose_for(st: String, phase: float, speed: float, t: float, k: float,
 			# over its fists in the dirt), then sags (the blend).
 			p = SprinterBody.swipe(1.0, sd) if sprinter else (ZombaiBody.slam(1.0, sd) if brute else ZombaiBody.grab(1.0, sd))
 		"stagger":
-			p = ZombaiBody.stagger(minf(since_stagger * pace, ZombaiBody.STAGGER), sd)
+			p = ZombaiBody.stagger(minf(since_stagger * pace, ZombaiBody.STAGGER), sd, push)
 		"stumble":
 			p = ZombaiBody.stumble(minf(since_trip, Gloam.STUMBLE_SECONDS), sd)
 		"trip":
@@ -244,7 +245,8 @@ func sync(view: ZombaiView, now: float, delta: float) -> void:
 			continue
 		var sd := ZombaiBody.lean_side(id)
 		var target := pose_for(st, f.phase, f.speed, f.t, view.windup(id, now), view.since_stagger(id, now),
-			view.since_flinch(id, now), view.since_down(id, now), sd, str(f.kind), view.since_trip(id, now), view.fell_prone(id))
+			view.since_flinch(id, now), view.since_down(id, now), sd, str(f.kind), view.since_trip(id, now), view.fell_prone(id),
+			view.push(id, now))
 		var rate := GRAB_RATE if st in ["grab", "down", "trip", "stumble"] else POSE_RATE
 		f.pose = target if (f.pose as Dictionary).is_empty() else AvatarClips.blend(f.pose, target, 1.0 - exp(-rate * delta))
 		poses[id] = f.pose
