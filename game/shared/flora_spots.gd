@@ -133,38 +133,69 @@ static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blo
 	var placed := 0
 	var tries := 0
 	var max_tries := count * (KINGDOM_TRIES if k else 60)
+	TryRuns.warm()
+	# The looks run side by side on the worker threads (TryRuns), a batch of tries at a time:
+	# every try's rolls drawn here in the old order, then the tries whose looks passed are kept in
+	# order, and only that walk asks the blockers (a spot keeps off the spots placed before it).
+	var rolls := PackedFloat64Array()
 	while placed < count and tries < max_tries:
-		tries += 1
-		var x := rng.randf_range(-h, h)
-		var z := rng.randf_range(-h, h)
-		var rot := rng.randf() * TAU
-		var s := rng.randf_range(0.75, 1.3)
-		var tone := rng.randf()
-		var bloom := rng.randi_range(0, BLOOM_COUNT - 1)
-		if Vector2(x - sp.x, z - sp.z).length() < SPAWN_CLEAR:
-			continue
-		if WorldGen.open_sea(x, z):
-			continue # no flora grows in the open sea (every `ground` says no to water)
-		if spot.is_valid() and not spot.call(x, z):
-			continue
-		var y := Terrain.height(x, z)
-		if not ground.call(x, z, y):
-			continue
-		if k and (WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or ForestScatter.on_pad(x, z, pads)):
-			continue # the king's roads and the ruins' pads stay clear
-		var hx := Terrain.height(x + 1.0, z)
-		var hz := Terrain.height(x, z + 1.0)
-		var slope := absf(hx - y) + absf(hz - y)
-		if not fits.call(x, z, y, slope):
-			continue
-		var p := Vector3(x, y, z)
-		if not ResourceNodes.near(p, NODE_CLEARANCE).is_empty() or blockers.hit(p):
-			continue
-		if k and WorldGen.near_sand_at(x, z, y, hx, hz):
-			continue # birches, boulders and flowers keep off the beach (palms grow there)
-		blockers.add(p) # flora doesn't stack on flora either
-		out.append({"kind": kind, "pos": p, "rot": rot, "scale": s, "tone": tone, "bloom": bloom})
-		placed += 1
+		var n := TryRuns.batch(count - placed, placed, tries, max_tries - tries)
+		rolls.resize(n * ROLLS)
+		for i in n:
+			rolls[i * ROLLS] = rng.randf_range(-h, h)
+			rolls[i * ROLLS + 1] = rng.randf_range(-h, h)
+			rolls[i * ROLLS + 2] = rng.randf() * TAU
+			rolls[i * ROLLS + 3] = rng.randf_range(0.75, 1.3)
+			rolls[i * ROLLS + 4] = rng.randf()
+			rolls[i * ROLLS + 5] = rng.randi_range(0, BLOOM_COUNT - 1)
+		var found := TryRuns.each(n, _try.bind(rolls, sp, k, pads, ground, fits, spot))
+		for i in n:
+			tries += 1
+			if found[i] == null:
+				continue
+			var p: Vector3 = found[i]
+			if blockers.hit(p):
+				continue
+			blockers.add(p) # flora doesn't stack on flora either
+			out.append({"kind": kind, "pos": p, "rot": rolls[i * ROLLS + 2], "scale": rolls[i * ROLLS + 3], "tone": rolls[i * ROLLS + 4], "bloom": int(rolls[i * ROLLS + 5])})
+			placed += 1
+			if placed >= count:
+				break
+
+
+const ROLLS := 6 ## rolls a flora try draws: x, z, turn, scale, tone, bloom
+
+
+## Flora try `i` of `_scatter` (its rolls at `rolls[i * ROLLS]`): where it would grow, or null when
+## a look turns it down. Everything but the blockers, which depend on the tries before it; only
+## reads, so tries run on any thread in any order. The looks run cheapest and most-often-failing
+## first: on a 3 km island two in five tries land in the sea, and the old order asked the road and
+## every ruin before it found out. The order never changes which spots grow, only how fast.
+static func _try(i: int, rolls: PackedFloat64Array, sp: Vector3, k: bool, pads: PackedFloat64Array, ground: Callable, fits: Callable, spot: Callable) -> Variant:
+	var x := rolls[i * ROLLS]
+	var z := rolls[i * ROLLS + 1]
+	if Vector2(x - sp.x, z - sp.z).length() < SPAWN_CLEAR:
+		return null
+	if WorldGen.open_sea(x, z):
+		return null # no flora grows in the open sea (every `ground` says no to water)
+	if spot.is_valid() and not spot.call(x, z):
+		return null
+	var y := Terrain.height(x, z)
+	if not ground.call(x, z, y):
+		return null
+	if k and (WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or ForestScatter.on_pad(x, z, pads)):
+		return null # the king's roads and the ruins' pads stay clear
+	var hx := Terrain.height(x + 1.0, z)
+	var hz := Terrain.height(x, z + 1.0)
+	var slope := absf(hx - y) + absf(hz - y)
+	if not fits.call(x, z, y, slope):
+		return null
+	var p := Vector3(x, y, z)
+	if not ResourceNodes.near(p, NODE_CLEARANCE).is_empty():
+		return null
+	if k and WorldGen.near_sand_at(x, z, y, hx, hz):
+		return null # birches, boulders and flowers keep off the beach (palms grow there)
+	return p
 
 
 ## A birch's height band: dry ground a little above the water.

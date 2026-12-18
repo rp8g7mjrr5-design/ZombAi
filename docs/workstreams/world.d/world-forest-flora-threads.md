@@ -1,0 +1,5 @@
+Done: **Basics 3, a first landing under 3 s**, this step: the forest's and the flora's tries on the worker threads (ws/builder/forest-flora-threads)
+Timed the cold first landing again (v4 9.8 s, v3 8.0 s on this 4-core box) and moved `ForestScatter`'s kingdom forest and `FloraSpots._scatter` onto the worker threads (`TryRuns`), same spots; about 30% off each. The item stays open: the landing is still far over 3 s.
+
+Follow-ups:
+- [ ] **Basics 3, the threads that fight over one counter** (measured on ws/builder/forest-flora-threads): GDScript on the worker threads barely scales when every thread reads the same layout (`WorldGen._L`) and its noises: each read bumps the same reference counts, so 4 threads reading one FastNoiseLite were *slower* than one (pure maths ran 4.5 times faster). Try giving each worker job its own copy of what its looks read (the layout Dictionary and its noises, passed in, not read from `WorldGen._L`), starting with `Terrain.height` on the island, and measure CoastDress, the forest and the flora again. *Fun: you're swinging an axe the moment you land.*

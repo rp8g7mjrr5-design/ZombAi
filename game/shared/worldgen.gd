@@ -412,6 +412,14 @@ static func wood_or_field(x: float, z: float) -> String:
 	_ensure()
 	return IslandGen.wood_or_field(_L, x, z)
 
+## Fills what the scatters' looks build lazily on first read, so worker threads only read
+## (TryRuns.warm): today the island's coast floor, which the beach ring's disc bound keeps.
+static func warm_reads() -> void:
+	_ensure()
+	if _gen >= ISLAND_HILLS and _L.has("coast_n"):
+		IslandGen._coast_floor_of(_L)
+
+
 ## True only where an island's ground is certainly open sea, found without reading the
 ## ground: past the coast's sea fade (IslandGen.OPEN_SEA_SHAPE) the land is the sea floor, which
 ## lakes and rivers only ever lower, so unless a flat pad reaches the spot its height is under
