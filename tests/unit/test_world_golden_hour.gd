@@ -116,11 +116,11 @@ func test_motes_node_one_draw_and_live_quality() -> void:
 	check(not mmi.visible, "hidden until dusk")
 	check_eq(mmi.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "no shadow pass")
 	check(mmi.material_override == Motes.material(), "one shared material")
-	var anchors: int = mmi.get_meta("anchors")
 	var was := Quality.level
 	Quality.level = Quality.MEDIUM
 	Motes.apply(world, 1.0)
 	check(mmi.visible, "on at night")
+	var anchors: int = mmi.get_meta("anchors") # rolled at the first dusk (test_client_motes_at_dusk)
 	check_eq(mmi.multimesh.visible_instance_count, anchors * Motes.PER_ANCHOR, "Medium count")
 	Quality.level = Quality.LOW
 	Motes.apply(world, 1.0)
