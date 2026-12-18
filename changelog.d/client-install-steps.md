@@ -1,1 +1,0 @@
-- Coming back to the island is a touch quicker again: the camera's sense of the trees and walls round you is ready in a fifth of the time, so the beach shows a few hundredths of a second sooner.

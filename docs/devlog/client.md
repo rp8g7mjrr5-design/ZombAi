@@ -4899,3 +4899,280 @@ oversized count, empty, trailing-junk, oversized name or short frame file reads 
 **Next self:** the read can't spread further than its slowest piece (`props`, about 15 ms) on
 many cores. The bigger win left is to start the read behind the login screen (follow-up), once
 `client.gd` is free. `install`'s 43 ms is next after that.
+
+## 2026-12-17 — install-steps
+
+Client backlog, Basics 3, "`install`'s biggest step (follow-up from #702): `NodeProps.set_world_plan`
+is about 19 ms of `install`'s 43 ... Measure what `plan_fits` itself costs before cutting."
+Builder run, 2026-12-17 17:07 Chicago.
+
+**What a player feels:** a return landing is about 30 ms quicker on this 4-core box (more on a
+slow laptop): the camera's solids and the forest's plan are taken from the island file in a
+fraction of the time. Small, but it is the biggest piece of `install` left, and it is free.
+
+**Measured first, and the item's guess was wrong.** A fresh process per run, each of `install`'s
+steps timed once in its order (`/tmp` script, seed 1126, 3 km, v4, a file written by
+`tools/time_return_landing.gd`): `NodeProps.set_world_plan` 0.5 ms (its `plan_fits` 0.15 ms once
+warm). The 19 ms in my last note must have counted something else on the first call (the node
+layout being unpacked then, or the solids' script compile). The real order was:
+`WorldSolids.set_packed` 27 to 33 ms, `WorldBuilder.set_scatter_world_plan` 7.5, `node_layout`
+6, `Flora.set_world_plan` 3.5 to 4.3, `MoveSolids` 3, `RuinKit` 2.5, the rest under 1 ms each.
+
+**What shipped**
+- `WorldSolids._fits` (14 ms to 3 ms): the per-solid loop read `p.kind[i]`, `p.source[i]`,
+  `p.kinds.size()` through the Dictionary every step. Now `_ascending` walks `col_at` and
+  `grid_at` through typed locals, and `_within` checks `kind`, `source` and `grid_ids` by the
+  first and last of a sorted copy (sorted in the engine). Same verdict for every case; the
+  broken-list test gained five cases (runs out of order, an index below zero or past the end at
+  the other end of the list).
+- `WorldSolids.set_packed` no longer cuts an Array a grid cell (7,247 slices, about 6 ms): a
+  packed cell keeps its number, `near()` slices that cell's run of `grid_ids` when the camera asks.
+  `set_all` and `_build` still file Arrays; `near()` reads either. `_clear` forgets the runs.
+- `WorldBuilder.scatter_counts` (7 ms to 3 ms on 9,000 items): plain int counters, one
+  Dictionary read an item, instead of a `match` adding into a Dictionary.
+- Totals: `set_packed` 27 to 33 ms down to 5 to 6 ms. Every `install` step summed, first call,
+  two fresh runs each: before 48 and 59 ms, after 23 and 26 ms. About half of `install` gone.
+
+**Not done:** `node_layout`'s 6 ms and Flora's 4 ms (follow-up in the backlog note).
+`near()` now does one `slice` a cell for a packed grid: a few small allocations a camera query,
+the same as the old Arrays cost to read; no change you can measure.
+
+**Next self:** the island file's read behind the login screen is still the biggest return
+landing win, and still waits on `client.gd` (owner PRs #667 and #700 both change it).
+
+## 2026-12-17 — road-dressing-plan
+
+Client backlog, Basics 3, "`install`'s next steps (measured 2026-12-17, seed 1126 v4, first call):
+`NodeLayoutPack.packed_ok` plus `set_world_layout` about 6 ms, `Flora.set_world_plan` about 4 ms,
+`MoveSolids` and `RuinKit` about 3 ms each. Measure each check's loop before cutting."
+Builder run, 2026-12-17 (the 17:07 Chicago extra run's slot; ran after the last note).
+
+**What a player feels:** on a v4 island (live from the 7 January wipe) a return landing no longer
+walks every king's road again to place its milestones and crosses: about 35 ms off, on this
+4-core box. Small, free, and the same shape as every other plan in the file.
+
+**Measured first.** Fresh processes, seed 1126, 3 km, v4, a file from `tools/time_return_landing.gd`:
+- `install` with every step timed in place (a local copy with prints, not shipped): node layout's
+  `packed_ok` 5 to 7 ms, `WorldSolids.set_packed` about 5, `set_scatter_world_plan` 4 to 5,
+  `Flora.set_world_plan` 3.5 to 4.3, `MoveSolids` 3.5 to 4, `RuinKit` 2 to 3, the rest under 1.
+  Careful: running from source, `install`'s `solids_id()` and `path()`'s `key()` hash the
+  sources again on every call (about 190 ms each here); a release reads them baked. Time the
+  steps, not `install` or `read_data` whole, or you'll chase the hash.
+- Inside `NodeLayoutPack.packed_ok`: the sort of a copy of 79,321 part indices is 4 of its 5 ms;
+  the 18 `count()` passes 1.3 ms. A GDScript min/max loop was 2.5 ms and `Array(idx).max()/min()`
+  3.2 ms, so neither beats the sort by enough to be worth it. Left; follow-up in the backlog note.
+- Inside `Flora.plan_fits`: about 3,600 chunks over 15 layers, two type-checking passes each
+  (`Chunks.plan_ok`, then the ranks); about 1 microsecond a chunk. No cheap C++ path for
+  "every element is a Vector2i / PackedFloat32Array" on Godot 4.3 that doesn't log an error.
+- The read itself (`_read_pieces` alone, no hashing): about 60 ms, the Arrays of Dictionaries
+  (`props` 22 ms, `flora` 17, `node_spots` 16 to decode) setting the floor on 4 cores.
+- The draw after it: `Flora.build` 44 ms, `_props` 40, **`RoadDressing.build` 36**, `NodeProps.build`
+  16, `Motes.build` 11. Of those, only the road dressing was still rolled from nothing every
+  landing (`spots()` 39 ms of height, river, road and node lookups along every road; 62 spots).
+
+**What shipped**
+- `RoadDressing.plan()` / `world_plan()` / `set_world_plan()` / `plan_fits()` / `reset_world_plan()`
+  and `layout()`, the same as `CountryDressing`'s: `{spots, layers: {layer: Chunks.plan}}`;
+  `build()` draws `Chunks.build_planned` from it (the old `Chunks.build` was that already, so the
+  draw is identical; the test checks buffer for buffer). `LAYERS` names the four road layers.
+- `WorldCache`: a `road_chunks` piece, `roads_read`, planned in `roll()` and in `warm()`'s
+  write-back. No FORMAT bump: an older file has no `road_chunks`, so it is planned once and
+  written back (tested). `solids_id` already hashes `road_dressing.gd` (WorldBuilder reaches it).
+- `RoadDressing.build` on a return landing: 36 ms to 1.2 to 1.7 ms. Draw totals 187/204 ms
+  before, 191/182 after (noisy; the step itself is the clean number).
+- `tests/unit/test_client_road_chunks.gd`: the plan draws what the old build drew, v3 plans
+  nothing, a broken plan is never taken, the file gives it back and an older file adds it once.
+
+**Why not the item as written:** every `install` step left is a few milliseconds of GDScript type
+checks over data the file's key already vouches for; I found no cut that kept the checks honest
+and saved more than a millisecond or two. The road dressing was a bigger, plain win on the same
+landing, so I took it and wrote the measured `install` numbers down for whoever comes next.
+
+**Next self:** the island file's read behind the login screen is still the biggest return-landing
+win and still waits on `client.gd` (owner PRs #667 and #700). After that, the draw's
+`Flora.build` and `_props` (about 40 ms each) are the biggest left.
+
+## 2026-12-17 — spear-thrust
+
+Owner playtest, 2026-12-17 (project thread): "I crafted a spear and it's in my hand but I
+don't use it." Not a backlog item; a bug fix.
+
+**The bug.** The server swung the spear fine (reach 2.7/3.0 m, damage, all of it), but the
+body never used it: `AvatarClips.swing` had only the bare-hand clips. A tap played the "light"
+jab, which punches with the **left** arm, while the spear sat in the right hand; a hold played
+the haymaker, which swung the 1.9 m shaft round like a club with the point at the sky. So it
+looked like you weren't using the spear at all.
+
+**What shipped**
+- `AvatarClips.clip_for(kind, weapon)`: a spear plays "thrust" on a tap and "lunge" on a hold;
+  a bow "shoot" (moved here from `client.swing_clip`); everything else as before.
+  `client.swing_clip` still turns a heavy at a grounded Zombai into "finish" for every weapon.
+- `AvatarClips.spear(heavy, ...)` and `spear_ready()`: side-on ready stance (chest turned right,
+  left shoulder and foot forward), the right hand draws back past the hip in the windup, then
+  snaps the shaft straight out as the chest turns into it. The lunge turns and sinks further
+  and steps the lead foot longer. Same keyframe shape as the other swings (ready, draw, drive,
+  follow, ready), so hit-stop, cancel and the upper-body layer over a run all just work.
+- The wince treats "lunge" as heavy.
+- `anim_strips.gd` has `spear_light` and `spear_heavy` (stone spear in hand, the real
+  `Weapons` timings). Before/after strips: project files `animation/spear-thrust/`.
+
+**What tripped me (notes to self)**
+- The shaft runs at right angles to the fist (`HeldItems.GRIP` turns item +Y onto the hand's
+  +Z), so a straight arm holds the spear pointing **up**. The wrist ("hand", +X flexes the point
+  down) has to fold about 1.0 to 1.2 to bring it level. Rule of thumb that the test checks:
+  upper arm x + elbow + hand + spine x + chest x near 0 keeps the point level.
+- Spine/Chest **+y turns the chest left** (right shoulder forward). My first pass had every
+  turn backwards: the windup pointed the spear across the body to the left.
+- The left hand doesn't quite sit on the shaft; at play distance it reads, but a real
+  two-handed grip would need an IK-ish solve for the left arm. Not worth it yet.
+
+**Follow-ups**
+- A club or an axe on a tap still plays the left-fist jab, the same bug in a milder form:
+  give one-handed weapons a right-hand forehand for "light".
+- A spear's "finish" is still the overhead chop; a downward stab would read better.
+
+## 2026-12-17 — roll-flow
+
+The owner, after #698 and #701: "The combat roll still feels off really look at arc raiders and copy it." Taken, as before, as a feel reference only (inspired by, never copied): no assets, animation or numbers of theirs. Public sources still publish no numbers (wiki, guides: the roll goes the way you hold, a sprint roll is longer and faster, no invulnerability, you can sprint straight out of it). What their roll does that ours didn't: it carries its speed to the end and you are running again the moment it ends.
+
+**What we found, filming our own (anim_strips, new `roll_med` and `roll_run` clips that now move the body by the real dash curve):**
+- The dash eased out to zero (`Dodge.eased`), so a roll braked to a dead stop and the run then lurched back in: 11 m/s at the push, 0 at the landing, 6 m/s a frame later.
+- After the dash the get-up rose fast to standing (an "out" ease) and the run only took over 0.1 s after the dash, with a 0.25 s cross-fade from that upright pose: about a quarter second of standing bolt upright between the roll and the stride.
+- The body went from standing to head-on-the-turf in 0.07 s, and a side roll's hips turned 90 degrees in 0.1 s.
+
+**What shipped**
+- `Dodge.eased(share, exit)`: the speed falls in a straight line from (2 - exit) to exit times the average. Rolls (light, medium) use `EXIT_SPEED` 0.6; the heavy hop keeps 0 (it lands and stops, braced). Same distance, same seconds, so `kind_of_seconds` and every distance test stand. `eased` returns exactly 1 at the end (floating rounding left `done` at 0.9999999 and the dash never finished; a unit test caught it).
+- Every kind still clears a raised grab: new test checks each is past `GRAB_REACH - GRAB_START` half way through its dash, and the late-dodge server tests pass.
+- `AvatarClips._dodge_roll`: `ROLL_DIVE` 0.12 s (was 0.07) with a longer, lower dip; the hips' turn onto the line follows the dive; the body is set on the turf through the dive too; after the dash it rises through a low forward lean (`rise`) before standing.
+- `AvatarAnimator`: a run that breaks the roll off cross-fades in `DODGE_BREAK_FADE` 0.16 s; `DODGE_BREAK_AFTER` 0.15 s (a roll now lands still moving, so the dash's speed takes a little longer to fade from `speed` before a standing roll can be told from running on).
+
+**Tried and dropped:** handing the roll's exit speed to the client's eased move (`Momentum`) so a standing roll slid on a step. It made a standing roll break into a stumbling gait instead of its crouch; the crouch soaks the speed up better.
+
+**Not done:** a camera change (the #701 trail stays; with the flatter speed curve it no longer rubber-bands as hard), a separate sprint roll (still no sprint key).
+
+## 2026-12-17 — chunk-build-lean
+
+Item: "Basics 3, the draw's biggest steps on a return landing" (follow-up from #705): measure
+inside `Flora.build`, `WorldBuilder._props`, `NodeProps.build` and `Motes.build` before cutting.
+
+**Measured first** (headless, seed 1126, 3 km, v4, a file from `tools/time_return_landing.gd`,
+builds repeated in one process so first-call costs are out):
+- All of `Flora.build` (3,565 chunks), `_props` and `NodeProps.build` (840 chunks) is making
+  MultiMesh nodes from the kept plans; no plain GDScript loop over instances is left in them.
+- A micro test of 3,000 chunks: `MultiMeshInstance3D.new()` plus setting its multimesh about
+  2.5 µs, the `"c%d_%d"` name 1.2, the material 0.9, `MultiMesh.new()` 0.6, the buffer 0.4.
+  The same loop written out with no per-chunk GDScript calls (`centre`, `set_range`,
+  `cut_for`, `_multimesh_of`, `NO_SHADOW.has`) was 24 ms against 37 for the flora's layers.
+- The first build of the landing also pays one-off material and SurfaceTex work (about 20 ms,
+  whichever build comes first: `_props` in the client's order). The login screen's Ashgrove
+  already makes those on the real client, so not chased.
+- Flora's thinned layers looked every chunk up again by a formatted name to hang its ranks
+  (about 2,000 `get_node_or_null` a landing), and `apply_density` set every chunk's
+  `visible_instance_count` to the -1 it already was.
+
+**What shipped**
+- `Chunks.build_planned`: the layer's cut, chunk side and shadow flag worked out once; the
+  MultiMesh, name (`String.num_int64`, same text) and range meta written out in the loop.
+  `Chunks.set_cut` (set_range with the cut known) and `Chunks.chunk_name(k)` added.
+- `NodeProps._from_plan`: the same, and `layer_material(l)` once a layer instead of once a chunk
+  (it also set the veins' `vein_energy` on every chunk).
+- `BeachProps`: the cut once a layer, `chunk_name`.
+- `Flora.build`: ranks by child order (`build_planned` adds a chunk a key, in key order);
+  `apply_density` skips a set that changes nothing.
+- Repeated builds: `Flora.build` 33 to 22 ms, `NodeProps.build` 16 to 11-12 ms. The landing
+  tool's draw total, two runs each (noisy box): 223 and 184 ms before, 150 and 166 after.
+- Test: `test_world_chunks` checks names, centres, cuts, range meta and shadows for a shadowed
+  and an unshadowed layer, and that each flower chunk holds its own ranks.
+
+**Mind:** `chunks.gd`, `flora.gd`, `node_props.gd` and `beach_props.gd` are in `solids_id`'s roots
+(not the island's roll key), so the camera solids in a player's island file are built once more
+on their next landing and written back. No island re-roll.
+
+**Next self:** what is left of these builds is the engine making nodes (about 7 µs a chunk
+headless; more on a real GPU, where each MultiMesh buffer is uploaded). Fewer chunks (bigger
+flower chunks) would cut it, but that changes the draw distances' look and the file's plans: only
+with a smoke shot. `Motes.build` (about 12 ms, rolling every spark from the nodes) is the next
+plain-GDScript step: keep its pool in the island file like the road dressing, or roll it on a
+worker thread at build and wait for it at dusk.
+
+## 2026-12-18 — whole-fingers
+
+Owner, 2026-12-18 (project thread): "our characters still look like shit kind of the fingers
+and all. Why cant i get a beautiful looking fully polished model". Not a backlog item; a fix.
+
+**Why the fingers were broken.** `RealBody` meshes every part from a signed distance field
+with surface nets. The hands sample at 0.0095 x FINE_SCALE 1.25, about 1.2 cm, and a finger's
+radius is about 0.9 cm, so a finger is 1.5 cells across. Below about 2 cells the grid can't
+hold a round tube: fingers came out as broken stubs and thin spikes, and the 1 mm gaps between
+them filled in as webbing. Close-up renders before and after: project files
+`art-direction/whole-fingers/`.
+
+**What shipped**
+- `RealSculpt.tube(pts, rad, up, flat, around, sub, buried)`: a Catmull-Rom tube through
+  joints, elliptical rings carried down the path without twisting, a rounded cap, open at the
+  start, triangles wound like `mesh()`, and a per-vertex `nail` weight (back of the last
+  segment's tip). `RealSculpt.merge` joins two meshes (keeps `nail`).
+- `RealBody._digits(x, fist)` is now the single source of the finger and thumb joints, used by
+  the distance field (`_digit_ops`: the far body, the fist and every vertex's AO probes) and
+  by the near tubes (`_digit_tubes`). The thumb's first bone stays in the field as the ball of
+  the thumb (`_thumb_root`); as a tube it read as a sausage off the wrist.
+- The `hands` part has a `palm` field (no digits); at LOD 0 `part_arrays` meshes the palm at
+  `PALM_SCALE` 1.2 times coarser and merges the tubes. Nails: paler and pinker multiplier,
+  a Zombai's yellowed (`Palette.REAL_NAIL_*`).
+- Thumb radii now taper 12.2 to 9.2 mm (were 11.5/10.5 per segment); relaxed finger curl
+  0.28/0.5/0.5 (was 0.25/0.4/0.45) so they don't read as straight sticks.
+
+**Cost.** Open hand pair 2,152 to 2,776 triangles (10 around, 2 rings a segment, one ring
+for the buried segment). Default look 24,176 to 24,800 near; the busiest looks stay under
+`MAX_TRIS` 30,000 (they were 30,128 and 30,276 before the palm went coarser and the buried
+segment lost its middle ring).
+
+**What didn't work**
+- Tubes for the fist too: at curls of 1.5 rad a joint the rings fold through each other and
+  showed as torn shards. The fist keeps its field fingers and its painted creases.
+
+**Notes to self**
+- Next for "fully polished": the face (lumpy cheeks, mouth) has the same grid limit at 8.5 mm;
+  the same trick (explicit lids, lips, nose wings as their own meshes) would help most.
+- The nail is a vertex tint (10 vertices round a finger), so it reads as a soft pale patch,
+  not a crisp plate; a crisp one would need the shader to know which digit a pixel is on.
+
+## 2026-12-18 — motes-at-dusk
+
+Item: client follow-up from #710, "`Motes.build`'s pool (about 12 ms every landing)": keep it in
+the island's file, or roll it on a worker thread and take it when the motes first show.
+
+**Measured first** (headless, seed 1126, 3 km, v4, from the file, repeated in one process):
+`Motes.anchors()` 4.7 ms (a pass over 4,093 nodes for 1,195 ashes), `pool()` 5.5 ms (11,000
+sparks), `buffer()` 2.1 ms; `build()` 11 to 17 ms in all. The login's `set_dark` for every node
+(client `_on_nodes_depleted` calls `NodeProps.set_depleted` on all of them) 3.8 ms.
+
+**Picked: roll at the first dusk** rather than in the island's file or on a thread.
+- The file would add 11,000 x 16 floats (about 700 KB) to every island file for something a
+  daytime player never sees, and changes the file's format.
+- A worker thread: on Godot 4.3 GDScript calls contend across threads (world devlog,
+  "threads don't pay on Godot 4.3"), and a task the node never waited for (a player who logs
+  off within the roll) is a leak to look after. Not worth it for 12 ms.
+- Lazy is simple and the sparks are hidden by day anyway (`apply()` hides them below 0.01).
+
+**What shipped**
+- `Motes.build()` makes the empty node (material, mesh, meta). With no anchor list it keeps a
+  reference to `ResourceNodes.all()` (no copy) so `set_dark` can tell an ash from a pine by id
+  before the roll; with a test's own anchors it keeps their ids map as before.
+- `Motes.fill(mmi)` rolls the pool once and draws every plume put out before it as size 0
+  (`Motes.drawn()`, pure, tested); `customs` stays the live look for regrowth. `apply()` calls it
+  when the motes turn on, so a night landing still rolls in `WorldBuilder.build` (via
+  `dn.apply`), the same cost as before.
+- `set_dark` before the roll only records the state.
+- First try asked `ResourceNodes.get_by_id` per call: the login pass went 3.8 to 10.7 ms
+  (`all()` compares `WorldGen.config()` every call). Keeping the list on the node: 5.8 ms.
+- Daytime landing, sparks: build plus login pass about 15.6 ms before, 5.9 ms after. The first
+  dusk pays about 12 ms once.
+- Tests: `test_client_motes_at_dusk` (built empty, a day repaint rolls nothing, dusk rolls the
+  same pool once, plumes put out by day come up dark, `drawn()` touches only those slots, a
+  test's own anchors work before the roll). Three older tests read the pool after the first
+  `apply`/`fill` now.
+
+**Next self:** the first dusk's one-off 12 ms frame could be sliced over the evening if a trace
+on a real client shows it; and the login pass could skip nodes whose state didn't change (in
+`client.gd`, which the owner's open PRs #667 and #700 touch, so not here).
