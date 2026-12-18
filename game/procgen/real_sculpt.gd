@@ -285,3 +285,127 @@ static func mesh(fn: Callable, lo: Vector3, hi: Vector3, cell: float) -> Diction
 			else:
 				tris.append_array([i0, i1, i2, i0, i2, i3])
 	return {"verts": verts, "normals": normals, "tris": tris}
+
+
+# ------------------------------------------------------------------ tubes
+
+## A smooth tube through the joints `pts` (radius `rad` at each), for shapes too thin for the
+## meshing grid (fingers: a 1.8 cm finger on a 1.2 cm grid broke into stubs and webbing).
+## The path is a Catmull-Rom curve with `sub` rings to a segment; each ring is an ellipse
+## `around` vertices round, `flat` times as tall (along `up`, carried down the path without
+## twisting) as it is wide (`buried`: the first segment is hidden, so it gets no rings between
+## its ends). Open at the start (bury it in what it grows from), closed at the
+## end in a rounded cap. Returns {verts, normals, tris} like mesh(), and `nail`: per vertex, how
+## much it lies on the back of the last segment's tip (0 to 1), for a fingernail's paint.
+static func tube(pts: PackedVector3Array, rad: PackedFloat32Array, up: Vector3, flat := 0.85,
+		around := 10, sub := 3, buried := false) -> Dictionary:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tris := PackedInt32Array()
+	var nail := PackedFloat32Array()
+	var m := pts.size()
+	# the rings' centres, radii and how far along the last segment each is
+	var cs := PackedVector3Array()
+	var rs := PackedFloat32Array()
+	var ts := PackedFloat32Array()
+	for s in m - 1:
+		var p0: Vector3 = pts[maxi(s - 1, 0)]
+		var p1: Vector3 = pts[s]
+		var p2: Vector3 = pts[s + 1]
+		var p3: Vector3 = pts[mini(s + 2, m - 1)]
+		if s == 0:
+			p0 = p1 - (p2 - p1)
+		if s == m - 2:
+			p3 = p2 + (p2 - p1)
+		var k := 1 if s == 0 and buried else sub # a buried first segment needs no rings between
+		for j in (k + 1 if s == m - 2 else k):
+			var t := float(j) / k
+			cs.append(_catmull(p0, p1, p2, p3, t))
+			rs.append(lerpf(rad[s], rad[s + 1], t))
+			ts.append(t if s == m - 2 else 0.0)
+	var n := cs.size()
+	var u := up
+	var ring_t := PackedVector3Array()
+	var ring_u := PackedVector3Array()
+	for i in n:
+		var tg: Vector3 = (cs[mini(i + 1, n - 1)] - cs[maxi(i - 1, 0)]).normalized()
+		u = (u - tg * u.dot(tg)).normalized()
+		ring_t.append(tg)
+		ring_u.append(u)
+	for i in n:
+		_tube_ring(verts, normals, nail, cs[i], ring_t[i], ring_u[i], rs[i], 1.0, 0.0, ts[i], flat, around)
+	# the cap: two rings closing in, then the tip
+	var end: Vector3 = cs[n - 1]
+	var te: Vector3 = ring_t[n - 1]
+	var re: float = rs[n - 1]
+	for phi in [0.55, 1.05]:
+		_tube_ring(verts, normals, nail, end + te * re * sin(phi) * 0.95, te, ring_u[n - 1], re, cos(phi), sin(phi), 1.0, flat, around)
+	var rings := n + 2
+	for i in rings - 1:
+		for a in around:
+			var a2 := (a + 1) % around
+			var i0 := i * around + a
+			var i1 := i * around + a2
+			var i2 := (i + 1) * around + a2
+			var i3 := (i + 1) * around + a
+			tris.append_array(_wind(verts, normals, i0, i1, i2))
+			tris.append_array(_wind(verts, normals, i0, i2, i3))
+	var tip := verts.size()
+	verts.append(end + te * re * 0.95)
+	normals.append(te)
+	nail.append(0.0)
+	for a in around:
+		var base := (rings - 1) * around
+		tris.append_array(_wind(verts, normals, base + a, base + (a + 1) % around, tip))
+	return {"verts": verts, "normals": normals, "tris": tris, "nail": nail}
+
+
+## Appends one ring of tube() to its arrays (Packed arrays passed to a function are shared).
+static func _tube_ring(verts: PackedVector3Array, normals: PackedVector3Array, nail: PackedFloat32Array,
+		c: Vector3, tg: Vector3, uu: Vector3, r: float, sc: float, nt: float, tip: float, flat: float, around: int) -> void:
+	var sd := uu.cross(tg)
+	var w := r * sc
+	var h := r * sc * flat
+	for a in around:
+		var ang := TAU * a / around
+		verts.append(c + sd * (w * cos(ang)) + uu * (h * sin(ang)))
+		var nn := (sd * (cos(ang) * flat) + uu * sin(ang)).normalized() # an ellipse's normal
+		normals.append((nn * (1.0 - nt) + tg * nt).normalized())
+		# the nail: the back of the finger over the tip's last part, fading at its sides
+		nail.append(clampf((tip - 0.45) / 0.25, 0.0, 1.0) * clampf((sin(ang) - 0.35) / 0.35, 0.0, 1.0))
+
+
+static func _catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t2 := t * t
+	return 0.5 * ((2.0 * p1) + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+		+ (3.0 * p1 - p0 - 3.0 * p2 + p3) * t2 * t)
+
+
+## One triangle, wound the way mesh() winds them (clockwise seen from outside).
+static func _wind(v: PackedVector3Array, nn: PackedVector3Array, a: int, b: int, c: int) -> PackedInt32Array:
+	var f := (v[b] - v[a]).cross(v[c] - v[a])
+	if f.dot(nn[a] + nn[b] + nn[c]) > 0.0:
+		return PackedInt32Array([a, c, b])
+	return PackedInt32Array([a, b, c])
+
+
+## `b`'s triangles and vertices added after `a`'s (both as mesh() returns them).
+static func merge(a: Dictionary, b: Dictionary) -> Dictionary:
+	var base: int = a.verts.size()
+	var verts: PackedVector3Array = a.verts.duplicate()
+	var normals: PackedVector3Array = a.normals.duplicate()
+	var tris: PackedInt32Array = a.tris.duplicate()
+	verts.append_array(b.verts)
+	normals.append_array(b.normals)
+	for t in b.tris:
+		tris.append(t + base)
+	var out := {"verts": verts, "normals": normals, "tris": tris}
+	if a.has("nail") or b.has("nail"):
+		var nail := PackedFloat32Array()
+		nail.resize(verts.size())
+		for i in a.verts.size():
+			nail[i] = a.nail[i] if a.has("nail") else 0.0
+		for i in b.verts.size():
+			nail[base + i] = b.nail[i] if b.has("nail") else 0.0
+		out.nail = nail
+	return out

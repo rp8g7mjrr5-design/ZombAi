@@ -1,0 +1,1 @@
+- Hands finally look like hands. Up close, fingers used to break into stubs, spikes and webbing; now every survivor has five whole, rounded fingers and a proper thumb, with fingernails. Fists are unchanged.
