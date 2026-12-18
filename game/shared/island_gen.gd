@@ -81,6 +81,7 @@ const V3_MARSH_H := 1.0 ## the marsh floor's mean height above the water
 const V3_POOL := 2.4 ## how deep the pool noise cuts (anything under the water is a pool)
 const V3_MARSH_NEAR := Vector2(30.0, 160.0) ## metres from a river or lake where marsh fades out
 const DRY_SLACK := 0.01 ## metres of room surely_dry leaves for rounding
+const CEIL_SLACK := 0.01 ## and surely_field's ceiling, under the snow line
 const V3_SITE_SLACK := 0.28 ## a site's pad may sit on ground this much (x its radius) more uneven than v2's
 
 ## The location pool (the map plan, 2026-11-26). Each entry:
@@ -869,6 +870,62 @@ static func wood_or_field(L: Dictionary, x: float, z: float) -> String:
 	if inl < 0.6:
 		return "wood" if m > -0.05 else "field"
 	return "field" if m < 0.05 else "wood"
+
+
+## True only where _biome3 surely never says forest, pine hills, stone hills or snow at (x, z),
+## found without reading the ground: wood_or_field's "field" (never forest or pine hills, at any
+## height), away from the heart (_mount at most 0.25, so only ground over SNOW_LINE could make
+## stone hills), and a ceiling over `_land3` there (plus its pads and bridges) under SNOW_LINE.
+## False says nothing; a true is always right. For scatters that keep a try only in a wood or on
+## the stony hills (FloraSpots' boulders): about half an island's land tries are such fields.
+## It leans on how `_land3` is summed, as surely_dry does from below: change `_land3` and check
+## this still holds (test_world_boulder_skip holds it against the real ground).
+static func surely_field(L: Dictionary, x: float, z: float) -> bool:
+	if int(L.get("v", 2)) < 3:
+		return false
+	var m: float = (L.moist as FastNoiseLite).get_noise_2d(x, z)
+	if m > 0.22:
+		return false # wood_or_field's first "wood"
+	var radius: float = L.radius
+	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
+	var mount := smoothstep(0.0, 1.0, 1.0 - dh)
+	if mount > 0.25:
+		return false # _biome3's stone hills by the heart need no snow line
+	var p := Vector2(x, z) - (L.center as Vector2)
+	var a := p.angle()
+	var half: float = L.half
+	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
+	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
+	var hill: float = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * smoothstep(0.10, 0.30, i) * (1.0 - mount) # hill_weight
+	if hill > 0.4:
+		return false # pine hills
+	var inl := i + (L.wobble as FastNoiseLite).get_noise_2d(x * 1.3, z * 1.3) * 0.06
+	if inl >= 0.6 and m >= 0.05 or inl >= 0.32 and inl < 0.6 and m > -0.05:
+		return false # wood_or_field's other "wood"s
+	# The ceiling: _land3's sum with each term at its most (uplift, the ridge and the knolls at
+	# 1, the road's softening at none), then what can only lift it: a dune, a bridge's deck and
+	# the pads. The marsh, the beach, the sea, lakes and rivers only pull it toward ground far
+	# under the snow line.
+	var bar := WorldGen.SNOW_LINE - CEIL_SLACK
+	var swell: float = (L.swell as FastNoiseLite).get_noise_2d(x, z) * lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, i))
+	var top := 2.0 + V3_BASE_RISE * i + swell + hill * (V3_HILL_FLOOR + V3_HILL_PEAK) + mount * (V3_MOUNT.x + V3_MOUNT.y * 1.2)
+	if top > bar:
+		return false
+	top += maxf((L.detail as FastNoiseLite).get_noise_2d(x, z), 0.0) * (1.0 + 3.0 * i)
+	if L.has("dunes") and absf(s - V4_DUNE_AT) < V4_DUNE_HALF:
+		top += V4_DUNE_H
+	if top > bar:
+		return false
+	if L.has("bridges") and not (L.bridges as Array).is_empty():
+		var br := bridge_at(L, x, z)
+		if br.y > 0.0 and br.x > bar:
+			return false
+	if L.has("pad_grid"):
+		for k in L.pad_grid.get(Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL))), []):
+			if float(L.pads[k].h) > bar:
+				return false
+	return true
 
 # ---------------------------------------------------------------------------------------
 # Water

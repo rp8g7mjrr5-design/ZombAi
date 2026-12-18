@@ -67,6 +67,10 @@ const KINGDOM_KEEP := {"forest": 1.0, "stone_hills": 0.32, "moor": 0.16, "farmla
 ## The most KINGDOM_KEEP keeps of any biome but the two woods (forest, pine_hills): a try whose
 ## keep roll is at or over this grows only in a wood (test_world_forest_rolls checks it).
 const KINGDOM_OPEN_KEEP := 0.32
+## The most KINGDOM_KEEP keeps of any biome WorldGen.surely_field allows (farmland, moor, marsh;
+## water and shore keep nothing): a try whose keep roll is at or over this never grows on such a
+## field (test_world_boulder_skip checks it).
+const KINGDOM_FIELD_KEEP := 0.16
 
 
 ## How many decorative trees and rocks a world gets for `count` on Ashgrove: the same on
@@ -102,8 +106,11 @@ static func _scatter_kingdom(count: int) -> Array:
 			continue
 		if WorldGen.open_sea(x, z):
 			continue # open sea, known without reading the ground (two in five tries on an island)
-		if keep >= KINGDOM_OPEN_KEEP and WorldGen.wood_or_field(x, z) == "field":
-			continue # kept only in a wood, and no wood grows here: known without reading the ground
+		if keep >= KINGDOM_OPEN_KEEP:
+			if WorldGen.wood_or_field(x, z) == "field":
+				continue # kept only in a wood, and no wood grows here: known without reading the ground
+		elif keep >= KINGDOM_FIELD_KEEP and WorldGen.surely_field(x, z):
+			continue # kept only in a wood or on the stony hills, and neither is here at any height
 		var y := Terrain.height(x, z)
 		var biome := WorldGen.biome_for(x, z, y)
 		if keep >= float(KINGDOM_KEEP.get(biome, 0.0)):

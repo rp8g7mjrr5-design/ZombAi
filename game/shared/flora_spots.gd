@@ -73,7 +73,9 @@ static func generate() -> Array:
 	# Shores grow with the edge of the water, not the area, so birches scale by its square root.
 	_scatter(out, "birch", int(BIRCHES * sqrt(n)), SEED_OFFSET, blockers, _shore_band, _is_shore)
 	if k:
-		_scatter(out, "boulder", int(BOULDERS * n), SEED_OFFSET + 1, blockers, _is_kingdom_forest_ground, _gentle(1.4))
+		# On a v3+ island about half the land is a field no ground can turn into a wood or the
+		# stony hills (WorldGen.surely_field): those tries skip the ground's three reads.
+		_scatter(out, "boulder", int(BOULDERS * n), SEED_OFFSET + 1, blockers, _is_kingdom_forest_ground, _gentle(1.4), _not_surely_field)
 	else:
 		_scatter(out, "boulder", int(BOULDERS * n), SEED_OFFSET + 1, blockers, _forest_band, _is_forest_floor)
 	var mask := FastNoiseLite.new() # where flower meadows are; patches cluster where it is high
@@ -330,6 +332,12 @@ static func _is_grassland(_x: float, _z: float, y: float, slope: float) -> bool:
 static func _is_kingdom_forest_ground(x: float, z: float, y: float) -> bool:
 	var b := WorldGen.biome_for(x, z, y)
 	return b == "forest" or b == "stone_hills" or b == "pine_hills"
+
+
+## A boulder's look before the ground: no to a spot that is surely a field (never forest, pine
+## or stone hills, so `_is_kingdom_forest_ground` would say no to it at any height).
+static func _not_surely_field(x: float, z: float) -> bool:
+	return not WorldGen.surely_field(x, z)
 
 
 ## A kingdom's wildflowers: the old fields and the moor (slope < 0.5).
