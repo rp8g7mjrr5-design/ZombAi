@@ -1,0 +1,1 @@
+- Washing up on a fresh island is quicker again: the forest and the wildflowers now grow on every core of your computer at once instead of one, cutting roughly half a second to a second off the dark wait (more on machines with more cores). Every tree, rock, birch and flower still stands exactly where it did.
