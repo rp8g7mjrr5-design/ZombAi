@@ -77,6 +77,7 @@ func test_the_buffer_holds_each_mote() -> void:
 func test_build_draws_the_whole_pool() -> void:
 	var anchors := _anchors_with_tall()
 	var mmi := Motes.build(anchors)
+	Motes.fill(mmi)
 	var n := anchors.size() * Motes.per_anchor(Motes.MAX_SCALE)
 	check_eq(mmi.multimesh.instance_count, n, "the whole High pool")
 	check(mmi.multimesh.use_custom_data, "with custom data for the shader")
