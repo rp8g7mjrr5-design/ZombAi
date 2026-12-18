@@ -312,6 +312,40 @@ func test_a_zombai_tear_frays_at_its_edge() -> void:
 	check(RealBody.ROT_VEIN > 0.0 and RealBody.ROT_VEIN < 1.0, "the veins darken, never blacken")
 
 
+func test_fingers_are_whole_tubes_with_nails() -> void:
+	# owner, 2026-12-18: "our characters still look like shit kind of the fingers and all". A
+	# 1.8 cm finger on the 1.2 cm meshing grid broke into stubs and webbing, so the near hands
+	# draw their fingers and thumb as smooth tubes.
+	var tb := RealSculpt.tube(PackedVector3Array([Vector3.ZERO, Vector3(0, -0.04, 0), Vector3(0, -0.07, 0.01)]),
+		PackedFloat32Array([0.01, 0.009, 0.008]), Vector3.RIGHT, 0.85, 10, 2, true)
+	var vs: PackedVector3Array = tb.verts
+	check_eq(tb.normals.size(), vs.size(), "a normal for every vertex")
+	check_eq(tb.nail.size(), vs.size(), "a nail weight for every vertex")
+	var out := 0
+	var tris: PackedInt32Array = tb.tris
+	for i in range(0, tris.size(), 3):
+		var f := (vs[tris[i + 1]] - vs[tris[i]]).cross(vs[tris[i + 2]] - vs[tris[i]])
+		if f.dot(tb.normals[tris[i]] + tb.normals[tris[i + 1]] + tb.normals[tris[i + 2]]) > 0.0:
+			out += 1
+	check_eq(out, 0, "every triangle winds like the grid's (clockwise seen from outside)")
+	var nailed := 0
+	for i in vs.size():
+		if tb.nail[i] > 0.5:
+			nailed += 1
+			check(vs[i].y < -0.05 and vs[i].x > 0.0, "the nail is on the back of the tip (%s)" % vs[i])
+	check(nailed > 0, "a fingernail")
+	# the near hands: ten digits, and the far body still meshes its hands from the grid
+	var near := RealBody.part_arrays("hands:1", 0)
+	var far := RealBody.part_arrays("hands:1", 1)
+	check((near.tris as PackedInt32Array).size() / 3 > (far.tris as PackedInt32Array).size() / 3, "the near hands carry the fingers")
+	check_eq(RealBody._digits(1.0, false).size(), 5, "four fingers and a thumb")
+	var lo := INF
+	for v in near.verts:
+		if (v as Vector3).x > 0.0:
+			lo = minf(lo, (v as Vector3).y)
+	check(lo < RealBody.WRIST.y - 0.16, "the fingers hang below the palm (lowest %.3f)" % lo)
+
+
 func test_the_hands_close_into_fists() -> void:
 	# owner, 2026-12-17: "when we block our hands should be in a fist". A living traveller's
 	# near body carries a fist for each hand as well as the open hand; only one pair shows.

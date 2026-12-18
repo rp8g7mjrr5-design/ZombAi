@@ -135,6 +135,14 @@ stays as its far LOD and as the stand-in while a body builds.
   with its lacing gap, a belt with an iron buckle, a pouch and a knife, wool trousers, boots
   with turned cuffs, a pack and bedroll; hair, beards, the hood and the cap are layers too.
   Skinned to `AvatarSkeleton` (never move its joints), so every clip poses it.
+- **Fingers are whole** (owner, 2026-12-18: "our characters still look like shit kind of the
+  fingers and all"). A finger is about 1.8 cm across and the grid meshed hands at about 1.2 cm,
+  so fingers broke into stubs, spikes and webbing. The near body's open hands now take only the
+  palm, the wrist and the ball of the thumb from the grid; the four fingers and the thumb are
+  smooth tubes along the same joints (`RealSculpt.tube`), a little flatter than round, the
+  middle joints a touch proud, a rounded tip and a paler nail on its back. Their first joint is
+  buried in the palm. A fist keeps its grid fingers (rolled tight they press together, as a
+  real fist's do), and so does the far body.
 - **Layers that read as layers** (owner, 2026-12-03: "everything looks too smooth and our arms
   look connected weird to our belt"). The sleeves are a part of their own, meshed apart from
   the shirt's body, so an arm never webs to the side, the hip or the belt; and nothing below

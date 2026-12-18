@@ -30,6 +30,7 @@ const MAX_TRIS := 30000 ## LOD 0 for any look, as drawn (shown_tris; tests; 26,0
 const MAX_TRIS_FAR := 5000 ## LOD 1 for any look (tests)
 const LOD_SCALE := [1.0, 2.2] ## how much coarser each LOD samples
 const FINE := ["head", "hair", "beard", "hands", "fists", "belt"] ## parts sampled finer than the clothes (face, fingers, buckle)
+const PALM_SCALE := 1.2 ## the near hands' palms (their fingers are tubes) against FINE_SCALE
 const FINE_SCALE := 1.25 ## the fine parts, against the cells written in part() (the near face
 ## and a hood's thin cowl keep the cell written there)
 const FAR_INSET := 0.006 ## metres the far body sits inside the near one (it casts both shadows)
@@ -272,67 +273,113 @@ static func _arm(x: float, b: float, g: float) -> Array:
 
 
 ## A relaxed hand: palm toward the thigh, fingers down and curled a little, thumb forward.
-static func _hand(x: float, b: float, z := true) -> Array:
+## `digits` false leaves out the fingers and thumb (the near body draws them as tubes,
+## _digits; the meshing grid broke them into stubs and webbing).
+static func _hand(x: float, b: float, z := true, digits := true) -> Array:
 	var wr := _m(WRIST, x)
 	var o := [S.box(wr + Vector3(-0.004 * x, -0.052, 0.004), Vector3(0.0125, 0.046, 0.039), 0.012),
 		S.rc(wr + Vector3(0, 0.02, 0), wr + Vector3(0, -0.01, 0.002), 0.026 * b, 0.024, S.UNION, 0.015),
 		S.ell(wr + Vector3(-0.008 * x, -0.035, 0.03), Vector3(0.012, 0.03, 0.016), S.UNION, 0.01)]
-	var fz := [0.029, 0.01, -0.009, -0.027]
-	var fl := [[0.044, 0.026, 0.02], [0.048, 0.029, 0.021], [0.045, 0.027, 0.02], [0.035, 0.02, 0.018]]
-	var fr := [0.0092, 0.0096, 0.009, 0.008]
-	var curl := [0.25, 0.4, 0.45]
-	for i in 4:
-		var a: Vector3 = wr + Vector3(-0.002 * x, -0.095 - (0.004 if i in [1, 2] else 0.0), fz[i])
-		var ang := 0.15 + 0.05 * i
-		var r: float = fr[i]
-		for s in 3:
-			ang += curl[s]
-			var dv := Vector3(-sin(ang) * x, -cos(ang), -0.012 * (i - 1.5))
-			var e: Vector3 = a + dv.normalized() * fl[i][s]
-			o.append(S.rc(a, e, r, r * 0.88, S.UNION, 0.004))
-			a = e
-			r *= 0.88
-	var t := wr + Vector3(-0.006 * x, -0.03, 0.03)
-	for seg in [[0.04, Vector3(-0.25 * x, -0.65, 0.6)], [0.032, Vector3(-0.35 * x, -0.85, 0.3)], [0.026, Vector3(-0.45 * x, -0.85, 0.1)]]:
-		var e2: Vector3 = t + (seg[1] as Vector3).normalized() * seg[0]
-		o.append(S.rc(t, e2, 0.0115, 0.0105, S.UNION, 0.006))
-		t = e2
+	var ds := _digits(x, false)
+	o.append_array(_digit_ops(ds if digits else [_thumb_root(ds)], 0.004))
 	o.append(S.rc(_m(ELBOW, x), wr, 0.037 * b, 0.026 * b, S.UNION, 0.02))
 	o.append(S.plane(Vector3.UP, 0.92 if z else 0.885, S.CLIP, 0.003)) # (inside a bracer from there)
 	return o
+
+
+## The joints of a hand's four fingers and thumb, open (relaxed, curled a little) or rolled
+## into a fist: [{p: PackedVector3Array, r: PackedFloat32Array}], fingers first. A finger's
+## first joint is its knuckle, buried in the palm; each joint is thinner than the last.
+static func _digits(x: float, fist: bool) -> Array:
+	var wr := _m(WRIST, x)
+	var out := []
+	var fz := [0.027, 0.009, -0.009, -0.026] if fist else [0.029, 0.01, -0.009, -0.027]
+	var fl := ([[0.042, 0.026, 0.018], [0.045, 0.028, 0.019], [0.043, 0.026, 0.018], [0.034, 0.02, 0.016]] if fist
+		else [[0.044, 0.026, 0.02], [0.048, 0.029, 0.021], [0.045, 0.027, 0.02], [0.035, 0.02, 0.018]])
+	var fr := [0.0094, 0.0098, 0.0092, 0.0082] if fist else [0.0092, 0.0096, 0.009, 0.008]
+	var curl := [1.5, 1.55, 1.25] if fist else [0.28, 0.5, 0.5]
+	var taper := 0.9 if fist else 0.88
+	for i in 4:
+		var a: Vector3 = wr + Vector3(-0.002 * x, (-0.092 - (0.003 if i in [1, 2] else 0.0)) if fist else (-0.095 - (0.004 if i in [1, 2] else 0.0)), fz[i])
+		var ang := 0.05 * i if fist else 0.15 + 0.05 * i
+		var r: float = fr[i]
+		var p := PackedVector3Array([a])
+		var rr := PackedFloat32Array([r])
+		for s in 3:
+			ang += curl[s]
+			var dv := Vector3(-sin(ang) * x, -cos(ang), (-0.004 if fist else -0.012) * (i - 1.5))
+			a = a + dv.normalized() * fl[i][s]
+			r *= taper
+			p.append(a)
+			rr.append(r)
+		out.append({"p": p, "r": rr})
+	var t := wr + Vector3(-0.006 * x, -0.03, 0.03)
+	var tp := PackedVector3Array([t])
+	var segs := ([[0.036, Vector3(-0.35 * x, -0.8, 0.35)], [0.03, Vector3(-0.55 * x, -0.45, -0.35)], [0.024, Vector3(-0.3 * x, -0.1, -0.95)]] if fist
+		else [[0.04, Vector3(-0.25 * x, -0.65, 0.6)], [0.032, Vector3(-0.35 * x, -0.85, 0.3)], [0.026, Vector3(-0.45 * x, -0.85, 0.1)]])
+	for seg in segs:
+		t = t + (seg[1] as Vector3).normalized() * seg[0]
+		tp.append(t)
+	out.append({"p": tp, "r": PackedFloat32Array([0.0122, 0.0112, 0.0102, 0.0092])})
+	return out
+
+
+## The digits as round cones for the distance field (the far body; and every body's ambient
+## occlusion, which probes the whole hand).
+static func _digit_ops(ds: Array, k: float) -> Array:
+	var o := []
+	for d in ds:
+		var p: PackedVector3Array = d.p
+		var r: PackedFloat32Array = d.r
+		for s in p.size() - 1:
+			o.append(S.rc(p[s], p[s + 1], r[s], r[s + 1], S.UNION, k))
+	return o
+
+
+## The thumb's first bone, which lies inside the ball of the thumb: the palm keeps it (a tube
+## there read as a long sausage off the wrist).
+static func _thumb_root(ds: Array) -> Dictionary:
+	var d: Dictionary = ds[4]
+	return {"p": (d.p as PackedVector3Array).slice(0, 2), "r": (d.r as PackedFloat32Array).slice(0, 2)}
+
+
+## The near body's fingers and thumb for both hands: smooth tubes, a little flatter than
+## round, with a fingernail's paint (S.tube). The first joint sits 1 cm back inside the palm.
+static func _digit_tubes() -> Dictionary:
+	var g := {"verts": PackedVector3Array(), "normals": PackedVector3Array(), "tris": PackedInt32Array(), "nail": PackedFloat32Array()}
+	for x in [-1.0, 1.0]:
+		var ds := _digits(x, false)
+		for i in ds.size():
+			var p: PackedVector3Array = (ds[i].p as PackedVector3Array).duplicate()
+			var r: PackedFloat32Array = (ds[i].r as PackedFloat32Array).duplicate()
+			if i == 4: # the thumb grows from its ball (_thumb_root)
+				p = p.slice(1)
+				r = r.slice(1)
+			else: # the finger's middle joints a little proud of the bones between
+				r[1] *= 1.05
+				r[2] *= 1.06
+			# buried: a finger 1 cm back into the palm, the thumb deeper and thinner into its ball
+			p.insert(0, p[0] + (p[0] - p[1]).normalized() * (0.018 if i == 4 else 0.01))
+			r.insert(0, r[0] * (0.8 if i == 4 else 1.05))
+			g = S.merge(g, S.tube(p, r, Vector3(x, 0, 0), 0.84, 10, 2, true))
+	return g
 
 
 ## A closed fist (owner, 2026-12-17: "when we block our hands should be in a fist"): the same
 ## palm and wrist as _hand, the four fingers rolled tight into the palm (knuckles out, the
 ## middle bones back along the palm, the tips tucked in) and the thumb laid across the front of
 ## the first two. Shown in place of the open hand while you guard or fight bare-handed
-## (set_fist); near body only.
+## (set_fist); near body only. Its fingers stay in the distance field: rolled tight, they
+## press together as a real fist's do, where tubes folded into shards at the sharp curls.
 static func _fist(x: float, b: float) -> Array:
 	var wr := _m(WRIST, x)
 	var o := [S.box(wr + Vector3(-0.004 * x, -0.052, 0.004), Vector3(0.0125, 0.046, 0.039), 0.012),
 		S.rc(wr + Vector3(0, 0.02, 0), wr + Vector3(0, -0.01, 0.002), 0.026 * b, 0.024, S.UNION, 0.015),
 		S.ell(wr + Vector3(-0.008 * x, -0.035, 0.03), Vector3(0.012, 0.03, 0.016), S.UNION, 0.01)]
-	var fz := [0.027, 0.009, -0.009, -0.026]
-	var fl := [[0.042, 0.026, 0.018], [0.045, 0.028, 0.019], [0.043, 0.026, 0.018], [0.034, 0.02, 0.016]]
-	var fr := [0.0094, 0.0098, 0.0092, 0.0082]
-	var curl := [1.5, 1.55, 1.25]
-	for i in 4:
-		var a: Vector3 = wr + Vector3(-0.002 * x, -0.092 - (0.003 if i in [1, 2] else 0.0), fz[i])
-		o.append(S.sphere(a + Vector3(0.003 * x, -0.004, 0), fr[i] * 1.12, S.UNION, 0.004)) # the knuckle
-		var ang := 0.05 * i
-		var r: float = fr[i]
-		for s in 3:
-			ang += curl[s]
-			var dv := Vector3(-sin(ang) * x, -cos(ang), -0.004 * (i - 1.5))
-			var e: Vector3 = a + dv.normalized() * fl[i][s]
-			o.append(S.rc(a, e, r, r * 0.9, S.UNION, 0.005))
-			a = e
-			r *= 0.9
-	var t := wr + Vector3(-0.006 * x, -0.03, 0.03)
-	for seg in [[0.036, Vector3(-0.35 * x, -0.8, 0.35)], [0.03, Vector3(-0.55 * x, -0.45, -0.35)], [0.024, Vector3(-0.3 * x, -0.1, -0.95)]]:
-		var e2: Vector3 = t + (seg[1] as Vector3).normalized() * seg[0]
-		o.append(S.rc(t, e2, 0.0115, 0.0105, S.UNION, 0.006))
-		t = e2
+	for d in _digits(x, true).slice(0, 4):
+		var k0: Vector3 = (d.p as PackedVector3Array)[0]
+		o.append(S.sphere(k0 + Vector3(0.003 * x, -0.004, 0), (d.r as PackedFloat32Array)[0] * 1.12, S.UNION, 0.004)) # the knuckle
+	o.append_array(_digit_ops(_digits(x, true), 0.005))
 	o.append(S.rc(_m(ELBOW, x), wr, 0.037 * b, 0.026 * b, S.UNION, 0.02))
 	o.append(S.plane(Vector3.UP, 0.92, S.CLIP, 0.003)) # (inside a bracer from there)
 	return o
@@ -372,7 +419,10 @@ static func part(key: String) -> Dictionary:
 		"hands":
 			var hl := _hand(1.0, b)
 			var hr := _hand(-1.0, b)
+			var pl := _hand(1.0, b, true, false)
+			var pr := _hand(-1.0, b, true, false)
 			return {"fn": func(p: Vector3) -> float: return minf(S.eval(hl, p), S.eval(hr, p)),
+				"palm": func(p: Vector3) -> float: return minf(S.eval(pl, p), S.eval(pr, p)),
 				"lo": Vector3(-0.37, 0.6, -0.08), "hi": Vector3(0.37, 0.95, 0.1), "cell": 0.0095,
 				"kind": SKIN, "zkind": ZSKIN, "region": R_HAND, "paint": func(p: Vector3) -> Color: return _paint_skin(p, false, false, false)}
 		"fists":
@@ -1237,7 +1287,13 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 			# the far body also casts the near body's shadow, so it sits a few mm inside it:
 			# where its coarser surface bulged out, it shadowed the near body in dark spots
 			shape_fn = func(p: Vector3) -> float: return pdef.fn.call(p) + FAR_INSET
-		geo = S.mesh(shape_fn, pdef.lo, pdef.hi, cell)
+		if lod == 0 and pdef.has("palm"):
+			# the near hands: the palm from the grid, the fingers and thumb as smooth tubes
+			# (the palm a little coarser than the fingers were: it is a smooth shape, and the
+			# tubes cost what the grid's fingers did and more)
+			geo = S.merge(S.mesh(pdef.palm, pdef.lo, pdef.hi, cell * PALM_SCALE), _digit_tubes())
+		else:
+			geo = S.mesh(shape_fn, pdef.lo, pdef.hi, cell)
 		kind = pdef.kind
 		if z and pdef.has("zkind"):
 			kind = pdef.zkind
@@ -1270,6 +1326,10 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 				k = METAL
 			if name == "hands" and z:
 				c = _paint_skin(p, true, false, false)
+			if geo.has("nail") and geo.nail[i] > 0.0:
+				# a fingernail: paler and pinker than the skin round it (a Zombai's yellowed and dark-rimmed)
+				var nl: float = geo.nail[i]
+				c = c.lerp(Palette.REAL_NAIL_DEAD if z else c.lightened(0.18) * Palette.REAL_NAIL_TINT, 0.75 * nl)
 			# ambient occlusion: how buried the vertex is, two probes along the normal
 			var nn: Vector3 = geo.normals[i]
 			# (and the layers over it: a shirt darkens under the jerkin's hem and the belt, a
