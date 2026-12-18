@@ -30,6 +30,13 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## seconds (Dodge.kind_of_seconds): fails if more than MAX_KIND_MISMATCH of them differ (a pack
 ## that changed on the very tick of the press can race), which would show the wrong body to
 ## everyone watching and pull the dodger back.
+##
+## A dodge pressed with a wall, a bench or a placed piece right where it heads (the build bot
+## backing off a walker inside its own hut) rightly goes nowhere: Dodge.advance ends a dash
+## against solids (MoveSolids.settle), on the server too. The first-frame check counts such a
+## press ("walled", `walled_on_press`) instead of failing it, but only when the dash did run on
+## that frame and MoveSolids holds its first step: a dash that never started still fails. On
+## main (CI run 50314045370, bot *_7, the hut builder) three such presses failed the run.
 
 const PredictionScript := preload("res://client/prediction.gd")
 const SETTLE := 0.8 ## s after s2c_dodge: the dash, two ticks and the snapshot's trip
@@ -76,6 +83,7 @@ var _pack := {}
 var _kind := "medium" ## the kind predicted on the last press
 var kinds := {} ## kind -> dodges the server answered with it
 var kind_mismatch := 0
+var walled := 0 ## presses whose first frame a solid held (walled_on_press): counted, not failed
 
 
 func setup(net: Node) -> void:
@@ -156,6 +164,19 @@ func _on_dodged(peer: int, _yaw: float, seconds: float, reason: String) -> void:
 	_waiting = false
 
 
+## Whether dash `dash`, pressed at `from`, ran on its first frame and a solid held it there:
+## its share so far (`done`) taken freely would move you, and MoveSolids settles that step back
+## onto `from`. False for a dash that is gone or never advanced (the press itself was lost).
+static func walled_on_press(dash: Dictionary, from: Vector3) -> bool:
+	if dash.is_empty() or float(dash.get("done", 0.0)) <= 0.0:
+		return false
+	var d := Dodge.direction(float(dash.yaw)) * Dodge.distance_of(dash) * float(dash.done)
+	if d.length() < 0.01:
+		return false
+	var free := from + Vector3(d.x, 0.0, d.y)
+	return MoveSolids.settle(free, from.y).distance_to(from) < 0.01
+
+
 ## The first snapshot tick that surely shows a dash of `dash_seconds` ended, when the last
 ## snapshot before its answer was `answer_tick`. Ticks, not seconds: a server that stalls
 ## sends nothing meanwhile, and one that falls behind drops time rather than ticks, so a later
@@ -178,7 +199,10 @@ func _walk_sent(delta: float) -> void:
 	if not _first_frame_checked:
 		_first_frame_checked = true
 		if _pred.position.distance_to(_press_from) < 0.01:
-			fail("a predicted dodge didn't move the bot on the frame it was pressed")
+			if walled_on_press(_pred.dash, _press_from):
+				walled += 1
+			else:
+				fail("a predicted dodge didn't move the bot on the frame it was pressed")
 	if _pressed_at < 0.0:
 		return
 	if _pred.snaps != _snaps_at_press:
@@ -234,6 +258,7 @@ func on_finish() -> void:
 	stat("waited_for_snapshot", waited_for_snapshot)
 	stat("max_snapshot_gap_s", snappedf(max_snapshot_gap, 0.01))
 	stat("cut_short", cut_short)
+	stat("walled", walled)
 	stat("landings_heard", landings_heard)
 	stat("wet_landings", wet_landings)
 	stat("mean_settled_error_m", snappedf(_settled_error_sum / settled, 0.001) if settled > 0 else 0.0)
