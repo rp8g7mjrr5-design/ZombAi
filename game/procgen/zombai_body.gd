@@ -330,13 +330,52 @@ static func ankle_grab(k: float, sd: float = 1.0) -> Dictionary:
 
 
 ## Rocked back by a heavy blow, `t` seconds in (STAGGER long), then sagging back into the hunch.
-static func stagger(t: float, sd: float = 1.0) -> Dictionary:
+## `push` (ZombaiView.push: the blow's way in its own frame, x to its left, y back; Knockback) says
+## which way it was knocked: zero rocks it straight back with its own lean (`sd`), as before the
+## knock; otherwise it goes with the blow (knocked).
+static func stagger(t: float, sd: float = 1.0, push: Vector2 = Vector2.ZERO) -> Dictionary:
+	if push.length() > 0.01:
+		return knocked(t, push, sd)
 	var rocked := AvatarClips.make({
 		"root": Vector3(0.0, -0.06, -0.16),
 		"Hips": Vector3(-0.15, 0.0, 0.06 * sd), "Spine": Vector3(-0.25, 0.12 * sd, 0.0), "Chest": Vector3(-0.2, 0.08 * sd, 0.0),
 		"Neck": Vector3(-0.2, 0.0, 0.0), "Head": Vector3(-0.35, 0.2 * sd, 0.15 * sd),
 		"armLeft": {"x": -0.3, "z": 0.7, "elbow": -0.4}, "armRight": {"x": -0.2, "z": 0.85, "elbow": -0.3},
 		"legLeft": {"x": -0.3, "knee": 0.45, "flat": true}, "legRight": {"x": 0.2, "knee": 0.25, "flat": true},
+	})
+	var back := shamble(0.0, 0.0, t, sd)
+	return AvatarClips.timeline([[0.0, back], [0.12, rocked, "out"], [STAGGER, back, "smooth"]], t)
+
+
+## The most a heavy blow's heft (Knockback.HEFT) deepens the knocked reel.
+const KNOCK_DEEPEST := 1.3
+
+
+## Knocked by a blow along `push` (its own frame: x to its left, y back; its length the weapon's
+## heft), `t` seconds in (STAGGER long), then sagging back into the hunch (owner, 2026-12-18: "if i
+## hit the zombie on the left side of the head with a sledgehammer it should get knocked right").
+## The head takes it first: it whips round and over the way it was knocked, the chest and spine
+## follow and bend that way while the hips lag, the arm on that side flings out for balance and
+## that leg steps out to catch it. Struck from in front it rocks back as well; from behind it is
+## thrown forward instead. A maul's heft throws it further over.
+static func knocked(t: float, push: Vector2, sd: float = 1.0) -> Dictionary:
+	var d := push.normalized()
+	var k := clampf(push.length(), 1.0, KNOCK_DEEPEST)
+	var s := d.x * k # + to its left
+	var b := d.y * k # + back
+	var out := "Left" if s > 0.0 else "Right"
+	var other := "Right" if s > 0.0 else "Left"
+	var a := absf(s)
+	# Roll about z tips the top of a bone to -x (its right), turn about y faces it +x (its left).
+	var rocked := AvatarClips.make({
+		"root": Vector3(0.12 * s, -0.06 - 0.03 * a, -0.16 * b),
+		"Hips": Vector3(-0.15 * b, 0.1 * s, 0.06 * s), "Spine": Vector3(-0.25 * b, 0.2 * s, -0.24 * s),
+		"Chest": Vector3(-0.2 * b, 0.16 * s, -0.18 * s), "Neck": Vector3(-0.2 * b, 0.22 * s, -0.2 * s),
+		"Head": Vector3(-0.35 * b, 0.45 * s, -0.35 * s + 0.04 * sd),
+		"arm" + out: {"x": -0.35, "z": 0.75 + 0.45 * a, "elbow": -0.3},
+		"arm" + other: {"x": -0.25 - 0.25 * a, "z": maxf(0.85 - 0.6 * a, 0.2), "elbow": -0.6},
+		"leg" + out: {"x": -0.3 * b, "z": 0.22 * a, "knee": 0.35, "flat": true},
+		"leg" + other: {"x": 0.2 * b, "knee": 0.3, "flat": true},
 	})
 	var back := shamble(0.0, 0.0, t, sd)
 	return AvatarClips.timeline([[0.0, back], [0.12, rocked, "out"], [STAGGER, back, "smooth"]], t)

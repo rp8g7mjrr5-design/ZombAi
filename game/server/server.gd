@@ -127,6 +127,10 @@ const KICK_RIG_DISTANCE := 1.7
 ## away, just past where it senses you behind it (Gloam.SIGHT_BEHIND) and in bare hands' reach
 ## for the next few tenths of a second.
 const HITCH_RIG_DISTANCE := 1.3
+## "/gloam knock" (bots, dev servers): a walker rises HITCH_RIG_DISTANCE off, facing you, still
+## recovering from a grab that missed for this long, so a bot's bare-handed haymaker over the wire
+## meets the left side of its head before it can grab: it must be knocked to its right (Knockback).
+const KNOCK_RIG_RECOVER := 2.0
 ## "/gloam feeding": where the rigged pack's carcass lies, so a hound wandering anywhere round it
 ## (Gloam.WANDER_RADIUS) stays past its sight (Gloam.HOUND_SIGHT) with FEED_RIG_MARGIN to spare,
 ## inside the view range. (It was 30 m, and a hound wandering 8 m our way came to 22 m and saw us.)
@@ -3651,7 +3655,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	for wid in walkers:
 		var bolts_before := int(gloam.get("bolts", 0))
 		var fell_at: Vector3 = Gloam.get_by_id(gloam, int(wid)).get("pos", pos)
-		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
+		# It goes the way the weapon was moving when it met it (Knockback, owner 2026-12-18).
+		var knock := Knockback.push(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), fell_at)
+		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger, knock)
 		if int(gloam.get("bolts", 0)) > bolts_before:
 			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
 		if int(r.get("rescued", -1)) >= 0:
@@ -3962,7 +3968,7 @@ func gloam_command(id: int, arg: String) -> String:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
-	if word == "hitch":
+	if word in ["hitch", "knock"]:
 		dist = HITCH_RIG_DISTANCE
 	if word == "legs":
 		dist = LEGS_RIG_DISTANCE
@@ -4042,6 +4048,14 @@ func gloam_command(id: int, arg: String) -> String:
 		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
 		w.until = now_seconds() + Gloam.BEHIND_LINGER
 		return "A Zombai rises %.1f m in front of you, its back to you (walker %d)." % [dist, int(w.id)]
+	if word == "knock":
+		# "/gloam knock" (bots, dev servers): a walker rises in bare hands' reach facing you, off
+		# balance from a grab that missed (KNOCK_RIG_RECOVER), for a haymaker to knock it across.
+		w.yaw = Gloam._yaw_to(w.pos, pos)
+		w.state = "recover"
+		w.prey = id
+		w.until = now_seconds() + KNOCK_RIG_RECOVER
+		return "A Zombai rises %.1f m in front of you, facing you, off balance (walker %d)." % [dist, int(w.id)]
 	if word == "check":
 		# "/gloam check" (bots, dev servers): a sprinter rises in reach with its swipe on you
 		# already winding up (SWAT_RIG_WINDUP), so a bot's light jab can check it (Gloam.strike).
