@@ -1,3 +1,0 @@
-- Hits knock the dead the way your weapon was moving. Your heavy swing is a right-handed haymaker, so catch a Zombai on the left side of its head and it is thrown to its right, head whipping round, staggering sideways to keep its feet. A thrust, a jab or an arrow still drives it straight back.
-- The stone maul hits with real weight: it throws a walker a good third further than a club, and a walker swept sideways into the one beside it knocks that one off balance too.
-- One you finish with a sweeping blow spins into the hit and falls the way it was knocked.

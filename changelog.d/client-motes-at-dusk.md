@@ -1,1 +1,0 @@
-- Landing on the island by day is a touch quicker again: the ember sparks that rise over the ash trees at night are only worked out when dusk first comes, not every time you wash ashore.

@@ -27,6 +27,10 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - **Back on the island a little sooner.** The beaches and the whole dressed coast now come back ready to draw from your saved island, so a return landing skips about 45 ms of sorting shells, wrack and wreck timbers. Your first landing after this update rebuilds the saved plans once (about a second); the island itself is kept.
 - Coming back to your island is a touch quicker again: the night's ember sparks over the ash trees are laid out in one go instead of one by one (about 50 ms down to 15 on a big island).
 - **Your saved island opens on every core.** The island your machine keeps between visits is now stored in pieces that are unpacked side by side, so reading it back on a return landing takes about half as long (roughly 150 ms down to 75 ms on a four-core machine, and quicker still on more). Your first landing after this update reads your saved island as before and rewrites it in the new shape once; nothing is rolled again.
+- Coming back to the island is a touch quicker again: the camera's sense of the trees and walls round you is ready in a fifth of the time, so the beach shows a few hundredths of a second sooner.
+- From the 7 January island on, coming back is a little quicker: the milestones, wayside crosses and dropped bundles along the king's roads are kept with your island instead of being worked out again every time you land.
+- Coming back to the island is a little quicker again: the flowers, trees and resource nodes go up about a third faster while the shore cover is still on.
+- Landing on the island by day is a touch quicker again: the ember sparks that rise over the ash trees at night are only worked out when dusk first comes, not every time you wash ashore.
 
 ### The dead and the hunt
 - The brute's tread now shakes the ground: each heavy footfall lands with a deep, soft thud and a little puff of dust, so you hear one lumbering up behind you before you turn round.
@@ -81,6 +85,18 @@ The ruins have real walls now, and so do the woods and the beach: trees, boulder
 - Your blows go where you look: a swing now crosses the middle of your screen instead of a shoulder's width beside it, and when a Zombai is right under your aim the blow lands square on it. Spear thrusts you aimed dead on no longer whiff.
 - You stay turned into your swing until it lands, so you never see your body swing one way while the hit is checked another.
 - Raise your guard and your hands close into fists; throw a punch bare-handed and you hit with a fist, not an open claw.
+- Your spear finally fights like a spear. A tap drives it straight out at whatever's in front of you, and holding the button sinks you into a long lunge. No more punching with your empty hand while the spear just waves about.
+- Rolls flow now. A roll keeps its speed all the way to the ground instead of braking to a stop, so roll out of a run and you come up already running, leaning into your stride instead of standing up straight first.
+- The roll starts with a low dive over your front knee onto your shoulder, rather than dropping straight onto your head the moment you press, and a side roll turns into its line through that dive instead of snapping round.
+- Heavy hops are unchanged: they still land and stop, braced.
+- What you see hit is what hits. When your weapon goes through a Zombai on screen, it now really strikes it: the server checks the walker where you saw it a moment ago, not only where it had already shuffled to. Swings that smacked a walker and then did nothing are gone.
+- Your blow follows the one you aimed at. Settle a swing on a Zombai and you turn with it through the wind-up, so a walker stepping sideways during your heavy thrust still takes it. Only a little turn, and only after the one you were aiming at, so every swing is still a commitment.
+- Hits knock the dead the way your weapon was moving. Your heavy swing is a right-handed haymaker, so catch a Zombai on the left side of its head and it is thrown to its right, head whipping round, staggering sideways to keep its feet. A thrust, a jab or an arrow still drives it straight back.
+- The stone maul hits with real weight: it throws a walker a good third further than a club, and a walker swept sideways into the one beside it knocks that one off balance too.
+- One you finish with a sweeping blow spins into the hit and falls the way it was knocked.
+
+### Your survivor
+- Hands finally look like hands. Up close, fingers used to break into stubs, spikes and webbing; now every survivor has five whole, rounded fingers and a proper thumb, with fingernails. Fists are unchanged.
 
 ### Sneaking
 - **Crouch to sneak.** Hold **C** and you drop low and creep, your steps gone soft. The shambling dead only spot a crouched traveller half as far ahead by day, so you can work round a ruin's guard, creep in behind it and land the ambush. Sprinters and hounds still hear you, and at night the dead sense you nearly as far as ever. (Game update needed: protocol v28.)
