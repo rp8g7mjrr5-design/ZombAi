@@ -246,6 +246,12 @@ func on_play(_delta: float) -> void:
 		# Stand and keep facing the way we faced at /gloam: the walker rose on that line and
 		# comes straight down it (the bot's wander turns yaw every few seconds otherwise).
 		bot.move = Vector2.ZERO
+		if (_step == Step.BLOCK or _step == Step.PARRY) and _seen_at.is_finite():
+			# A guard only covers the front (Guard.covers): turn it to the walker as a player
+			# would. Since the dodge heads away from the walker, not back along _face (#720), the
+			# walker could close from the side, and a grab there went through the raised guard
+			# for full damage (CI 2026-12-19, run 50510833027: "a grab on our guard took 15").
+			_face = haymaker_yaw(Vector2(bot.my_pos.x, bot.my_pos.z), _seen_at, _face)
 		bot.yaw = _face
 	match _step:
 		Step.SUMMON:
@@ -351,6 +357,12 @@ static func haymaker_yaw(me: Vector2, seen: Vector2, fallback: float) -> float:
 	return atan2(to.x, to.y) if to.length() > 0.3 else fallback
 
 
+## Whether a guard held at `yaw` from `me` covers our walker last seen at `seen` (Guard.covers;
+## unknown when the wire hasn't shown it).
+static func guard_faces(yaw: float, me: Vector3, seen: Vector2) -> bool:
+	return seen.is_finite() and Guard.covers(yaw, me, Vector3(seen.x, me.y, seen.y))
+
+
 ## True when our walker at `seen` stands too far from `me` for a bare-handed haymaker to land.
 static func past_reach(me: Vector2, seen: Vector2) -> bool:
 	return me.distance_to(seen) > Weapons.reach(Weapons.FISTS, "heavy") + Gloam.radius("walker") - IN_REACH_SLACK
@@ -438,7 +450,8 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 		if not guard_up_seen:
 			fail("walker %d grabbed before s2c_block said our guard was up" % _walker)
 		elif absf(float(drop) - through) > 1.0:
-			fail("a grab on our guard took %d health, not about %.1f" % [drop, through])
+			fail("a grab on our guard took %d health, not about %.1f (walker %s our guard's front)"
+				% [drop, through, "inside" if guard_faces(bot.yaw, bot.my_pos, _seen_at) else "outside"])
 		else:
 			grabs_blocked += 1
 		_lower_guard()

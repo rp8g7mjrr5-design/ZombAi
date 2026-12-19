@@ -99,3 +99,27 @@ func test_full_dash_still_grabbed_fails() -> void:
 	b._on_vitals(90, 100, 100, 100)
 	check(bot.failures.size() == 1 and str(bot.failures[0]).contains("landed through our dodge"), "the rule's failure: %s" % [bot.failures])
 	_free_fakes()
+
+
+func test_guard_turns_to_a_walker_that_closes_from_the_side() -> void:
+	# CI 2026-12-19 (run 50510833027): after a dodge away from the walker it closed from the
+	# side, the guard faced the old /gloam line, and the grab went through for full damage.
+	var made := _dodging()
+	var b = made[0]
+	var bot = made[1]
+	b._face = 0.0 # facing +z at /gloam
+	b._step = GloamBehaviour.Step.BLOCK
+	b._block_from = 0.0
+	b._seen_at = Vector2(bot.my_pos.x + 1.5, bot.my_pos.z - 1.2) # walker behind on +x: past the front arc
+	check(not GloamBehaviour.guard_faces(0.0, bot.my_pos, b._seen_at), "a +z guard doesn't cover it")
+	b.on_play(0.05)
+	check(GloamBehaviour.guard_faces(bot.yaw, bot.my_pos, b._seen_at), "the guard turned to the walker (yaw %.2f)" % bot.yaw)
+	# The parry try turns too: the walker now off on the other side.
+	b._step = GloamBehaviour.Step.PARRY
+	b._parry_from = 0.0
+	b._seen_at = Vector2(bot.my_pos.x - 1.5, bot.my_pos.z + 1.2)
+	check(not GloamBehaviour.guard_faces(bot.yaw, bot.my_pos, b._seen_at), "the old guard doesn't cover the new spot")
+	b.on_play(0.05)
+	check(GloamBehaviour.guard_faces(bot.yaw, bot.my_pos, b._seen_at), "the parry guard turned too (yaw %.2f)" % bot.yaw)
+	check(not GloamBehaviour.guard_faces(0.0, bot.my_pos, Vector2.INF), "no wire: not known to cover")
+	_free_fakes()

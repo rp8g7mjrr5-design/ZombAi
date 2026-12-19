@@ -92,8 +92,6 @@ func test_a_broken_packed_layout_is_never_taken() -> void:
 		func(d: Dictionary) -> void: var a: PackedVector3Array = d.pos; a.resize(a.size() - 1); d.pos = a,
 		func(d: Dictionary) -> void: var a: PackedInt32Array = d.kind; a[0] = 999; d.kind = a,
 		func(d: Dictionary) -> void: var a: PackedByteArray = d.part_layer; a[0] = 200; d.part_layer = a,
-		func(d: Dictionary) -> void: var a: PackedInt32Array = d.part_index; a[3] = -1; d.part_index = a,
-		func(d: Dictionary) -> void: var a: PackedInt32Array = d.part_index; a[3] = 1 << 30; d.part_index = a,
 		func(d: Dictionary) -> void: var a: PackedInt32Array = d.starts; a[1] = a[2] + 1; d.starts = a,
 		func(d: Dictionary) -> void: var a: PackedByteArray = d.part_layer; a.resize(a.size() - 1); d.part_layer = a,
 		func(d: Dictionary) -> void: var a: PackedFloat32Array = d.xf[NodeProps.LAYERS[0]]; a.resize(5); d.xf[NodeProps.LAYERS[0]] = a,
@@ -104,3 +102,46 @@ func test_a_broken_packed_layout_is_never_taken() -> void:
 		breaks[i].call(d)
 		check(not NodeLayoutPack.packed_ok(d), "broken layout %d is not taken" % i)
 	check(not NodeLayoutPack.packed_ok(null) and not NodeLayoutPack.packed_ok([]), "nor something that isn't one")
+
+
+## packed_ok no longer sorts a copy of every part index (4 of its 5 ms on a 3 km island's return
+## landing): a part past its own layer is caught where its slot is made, left out, and never read
+## or drawn; the rest of the node and every other node are as they were.
+func test_a_part_past_its_layer_is_left_out_of_its_slot() -> void:
+	var lay := _lay()
+	var good := NodeLayoutPack.pack(lay)
+	var ids: PackedInt64Array = good.ids
+	var starts: PackedInt32Array = good.starts
+	var r := 0
+	while starts[2 * r + 1] - starts[2 * r] < 2:
+		r += 1 # a node with two live parts or more, so one is left
+	var id: int = ids[r]
+	var p: int = starts[2 * r] # its first live part
+	var want: Dictionary = lay.slots[id]
+	for bad in [-1, 1 << 30, NodeLayoutPack.part_count(good, good.names[good.part_layer[p]])]:
+		var d: Dictionary = bytes_to_var(var_to_bytes(good)) # a deep copy, as read from the file
+		var a: PackedInt32Array = d.part_index
+		a[p] = bad
+		d.part_index = a
+		check(NodeLayoutPack.packed_ok(d), "index %d: the file is still taken (checked per slot)" % bad)
+		var s := NodeLayoutPack.slot(d, id)
+		check_eq(s.live, (want.live as Array).slice(1), "index %d: the broken part is left out, the others kept" % bad)
+		check_eq(s.depleted, want.depleted, "index %d: the stump is whole" % bad)
+		for e in s.live + s.depleted:
+			check(e[1] >= 0 and e[1] < NodeLayoutPack.part_count(d, e[0]), "index %d: every part handed out is in range" % bad)
+		var other: int = ids[r + 1]
+		check(NodeLayoutPack.slot(d, other) == lay.slots[other], "index %d: the next node is untouched" % bad)
+		# The plan from it (only when the file's plan didn't fit) still draws every part.
+		var plan := NodeProps.chunk_plan(d)
+		for l in NodeProps.LAYERS:
+			check_eq((plan.layers[l].chunk as PackedInt32Array).size(), NodeLayoutPack.part_count(d, l), "index %d: %s planned whole" % [bad, l])
+
+
+## The check stays cheap: no pass over every part index in packed_ok.
+func test_packed_ok_is_quick() -> void:
+	var good := NodeLayoutPack.pack(_lay())
+	var t := Time.get_ticks_usec()
+	for i in 20:
+		NodeLayoutPack.packed_ok(good)
+	var each := (Time.get_ticks_usec() - t) / 20.0
+	check(each < 5000.0, "packed_ok %.0f us on the test island" % each)
