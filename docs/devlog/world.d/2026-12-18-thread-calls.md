@@ -41,3 +41,10 @@ release template. Pure-maths looks scale four-fold on threads, so every call rem
 
 **Tests:** no game code changed (a tool and notes only), so the unit suite and bot test are as on
 main; CI runs them. No changelog fragment: nothing a player sees changed.
+
+**CI fix (2026-12-19, next run):** this PR's bot test failed on a flake outside its diff:
+`client_craft_window` on bot_1 predicted "1 pine wood and 1 plant fibre" where the server said
+"1 plant fibre". bot_1 is the ground-drops bot: its `c2s_place("pickup")` handed a stack back
+between the window's last s2c_inventory and the press. The quiet-moment guard only heard chat
+lines; it now also hears pack-changing play requests (`bot.play_sent`: c2s_place,
+c2s_pack_drop, c2s_chest, c2s_build). Unit tests in `test_qa_craft_window_race.gd`.

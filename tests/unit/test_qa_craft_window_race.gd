@@ -37,3 +37,32 @@ func test_no_press_right_after_a_gather_line() -> void:
 	check_eq(bot._next_command(), "/bag")
 	check(b._quiet(), "/bag does not hold a press back")
 	bot.free()
+
+
+## A ground-drop pickup (c2s_place "pickup") handed a pine wood back between the window's last
+## s2c_inventory and the press: the window said "1 pine wood and 1 plant fibre", the server
+## "1 plant fibre" (CI on PR #719, 2026-12-19). Pack-changing play requests hold a press back too.
+func test_pack_changing_play_requests() -> void:
+	for m in ["c2s_place", "c2s_pack_drop", "c2s_chest", "c2s_build"]:
+		check(Behaviour.changes_pack_play(m), "%s can change the pack" % m)
+	for m in ["c2s_craft", "c2s_hand", "c2s_hand_set", "c2s_attack", "c2s_dodge", "c2s_pack_move", "c2s_gather_start"]:
+		check(not Behaviour.changes_pack_play(m), "%s leaves the guard alone" % m)
+
+
+func test_no_press_right_after_a_pickup() -> void:
+	var bot: Node = BotScript.new()
+	var b = Behaviour.new()
+	b.bot = bot
+	bot.play_sent.connect(b._on_play_sent)
+	bot.phase = "playing_2"
+	bot.duration = 180.0
+	bot.elapsed = 50.0
+	check(b._quiet(), "quiet with nothing sent")
+	bot.play_sent.emit("c2s_place", ["pickup"])
+	bot.elapsed += 1.0
+	check(not b._quiet(), "not quiet just after a pickup went out")
+	bot.elapsed += Behaviour.QUIET_AFTER_GATHER
+	check(b._quiet(), "quiet again once the pickup has landed")
+	bot.play_sent.emit("c2s_craft", ["torch"])
+	check(b._quiet(), "our own Craft press does not hold the next one back")
+	bot.free()
