@@ -2893,3 +2893,72 @@ player sees changed.
 down earlier in bot_3's second login (`gloam_downs` counts every down in the session). If it fails
 with "lay in reach", the refusal reasons say whether it was "none" (server position off from the
 bot's) or the rate gap.
+
+## 2026-12-18 — dodge-into-wall
+
+**Why:** `main` went red on #715 (CI run 50314045370, Bot tests). #715 only changed where
+boulders and trees are tried, so the diff was not the cause. All three problems were
+`bot03646_7: [client_dodge] a predicted dodge didn't move the bot on the frame it was pressed`.
+Bot 7 is the hut builder (`restart bot03646_7: pieces_seen=13`). Its `client_dodge` stats were
+`predicted=4 answered=4 settled=4 max_settled_error_m=0 landings_heard=4`. So the server agreed
+with every one of those dodges. Three of them went nowhere because the bot dodged straight back
+from a walker into its own wall, and `Dodge.advance` correctly ends a dash against solids
+(`MoveSolids.settle`) on both the client and the server. The first-frame check only asked
+whether the bot had moved at least 1 cm.
+
+**What changed:** `client_dodge.walled_on_press(dash, from)` returns true when the dash really
+ran on that frame (`done > 0`) and MoveSolids settles its free first step back onto the
+starting point. Those presses are now counted (new stat `walled`) instead of failed. A dash
+that never ran (no dash, `done == 0`) still fails, so a broken prediction can't hide behind
+this check.
+
+**Tests:** two new cases in `test_qa_dodge_settle.gd`: a dodge into the spawn bench's face
+counts as walled with no failure, and a dash cancelled before its first frame still fails.
+
+**Not done / notes to next run:**
+- I didn't run the bot test locally (lean testing): CI's run on this PR is the check. A rare
+  flake can still come from a dodge that clips only the corner of a solid. In that case the
+  dash slides along the solid, so the bot moves more than 1 cm and the check still passes.
+- Making the build bot dodge sideways inside its hut would make it play more like a person,
+  but this check would still need to be fair to a player who backs into a wall, so I left the
+  bot alone.
+
+## 2026-12-19 — gloam-dodge-away
+
+**Why:** #719 (a docs and `tools/` PR, no game code) went red on its PR run (CI run
+50408997864, Bot tests): `bot37189_3: [gameplay_gloam] walker 9's grab landed through our
+dodge`, and so `never dodged walker 9's grab`. Its stats: `dodges=1 dodge_refusals={}`, so the
+server accepted the dodge, and `trip_wire=True stepped_in=3`. A dodge escapes a grab only by
+distance (`Gloam` resolves the grab when `grab_at` passes, on flat distance <= the walker's
+reach of 2.0 m; the walker stands still through its windup). So after a full accepted dash the
+bot can only be grabbed if it dashed toward the walker or a solid cut the dash short. The bot
+dodged `Dodge.heading(Vector2.ZERO, _face)`: straight back from the facing it held since
+/gloam. That holds only while the walker comes straight down that line. After the trip and
+three step-ins, it can stand off the line, and a bench, wall or tree behind the bot (bot 3 is
+a basics-run bot with a camp) stops the dash. I couldn't read the server log: the artifact
+download host is blocked from this session, so which of the two it was is a guess.
+
+**What changed (only `tests/bot_test/behaviours/gameplay_gloam.gd`):**
+- `dodge_yaw(me, seen, face)`: the dodge heads straight away from where s2c_gloam last showed
+  the walker, as a player backs off the arms they see. With no wire or the walker on top of us,
+  it is the old straight-back.
+- When health drops after the dodge was sent: if the wire puts the walker past its reach plus
+  0.4 m (`out_of_its_reach`), it wasn't its grab (another of the dead, the cold), so it's
+  counted in `other_hurts` and the dodge still stands. If the dash covered under half the
+  shortest dodge's distance (`dodge_walled`), it's counted in `dodges_walled` and re-armed for
+  the next grab. After `DODGE_TRIES` (3) walled tries, it goes on to the block so the rest of
+  the fight is still tested. A full dash that is still grabbed fails as before, now with the
+  metres moved and the walker's distance in the message.
+- The end checks: "never dodged" doesn't fire after 3 walled tries, and "never blocked" still
+  applies after them.
+
+**Tests:** `tests/unit/test_bot_gloam_dodge.gd` (5 cases, using the cloth test's fake bot):
+the dodge's heading for a walker in front, behind, missing and on top; the walled and reach
+rules; a walled dodge re-arms and after 3 goes to the block with no failure; a hurt with the
+walker out of reach is set aside; a full dash still grabbed fails. I didn't run the bot test
+locally: the gloam fight only runs in long runs (bot *_3, at least 120 s), so CI's full run is
+the check. I re-ran #719's failed jobs; it changes no game code.
+
+**Notes to next run:** if `dodges_walled` or `other_hurts` show up often in CI stats, move
+the gloam fight further from the bot's camp (`clear_of_fires` only checks fires, not built
+pieces) instead of loosening these checks.

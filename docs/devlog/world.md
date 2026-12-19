@@ -3282,3 +3282,125 @@ Builder 3 of a parallel round the owner started ("Lets get them going"); claim `
 **Tests** (`test_world_grass_ground`, now 10): the two above, plus `test_a_whole_cell_reads_what_point_by_point_reads` (30 cells at the v3 landing: same heights, growth and colours as `filled()` point by point, and the same number of heights read). The frozen-copy tests still hold every tuft on Ashgrove, v3 and v4. Full unit suite: 2,521 passed. Client-side art only: no server, protocol, save or island-file change, so no local bot test (CI runs it).
 
 **Next self:** what is left is `Terrain.height` and `growth()`'s own lookups (biome, dune weight, the bare check), all in scripts in the island file's key. Don't touch them alone; ride along with a change that rolls the island anyway.
+
+## 2026-12-18 — boulder-field-skip
+
+### Basics 3: the boulders (and the forest's open-ground trees) skip fields that can't hold them
+Builder run, 2026-12-18 (the 07:07 Chicago slot). Item: world backlog, "Basics 3, the boulders'
+field skip" (follow-up from #674). Client's Basics 3 items above it in the other backlogs all
+need `client.gd`, which both open owner PRs (#667, #700) change, so they were skipped.
+
+**What a player feels:** a first landing on a fresh island (every new player, every wipe) sets
+its scene about 40 ms sooner. Small; every boulder and tree is where it was.
+
+**Measured first** (4.3 headless, 4-core box, seed 1126 at 3 km, a copy of the boulders' loop
+with timers, not shipped). The boulders were 140 to 170 ms (v3, v4), 4,143 tries for 900
+boulders on v4: 1,409 in the open sea (5 ms), 1,278 on land that is wood_or_field's "field" away
+from the heart (every one turned away by `_is_kingdom_forest_ground`; 2,483 of 5,356 land tries
+in a wider sample, none ever kept), 377 other biome no's, and the 900 kept, which cost **95 ms**
+on their own (the slope's two heights 24 ms, `near_sand_at` 20 ms, nodes and blockers 13 ms, the
+first height and biome most of the rest). So the field skip can only take the field tries'
+ground reads, about 20 to 25 ms, not the "about 100 ms" the item hoped.
+
+**What shipped**
+- `IslandGen.surely_field(L, x, z)` (and `WorldGen.surely_field`): true only where `_biome3` can
+  never say forest, pine hills, stone hills or snow. It is wood_or_field's "field" (same sums),
+  `_mount` at most 0.25 (so the heart's own stone-hill rule can't fire, and only ground over the
+  snow line could make stone hills), and a **ceiling** over `_land3` under `SNOW_LINE`: the sum
+  with uplift, ridge and knolls at 1 and no road softening, plus a dune where the ridge reaches,
+  then any bridge deck and pad height in reach (the marsh, beach, sea, lakes and rivers only pull
+  it toward ground far under 38 m). About 3.5 us a call against about 20 us for a height and a
+  biome. On the live island the highest sure-field ground sampled is 24 m.
+- `FloraSpots`' kingdom boulders pass `_not_surely_field` as `_scatter`'s ground-free `spot`
+  look. Same RNG draws, only tries the old order turned away skip.
+- `ForestScatter`: a try whose keep roll is in [`KINGDOM_FIELD_KEEP` 0.16, `KINGDOM_OPEN_KEEP`
+  0.32) is kept only in a wood or on the stony hills, so it skips a sure field too (about 2,000 of
+  16,500 ground reads at seed 1126; the call is made only in that keep band, or it would cost
+  as much as it saves). Tries at or over 0.32 keep the cheaper wood_or_field check.
+
+**Result:** boulders, ten interleaved runs in one process: v3 median 127 to 122 ms, v4 154 to
+145 ms (minimum 144 to 127). The forest's gain (about 2,000 reads times about 17 us, less the
+calls) is lost in this box's ±20% wall-time noise; by counts it is about 25 ms. Spots identical:
+the forest and flora frozen copies in `test_world_forest_rolls` and `test_world_flora_speed` and
+`test_world_shore_probe` still pass on v3 1126 and v4 7.
+
+**Rolls the island file once.** `island_gen.gd`, `worldgen.gd`, `forest_scatter.gd` and
+`flora_spots.gd` are all in `WorldCache`'s key, so players' cached islands are rebuilt once after
+this lands (a first landing instead of a return one). The key already rolled on 17 December
+(#711), and nearly every world PR rolls it, so I didn't hold it back; but this is the kind of
+small win the integrator might rather batch. Say so in the digest if it should wait next time.
+
+**Tests:** new `test_world_boulder_skip.gd` (6): the promise against the real ground and biome
+on v3 1126, v4 1126, v4 7 and v4 42 at 4 km (no wrong answer, ground always under the snow line,
+about half the land answered); round every pad of v4 1126 and up the heart's slopes; no promise on
+v2, a kingdom or Ashgrove; `KINGDOM_FIELD_KEEP` is the most `KINGDOM_KEEP` gives a non-wood,
+non-stony biome; the same boulders with and without the skip; and the skip is taken on over a
+third of the boulders' land tries. Mutation check: `surely_field` with the heart's limit at 0.9
+and the ceiling's slack at -30 m fails three of them. Full unit suite run locally (see PR).
+Shared world code only, no server rule, protocol or save change, so no local bot test (CI runs it).
+
+**Not done:** calling `surely_field` on every forest try with keep >= 0.16. Most of those are
+woods, where it answers false after one noise or several; by the per-call costs (about 12,000
+calls) it would cost about what it saves. Estimated from counts, not timed.
+
+**Next self:** the boulders' kept tries (95 ms) are what is left; the slope's two heights and the
+beach ring there are the same reads the forest pays per tree. Batch with other first-landing work.
+
+## 2026-12-18 — forest-flora-threads
+
+Builder run, 2026-12-18 (the 13:07 Chicago slot). Item: world backlog, "Basics 3, a first landing
+under 3 s". Client's Basics 3 items still need `client.gd`, which both open owner PRs (#667, #700)
+change, so they were skipped again.
+
+**What a player feels:** a first landing on a fresh island (every new player, every wipe, and
+every player once after this lands, because it rolls the island file) sets its scene about half a
+second to a second sooner on a 4-core machine. Every tree, rock and flower is where it was.
+
+**Timed first** (`tools/time_first_landing.gd`, 4.3 headless, 4-core box, seed 1126 at 3 km):
+v4 roll 8.9 s + draw 0.8 s = 9.8 s; v3 7.4 + 0.6 = 8.0 s (down from 12.8 / 9.4 on 14 Dec). The
+biggest steps now: CoastDress.parts 1.7 to 1.9 s (already threaded), FloraParts.spots 1.5 s,
+Props.scatter 1.1 to 1.4 s, WorldSolids.all 0.5 to 0.7 s, the v4 layout 0.5 s, node_spots 0.5 s.
+
+**What shipped**
+- `TryRuns` (game/shared): a scatter's tries in batches. The rolls are drawn on the calling
+  thread in the old order (every try draws all of its rolls before any look, in both loops), the
+  pure looks of a batch run in jobs of 64 on `WorkerThreadPool`, each try into its own slot, then
+  the caller walks the slots in order and stops where the old loop stopped. The first batch is
+  1,024 tries; later ones are sized from the keep rate so far plus 10%, at most 8,192. `warm()`
+  fills the lazy state the looks read first (layout, ResourceNodes and its grid, Ashgrove's
+  noises, the island's coast floor via the new `WorldGen.warm_reads`), so the threads only read.
+- `ForestScatter._scatter_kingdom`: the try is `_kingdom_try`, same looks, same order. Ashgrove's
+  forest stays the old serial loop (small, and its frozen copies are many).
+- `FloraSpots._scatter` (birches, boulders, flowers): the try is `_try`; the blockers ("flora
+  doesn't stack on flora") are asked only in the ordered walk, on the calling thread, since they
+  depend on the spots before. Palms and marsh are unchanged (serial).
+- `TryRuns.SIDE_BY_SIDE` (static, default true) turns the threads off, for tests and timing.
+
+**Result** (same process, interleaved, three reps; this VM's wall time swings ±30%): forest v4
+1.34 to 1.95 s serial vs 0.99 to 1.03 s side by side; flora 2.1 to 3.2 s vs 1.27 to 1.48 s. In
+whole-landing runs against a worktree of main: v3 Props.scatter 1.30 to 0.85 s, FloraParts.spots
+1.71 to 1.12 s; v4 1.06 to 0.94 s and 1.46 to 1.29 s. So roughly 0.3 to 1 s off a landing here.
+
+**Why not 4 times faster (the real finding).** A bench: 20,000 calls reading one FastNoiseLite
+30 times each: serial 70 ms, four threads **106 ms**; reading it through a static Dictionary
+(like `WorldGen._L`): 248 ms serial, **497 ms** threaded; pure maths: 394 to 87 ms. Every Variant
+copy of a shared Object or Dictionary bumps its atomic reference count, and four cores fighting
+over one cache line undo the threads. With each job reading its own copy of the noise, threaded
+beat serial (110 to 83 ms). So the looks scale only as far as their pure maths does; CoastDress's
+threads hit the same wall. Filed as the world follow-up "the threads that fight over one counter":
+pass each job its own copy of the layout instead of reading `WorldGen._L`. Big, so not in this run.
+
+**Rolls the island file once** (`forest_scatter.gd`, `flora_spots.gd`, `worldgen.gd` are in
+`WorldCache`'s key, and the new `try_runs.gd` joins it). The server rolls the same forest on its
+own worker threads now (MoveSolids reads `ForestScatter.scatter()` and `FloraSpots.spots()`), so a
+server start is a little quicker too. No protocol, save or rule change.
+
+**Tests:** new `test_world_try_runs.gd` (3): the forest and flora side by side equal one thread
+walking every try on Ashgrove, v3 1126 1.5 km, v4 1126 2 km and v4 7 1.5 km; `each` answers in
+order for 0, 1, 64, 65 and 1,000 tries; `batch` never runs past the tries left and stays in
+[64, 8192]. The frozen copies of the old loops (`test_world_forest_rolls`, `test_world_flora_speed`,
+`test_world_shore_probe`, `test_world_boulder_skip`) still hold spot for spot. Full unit suite:
+2,617 passed. Shared world code with no rule change, so no local bot test (CI runs it).
+
+**Next self:** the counter fight above is the lever for everything threaded (CoastDress 1.7 s too).
+Measure it on one look first: `Terrain.height` with a per-job layout copy.
