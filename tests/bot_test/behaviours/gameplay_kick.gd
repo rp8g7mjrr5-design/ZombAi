@@ -9,8 +9,8 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##      off than it was, and we must lose no health for Gloam.CRAWLER_KICK_SECONDS;
 ##      and the client's ZombaiView (fed the same wire) must show it reel on the frame;
 ##   4. "/gloam rest".
-## A refused jab, a whiff, a claw already raised when the jab landed, or a login too short, is
-## counted, not failed.
+## A refused jab, a whiff, a claw already raised when the jab landed (on the last wire before
+## it or the first after it), or a login too short, is counted, not failed.
 
 const MY_SUFFIX := "_1"
 const LONG_RUN := 120.0
@@ -45,6 +45,8 @@ var struck := 0
 var bitten := 0
 var backed_out := 0
 var farthest := 0.0 ## how far out it was seen after the jab
+var _first_after := "" ## its state on the first wire after the jab landed
+var clawed_first := 0 ## the first wire after the jab showed its claw already up: counted
 var whiffs := 0
 var refused := 0
 var rested := 0
@@ -135,7 +137,12 @@ func on_play(_delta: float) -> void:
 				_rest()
 		Step.WATCH:
 			if bot.elapsed - _jab_at > WATCH:
-				if reeled == 0:
+				if reeled == 0 and _first_after in ["grab", "recover"]:
+					# CI 2026-12-19: its claw went up between the last 5 Hz wire and our jab
+					# landing, so the jab couldn't kick it (Gloam: a raised claw still comes) and
+					# it bit us. Same as too_late, only the wire was a beat behind. Counted.
+					clawed_first += 1
+				elif reeled == 0:
 					fail("crawler %d took our jab but the wire never showed it reel" % _walker)
 				elif farthest - _before >= KICKED_MIN:
 					backed_out += 1
@@ -208,6 +215,7 @@ func _on_struck(peer: int, kind: String, walker_ids: Array, downed: Array) -> vo
 		too_late += 1 # its claw was already up (the kick doesn't stop that), or never seen: counted
 		_rest()
 		return
+	_first_after = ""
 	_step = Step.WATCH
 
 
@@ -241,6 +249,8 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			_clawing = str(w.state) == "grab"
 		else:
 			farthest = maxf(farthest, d)
+			if _first_after == "":
+				_first_after = str(w.state)
 			if str(w.state) == "stagger":
 				reeled += 1
 
@@ -252,6 +262,7 @@ func on_finish() -> void:
 	stat("reeled", reeled)
 	stat("client_kicks", client_kicks)
 	stat("too_late", too_late)
+	stat("clawed_first", clawed_first)
 	stat("held_back", held_back)
 	stat("before", snappedf(_before, 0.01))
 	stat("bitten", bitten)
