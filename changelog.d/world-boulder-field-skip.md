@@ -1,1 +1,0 @@
-- A first landing on a fresh island is a hair quicker: the mossy boulders and the trees out in the open fields now skip measuring ground where they could never grow, about 40 ms less of setting the scene. Every boulder and tree still stands exactly where it did.
