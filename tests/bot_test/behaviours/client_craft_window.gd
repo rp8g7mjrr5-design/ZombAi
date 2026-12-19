@@ -14,7 +14,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## second after each haul), no instant "/gather" or "/craft" chat line of another behaviour
 ## just sent (they change the pack with no gather_begun; a /gather paid between the window's
 ## last s2c_inventory and the press once made the window short one pine wood, qa
-## 2026-11-23), and not near a disconnect (qa_gather_ledger's reconnect check).
+## 2026-11-23), no pack-changing play request of another behaviour just sent (a ground-drop
+## pickup handed one pine wood back between the window's last s2c_inventory and the press,
+## CI on PR #719 2026-12-19; see PACK_PLAY), and not near a disconnect (qa_gather_ledger's
+## reconnect check).
 ##
 ## --craft-haul (one extra bot after the main run, seeded by seed_crafter.gd at the bench with
 ## exactly a campfire's and a torch's inputs, see craft_haul.gd): the main bots almost never
@@ -33,6 +36,10 @@ const QUIET_AFTER_GATHER := 2.0
 const QUIET_BEFORE_DISCONNECT := 6.0
 const ANSWER_TIMEOUT := 3.0
 const EDGE := 1.5 ## m either side of BENCH_RANGE where position lag may flip the bench check
+## Play requests the server may answer by changing the pack: c2s_place (pickup, search, eat,
+## cook, a campfire or bandage from the pack), c2s_pack_drop, c2s_chest and c2s_build (a
+## piece's cost). c2s_craft is left out: only our own Craft press sends it.
+const PACK_PLAY := ["c2s_place", "c2s_pack_drop", "c2s_chest", "c2s_build"]
 
 var _w: PanelContainer
 var _next_press := INF
@@ -41,7 +48,7 @@ var _sent := "" ## recipe id pressed and not answered yet
 var _sent_at := 0.0
 var _gathering := false
 var _gather_ended_at := -1000.0
-var _pack_command_at := -1000.0 ## last /gather or /craft chat line this bot sent
+var _pack_command_at := -1000.0 ## last pack-changing chat line or play request this bot sent
 var presses := 0
 var answers := 0
 var crafted := 0
@@ -70,6 +77,7 @@ func setup(net: Node) -> void:
 			_gathering = false
 			_gather_ended_at = bot.elapsed)
 	bot.command_sent.connect(_on_command_sent)
+	bot.play_sent.connect(_on_play_sent)
 
 
 func on_login(_reconnect: bool, character: Dictionary) -> void:
@@ -105,6 +113,11 @@ func on_play(delta: float) -> void:
 
 func _on_command_sent(text: String) -> void:
 	if changes_pack(text):
+		_pack_command_at = bot.elapsed
+
+
+func _on_play_sent(method: String, _args: Array) -> void:
+	if changes_pack_play(method):
 		_pack_command_at = bot.elapsed
 
 
@@ -189,6 +202,12 @@ static func haul_mode(args: Dictionary) -> bool:
 static func changes_pack(text: String) -> bool:
 	return ChatCommands.is_gather(text) or ChatCommands.is_craft(text) or ChatCommands.is_channel(text) \
 		or ChatCommands.is_raise(text) or ChatCommands.is_bench(text) or ChatCommands.is_hurt(text)
+
+
+## True for play requests (bot.play_sent) the server may answer by changing the pack. Static
+## so tests/unit/test_qa_craft_window_race.gd can check it.
+static func changes_pack_play(method: String) -> bool:
+	return PACK_PLAY.has(method)
 
 
 func on_finish() -> void:
