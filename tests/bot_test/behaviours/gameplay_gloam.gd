@@ -11,8 +11,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   2. waits for it: it shambles up and grabs, and s2c_vitals drops by exactly one grab
 ##      (Gloam.grab_damage) within GRAB_WITHIN seconds;
 ##   3. dodges its next grab (protocol v16): when s2c_gloam shows the arms up again it sends
-##      c2s_dodge straight back (Dodge.heading with no keys held), hears s2c_dodge naming
-##      itself, and the grab closes on air: no health lost within the windup and a little more;
+##      c2s_dodge straight away from where the wire shows the walker (dodge_yaw), hears
+##      s2c_dodge naming itself, and the grab closes on air: no health lost within the windup
+##      and a little more. A dodge a solid cut short (dodge_walled) that the grab then caught
+##      is counted in dodges_walled and tried again on the next grab, up to DODGE_TRIES, not
+##      failed; a hurt while the wire puts our walker past its reach wasn't its grab;
 ##   4. blocks its next grab (protocol v18): sends c2s_block(true) facing it, hears
 ##      s2c_block naming itself raised, and when the grab lands s2c_vitals drops by only the
 ##      share the guard lets through (Vitals.BLOCK_SHARE off) and s2c_block names the blow on
@@ -57,6 +60,15 @@ const MAX_SWINGS := 10
 const SWING_TIMEOUT := 3.0
 const DODGE_WITHIN := 10.0 ## from the first grab to its next windup: recovery, a step, the windup
 const DODGE_SETTLE := 0.4 ## past the windup's end before the grab counts as missed
+## A dodge whose grab landed anyway (CI 2026-12-18, run 50408997864, on a docs-only PR: "walker
+## 9's grab landed through our dodge" after an accepted dodge). The dodge went straight back
+## from the /gloam facing, which a walker that came in off that line (round a tree, after its
+## trip) can stand behind, and a bench, wall or tree behind us cuts a dash short. So the bot
+## now dodges away from where the wire shows the walker, and a dash that covered under this
+## share of its distance before the grab caught us counts as walled, not as a failed dodge.
+const WALLED_SHARE := 0.5
+const DODGE_TRIES := 3 ## grabs we try to dodge before going on to the block, if every dash was walled
+const OUT_OF_REACH_SLACK := 0.4 ## metres past the walker's reach (and our radius) a hurt can't be its grab
 const BLOCK_WITHIN := 10.0 ## from raising the guard to the walker's next grab landing on it
 const PARRY_WITHIN := 10.0 ## from lowering the guard to the next windup we can parry
 const PARRY_LEAD := 0.14 ## raise this long before the grab closes (Guard.PARRY_WINDOW is 0.25)
@@ -106,6 +118,9 @@ var _dodge_clear_at := -1.0 ## the raised grab has closed by then
 var dodges := 0 ## s2c_dodge naming us, ours
 var dodge_refusals := {}
 var grabs_dodged := 0
+var dodges_walled := 0 ## dodges a solid cut short that the grab still caught: counted, not failed
+var other_hurts := 0 ## health lost in the dodge while the wire put our walker past its reach
+var _dodge_pos := Vector2.INF ## where we stood when we sent the dodge
 var _block_from := -1.0 ## when we raised the guard
 var guard_up_seen := false ## s2c_block naming us raised, for our raise
 var guard_down_seen := false ## and lowered, for our lower
@@ -255,9 +270,7 @@ func on_play(_delta: float) -> void:
 		Step.DODGE:
 			if _dodge_clear_at >= 0.0 and bot.elapsed >= _dodge_clear_at:
 				grabs_dodged += 1 # no health lost while it closed: on air
-				_step = Step.BLOCK
-				_block_from = bot.elapsed
-				bot.send_play("c2s_block", [true])
+				_start_block()
 			elif _dodge_sent_at < 0.0 and bot.elapsed - _dodge_from > DODGE_WITHIN:
 				fail("walker %d never raised its arms again to dodge" % _walker)
 				_step = Step.FIGHT
@@ -401,11 +414,23 @@ func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void
 		_step = Step.DODGE
 		_dodge_from = bot.elapsed
 	elif _step == Step.DODGE and _hp >= 0 and hp < _hp:
-		grabs += 1
-		if _dodge_sent_at >= 0.0:
-			fail("walker %d's grab landed through our dodge" % _walker)
-		_step = Step.FIGHT
-		_next_at = bot.elapsed + 0.2
+		var me := Vector2(bot.my_pos.x, bot.my_pos.z)
+		if _dodge_sent_at >= 0.0 and _seen_at.is_finite() and out_of_its_reach(me, _seen_at):
+			other_hurts += 1 # not our walker's grab (another of the dead, the cold): the dodge stands
+		elif _dodge_sent_at >= 0.0 and dodge_walled(_dodge_pos, me):
+			grabs += 1
+			dodges_walled += 1
+			if dodges_walled < DODGE_TRIES:
+				_rearm_dodge() # something behind us held the dash: try the next grab
+			else:
+				_start_block() # never room to dodge here: the rest of the fight is still tested
+		else:
+			grabs += 1
+			if _dodge_sent_at >= 0.0:
+				fail("walker %d's grab landed through our dodge (it moved us %.1f m, walker %.1f m off)"
+					% [_walker, me.distance_to(_dodge_pos), me.distance_to(_seen_at)])
+			_step = Step.FIGHT
+			_next_at = bot.elapsed + 0.2
 	elif _step == Step.BLOCK and _hp >= 0 and hp < _hp:
 		grabs += 1
 		var drop := _hp - hp
@@ -531,10 +556,48 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			_dodge_sent_at = bot.elapsed
 			_dodge_clear_at = -1.0
 			_pending_windup = float(w.windup_left)
-			bot.send_play("c2s_dodge", [Dodge.heading(Vector2.ZERO, _face)])
+			_dodge_pos = Vector2(bot.my_pos.x, bot.my_pos.z)
+			bot.send_play("c2s_dodge", [dodge_yaw(_dodge_pos, _seen_at, _face)])
 
 
 var _pending_windup := 0.0
+
+
+func _start_block() -> void:
+	_step = Step.BLOCK
+	_block_from = bot.elapsed
+	bot.send_play("c2s_block", [true])
+
+
+func _rearm_dodge() -> void:
+	_dodge_from = bot.elapsed
+	_dodge_sent_at = -1.0
+	_dodge_clear_at = -1.0
+
+
+## The yaw of a dodge from `me` straight away from our walker at `seen` (as a player backs off
+## the arms they see): `face`'s back when the wire hasn't shown it or it stands on top of us.
+static func dodge_yaw(me: Vector2, seen: Vector2, face: float) -> float:
+	if not seen.is_finite():
+		return Dodge.heading(Vector2.ZERO, face)
+	var away := me - seen
+	return Dodge.heading(away.normalized() if away.length() > 0.3 else Vector2.ZERO, face)
+
+
+## Whether a dodge sent at `from` that has us at `now_at` when the grab lands was cut short by
+## a solid: it covered under WALLED_SHARE of the shortest dodge's distance.
+static func dodge_walled(from: Vector2, now_at: Vector2) -> bool:
+	if not from.is_finite() or not now_at.is_finite():
+		return false
+	var shortest: float = INF
+	for k in Dodge.KINDS:
+		shortest = minf(shortest, float(Dodge.KINDS[k].distance))
+	return from.distance_to(now_at) < shortest * WALLED_SHARE
+
+
+## Whether our walker at `seen` stands too far from `me` for its grab to have reached us.
+static func out_of_its_reach(me: Vector2, seen: Vector2) -> bool:
+	return me.distance_to(seen) > Gloam.blow_reach("walker") + OUT_OF_REACH_SLACK
 
 
 func _on_dodged(peer: int, _yaw: float, seconds: float, reason: String) -> void:
@@ -632,6 +695,8 @@ func on_finish() -> void:
 	stat("dodges", dodges)
 	stat("grabs_dodged", grabs_dodged)
 	stat("dodge_refusals", dodge_refusals)
+	stat("dodges_walled", dodges_walled)
+	stat("other_hurts", other_hurts)
 	stat("grabs_blocked", grabs_blocked)
 	stat("blocked_wire", blocked_wire)
 	stat("guard_up_seen", guard_up_seen)
@@ -653,9 +718,9 @@ func on_finish() -> void:
 		fail("walker %d grabbed us without its windup ever showing in s2c_gloam" % _walker)
 	if downs > 0 and (wire_hits == 0 or not wire_downed):
 		fail("walker %d went down but s2c_gloam_hits said hits=%d downed=%s" % [_walker, wire_hits, wire_downed])
-	if _me and summoned > 0 and grabs > 0 and skipped == 0 and grabs_dodged == 0:
+	if _me and summoned > 0 and grabs > 0 and skipped == 0 and grabs_dodged == 0 and dodges_walled < DODGE_TRIES:
 		fail("never dodged walker %d's grab" % _walker)
-	if _me and summoned > 0 and grabs_dodged > 0 and skipped == 0 and (grabs_blocked == 0 or blocked_wire == 0):
+	if _me and summoned > 0 and (grabs_dodged > 0 or dodges_walled >= DODGE_TRIES) and skipped == 0 and (grabs_blocked == 0 or blocked_wire == 0):
 		fail("never blocked walker %d's grab (blocked %d, on the wire %d)" % [_walker, grabs_blocked, blocked_wire])
 	if grabs_blocked > 0 and not guard_down_seen:
 		fail("our guard never came down after the block")
