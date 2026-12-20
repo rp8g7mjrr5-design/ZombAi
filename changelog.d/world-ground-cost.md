@@ -1,0 +1,1 @@
+- A fresh island is ready under your feet sooner: working out how high the ground stands now skips the hills, cliffs, marshes and bridges that can't be there, so the whole first landing is close to a second quicker. Every hill, beach and riverbank is exactly where it was.
