@@ -96,6 +96,8 @@ static func _scatter_kingdom(count: int) -> Array:
 	var max_tries := target * 10
 	var tries := 0
 	TryRuns.warm()
+	# An island's tries read its layout straight (`_island_try`): the same looks in fewer calls.
+	var look := _island_try if WorldGen.is_island() else _kingdom_try
 	# The tries run side by side on the worker threads (TryRuns), a batch at a time: every try's
 	# rolls drawn here in the old order, its looks worked anywhere, then kept in order until the
 	# forest is full, so it stops on the same try as one thread walking them (same trees).
@@ -110,7 +112,7 @@ static func _scatter_kingdom(count: int) -> Array:
 			rolls[i * ROLLS + 3] = rng.randf()
 			rolls[i * ROLLS + 4] = rng.randf_range(0.7, 1.4)
 			rolls[i * ROLLS + 5] = rng.randf() * TAU
-		var found := TryRuns.each(n, _kingdom_try.bind(rolls, sp, pads))
+		var found := TryRuns.each(n, look.bind(rolls, sp, pads))
 		for it: Variant in found:
 			tries += 1
 			if it != null:
@@ -171,6 +173,74 @@ static func _kingdom_try(i: int, rolls: PackedFloat64Array, sp: Vector3, pads: P
 			_:
 				kind = "ash" if r < 0.75 else "rock"
 	if not ResourceNodes.near(Vector3(x, 0.0, z), NODE_CLEARANCE).is_empty():
+		return null
+	return {"pos": Vector3(x, y - 0.1, z), "scale": rolls[i * ROLLS + 4], "kind": kind, "rot": rolls[i * ROLLS + 5]}
+
+
+## `_kingdom_try` on an island, in fewer GDScript calls (every call costs about twice as much on
+## the worker threads, devlog world 2026-12-18): it reads WorldGen's layout straight through
+## IslandGen (`ground`, `biome_for`, `shape`, `wood_or_field`, `surely_field`), samples the road
+## raster inline, takes near_sand_at's two quick outs inline and asks `ResourceNodes.any_near`.
+## The same looks in the same order, so the same answer for every try
+## (test_world_forest_calls holds it to `_kingdom_try`).
+static func _island_try(i: int, rolls: PackedFloat64Array, sp: Vector3, pads: PackedFloat64Array) -> Variant:
+	var x := rolls[i * ROLLS]
+	var z := rolls[i * ROLLS + 1]
+	var keep := rolls[i * ROLLS + 2]
+	var r := rolls[i * ROLLS + 3]
+	if Vector2(x - sp.x, z - sp.z).length() < KINGDOM_SPAWN_CLEAR:
+		return null
+	var L: Dictionary = WorldGen._L
+	if L.has("pad_grid") and IslandGen.shape(L, x, z) >= IslandGen.OPEN_SEA_SHAPE \
+			and not L.pad_grid.has(Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL)))):
+		return null # WorldGen.open_sea inline
+	if keep >= KINGDOM_OPEN_KEEP:
+		if IslandGen.wood_or_field(L, x, z) == "field":
+			return null
+	elif keep >= KINGDOM_FIELD_KEEP and IslandGen.surely_field(L, x, z):
+		return null
+	var y := IslandGen.ground(L, x, z)
+	var biome := IslandGen.biome_for(L, x, z, y)
+	if keep >= float(KINGDOM_KEEP.get(biome, 0.0)):
+		return null
+	# WorldGen.road_distance inline (WorldGen._sample on the road raster)
+	var dim: int = L.dim
+	var half: float = L.half
+	var road: PackedFloat32Array = L.road_d
+	var fx := clampf((x + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var fz := clampf((z + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var k := iz * dim + ix
+	var rd := lerpf(lerpf(road[k], road[k + 1], tx), lerpf(road[k + dim], road[k + dim + 1], tx), fz - iz)
+	if rd < WorldGen.ROAD_HALF_WIDTH + KINGDOM_ROAD_CLEAR:
+		return null
+	if on_pad(x, z, pads):
+		return null
+	var hx := IslandGen.ground(L, x + 1.0, z)
+	var hz := IslandGen.ground(L, x, z + 1.0)
+	# WorldGen.near_sand_at, its two quick outs inline
+	if y <= WorldGen.SAND_HIGH and y - (Vector2(hx - y, hz - y).length() * 1.5 + 0.3) * WorldGen.SAND_CLEAR <= WorldGen.SAND_TOP \
+			and WorldGen._sand_within(x, z, y, WorldGen.SAND_CLEAR):
+		return null
+	var slope := absf(hx - y) + absf(hz - y)
+	var kind := "rock"
+	if slope < (1.4 if biome == "pine_hills" else 0.8):
+		match biome:
+			"forest":
+				kind = ("pine" if r < 0.8 else "ash") if y > 16.0 else ("ash" if r < 0.6 else ("pine" if r < 0.9 else "rock"))
+			"stone_hills":
+				kind = "pine" if r < 0.45 else "rock"
+			"moor":
+				kind = "rock" if r < 0.55 else "pine"
+			"pine_hills":
+				kind = "pine" if r < 0.88 else "rock"
+			"marsh":
+				kind = "snag" if r < 0.55 else "ash"
+			_:
+				kind = "ash" if r < 0.75 else "rock"
+	if ResourceNodes.any_near(Vector3(x, 0.0, z), NODE_CLEARANCE):
 		return null
 	return {"pos": Vector3(x, y - 0.1, z), "scale": rolls[i * ROLLS + 4], "kind": kind, "rot": rolls[i * ROLLS + 5]}
 
