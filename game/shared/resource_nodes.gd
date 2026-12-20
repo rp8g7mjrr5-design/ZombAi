@@ -154,6 +154,27 @@ static func info_by_id(id: int) -> Dictionary:
 	return info(get_by_id(id))
 
 
+## True when any node's centre is within `radius` metres of `pos` (horizontal distance): the
+## same answer as `not near(pos, radius).is_empty()`, in one call, without building or sorting
+## the list or checking the config. For scatters that ask it per try on the worker threads
+## (ForestScatter, FloraSpots): `all()` must already be built for this world (TryRuns.warm).
+static func any_near(pos: Vector3, radius: float) -> bool:
+	var r2 := radius * radius
+	var x0 := floori((pos.x - radius) / CELL) # _cell inline
+	var z0 := floori((pos.z - radius) / CELL)
+	var x1 := floori((pos.x + radius) / CELL)
+	var z1 := floori((pos.z + radius) / CELL)
+	for cx in range(x0, x1 + 1):
+		for cz in range(z0, z1 + 1):
+			for id in _grid.get(Vector2i(cx, cz), []):
+				var p: Vector3 = _nodes[id].pos
+				var dx := p.x - pos.x # _flat_dist2 inline
+				var dz := p.z - pos.z
+				if dx * dx + dz * dz <= r2:
+					return true
+	return false
+
+
 ## Nodes whose centre is within `radius` metres of `pos` (horizontal distance), nearest
 ## first. Pass `kind` to only get that kind.
 static func near(pos: Vector3, radius: float, kind: String = "") -> Array:
