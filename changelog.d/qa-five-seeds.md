@@ -1,1 +1,0 @@
-- Every island gets checked now, not just the one we play on: five different island seeds are rolled on every change and must each have sea and a river, every kind of tree and stone, roads, ruins of every grade with loot inside, dry beaches to wash up on, and a herd and a ruin within a short walk of every beach.

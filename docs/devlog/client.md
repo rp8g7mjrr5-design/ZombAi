@@ -5176,3 +5176,82 @@ sparks), `buffer()` 2.1 ms; `build()` 11 to 17 ms in all. The login's `set_dark`
 **Next self:** the first dusk's one-off 12 ms frame could be sliced over the evening if a trace
 on a real client shows it; and the login pass could skip nodes whose state didn't change (in
 `client.gd`, which the owner's open PRs #667 and #700 touch, so not here).
+
+## 2026-12-19 — layout-check
+
+# The node layout's check without the sort (ws/builder/layout-check)
+
+Builder run, 2026-12-19 (07:07 Chicago). Item: client backlog, Basics 3, "`NodeLayoutPack.packed_ok`'s
+index check" (follow-up from #705). Picked over the two other Basics 3 client items because those
+need `client.gd`, which both of the owner's open PRs (#700, #667) change.
+
+**What a player feels:** a return landing on a 3 km island is about 4 ms shorter. Small; it is one
+of the measured `install` steps left (client note 2026-12-17).
+
+**Measured** (seed 1126, 3 km, v4, 79,321 parts, a packed layout through `var_to_bytes` and back,
+editor binary, five runs): `packed_ok` 4.8 to 5.0 ms on `main`, 0.76 to 0.81 ms now. What is left
+is the 18 `PackedByteArray.count()` passes, one per layer.
+
+**What changed:**
+- `packed_ok` drops the sort of a copy of `part_index` for its smallest and biggest. It still checks
+  every type and length, `starts` running forwards, and each layer's share of `part_layer` against
+  its part count (so a layer number past `names` is still refused).
+- `_make` (the one place a slot is built, on the first ask or in `unpack`) checks each part's index
+  against its own layer's part count, which is stricter than before (the old check only bounded
+  indices by the biggest layer, so a hand-broken index could sit past a small layer's end). A part
+  that fails is left out of its slot with a `push_warning`, so nothing reads or draws past a
+  layer's end; the rest of the node is kept.
+- `NodeProps.chunk_plan` (only runs when the file's plan didn't fit) puts a part that no slot names
+  in the chunk of its own position instead of failing on a null node position. It can only happen
+  with a broken file.
+
+**Why lazy and not refused:** a refused layout means rolling the parts again (about 0.4 s), and the
+broken index the sort caught can only come from a hand-edited file: the zstd frame and its size
+check stop a cut or garbled one first (client note 2026-12-16). Losing one part of one node in that
+case beats paying 4 ms on every landing to catch it.
+
+**Not tried:** a check that is both full and cheap. `Array(idx).min()/max()` (3.2 ms) and a GDScript
+loop (2.5 ms) were measured on 2026-12-17 and don't beat the sort by enough; no packed array has a
+native min/max.
+
+**Note:** `node_layout_pack.gd` and `node_props.gd` are reached by `SOLIDS_ROOTS`, so a returning
+player's client builds its drawing plans (solids, chunks, flora, scatter) once more after this update
+and writes them back, as with any drawing change. The island itself (ROOTS) is not rolled again.
+
+**Tests:** `test_world_node_layout_pack`: the two out-of-range breaks moved out of "never taken"
+into a new test (index -1, 1 << 30 and exactly the layer's count: the file is taken, that part is
+left out of its slot, the stump and the next node are whole, every part handed out is in range, and
+the chunk plan from it is whole), plus a loose timing check (under 5 ms on the test island).
+Full unit suite locally. No bot test: no server or protocol change.
+
+## 2026-12-19 — login-nodes-pass
+
+# Basics 3: the login's pass over every resource node (2026-12-19, ws/builder/login-nodes-pass)
+
+**Item:** "the login's `set_dark` pass" (follow-up from #713). The client's `_on_nodes_depleted`
+calls `NodeProps.set_depleted` for every node at login, live ones too.
+
+**Call: no edit to `client.gd`.** Both of the owner's open PRs (#700, #667) change `client.gd`,
+#700 a few lines from `_on_nodes_depleted`, so the fix lives in `game/procgen/` instead:
+- `NodeProps.set_depleted`: the same state again is a no-op (still answers true). `build()`
+  starts every node live with an empty "depleted" record, and every change of look goes through
+  this function, so the record *is* the look. Live nodes at login now skip the part rewrites,
+  `NodeFx.refresh` and `Motes.set_dark`. A node shaking or lit when told its own state again is
+  left alone (before, the rewrite cut its shake short).
+- `NodeLayoutPack.has` / `slot` on a packed layout (the island file's, every return landing):
+  `ids.has(id)` / `ids.find(id)` were linear searches through ~4,000 ids, about 2.9 ms for the
+  pass on their own. Node ids are their rows, so `_row` tries `ids[id] == id` first and only
+  searches for anything else. `has` on a plain layout no longer makes a `{}` per ask.
+
+**Measured** (headless, dummy renderer, seed 1126 v4 3 km, 4,093 nodes, all live, best of 3):
+old pass about 250 ms (plain or packed layout), new about 3.6 ms. #713's "5.8 ms" was measured
+differently (not repeated here); on the dummy renderer each old call's MultiMesh writes dominate.
+What is left (~0.9 µs a node) is GDScript call overhead: two `get_meta`s and `has`.
+
+**Tests:** `test_client_login_nodes_pass.gd` (the no-op leaves a marked part alone, a real
+change still rewrites it, an earlier session's felled ash regrows while the pine stays a stump,
+and the live pass is quicker than the old work, via `check_quicker`).
+
+**Next self:** to drop the last ~3.6 ms, let `_on_nodes_depleted` call a batch
+`NodeProps.set_all_depleted(root, dead)` that walks only `dead` and the old record (needs
+`client.gd`: wait until the owner's #700 has landed).

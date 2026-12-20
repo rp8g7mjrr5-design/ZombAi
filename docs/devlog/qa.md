@@ -2962,3 +2962,103 @@ the check. I re-ran #719's failed jobs; it changes no game code.
 **Notes to next run:** if `dodges_walled` or `other_hurts` show up often in CI stats, move
 the gloam fight further from the bot's camp (`clear_of_fires` only checks fires, not built
 pieces) instead of loosening these checks.
+
+## 2026-12-19 — five-seeds
+
+# Five seeds in CI (2026-12-19)
+
+New `tests/unit/test_qa_five_seeds.gd`: generator v4 at 1.5 km on seeds 1126, 7, 42, 2026 and
+31337, about 0.45 s a seed (2.3 s in all on the build box), so the CI cost is a couple of
+seconds of the unit job. A unit test, not a bot-test island phase, because it is the cheap way
+to cover five islands; it checks the static half of "the basics run's first steps" (a ruin, a
+herd, starter nodes and bow scrub from every landing).
+
+What it holds per seed: sea on the whole border and at least one river; every node kind 30+
+(seen 47 to 363) and none in the water; 4+ roads with king's roads and tracks; 40+ ruins (seen
+54 to 58) on dry land, every grade present, loot spots in every grade and each spot's
+`Loot.roll` finds something within 6 tries; 3+ landings (all five have 4) on dry low ground by
+the water with 4+ starter nodes inside 80 m; the nearest ruin within 220 m (seen 94 to 171);
+a herd within `Wildlife.LANDING_HERD_REACH` (v4's promise); 4+ dry scrub within the basics
+run's widest search of that ruin.
+
+Found while measuring: at 1.5 km, seed 42's fourth landing has its nearest ruin 119 m off but
+that ruin's nearest herd 357 m away, just past the basics run's `HUNT_REACH` (350). The
+landing itself has a herd within 300 m, so players are fine; only the basics *bot*, which
+hunts from its camp, would miss it. The test checks the game's promise (from the landing), not
+the bot's route. If the basics run ever plays a 1.5 km island, let it hunt from the landing's
+herd when its camp's is past reach.
+
+Not done (follow-up): the basics run's first steps *played* on one of the other seeds in turn.
+Rotating the bot test's seed makes a red PR depend on the day; a fixed second seed would add a
+whole server phase of CI time. Left for a run that can weigh that against the CI budget.
+
+## 2026-12-19 — gloam-guard-facing
+
+`ws/builder/layout-check` (#722) went red three CI runs in a row on combat bot checks that its
+diff never touches: twice `gameplay_gloam` ("a grab on our guard took 15 health, not about 3.8",
+then "3 tries to parry walker N all missed the window", "never blocked"), once `gameplay_kick`
+(fixed by the run before this one). `main` stayed green, so this is a flake, not the PR.
+
+Cause, read from the code (the bot-test artifact can't be downloaded from the session; its host
+is not on the network allow list): the server only counts a guard when `Guard.covers` puts the
+walker inside the 100-degree front arc of the yaw the player sends. During BLOCK and PARRY the
+bot held `_face`, the line it faced at `/gloam`. Since #720 the dodge heads away from where the
+wire shows the walker, which is not always straight back along `_face`, so the walker can close
+from the side. A grab there lands in full (15) on a raised guard, and every parry try after it
+misses the same way. The stats fit: `grabs_dodged=1`, `guard_up_seen=True`, `grabs_blocked=0`.
+
+Fix: in BLOCK and PARRY the bot turns its guard to the walker as last seen on the wire
+(`haymaker_yaw`), as a player would. The failure line now says whether the walker stood inside
+or outside the guard's front, so a repeat tells us at once if it's something else (for example
+stamina: `Vitals.hit` drops the block when winded). Unit test:
+`test_guard_turns_to_a_walker_that_closes_from_the_side`.
+
+Next self: if `gameplay_gloam` fails again with "inside our guard's front", look at stamina and
+`winded_until` after the dodge, not facing.
+
+## 2026-12-19 — kick-claw-race
+
+# Bot test: the kick bot no longer fails when the crawler's claw beat the wire (2026-12-19)
+
+PR #722 (client, layout check) went red on one bot-test problem unrelated to it:
+`bot89272_1: [gameplay_kick] crawler 28 took our jab but the wire never showed it reel`.
+Its stats: before=1.32, farthest=1.3, bitten=1, client_kicks=1, too_late=0.
+
+Reading: the crawler's claw went up ("grab") between the last 5 Hz gloam wire and our jab
+landing. `Gloam` (crawler branch) only kicks a crawler not already in grab, recover or stagger,
+so the jab hit but didn't kick, and the claw came (bitten=1). The behaviour only counted
+"too late" when the wire *before* the jab showed the claw, so this one-wire race failed.
+
+Fix: `gameplay_kick` records the crawler's state on the first wire after the jab. If it never
+reeled and that first state is grab or recover, it is counted as `clawed_first` (same thing as
+too_late, the wire a beat behind) instead of failed. A first wire showing hunt with no reel
+still fails, so a kick that really stops working is still caught; the server rule itself stays
+held by `test_gameplay_kick`.
+
+Next self: if `clawed_first` shows up often in CI stats, consider having the bot jab only right
+after a wire that shows the crawler freshly risen (hunt, far from its claw range).
+
+## 2026-12-19 — roster-already-race
+
+# Bot test: "already in Spawn Meadow" is judged on the next snapshot (2026-12-19)
+
+PR #722 (client, layout check) went red a third time on something it doesn't touch: the image
+test's `imgbot_1: [gameplay_roster_v5] told we're in Spawn Meadow 48.7 m from spawn`. The same
+line was seen once before (2026-12-15, 47.9 m) and listed under "seen once, watch for repeats".
+Its second bot passed; main's last six CI runs are green.
+
+Reading: the server judges `UNSTUCK_NEAR` from where *it* has us when `c2s_unstuck` lands
+(`Server.unstuck_request`), the behaviour from `bot.my_pos`, the last snapshot it had. Two
+sightings at ~48 m, both on the Ashgrove image container, say the server had already moved us
+near spawn (a death and respawn, most likely; no bot dev command teleports) before the bot's
+snapshot caught up. Not proven: no server log from the container in the CI output names it.
+
+Fix: a far "already" no longer fails at once. `_already_far` holds it, and the first snapshot
+after the answer judges it (`already_was_wrong(asked_far, now)`): still out of the meadow then,
+the server really was wrong and it fails as before, once. The distance now comes from
+`WorldGen.spawn_point()` (what the server uses) rather than `GameConfig.SPAWN_POINT`, which is
+only right on Ashgrove; the "said ok" check after a trip home uses it too.
+Unit test: `test_bot_roster_unstuck.gd`.
+
+Next self: if a "(… m on the next snapshot)" failure ever shows up, the server's answer really
+is wrong; look at `unstuck_request`'s `pos` versus the snapshot's.

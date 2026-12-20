@@ -1,1 +1,0 @@
-- Washing up on a new island is about a second quicker: the shells, kelp and drift logs along the whole coast are laid out in roughly 1.1 s instead of 1.9 s, with every one of them in exactly the same place.
