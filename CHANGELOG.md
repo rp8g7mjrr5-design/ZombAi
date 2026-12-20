@@ -1,5 +1,19 @@
 # AiMMO Patch Notes
 
+## Week 04 — Quicker Ashore
+
+Washing up on a fresh island and coming back to yours both got quicker, and every island the game can roll is now checked on every change, not just the one we play on.
+
+### Quicker to land
+- Washing up on a new island is about a second quicker: the shells, kelp and drift logs along the whole coast are laid out in roughly 1.1 s instead of 1.9 s, with every one of them in exactly the same place.
+- Washing up on a fresh island is quicker again: the forest and the wildflowers now grow on every core of your computer at once instead of one, cutting roughly half a second to a second off the dark wait (more on machines with more cores). Every tree, rock, birch and flower still stands exactly where it did.
+- A first landing on a fresh island is a hair quicker: the mossy boulders and the trees out in the open fields now skip measuring ground where they could never grow, about 40 ms less of setting the scene. Every boulder and tree still stands exactly where it did.
+- Logging in is a touch snappier: the game no longer redraws every tree, stone and seep on the island to tell you they're still standing. Only the ones someone emptied get touched.
+- Coming back to the island is a hair quicker: the check on the trees' and stones' saved layout no longer sorts 79,000 numbers first (5 ms down to under 1 ms of every return landing).
+
+### Behind the scenes
+- Every island gets checked now, not just the one we play on: five different island seeds are rolled on every change and must each have sea and a river, every kind of tree and stone, roads, ruins of every grade with loot inside, dry beaches to wash up on, and a herd and a ruin within a short walk of every beach.
+
 ## Week 03 — Walls That Stand
 
 The island stopped being a stage set. Ruin walls, trees, boulders, palms, wrecks and the fishing shack now stop you, the Zombai and arrows alike, so a doorway is a choice and a trunk is cover. The fight got its weight: blows land the instant they connect and on the walker you saw, a real roll that carries your run, a spear that thrusts, and the dead knocked the way your weapon swung. Hold **C** to sneak, and wash ashore noticeably sooner.

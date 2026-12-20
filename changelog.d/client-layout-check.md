@@ -1,1 +1,0 @@
-- Coming back to the island is a hair quicker: the check on the trees' and stones' saved layout no longer sorts 79,000 numbers first (5 ms down to under 1 ms of every return landing).

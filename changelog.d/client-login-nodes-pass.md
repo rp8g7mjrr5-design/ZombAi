@@ -1,1 +1,0 @@
-- Logging in is a touch snappier: the game no longer redraws every tree, stone and seep on the island to tell you they're still standing. Only the ones someone emptied get touched.
