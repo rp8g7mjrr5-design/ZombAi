@@ -118,8 +118,12 @@ static func unpack(lay: Dictionary) -> Dictionary:
 	return {"layers": layers, "slots": slots}
 
 
-## Whether `lay` is a whole packed layout, every array the right length and every part in
-## range (a cheap check, not a re-roll). A broken one is never taken (WorldCache).
+## Whether `lay` is a whole packed layout, every array the right length and every layer
+## named as often as it has parts (a cheap check, not a re-roll). A broken one is never taken
+## (WorldCache). Each part's index is checked against its own layer when its slot is made
+## (`_make`), not here: sorting a copy of about 79,000 indices for their smallest and biggest
+## was 4 of this check's 5 ms on every return landing (client note 2026-12-17), and the check
+## at `_make` is exact (its own layer, not the biggest) for the few parts a slot has.
 static func packed_ok(lay: Variant) -> bool:
 	if not lay is Dictionary or int((lay as Dictionary).get("pack", -1)) != VERSION:
 		return false
@@ -167,21 +171,15 @@ static func packed_ok(lay: Variant) -> bool:
 	if sorted != starts:
 		return false # a slot's parts run backwards
 	# Every part is drawn by exactly one look of one node, so each layer's parts are named once
-	# each: its share of part_layer is its part count, and the indices stay under the biggest.
-	var most := 0
+	# each: its share of part_layer is its part count.
 	var named := 0
 	for l in names.size():
-		named += layer.count(l)
-		if layer.count(l) != counts[l]:
+		var c := layer.count(l)
+		named += c
+		if c != counts[l]:
 			return false
-		most = maxi(most, counts[l])
 	if named != parts:
 		return false # a layer number past names
-	if parts > 0:
-		var idx := index.duplicate()
-		idx.sort()
-		if idx[0] < 0 or idx[parts - 1] >= most:
-			return false
 	return true
 
 
@@ -256,6 +254,9 @@ static func slot(lay: Dictionary, id: int) -> Dictionary:
 	return s
 
 
+## A part whose index is past its own layer's parts (only a hand-broken file has one: packed_ok
+## checks every length and each layer's share of part_layer, and the zstd frame its size) is left
+## out of the slot with a warning, so nothing ever reads or draws past a layer's end.
 static func _make(lay: Dictionary, r: int) -> Dictionary:
 	var names: PackedStringArray = lay.names
 	var layer: PackedByteArray = lay.part_layer
@@ -264,6 +265,11 @@ static func _make(lay: Dictionary, r: int) -> Dictionary:
 	var looks := [[], []]
 	for look in 2:
 		for p in range(starts[2 * r + look], starts[2 * r + look + 1]):
-			looks[look].append([names[layer[p]], index[p]])
+			var l: String = names[layer[p]]
+			var i: int = index[p]
+			if i < 0 or i >= part_count(lay, l):
+				push_warning("NodeLayoutPack: node %d's part %s %d is past its layer, left out" % [(lay.ids as PackedInt64Array)[r], l, i])
+				continue
+			looks[look].append([l, i])
 	return {"live": looks[0], "depleted": looks[1], "kind": (lay.kinds as PackedStringArray)[(lay.kind as PackedInt32Array)[r]],
 		"pos": (lay.pos as PackedVector3Array)[r], "scale": (lay.scale as PackedFloat64Array)[r], "tier": (lay.tier as PackedInt32Array)[r]}

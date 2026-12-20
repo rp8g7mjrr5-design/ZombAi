@@ -250,7 +250,9 @@ static func chunk_plan(lay: Dictionary) -> Dictionary:
 		var hidden: PackedByteArray = index.hidden[l]
 		var by_chunk := {}
 		for i in all.size():
-			var k := chunk_key(l, node_at[i])
+			# A part no slot names (NodeLayoutPack left a broken one out) goes in its own spot's chunk.
+			var at: Variant = node_at[i]
+			var k := chunk_key(l, at if at is Vector3 else (all[i][0] as Transform3D).origin)
 			if not by_chunk.has(k):
 				by_chunk[k] = []
 			(by_chunk[k] as Array).append(i)
