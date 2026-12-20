@@ -25,7 +25,7 @@ static func _ensure() -> void:
 ## Ground height in metres at world position (x, z), for the world WorldGen is configured
 ## for. Ashgrove (gen_version 0, the default) keeps this exact code path, bit for bit.
 static func height(x: float, z: float) -> float:
-	if WorldGen.is_kingdom():
+	if WorldGen._gen >= WorldGen.KINGDOM: # WorldGen.is_kingdom(), one call fewer per height
 		return WorldGen.height(x, z)
 	_ensure()
 	var base := _noise.get_noise_2d(x, z) * 9.0

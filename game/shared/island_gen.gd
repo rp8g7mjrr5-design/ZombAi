@@ -503,20 +503,45 @@ static func marsh_at(L: Dictionary, x: float, z: float) -> float:
 	return marsh_weight(L, x, z, i, hill_weight(L, x, z, i, m), m)
 
 
-static func _land3(L: Dictionary, x: float, z: float) -> float:
+## The ground at (x, z) with the flat pads: what WorldGen.height answers on an island, to the
+## last bit, in as few GDScript calls as it can (one, on version 3 and up). Every call costs
+## twice as much on the worker threads as on one (devlog world, 2026-12-18), so the looks that
+## read thousands of heights while an island is built (CoastDress first) read them here.
+## `L` must be WorldGen's built layout (WorldGen._ensure() first).
+static func ground(L: Dictionary, x: float, z: float) -> float:
+	if int(L.get("v", 2)) >= 3:
+		return _land3(L, x, z, true)
+	return WorldGen._pads(x, z, land(L, x, z))
+
+
+static func _land3(L: Dictionary, x: float, z: float, pads := false) -> float:
 	# surely_dry() works from a floor under this sum: keep it true when this changes.
-	# shape(), cliff(), _mount(), hill_weight() and WorldGen._uplift() inline, shape and cliff
-	# sharing the one angle from the centre: the same sums in the same order, so the same land
-	# to the last bit (test_world_land_speed holds it), only fewer calls.
+	# shape(), cliff(), _mount(), hill_weight(), _ang(), bridge_at(), WorldGen._uplift(),
+	# WorldGen._sample() and (with `pads`) WorldGen._pads() inline, shape and cliff sharing the
+	# one angle from the centre: the same sums in the same order, so the same land to the last
+	# bit (test_world_land_speed and test_world_ground_calls hold it), only fewer calls.
 	var p := Vector2(x, z) - (L.center as Vector2)
 	var a := p.angle()
+	var ca := cos(a) * 1.4 # _ang's spot on the coast's noises, shared by the coast and the cliffs
+	var sa := sin(a) * 1.4
 	var half: float = L.half
 	var radius: float = L.radius
-	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(ca, sa)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
 	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var inl := clampf(1.0 - s, 0.0, 1.0)
 	var u := clampf((L.uplift as FastNoiseLite).get_noise_2d(x, z) * 0.85 + 0.5, 0.0, 1.0) # WorldGen._uplift
-	var road_k := 1.0 - smoothstep(WorldGen.ROAD_HALF_WIDTH, WorldGen.ROAD_SOFT, WorldGen._sample(L.road_d, x, z))
+	# WorldGen._sample's cell and weights, the same for the roads' and the river's rasters.
+	var dim: int = L.dim
+	var fx := clampf((x + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var fz := clampf((z + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var ri := iz * dim + ix
+	var road_d: PackedFloat32Array = L.road_d
+	var road := lerpf(lerpf(road_d[ri], road_d[ri + 1], tx), lerpf(road_d[ri + dim], road_d[ri + dim + 1], tx), tz)
+	var road_k := 1.0 - smoothstep(WorldGen.ROAD_HALF_WIDTH, WorldGen.ROAD_SOFT, road)
 	var soft := 1.0 - 0.85 * road_k # only the small bumps go: the roads climb the hills, never cut trenches
 	var detail: float = (L.detail as FastNoiseLite).get_noise_2d(x, z) * (1.0 + 3.0 * u * inl)
 	var swell: float = (L.swell as FastNoiseLite).get_noise_2d(x, z) * lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, inl))
@@ -536,7 +561,7 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 		var pool: float = (L.pool as FastNoiseLite).get_noise_2d(x, z)
 		h = lerpf(h, V3_MARSH_H + pool * V3_POOL, smoothstep(0.0, 0.7, wet))
 	# The coast, the lakes and the rivers, as version 2.
-	var c := smoothstep(0.18, 0.45, _ang(L.cliff_n, a))
+	var c := smoothstep(0.18, 0.45, (L.cliff_n as FastNoiseLite).get_noise_2d(ca, sa))
 	var beach := smoothstep(0.93, 0.99, s) * (1.0 - c)
 	h = lerpf(h, BEACH_H, beach)
 	if L.has("dunes"):
@@ -557,15 +582,46 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 		var k := 1.0 - smoothstep(lr * 0.55, lr * 1.15 + 6.0, d)
 		if k > 0.0:
 			h = lerpf(h, WorldGen.LAKE_BED, k)
-	var rd := WorldGen._sample(L.river_d, x, z)
+	var river_d: PackedFloat32Array = L.river_d
+	var rd := lerpf(lerpf(river_d[ri], river_d[ri + 1], tx), lerpf(river_d[ri + dim], river_d[ri + dim + 1], tx), tz)
 	if rd < WorldGen.RIVER_CAP:
 		var bank := clampf(10.0 + 0.5 * maxf(h - WorldGen.KINGDOM_WATER, 0.0), 10.0, 40.0)
 		var k := 1.0 - smoothstep(WorldGen.RIVER_HALF_WIDTH, WorldGen.RIVER_HALF_WIDTH + bank, rd)
 		h = lerpf(h, minf(h, WorldGen.RIVER_BED), k)
-	if L.has("bridges") and not (L.bridges as Array).is_empty():
-		var br := bridge_at(L, x, z)
-		if br.y > 0.0:
-			h = lerpf(h, maxf(h, br.x), br.y)
+	if L.has("bridges"):
+		for br in L.bridges: # bridge_at: the first bridge that reaches (x, z)
+			var ba: Vector2 = br.a
+			var ab: Vector2 = (br.b as Vector2) - ba
+			var len2 := ab.length_squared()
+			var t := (Vector2(x, z) - ba).dot(ab) / len2
+			if t < 0.0 or t > 1.0:
+				continue
+			var side := absf((Vector2(x, z) - ba).cross(ab)) / sqrt(len2)
+			if side > BRIDGE_HALF + 0.4:
+				continue
+			var low := minf(float(br.ha), float(br.hb))
+			var top := maxf(WorldGen.KINGDOM_WATER + BRIDGE_CLEAR, low)
+			var deck := maxf(lerpf(float(br.ha), float(br.hb), t), lerpf(low, top, smoothstep(0.0, 0.3, minf(t, 1.0 - t))))
+			# Through a Vector2 as bridge_at returns it, so the deck and its weight round the same.
+			var bv := Vector2(deck, 1.0 - smoothstep(BRIDGE_HALF - 0.3, BRIDGE_HALF + 0.4, side))
+			if bv.y > 0.0:
+				h = lerpf(h, maxf(h, bv.x), bv.y)
+			break
+	if not pads:
+		return h
+	# WorldGen._pads: only the pads that reach this cell, in the same order.
+	var pad_list: Array = L.pads
+	if L.has("pad_grid"):
+		for pi in L.pad_grid.get(Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL))), []):
+			var pad: Dictionary = pad_list[pi]
+			var k := 1.0 - smoothstep(pad.r, pad.r + pad.blend, Vector2(x, z).distance_to(pad.c))
+			if k > 0.0:
+				h = lerpf(h, pad.h, k)
+		return h
+	for pad in pad_list:
+		var k := 1.0 - smoothstep(pad.r, pad.r + pad.blend, Vector2(x, z).distance_to(pad.c))
+		if k > 0.0:
+			h = lerpf(h, pad.h, k)
 	return h
 
 
@@ -802,7 +858,7 @@ static func _biome3(L: Dictionary, x: float, z: float, h: float) -> String:
 	var a := p.angle()
 	var half: float = L.half
 	var radius: float = L.radius
-	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(cos(a) * 1.4, sin(a) * 1.4)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z) # _ang inline
 	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
 	var inl := i + (L.wobble as FastNoiseLite).get_noise_2d(x * 1.3, z * 1.3) * 0.06
@@ -856,7 +912,7 @@ static func wood_or_field(L: Dictionary, x: float, z: float) -> String:
 	var a := p.angle()
 	var half: float = L.half
 	var radius: float = L.radius
-	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(cos(a) * 1.4, sin(a) * 1.4)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z) # _ang inline
 	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
 	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
@@ -894,7 +950,7 @@ static func surely_field(L: Dictionary, x: float, z: float) -> bool:
 	var p := Vector2(x, z) - (L.center as Vector2)
 	var a := p.angle()
 	var half: float = L.half
-	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(cos(a) * 1.4, sin(a) * 1.4)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z) # _ang inline
 	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
 	var hill: float = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * smoothstep(0.10, 0.30, i) * (1.0 - mount) # hill_weight
