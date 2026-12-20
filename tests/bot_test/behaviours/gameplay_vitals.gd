@@ -9,6 +9,11 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   3. after the fight is over (Vitals.COMBAT_SECONDS) and a few seconds, /vitals must say
 ##      out of combat with health held at 70 (natural healing stops at Vitals.HP_REGEN_CAP,
 ##      half, since 2026-11-26: above it only a bandage heals), never lower;
+##      If a walker's grab (or any other real hit) lands while we wait, the answer says in
+##      combat with less health (or the server's health push shows it): that's play, not a healing bug, so we wait out the new fight
+##      (at most MAX_REWAITS times) and then want health held at the lower mark, or raised to
+##      the cap if it fell under it. Health rising while in combat still fails. CI on PR 728:
+##      a walker's 15-point grab read "Health 55/100, in combat" and failed the check.
 ##   4. only while we aren't gathering or stalking: /hurt 1000 must knock us down
 ##      (Vitals.KNOCKED_DOWN_TEXT), and our next snapshots must put us back near spawn, or the
 ##      server must say we came to on our own bedroll (the build bot lays one).
@@ -24,6 +29,7 @@ const QUEUED := 30.0 ## _sent_at sits this far ahead while our line waits in the
 const REGEN_WAIT := 5.0 ## past the end of the fight: long enough that any (wrong) regen above the cap would show
 const HOME_WITHIN := 4.0 ## metres from spawn after the knock-down
 const HOME_TIMEOUT := 3.0
+const MAX_REWAITS := 4 ## outside hits during the wait before we let the heal check go
 const BEDROLL_LINE := "You come to on your bedroll." ## Server.BEDROLL_TEXT
 
 enum Step { WAIT, HURT, READ, HEAL, DOWN, HOME, DONE }
@@ -39,6 +45,9 @@ var _gathering := false
 var hurts := 0
 var heals := 0
 var knockdowns := 0
+var rewaits := 0 ## times another hit (a walker's grab) made us wait out a new fight
+var heal_skipped := false ## hit again and again: the heal step was let go, not failed
+var _ceiling := 70 ## health may not end above this: /hurt 30's 70, or lower after an outside hit
 var on_bedroll := 0 ## knock-downs we came to from on our own bedroll, not at spawn
 var _login_at := -1.0 ## bot.elapsed at the current login, -1 before the first
 var _longest := 0.0 ## longest stretch of play in one login, seconds
@@ -46,6 +55,7 @@ var _longest := 0.0 ## longest stretch of play in one login, seconds
 
 func setup(net: Node) -> void:
 	net.system_message.connect(_on_system)
+	net.vitals_changed.connect(_on_vitals)
 	net.gather_begun.connect(func(peer: int, _node: int, _s: float):
 		if peer == bot.my_id:
 			_gathering = true)
@@ -136,6 +146,13 @@ func _answered(next: Step, wait: float) -> void:
 	_next_at = bot.elapsed + wait
 
 
+## The server's own health pushes: a hit that lands and ends while we wait (a walker's grab
+## early in the wait) shows here even if /vitals later reads out of combat.
+func _on_vitals(hp: int, _max_hp: int, _stamina: int, _max_stamina: int) -> void:
+	if _step == Step.READ or _step == Step.HEAL:
+		_ceiling = mini(_ceiling, hp)
+
+
 func _on_system(text: String) -> void:
 	if _step == Step.HOME and text == BEDROLL_LINE:
 		# Our own bedroll (gameplay_build lays one on the build bot): we come to on it, wherever
@@ -162,16 +179,32 @@ func _on_system(text: String) -> void:
 				if not text.contains("Health 70/100") or not text.contains("in combat"):
 					fail("after /hurt 30 from full: %s" % text)
 				hurts += 1
+				_ceiling = 70
 				_hurt_at = bot.elapsed
 				_answered(Step.READ, 0.0)
 		Step.READ:
 			if text.begins_with("Health "):
-				if not text.contains("Health 70/100") or not text.ends_with(", in combat."):
+				var hp := _hp_of(text)
+				if hp > 70 or hp < 0 or not text.ends_with(", in combat."):
 					fail("a second after the hit: %s" % text)
+				_ceiling = mini(70, hp) # a grab between the two lines is play, not a bug
 				_answered(Step.HEAL, maxf(_hurt_at + Vitals.COMBAT_SECONDS + REGEN_WAIT - bot.elapsed, 0.0))
 		Step.HEAL:
 			if text.begins_with("Health "):
-				var want := roundi(maxf(70.0, Vitals.MAX_HP * Vitals.HP_REGEN_CAP))
+				var hp := _hp_of(text)
+				if text.ends_with(", in combat."):
+					# Something real hit us while we waited (a walker's grab): wait out that fight.
+					if hp > _ceiling:
+						fail("health rose while in combat: %s (was %d)" % [text, _ceiling])
+					_ceiling = mini(_ceiling, hp)
+					rewaits += 1
+					if rewaits > MAX_REWAITS:
+						heal_skipped = true
+						_answered(Step.DOWN, 1.0)
+					else:
+						_answered(Step.HEAL, Vitals.COMBAT_SECONDS + REGEN_WAIT)
+					return
+				var want := _want_after_fight(_ceiling)
 				if not text.begins_with("Health %d/100" % want) or not text.ends_with("out of combat."):
 					fail("health after the fight should hold at %d: %s" % [want, text])
 				heals += 1
@@ -184,6 +217,19 @@ func _on_system(text: String) -> void:
 			elif text.begins_with("You take "):
 				fail("/hurt 1000 didn't knock us down: %s" % text)
 				_step = Step.DONE
+
+
+## Whole health from a "Health 55/100, ..." answer, -1 if it isn't one.
+static func _hp_of(text: String) -> int:
+	if not text.begins_with("Health ") or not text.contains("/"):
+		return -1
+	return int(text.substr(7, text.find("/") - 7))
+
+
+## Health the fight should leave us on once it's over: the lowest mark we were hit to (never
+## above /hurt 30's 70), raised by natural healing to the cap if it fell under it.
+static func _want_after_fight(ceiling: int) -> int:
+	return maxi(mini(70, ceiling), roundi(Vitals.MAX_HP * Vitals.HP_REGEN_CAP))
 
 
 func on_snapshot(_tick: int, _entries: Array) -> void:
@@ -201,6 +247,9 @@ func on_finish() -> void:
 	stat("heals", heals)
 	stat("knockdowns", knockdowns)
 	stat("on_bedroll", on_bedroll)
+	stat("rewaits", rewaits)
+	if heal_skipped:
+		stat("heal_skipped", true)
 	if _step == Step.DONE and knockdowns >= 1:
 		return
 	if _longest < _needed():

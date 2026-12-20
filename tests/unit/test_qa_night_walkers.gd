@@ -178,6 +178,31 @@ func test_hunt_swing_and_down() -> void:
 	_free_fakes()
 
 
+## A knock-down in a swing's windup: the server drops the swing (no s2c_swing_hits), so the
+## bot stops waiting for it and doesn't fail "a heavy swing never landed" (CI, PR 728).
+func test_a_knock_down_mid_swing_is_not_a_lost_swing() -> void:
+	var made := _behaviour({"night-walkers": true})
+	var b = made[0]
+	var bot: FakeBot = made[1]
+	var net: FakeNet = made[2]
+	bot.my_pos = Vector3(55, 0, 0)
+	b.on_login(false, {})
+	bot.elapsed = 2.0
+	net.gloam_changed.emit(_wire([[5, 56.2, 0.0]]))
+	b.on_play(0.1)
+	net.vitals_changed.emit(100, 100, 10, 10)
+	net.vitals_changed.emit(85, 100, 10, 10)
+	b.on_play(0.1)
+	check_eq(bot.sent.size(), 1, "swings back")
+	check(b._swinging, "waiting on the swing")
+	net.system_message.emit(Vitals.KNOCKED_DOWN_TEXT)
+	check(not b._swinging, "the fall ends the swing")
+	bot.elapsed += 5.0
+	b.on_play(0.1)
+	check(not bot.failures.any(func(f): return str(f).contains("never landed")), "no lost swing: %s" % [bot.failures])
+	_free_fakes()
+
+
 func test_a_worn_club_cracks_first_breaks_and_the_bot_fights_on() -> void:
 	# Combat 6, "wear in the night skirmish": seeded 2 blows from breaking.
 	var made := _behaviour({"night-walkers": true, "armed": "wooden_club", "worn": "2"})
