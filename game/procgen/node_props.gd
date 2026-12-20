@@ -430,14 +430,20 @@ static func part_slot(root: Node3D, layer: String, index: int) -> int:
 
 
 ## Switch node `id` between its live and depleted look. Returns false for an unknown id.
+## The same state again is a no-op (true): `build()` starts every node live with an empty
+## "depleted" record and every change comes through here, so the record is the look. The
+## login's pass over every node (client `_on_nodes_depleted`, about 4,000 on the island) then
+## only touches the few that are empty, not every live one (Basics 3, follow-up from #713).
 static func set_depleted(root: Node3D, id: int, depleted: bool) -> bool:
 	var lay: Dictionary = root.get_meta("layout", {})
 	if not NodeLayoutPack.has(lay, id):
 		return false
+	var dead: Dictionary = root.get_meta("depleted", {})
+	if dead.has(id) == depleted:
+		return true
 	var slot: Dictionary = NodeLayoutPack.slot(lay, id)
 	_show(root, slot.live, not depleted)
 	_show(root, slot.depleted, depleted)
-	var dead: Dictionary = root.get_meta("depleted", {})
 	if depleted:
 		dead[id] = true
 	else:

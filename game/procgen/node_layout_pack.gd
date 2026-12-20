@@ -221,8 +221,19 @@ static func ids(lay: Dictionary) -> Array:
 
 static func has(lay: Dictionary, id: int) -> bool:
 	if is_packed(lay):
-		return (lay.ids as PackedInt64Array).has(id)
-	return lay.get("slots", {}).has(id)
+		return _row(lay, id) >= 0
+	var slots: Variant = lay.get("slots") # no {} made per ask: the login asks for every node
+	return slots is Dictionary and (slots as Dictionary).has(id)
+
+
+## Node `id`'s row in a packed layout, or -1. Node ids are their rows (ResourceNodes numbers them
+## in order), so that is tried first: a search through about 4,000 ids for every node made the
+## login's pass over every node cost about 5 ms (Basics 3). Any other id is still searched for.
+static func _row(lay: Dictionary, id: int) -> int:
+	var ids: PackedInt64Array = lay.ids
+	if id >= 0 and id < ids.size() and ids[id] == id:
+		return id
+	return ids.find(id)
 
 
 ## Node `id`'s slot as the plain layout has it: {live: [[layer, index]...], depleted: [...],
@@ -234,7 +245,7 @@ static func slot(lay: Dictionary, id: int) -> Dictionary:
 	var made: Dictionary = lay.get("_made", {})
 	if made.has(id):
 		return made[id]
-	var r := (lay.ids as PackedInt64Array).find(id)
+	var r := _row(lay, id)
 	if r < 0:
 		return {}
 	var s := _make(lay, r)
