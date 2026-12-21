@@ -64,6 +64,7 @@ static func ruts() -> Array:
 		ends.append(b.a)
 		ends.append(b.b)
 	var water := WorldGen.water_level()
+	var L := _layout()
 	for road in WorldGen.roads():
 		var line: PackedVector2Array = road
 		for i in range(1, line.size()):
@@ -91,7 +92,9 @@ static func ruts() -> Array:
 						continue # one rut filled in where the other still shows
 					var off: Vector2 = side * (s * GAUGE + jit)
 					var cut := rng.randf_range(0.0, 0.25) # a ragged start, so the strips never meet end to end
-					_strip(out, p0.lerp(p1, cut) + off, p1 + off, c, water, 0)
+					var q0 := p0.lerp(p1, cut) + off
+					var q1 := p1 + off
+					_strip(out, L, q0, q1, IslandGen.ground(L, q0.x, q0.y), IslandGen.ground(L, q1.x, q1.y), c, water, 0)
 	return out
 
 
@@ -108,6 +111,7 @@ static func verges() -> Array:
 		ends.append(b.a)
 		ends.append(b.b)
 	var water := WorldGen.water_level()
+	var L := _layout()
 	var half := WorldGen.ROAD_HALF_WIDTH
 	for road in WorldGen.roads():
 		var line: PackedVector2Array = road
@@ -135,26 +139,32 @@ static func verges() -> Array:
 					var mid := a.lerp(b, (float(k) + 0.5 + at) / float(n)) + side * (s * off)
 					if _near_any(mid, ends, BRIDGE_CLEAR) or WorldGen.road_distance(mid.x, mid.y) < half - 1.0:
 						continue # on a bridge, or on the track where another road runs close
-					var h := WorldGen.height(mid.x, mid.y)
+					var h := IslandGen.ground(L, mid.x, mid.y)
 					var c := verge_colour(mid.x + side.x * s * wide, mid.y + side.y * s * wide, h, wear)
-					_strip(out, mid - dir * long * 0.5, mid + dir * long * 0.5, c, water, 0, wide, lift)
+					var q0 := mid - dir * long * 0.5
+					var q1 := mid + dir * long * 0.5
+					_strip(out, L, q0, q1, IslandGen.ground(L, q0.x, q0.y), IslandGen.ground(L, q1.x, q1.y), c, water, 0, wide, lift, mid, h)
 	return out
 
 
-## One rut strip from q0 to q1 on the ground; where the ground bends under it (a crest or a dip
-## the straight strip would float over or sink into), split in two, SPLIT_DEPTH times at most.
-static func _strip(out: Array, q0: Vector2, q1: Vector2, c: Color, water: float, depth: int, width := WIDTH, lift := LIFT) -> void:
-	var h0 := WorldGen.height(q0.x, q0.y)
-	var h1 := WorldGen.height(q1.x, q1.y)
+## One rut strip from q0 to q1 on the ground, whose heights there are h0 and h1; where the ground
+## bends under it (a crest or a dip the straight strip would float over or sink into), split in
+## two, SPLIT_DEPTH times at most. The halves are handed the heights already read at their ends,
+## and `known`'s height `known_h` is taken where the middle falls exactly on it (a verge patch's
+## centre), so no point's ground is read twice: the same heights, fewer calls (Basics 3: the ruts
+## and verges were about 0.45 s of a cold v4 first landing, most of it in reading the ground).
+## `L` is WorldGen's built layout (`_layout`).
+static func _strip(out: Array, L: Dictionary, q0: Vector2, q1: Vector2, h0: float, h1: float, c: Color, water: float, depth: int, width := WIDTH, lift := LIFT, known := Vector2.INF, known_h := 0.0) -> void:
 	if minf(h0, h1) < water + 0.3:
 		return
 	var m := (q0 + q1) * 0.5
-	var bend := absf(WorldGen.height(m.x, m.y) - (h0 + h1) * 0.5)
+	var hm := known_h if m == known else IslandGen.ground(L, m.x, m.y)
+	var bend := absf(hm - (h0 + h1) * 0.5)
 	if bend > BEND_MAX:
 		if depth >= SPLIT_DEPTH:
 			return # too broken a bit of ground for a straight strip: the grass has it
-		_strip(out, q0, m, c, water, depth + 1, width, lift)
-		_strip(out, m, q1, c, water, depth + 1, width, lift)
+		_strip(out, L, q0, m, h0, hm, c, water, depth + 1, width, lift)
+		_strip(out, L, m, q1, hm, h1, c, water, depth + 1, width, lift)
 		return
 	var from := Vector3(q0.x, h0 + lift, q0.y)
 	var to := Vector3(q1.x, h1 + lift, q1.y)
@@ -163,6 +173,13 @@ static func _strip(out: Array, q0: Vector2, q1: Vector2, c: Color, water: float,
 	var y := along.cross(x).normalized() # up off the ground
 	var basis := Basis(x * width, y * 0.02, along * from.distance_to(to))
 	out.append([Transform3D(basis, (from + to) * 0.5), c])
+
+
+## WorldGen's built layout, read straight through IslandGen.ground (what WorldGen.height reads on
+## every island, which is the only world with roads to wear), one call a height instead of two.
+static func _layout() -> Dictionary:
+	WorldGen._ensure()
+	return WorldGen._L
 
 
 static func _near_any(p: Vector2, pts: Array, r: float) -> bool:
