@@ -1,6 +1,0 @@
-Done: **Basics 3, fewer calls in the forest's and flora's looks** (follow-up from #725) (ws/builder/forest-flora-calls)
-On islands the forest's and flora's tries and the marsh walk read the layout straight through IslandGen, sample the road raster inline, take the beach ring's quick outs inline and ask the new `ResourceNodes.any_near`; every spot unchanged (`test_world_forest_flora_calls`). About 10 to 25% off each try serially.
-
-Follow-ups:
-- [ ] **Basics 3, the ground's own cost** (from ws/builder/forest-flora-calls): with the calls round it gone, `IslandGen.ground` (`_land3`, about 16 µs a read on this box) is most of what the forest and flora pay: three reads a kept spot (the spot and its slope). Profile `_land3` on v4 for the term that costs most (the lakes loop, the dunes, the river and bridges) and cut its work where a cheap bound proves the term is zero, every height unchanged (`test_world_ground_calls`). *Fun: the island under you is ready sooner.*
-- [ ] The birches' tries (from ws/builder/forest-flora-calls): on v4 1126 the birch scatter wants 637 and finds only 133, so it always runs all 12,740 tries (about 0.3 s threaded). A shore band check before the ground read (a proved bound from `IslandGen.surely_dry` or the open sea's shape) could skip most inland tries unread, same birches. Only alongside other first-landing work.

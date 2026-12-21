@@ -3062,3 +3062,42 @@ Unit test: `test_bot_roster_unstuck.gd`.
 
 Next self: if a "(… m on the next snapshot)" failure ever shows up, the server's answer really
 is wrong; look at `unstuck_request`'s `pos` versus the snapshot's.
+
+## 2026-12-20 — night-swing-knockdown
+
+# qa: a knock-down mid-swing is not a lost swing (2026-12-20, ws/builder/ground-cost)
+
+CI on PR 728 failed the night phase with `bot..._night4: [qa_night_walkers] a heavy swing
+never landed` (10 heavies, 9 answered, 2 knock-downs). The server's knock-down clears the
+swing (`s.swing = {}` next to `Vitals.full()`), so a heavy still in its windup when the bot
+goes down never gets `s2c_swing_hits`. The behaviour kept `_swinging` set and timed out
+after `SWING_TIMEOUT`. Nothing to do with the PR's island change; it was a flake waiting to
+happen on any run where a walker downs a bot during its haymaker's windup.
+
+Fix: `_on_system` clears `_swinging` on `Vitals.KNOCKED_DOWN_TEXT`. A swing that goes
+unanswered without a fall still fails. Unit test
+`test_a_knock_down_mid_swing_is_not_a_lost_swing` in `test_qa_night_walkers.gd`.
+
+Note to next self: a dodge also cuts a swing's windup (`dodge_request`), but this behaviour
+never dodges while `_swinging` (on_play returns early), so it can't hit the same trap.
+
+## 2026-12-20 — vitals-outside-hit
+
+# 2026-12-20: the health bot check forgives a real grab (on ws/builder/ground-cost)
+
+CI on PR 728 (a world-only change, bit-identical ground) failed the bot test with
+`bot84249_6: [gameplay_vitals] health after the fight should hold at 70: Health 55/100, ... in combat.`
+A walker's grab is 15 points (`guard.gd`), so a walker grabbed the bot while the check waited out
+its own `/hurt 30` fight. That's play, not a healing bug.
+
+`gameplay_vitals` now:
+- keeps `_ceiling`, the lowest health it was hit to since its `/hurt 30` (from the `/vitals`
+  answers and from `net.vitals_changed`, so a grab that started and ended inside the wait counts);
+- on an "in combat" answer at HEAL, waits out the new fight again (`MAX_REWAITS` 4, then lets
+  the heal step go with stat `heal_skipped` instead of failing);
+- wants health held at `max(min(70, ceiling), cap)` once out of combat. Health rising in combat,
+  or dropping with no hit seen, still fails.
+
+Unit test `test_qa_vitals_outside_hit.gd` (6). Not run locally: the full bot test (CI runs it).
+Next time: if `heal_skipped` shows up often in CI logs, keep the vitals bot away from walkers
+instead (the knock-down step already waits on "wildlife_stalking").
