@@ -1,0 +1,1 @@
+- **The island runs lighter.** Your game was drawing every ash and pine on the whole island, all the time, even the ones behind you and over the hills. Now it only draws the ones you could see: about a quarter of the work per frame, and every tree is still on the horizon.

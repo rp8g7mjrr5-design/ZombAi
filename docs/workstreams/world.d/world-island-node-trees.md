@@ -1,0 +1,6 @@
+Done: part of "v4 ready to freeze" (the item stays open) (ws/builder/island-node-trees)
+Island frames measured on the five CI seeds, noon and night: about 1.6M triangles before (the gatherable trees, drawn whole), at most about 510k now, under the 600k ceiling. Not done: draw calls (below), and landing times on all five seeds (7 and 42: about 7.6 s cold in the editor binary with two running at once).
+
+Follow-ups:
+- [ ] **Island draw calls under 300** (part of "v4 ready to freeze"): island views cost about 290 to 380 draw calls against the art bible's 300 (`tests/client_smoke/island_budget.gd`, five seeds; the worst is seed 7's first woodcutter's hut at night, 381). The ground is 110 to 134 of them: `TerrainStream` draws 64 m chunks of 512 triangles out to 680 m. Draw the far ground in bigger pieces, and consider 256 m chunks for the island's scatter trees (about 55 calls). *Fun: a steady frame rate on a laptop.*
+- [ ] **An island shot in CI's render budget**: the smoke test only measures Ashgrove's spawn, so 1.4M needless triangles on the live island went unseen. Gate one landing with `island_budget.gd`'s numbers. (Folds into qa's "A client smoke shot on the island inside the render budget".) *Fun: the island stays smooth.*

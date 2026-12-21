@@ -96,7 +96,8 @@ const SEEP_LIGHT_COLOR := SAP_GLOW ## the sap's own hot orange: redder than a la
 ## A collapsed basis hides a MultiMesh instance without resizing the MultiMesh.
 const HIDDEN := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 
-## Chunk side per layer, metres; 0 = the whole layer is one chunk (centred on spawn).
+## Chunk side per layer, metres; 0 = the whole layer is one chunk (centred on spawn). An
+## island's trees are chunked too (ISLAND_CHUNK_SIZES): ask `chunk_size`.
 ## Measured on the client smoke test's spawn shot (2026-11-23, night; before: one MultiMesh
 ## per layer, 277 draw calls, 625k primitives): 128 m chunks everywhere gave 345k primitives
 ## but 335 draw calls, 256 m 388k / 302. Chunks pay where a layer is heavy and short-ranged,
@@ -109,10 +110,24 @@ const CHUNK_SIZES := {
 	"NodeStones": 256.0, "NodeStumps": 256.0, VEIN_LAYER: 128.0, DETAIL_LAYER: 128.0,
 	BOX_LAYER: 256.0,
 }
-## Draw distance per chunked layer, metres (a whole layer has none). Stones and stumps go as
+## Draw distance per chunked layer, metres (a whole layer has none; ask `range_of`). Stones and stumps go as
 ## far as the big boulders and a bit more; the close-up layers (root flares, bark ridges,
 ## studs, flecks, 4-6 cm ember cracks) only as far as anyone can make them out.
 const RANGES := {"NodeStones": 220.0, "NodeStumps": 220.0, VEIN_LAYER: 110.0, DETAIL_LAYER: 60.0, BOX_LAYER: 220.0}
+## The tree parts and glows on a generated island. Left whole there (as on Ashgrove, 512 m across),
+## a 3 km island drew every tree on it in every frame and again in both shadow cascades: 1.4M
+## triangles of a 1.6M frame against the art bible's 600k (2026-12-21,
+## tests/client_smoke/island_budget.gd). Chunked, the camera and the shadows skip what they
+## can't see. The range is the farthest any preset draws (Medium and High: 600 m), so no tree
+## leaves the horizon; on Low, half of it plus the chunk's padding is still past Low's 400 m.
+## 512 m chunks, not 256: up to 90k more triangles a frame but about 25 fewer draw calls, and
+## draw calls are what an island is still over on.
+const ISLAND_CHUNK_SIZES := {
+	"NodeTrunks": 512.0, "NodeAshCrowns": 512.0, "NodePineTiers": 512.0, GLOW_LAYER: 512.0,
+}
+const ISLAND_RANGES := {
+	"NodeTrunks": 600.0, "NodeAshCrowns": 600.0, "NodePineTiers": 600.0, GLOW_LAYER: 600.0,
+}
 
 
 ## The node that draws every resource node. Call set_depleted() on it to change a look.
@@ -195,15 +210,25 @@ static func chunk_centre(layer: String, k: Vector2i) -> Vector3:
 	return Chunks.centre(k, size) - Vector3(size, 0.0, size) * 0.5
 
 
+## `layer`'s chunk side in the world in force, metres (0 = whole).
 static func chunk_size(layer: String) -> float:
+	if ISLAND_CHUNK_SIZES.has(layer) and WorldGen.is_island():
+		return ISLAND_CHUNK_SIZES[layer]
 	return CHUNK_SIZES.get(layer, 0.0)
+
+
+## `layer`'s draw distance in the world in force, metres (0 = no limit).
+static func range_of(layer: String) -> float:
+	if ISLAND_RANGES.has(layer) and WorldGen.is_island():
+		return ISLAND_RANGES[layer]
+	return RANGES.get(layer, 0.0)
 
 
 ## A layer's chunks' visibility_range_end: its range plus half a chunk diagonal, so a part at
 ## a chunk's corner is still drawn out to the layer's range (as `Chunks.cut_of`). 0 = no limit.
 ## `scale` is the Graphics range scale (`Chunks.range_scale`: 0.5 on Low).
 static func cut_of(layer: String, scale: float = 1.0) -> float:
-	return Chunks.cut_for(RANGES.get(layer, 0.0), chunk_size(layer), scale)
+	return Chunks.cut_for(range_of(layer), chunk_size(layer), scale)
 
 
 ## Each part's node position and whether it starts hidden (a depleted look, while every node
@@ -249,10 +274,13 @@ static func chunk_plan(lay: Dictionary) -> Dictionary:
 		var node_at: Array = index.pos[l]
 		var hidden: PackedByteArray = index.hidden[l]
 		var by_chunk := {}
+		var size := chunk_size(l) # once a layer, not once a part
+		var shift := Vector3(size, 0.0, size) * 0.5
 		for i in all.size():
 			# A part no slot names (NodeLayoutPack left a broken one out) goes in its own spot's chunk.
 			var at: Variant = node_at[i]
-			var k := chunk_key(l, at if at is Vector3 else (all[i][0] as Transform3D).origin)
+			var p: Vector3 = at if at is Vector3 else (all[i][0] as Transform3D).origin
+			var k := Chunks.key(p + shift, size) if size > 0.0 else Vector2i.ZERO # chunk_key
 			if not by_chunk.has(k):
 				by_chunk[k] = []
 			(by_chunk[k] as Array).append(i)
@@ -353,7 +381,7 @@ static func _from_plan(l: String, mesh: Mesh, p: Dictionary) -> Node3D:
 	layer_node.name = l
 	# The layer's material, range cut and chunk side are worked out once, not once a chunk
 	# (about 840 chunks on a 3 km island, every landing; Basics 3).
-	var r: float = RANGES.get(l, 0.0)
+	var r := range_of(l)
 	var size := chunk_size(l)
 	var cut := Chunks.cut_for(r, size, Chunks.quality_range_scale())
 	var mat := layer_material(l)
