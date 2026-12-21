@@ -1,0 +1,1 @@
+- A fresh island lands a little sooner again: the old field walls and hedgerows work out where they stand in about half the time, every stone exactly where it was.

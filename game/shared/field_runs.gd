@@ -21,7 +21,11 @@ static func enabled() -> bool:
 
 ## Every run: [{kind: "wall"|"hedge", a: Vector2, b: Vector2}], straight pieces of a field edge
 ## that stand. Not cached (game/procgen/field_walls.gd caches it for the client, Gloam for the server).
+## Empty where field walls don't stand (Ashgrove, islands before v4): every reader already
+## drops them there, and the walk reads the ground straight through IslandGen.
 static func make() -> Array:
+	if not enabled():
+		return []
 	var cfg := WorldGen.config()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(cfg.seed) * 5113 + 7
@@ -39,6 +43,10 @@ static func make() -> Array:
 	style.frequency = 1.0 / 420.0
 	var sites := WorldGen.ruin_sites()
 	var sp := WorldGen.spawn_point()
+	var L: Dictionary = WorldGen._L # built by spawn_point(); runs only exist on islands
+	# A corner's ground height, read once: up to four edges look at each corner, and an edge's
+	# walk starts exactly on its first corner (basics 3, builder 2026-12-21).
+	var corner_h := {}
 	var out: Array = []
 	var keys := corners.keys()
 	keys.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
@@ -56,31 +64,52 @@ static func make() -> Array:
 			if absf(a.x) > half - 20.0 or absf(a.y) > half - 20.0 or absf(b.x) > half - 20.0 or absf(b.y) > half - 20.0:
 				continue
 			var mid := (a + b) * 0.5
+			var ha := _corner_h(corner_h, k, a, L)
 			# Most edges cross no farmland at all: three looks before walking one.
-			if not (_farm(a) or _farm(mid) or _farm(b)):
+			if not (_farm(L, a, ha) or _farm(L, mid, IslandGen.ground(L, mid.x, mid.y)) or _farm(L, b, _corner_h(corner_h, k2, b, L))):
 				continue
 			var kind := "hedge" if style.get_noise_2d(mid.x, mid.y) > 0.12 else "wall"
-			_cut(out, kind, a, b, gate_at, sites, sp)
+			_cut(out, L, kind, a, b, ha, gate_at, sites, sp)
 	return out
 
 
+static func _corner_h(cache: Dictionary, k: Vector2i, p: Vector2, L: Dictionary) -> float:
+	var h = cache.get(k)
+	if h == null:
+		h = IslandGen.ground(L, p.x, p.y)
+		cache[k] = h
+	return h
+
+
 ## Walks one field edge, keeping the stretches where a `kind` run may stand, minus a gate.
-static func _cut(out: Array, kind: String, a: Vector2, b: Vector2, gate_at: float, sites: Array, sp: Vector3) -> void:
+## `ha` is the ground height at `a`. Each look reads the ground once (WorldGen.height's one
+## IslandGen call) and hands it to every check that needs it; the checks are pure, so the
+## cheap ones go first.
+static func _cut(out: Array, L: Dictionary, kind: String, a: Vector2, b: Vector2, ha: float, gate_at: float, sites: Array, sp: Vector3) -> void:
 	var length := a.distance_to(b)
 	var dir := (b - a) / length
 	var steps := maxi(1, int(ceil(length / PROBE)))
 	var gate_lo := gate_at * length - GATE * 0.5
 	var gate_hi := gate_at * length + GATE * 0.5
+	var water := WorldGen.water_level() + 1.2
+	# Only the sites whose keep-clear ring reaches this edge (with a metre of slack for the
+	# looks' rounding) can turn a look down: each look used to measure all hundred-odd sites.
+	var near: Array = []
+	for st in sites:
+		var c := Vector2(st.pos.x, st.pos.z)
+		if Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c) < float(st.radius) + SITE_CLEAR + 1.0:
+			near.append(st)
 	var run_from := -1.0
 	var last_ok := -1.0
 	var last_h := INF
 	for s in steps + 1:
 		var t := minf(float(s) * PROBE, length)
 		var p := a + dir * t
+		var h := ha if s == 0 else IslandGen.ground(L, p.x, p.y) # step 0 stands exactly on a
 		var ok := t < gate_lo or t > gate_hi
 		if ok:
-			ok = _ground_ok(kind, p, last_h, sites, sp)
-		last_h = WorldGen.height(p.x, p.y)
+			ok = _ground_ok(L, p, h, last_h, water, near, sp)
+		last_h = h
 		if ok:
 			if run_from < 0.0:
 				run_from = t
@@ -92,8 +121,9 @@ static func _cut(out: Array, kind: String, a: Vector2, b: Vector2, gate_at: floa
 		_add_run(out, kind, a + dir * run_from, a + dir * last_ok)
 
 
-static func _farm(p: Vector2) -> bool:
-	return WorldGen.biome_at(p.x, p.y) == "farmland"
+## Farmland at `p`, whose ground height `h` is already read (WorldGen.biome_at without its own read).
+static func _farm(L: Dictionary, p: Vector2, h: float) -> bool:
+	return IslandGen.biome_for(L, p.x, p.y, h) == "farmland"
 
 
 static func _add_run(out: Array, kind: String, a: Vector2, b: Vector2) -> void:
@@ -101,19 +131,20 @@ static func _add_run(out: Array, kind: String, a: Vector2, b: Vector2) -> void:
 		out.append({"kind": kind, "a": a, "b": b})
 
 
-static func _ground_ok(kind: String, p: Vector2, last_h: float, sites: Array, sp: Vector3) -> bool:
-	var h := WorldGen.height(p.x, p.y)
-	if h < WorldGen.water_level() + 1.2:
+## Whether a run may stand at `p` (ground height `h`, the last look's `last_h`). Every check is
+## pure, so their order changes no answer: the cheap ones go first.
+static func _ground_ok(L: Dictionary, p: Vector2, h: float, last_h: float, water: float, sites: Array, sp: Vector3) -> bool:
+	if h < water:
 		return false
 	if is_finite(last_h) and absf(h - last_h) > STEEP * PROBE / STONE_STEP:
-		return false
-	if WorldGen.biome_at(p.x, p.y) != "farmland":
 		return false
 	if Vector2(p.x - sp.x, p.y - sp.z).length() < SPAWN_CLEAR:
 		return false
 	if WorldGen.road_distance(p.x, p.y) < WorldGen.ROAD_HALF_WIDTH + 2.0:
 		return false
 	if WorldGen.river_distance(p.x, p.y) < WorldGen.RIVER_HALF_WIDTH + 3.0:
+		return false
+	if not _farm(L, p, h):
 		return false
 	for s in sites:
 		if Vector2(p.x - s.pos.x, p.y - s.pos.z).length() < float(s.radius) + SITE_CLEAR:
