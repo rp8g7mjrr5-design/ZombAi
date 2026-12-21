@@ -1,0 +1,1 @@
+- A fresh island gets ready under you a little sooner again: the haycocks, standing stones and fallen logs out in the open country now find their spots in about a third of the time, every one in exactly the same place.
