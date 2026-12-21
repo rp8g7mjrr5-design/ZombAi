@@ -482,29 +482,45 @@ static func part_solid(source: String, xf: Transform3D, mesh: Mesh) -> Dictionar
 ## a column already has its own height). Each column holds its cell's eight corners, so the
 ## columns together hold the whole box. Relative to `base`, as in solid_of.
 static func box_columns(origin: Vector3, ax: Vector3, ay: Vector3, az: Vector3, base: Vector3) -> Array:
-	var edges := [ax, ay, az]
-	var n: Array[int] = []
-	for e in edges:
-		var flat := Vector2((e as Vector3).x, (e as Vector3).z).length()
-		n.append(clampi(ceili(flat / CELL_SIZE - 0.001), 1, MAX_SPLIT))
+	var n0 := clampi(ceili(Vector2(ax.x, ax.z).length() / CELL_SIZE - 0.001), 1, MAX_SPLIT)
+	var n1 := clampi(ceili(Vector2(ay.x, ay.z).length() / CELL_SIZE - 0.001), 1, MAX_SPLIT)
+	var n2 := clampi(ceili(Vector2(az.x, az.z).length() / CELL_SIZE - 0.001), 1, MAX_SPLIT)
+	# The same sums as one loop over a cell's eight corners (`lo + dx * (c & 1) + dy * .. + dz * ..`),
+	# written out: a term times 0 adds nothing, so corner c is `lo` plus its set edges in the same
+	# order, and every column comes out the same to the bit (test_world_solid_columns). A landing
+	# makes about 50,000 of these (every ruin's walls), so the loop's calls were most of its cost.
+	var dx := ax / n0
+	var dy := ay / n1
+	var dz := az / n2
+	var half := (dx + dy + dz) * 0.5
+	var by := base.y
 	var out: Array = []
-	for i in n[0]:
-		for j in n[1]:
-			for k in n[2]:
-				var lo := origin + ax * (float(i) / n[0]) + ay * (float(j) / n[1]) + az * (float(k) / n[2])
-				var dx := ax / n[0]
-				var dy := ay / n[1]
-				var dz := az / n[2]
-				var centre := lo + (dx + dy + dz) * 0.5
-				var r := 0.0
-				var y0 := INF
-				var y1 := -INF
-				for c in 8:
-					var w := lo + dx * float(c & 1) + dy * float((c >> 1) & 1) + dz * float((c >> 2) & 1)
-					r = maxf(r, Vector2(w.x - centre.x, w.z - centre.z).length())
-					y0 = minf(y0, w.y)
-					y1 = maxf(y1, w.y)
-				out.append([r, y0 - base.y, y1 - base.y, centre.x - base.x, centre.z - base.z])
+	out.resize(n0 * n1 * n2)
+	var at := 0
+	for i in n0:
+		var li := origin + ax * (float(i) / n0)
+		for j in n1:
+			var lij := li + ay * (float(j) / n1)
+			for k in n2:
+				var lo := lij + az * (float(k) / n2)
+				var centre := lo + half
+				var p1 := lo + dx
+				var p2 := lo + dy
+				var p3 := p1 + dy
+				var p4 := lo + dz
+				var p5 := p1 + dz
+				var p6 := p2 + dz
+				var p7 := p3 + dz
+				var cx := centre.x
+				var cz := centre.z
+				var r := maxf(maxf(maxf(Vector2(lo.x - cx, lo.z - cz).length(), Vector2(p1.x - cx, p1.z - cz).length()),
+						maxf(Vector2(p2.x - cx, p2.z - cz).length(), Vector2(p3.x - cx, p3.z - cz).length())),
+						maxf(maxf(Vector2(p4.x - cx, p4.z - cz).length(), Vector2(p5.x - cx, p5.z - cz).length()),
+						maxf(Vector2(p6.x - cx, p6.z - cz).length(), Vector2(p7.x - cx, p7.z - cz).length())))
+				var y0 := minf(minf(minf(lo.y, p1.y), minf(p2.y, p3.y)), minf(minf(p4.y, p5.y), minf(p6.y, p7.y)))
+				var y1 := maxf(maxf(maxf(lo.y, p1.y), maxf(p2.y, p3.y)), maxf(maxf(p4.y, p5.y), maxf(p6.y, p7.y)))
+				out[at] = [r, y0 - by, y1 - by, cx - base.x, cz - base.z]
+				at += 1
 	return out
 
 
