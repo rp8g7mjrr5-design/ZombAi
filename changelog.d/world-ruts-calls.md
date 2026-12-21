@@ -1,0 +1,1 @@
+- A fresh island lands a touch sooner again: the cart ruts and worn verges along the king's roads are laid with far fewer looks at the ground. Every rut sits exactly where it did.
