@@ -1,1 +1,0 @@
-- Washing up on a fresh island is a touch quicker again: the forest, the mossy boulders, the lakeside birches, the wildflowers and the marsh reeds now take fewer steps to decide where they grow, with every one of them still exactly where it was.

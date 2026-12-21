@@ -5,6 +5,9 @@
 Washing up on a fresh island and coming back to yours both got quicker, and every island the game can roll is now checked on every change, not just the one we play on.
 
 ### Quicker to land
+- A fresh island lands a touch sooner: the invisible shapes that keep the camera out of ruin walls, bridges and wrecks are now worked out in half the time. The camera hugs every wall exactly as before.
+- A fresh island is ready under your feet sooner: working out how high the ground stands now skips the hills, cliffs, marshes and bridges that can't be there, so the whole first landing is close to a second quicker. Every hill, beach and riverbank is exactly where it was.
+- Washing up on a fresh island is a touch quicker again: the forest, the mossy boulders, the lakeside birches, the wildflowers and the marsh reeds now take fewer steps to decide where they grow, with every one of them still exactly where it was.
 - Washing up on a new island is about a second quicker: the shells, kelp and drift logs along the whole coast are laid out in roughly 1.1 s instead of 1.9 s, with every one of them in exactly the same place.
 - Washing up on a fresh island is quicker again: the forest and the wildflowers now grow on every core of your computer at once instead of one, cutting roughly half a second to a second off the dark wait (more on machines with more cores). Every tree, rock, birch and flower still stands exactly where it did.
 - A first landing on a fresh island is a hair quicker: the mossy boulders and the trees out in the open fields now skip measuring ground where they could never grow, about 40 ms less of setting the scene. Every boulder and tree still stands exactly where it did.

@@ -1,1 +1,0 @@
-- A fresh island lands a touch sooner: the invisible shapes that keep the camera out of ruin walls, bridges and wrecks are now worked out in half the time. The camera hugs every wall exactly as before.
