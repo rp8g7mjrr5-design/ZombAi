@@ -58,6 +58,19 @@ func _init() -> void:
 	_t("WorldSolids.all", func(): WorldSolids.all())
 	var roll := (Time.get_ticks_usec() - t0) / 1000.0
 	print("== roll total %.0f ms" % roll)
+	# What the landing still pays for the world file (the rest is written while you are ashore).
+	# From source it works the scripts' hash out twice (key and solids_id); a release reads it
+	# baked, so that is timed first and taken off.
+	WorldCache.dir = "user://world_cache_timing_first"
+	var th := Time.get_ticks_usec()
+	WorldCache.key()
+	WorldCache.solids_id()
+	var hash_us := Time.get_ticks_usec() - th
+	th = Time.get_ticks_usec()
+	WorldCache.save_later()
+	var save_us := maxi(0, Time.get_ticks_usec() - th - hash_us)
+	print("%-34s %8.1f ms" % ["WorldCache.save_later", save_us / 1000.0])
+	t0 += hash_us * 2 # the hashing, timed and in the save, is no part of a player's wait
 	var t1 := Time.get_ticks_usec()
 	var nodes := []
 	_t("TerrainStream.make", func(): nodes.append(TerrainStream.make()))
@@ -75,6 +88,7 @@ func _init() -> void:
 	_t("MoveSolids.ensure", func(): MoveSolids.ensure()) # what the client does
 	print("== draw total %.0f ms" % ((Time.get_ticks_usec() - t1) / 1000.0))
 	print("== landing total %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	WorldCache.finish_save()
 	for n in nodes:
 		n.queue_free()
 	quit()
