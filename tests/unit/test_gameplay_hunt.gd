@@ -300,6 +300,31 @@ func test_lure_lays_the_nearest_grazer_down_in_front_of_you() -> void:
 	srv.free()
 
 
+## main's CI on cbca0cf: "the second /lure brought grazer 10, not the wounded 9".
+func test_lure_brings_back_yours_before_another_wounded_one() -> void:
+	var srv := _server({1: Vector3(0, 0, 0)})
+	srv.sessions[1].yaw = 0.0
+	srv.dev_commands = true
+	var cid := int(str(srv.lure_command(1)).split(" ")[1])
+	var mine: Dictionary = Wildlife.get_by_id(srv.wildlife, cid)
+	var other: Dictionary = {}
+	for c in srv.wildlife.creatures:
+		if int(c.id) != cid:
+			other = c
+			break
+	mine.hp = 4.0
+	mine.pos = Vector3(9.0, 0.0, 9.0)
+	other.hp = 4.0
+	other.pos = Vector3(2.0, 0.0, 2.0)
+	var again: String = srv.lure_command(1)
+	check(again.begins_with("Grazer %d " % cid), "yours, though another wounded one is nearer: %s" % again)
+	mine.hp = Wildlife.max_hp("grazer")
+	mine.pos = Vector3(9.0, 0.0, 9.0)
+	again = srv.lure_command(1)
+	check(again.begins_with("Grazer %d " % int(other.id)), "yours is whole again, so the wounded one: %s" % again)
+	srv.free()
+
+
 func test_lure_is_a_hidden_dev_command() -> void:
 	check(ChatCommands.is_lure("/lure"), "ChatCommands.is_lure('/lure')")
 	check(ChatCommands.is_lure("/LURE now"), "ChatCommands.is_lure('/LURE now')")

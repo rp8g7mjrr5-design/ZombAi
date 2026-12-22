@@ -41,9 +41,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ##   5f2. the hut lived in: /raise pitwalk raises a walker bound to it past the pit, on the far
 ##      side, hunting it, so it walks straight at the bot across the pit. s2c_gloam must show it
 ##      go over in the pit (state "trip" within PIT_NEAR of the pit's middle: BuildPieces.spring_pits)
-##      and get back up and come on; then /raise pitrest lays it to rest. Reaching the bot
-##      (PIT_PAST) without ever going over fails; refused (stood too close to the pit) or slow
-##      (PIT_LIMIT) is counted;
+##      and get back up and come on; then /raise pitrest lays it to rest. Seen walking over the
+##      pit's middle and reaching the bot (PIT_PAST) without ever going over fails. One that was
+##      turned aside on the way (a campfire within Gloam.FIRE_KEEPAWAY, a bench, a blow) and came
+##      round the pit is counted, as is refused (stood too close to the pit) or slow (PIT_LIMIT);
 ##   5g. /raise threat: the server's score of its camp's threat counts at least every piece of
 ##      its own the list holds;
 ##   5h. /raise tolling: the far bell tolls for its camp ("A far bell tolls from the ...");
@@ -93,6 +94,7 @@ const MEND_SPLIT := 0.75 ## hp a second that tells a hearth (1.0) from a bare ro
 const PIT_LIMIT := 15.0 ## seconds the pit walker may take to go over and climb out (about 2 to walk in, 3.2 down)
 const PIT_NEAR := 1.7 ## metres from the pit's middle a walker lying in it may show (PIT_HALF's corner, and the slide of its fall)
 const PIT_PAST := 1.6 ## metres from the bot: a walker this close never went over the pit between them
+const PIT_MIDDLE := 0.6 ## metres from the pit's middle a walker is well inside it however the pit is turned (under PIT_HALF)
 const PIT_RISES := "A Zombai rises beyond your stake pit (walker "
 const SIEGE_LIMIT := 30.0 ## seconds the breach may take (three blows and a short walk: about 8)
 const SIEGE_REPLY := "A Zombai rises outside your wall" ## a turn reaches the server with the next inputs
@@ -164,6 +166,8 @@ var pit_fell := 0 ## the walker led over the pit went over in it (s2c_gloam: tri
 var pit_climbed := 0 ## ...and got back up and came on
 var pit_walk_refused := 0 ## /raise pitwalk refused (stood too close to its pit): counted
 var pit_walk_slow := 0 ## no fall, or no getting up, within PIT_LIMIT: counted
+var pit_walk_round := 0 ## came round the pit instead of over it (turned aside on the way): counted
+var _pit_track: Array = [] ## [state, metres from the pit's middle] of the pit walker, each s2c_gloam
 var _pit_walker := -1
 var _pit_until := 0.0
 var _pit_down := false
@@ -471,6 +475,7 @@ func _on_system(text: String) -> void:
 			_pit_walker = int(text.trim_prefix(PIT_RISES).get_slice(")", 0))
 			_pit_until = bot.elapsed + PIT_LIMIT
 			_pit_down = false
+			_pit_track.clear()
 			_step += 1
 		elif text.begins_with("Stand back from your stake pit") or text.begins_with("No stake pit of yours"):
 			_sent_at = -1.0
@@ -739,6 +744,7 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 		if int(w.id) != _pit_walker:
 			continue
 		var at := Vector2(float(w.x), float(w.z))
+		_pit_track.append([str(w.state), snappedf(at.distance_to(Vector2(pit.x, pit.z)), 0.01)])
 		if str(w.state) == "trip":
 			if at.distance_to(Vector2(pit.x, pit.z)) <= PIT_NEAR and not _pit_down:
 				_pit_down = true
@@ -747,9 +753,26 @@ func _on_gloam(entries: PackedFloat32Array) -> void:
 			pit_climbed += 1
 			_step += 1 # up and coming on: lay it to rest before it reaches us
 		elif not _pit_down and at.distance_to(Vector2(bot.my_pos.x, bot.my_pos.z)) <= PIT_PAST:
-			fail("walker %d came across its stake pit at %s without going over (it reached the bot at %s)" % [_pit_walker, Vector2(pit.x, pit.z), bot.my_pos])
+			if crossed_unsprung(_pit_track):
+				fail("walker %d came across its stake pit at %s without going over (it reached the bot at %s; state and metres from the pit: %s)" % [_pit_walker, Vector2(pit.x, pit.z), bot.my_pos, _pit_track])
+			else:
+				pit_walk_round += 1
+				print("[gameplay_build] pit walker %d came round its pit, not over it (state and metres from the pit: %s)" % [_pit_walker, _pit_track])
 			_step += 1
 		return
+
+
+## Whether a walker that reached us without tripping should have gone over: it was seen in the
+## pit's middle on its feet and hunting, and nothing had turned it aside or knocked it about
+## (any other state on the way: "wary" of a fire, "stagger" or "stumble" from a blow).
+static func crossed_unsprung(track: Array) -> bool:
+	var over := false
+	for t in track:
+		if str(t[0]) != "hunt":
+			return false
+		if float(t[1]) <= PIT_MIDDLE:
+			over = true
+	return over
 
 
 ## The first piece of the hut's cell (HUT) none of its own in the list is, or "".
@@ -944,6 +967,7 @@ func on_finish() -> void:
 	stat("pit_climbed", pit_climbed)
 	stat("pit_walk_refused", pit_walk_refused)
 	stat("pit_walk_slow", pit_walk_slow)
+	stat("pit_walk_round", pit_walk_round)
 	stat("woke_on_bedroll", woke_on_bedroll)
 	stat("rested_roof", rested_roof)
 	stat("rested_hearth", rested_hearth)

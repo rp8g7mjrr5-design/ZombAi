@@ -7,6 +7,7 @@ extends TestCase
 
 const ServerScript := preload("res://server/server.gd")
 const Doors := preload("res://tests/unit/test_gameplay_build_doors.gd")
+const Build := preload("res://tests/bot_test/behaviours/gameplay_build.gd")
 const HUT := ["foundation", "wall", "doorway", "floor"]
 const OUT_FRONT := ["claim", "pit"]
 
@@ -175,3 +176,39 @@ func test_a_pit_whose_owner_is_offline_takes_nobody() -> void:
 	check(not bool(seen.fell), "an absent owner's pit springs on nothing")
 	srv.free()
 	_clear()
+
+
+## main's CI on cbca0cf: "walker 0 came across its stake pit ... without going over". A campfire
+## beside the way in turns the walker aside (wary) and it comes round the pit: not a broken pit.
+func test_a_fire_beside_the_way_in_sends_it_round_the_pit() -> void:
+	WorldGen.reset()
+	BuildPieces.publish([])
+	var me := Vector3(32.52436, 0.0, 4.945623)
+	me.y = Terrain.height(me.x, me.z)
+	var pit := Vector2(31.06475, 0.693069)
+	var spot := pit + (pit - Vector2(me.x, me.z)).normalized() * ServerScript.PITWALK_BEYOND
+	for fire in [null, Vector3(pit.x + 3.0, 0.0, pit.y - 5.0)]:
+		var g := Gloam.new_state()
+		var w := Gloam.rise(g, Vector3(spot.x, 0.0, spot.y), 100.0, 1)
+		w.state = "hunt"
+		w.prey = 1
+		w.target = me
+		var track: Array = []
+		var came := false
+		for i in 300:
+			Gloam.step(g, [{"id": 1, "pos": me}], [] if fire == null else [fire], 100.0 + i * GameConfig.TICK_DT, GameConfig.TICK_DT, false)
+			var at := Vector2(w.pos.x, w.pos.z)
+			track.append([str(w.state), at.distance_to(pit)])
+			if at.distance_to(Vector2(me.x, me.z)) <= Build.PIT_PAST:
+				came = true
+				break
+		check(came, "it reached you (fire: %s)" % fire)
+		check_eq(Build.crossed_unsprung(track), fire == null, "straight over an unsprung pit is a failure, round it isn't (fire: %s)" % fire)
+	_clear()
+
+
+func test_only_a_walk_over_the_pit_on_its_feet_is_a_failure() -> void:
+	check(Build.crossed_unsprung([["hunt", 2.4], ["hunt", 0.3], ["hunt", 3.0]]), "over the middle, never tripped")
+	check(not Build.crossed_unsprung([["hunt", 2.4], ["hunt", 1.5], ["hunt", 3.0]]), "came round it")
+	check(not Build.crossed_unsprung([["hunt", 2.4], ["stagger", 1.0], ["hunt", 0.3], ["hunt", 3.0]]), "knocked about on the way")
+	check(not Build.crossed_unsprung([]), "never seen")

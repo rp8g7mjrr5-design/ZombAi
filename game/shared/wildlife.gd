@@ -544,9 +544,10 @@ static func _rise(c: Dictionary, now: float) -> void:
 
 
 ## The hidden /lure dev command (bot test only): the nearest standing grazer to `pos` (a
-## wounded one first) stands LURE_DISTANCE in front of you along `yaw`, lying drowsy and blind
+## wounded one first, and before any other the wounded `mine`, the one you lured last: a haymaker
+## can wound its herd-mate too, or someone else's hunt may) stands LURE_DISTANCE in front of you along `yaw`, lying drowsy and blind
 ## to you for LURE_SECONDS or until struck. Returns its id, or -1 if none is standing.
-static func lure(state: Dictionary, pos: Vector3, yaw: float, now: float) -> int:
+static func lure(state: Dictionary, pos: Vector3, yaw: float, now: float, mine: int = -1) -> int:
 	var best: Dictionary = {}
 	var best_key := INF
 	for c in state.creatures:
@@ -554,7 +555,7 @@ static func lure(state: Dictionary, pos: Vector3, yaw: float, now: float) -> int
 			continue
 		var key := _flat(c.pos).distance_to(_flat(pos))
 		if float(c.get("hp", 0.0)) < max_hp(str(c.kind)):
-			key -= 100000.0
+			key -= 200000.0 if int(c.id) == mine else 100000.0
 		if key < best_key:
 			best_key = key
 			best = c

@@ -79,6 +79,7 @@ func test_surely_above_is_never_wrong() -> void:
 				check(said > land / 3, "v%d: it proves most of the land above the water (%d of %d)" % [gv, said, land])
 	# surely_dry's own bar (sand) is unchanged when no bar is given.
 	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_HILLS)
+	WorldGen.height(0.0, 0.0) # lays the island out if no earlier test left it kept (WorldKeep): _L is empty until then
 	var L := WorldGen._L
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 56

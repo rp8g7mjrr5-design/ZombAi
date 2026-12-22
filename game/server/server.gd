@@ -3880,7 +3880,8 @@ func archery_command(id: int, arg: String) -> String:
 ## minute-long night stalk. Returns the reply.
 func lure_command(id: int) -> String:
 	var s: Dictionary = sessions[id]
-	var cid := Wildlife.lure(wildlife, CharacterData.position(s.character), float(s.get("yaw", 0.0)), now_seconds())
+	var cid := Wildlife.lure(wildlife, CharacterData.position(s.character), float(s.get("yaw", 0.0)), now_seconds(), int(s.get("lured", -1)))
+	s.lured = cid
 	if cid < 0:
 		return "No grazer is standing to lure."
 	return "Grazer %d lies down in front of you." % cid
