@@ -112,9 +112,7 @@ func _run() -> void:
 		var from: Vector3 = at[name][0]
 		cam.look_at_from_position(from, at[name][1], Vector3.UP)
 		stream.rethink(from)
-		for c in stream.cells_within(from, cam.far):
-			if not stream.is_built(c):
-				stream._add(c, TerrainMesh.build_chunk(stream.corner(c).x, stream.corner(c).y))
+		stream.fill(from, TerrainStream.RANGE)
 		for t in TIMES:
 			DayNight.pinned_fraction = TIMES[t]
 			dn.apply(TIMES[t])

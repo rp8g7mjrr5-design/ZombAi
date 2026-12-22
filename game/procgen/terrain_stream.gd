@@ -10,6 +10,9 @@ extends Node3D
 ## as you walk away. The thread only does maths (`TerrainMesh.chunk_arrays`); the main thread
 ## wraps at most PER_FRAME finished chunks a frame in meshes, which is cheap.
 ##
+## A streamed island then joins the chunks BLOCK by BLOCK into one mesh each, as soon as all of a
+## block's chunks stand: the same triangles in the same places, a quarter of the draw calls.
+##
 ## Nothing here changes a height: every chunk is TerrainMesh.build_chunk's, wherever it is
 ## built (unit test compares).
 
@@ -19,6 +22,8 @@ const RANGE := 680.0 ## chunks whose centre is within this are kept built
 const DROP := 820.0 ## chunks whose centre is past this are freed
 const WHOLE_MAX := 144 ## worlds of this many chunks or fewer are built whole, up front
 const PER_FRAME := 4 ## finished chunks put in the world per frame
+const BLOCK := 2 ## a streamed world draws its ground in pieces of this many chunks a side (128 m)
+const JOINS_PER_FRAME := 1 ## blocks joined per frame, so a landing's worth of them never shows as a hitch
 const RETHINK := 0.25 ## seconds between looks at where the camera is
 
 var streaming := false
@@ -27,7 +32,9 @@ var keep_arrays := false ## tests: keep each streamed chunk's arrays as meta "ar
 var material: Material
 var _n := 0 ## chunks per side
 var _half := 0.0
-var _chunks := {} ## Vector2i -> MeshInstance3D, main thread only
+var _chunks := {} ## Vector2i -> MeshInstance3D (its own, or its whole block's), main thread only
+var _loose := {} ## Vector2i -> surface arrays of a chunk not yet joined into its block, main thread only
+var _ready_blocks := {} ## Vector2i block -> true: every chunk stands, waiting to be joined, main thread only
 var _wanted := {} ## Vector2i -> true: queued or being built, main thread only
 var _think := 0.0
 
@@ -71,6 +78,7 @@ static func make(start: Variant = null) -> TerrainStream:
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _start_plan.arrays[i])
 			t._add(cells[i], mesh)
+			t._hold(cells[i], _start_plan.arrays[i])
 		return t
 	var at: Vector3 = start if start is Vector3 else WorldGen.spawn_point()
 	for c in t.cells_within(at, NEAR):
@@ -159,9 +167,12 @@ static func _plan_start() -> Dictionary:
 ## it in the world.
 func _add_built(c: Vector2i, shared: Dictionary) -> MeshInstance3D:
 	var k := corner(c)
+	var arrays := TerrainMesh.chunk_arrays(k.x, k.y, TerrainMesh.CHUNK_CELLS, TerrainMesh.CELL, shared, c * TerrainMesh.CHUNK_CELLS)
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, TerrainMesh.chunk_arrays(k.x, k.y, TerrainMesh.CHUNK_CELLS, TerrainMesh.CELL, shared, c * TerrainMesh.CHUNK_CELLS))
-	return _add(c, mesh)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := _add(c, mesh)
+	_hold(c, arrays)
+	return mi
 
 
 ## The world corner (x, z) of chunk `c`.
@@ -210,9 +221,86 @@ func _add(c: Vector2i, mesh: ArrayMesh) -> MeshInstance3D:
 	return mi
 
 
-## The node holding chunk `c`, or null.
+## The node holding chunk `c` (its whole block's once joined), or null.
 func chunk_node(c: Vector2i) -> MeshInstance3D:
 	return _chunks.get(c)
+
+
+## Whether chunk `c` is drawn as part of its block.
+func is_joined(c: Vector2i) -> bool:
+	return _chunks.has(c) and (_chunks[c] as Node).has_meta("block")
+
+
+## The chunks of block `b` that lie on this world (fewer along its far edges).
+func block_cells(b: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for j in range(b.y * BLOCK, mini((b.y + 1) * BLOCK, _n)):
+		for i in range(b.x * BLOCK, mini((b.x + 1) * BLOCK, _n)):
+			out.append(Vector2i(i, j))
+	return out
+
+
+## Keeps standing chunk `c`'s arrays until its block is whole, and marks the block ready when
+## `c` is the last of it. A world built whole never joins.
+func _hold(c: Vector2i, arrays: Array) -> void:
+	if not streaming:
+		return
+	_loose[c] = arrays
+	var b := c / BLOCK
+	for m in block_cells(b):
+		if not _loose.has(m):
+			return
+	_ready_blocks[b] = true
+
+
+## Joins up to `limit` whole blocks into one mesh each: their chunks' very triangles, one after
+## the other, swapped for the single chunks within the call, so nothing shows. Returns how many.
+func join_blocks(limit: int) -> int:
+	var done := 0
+	for b in _ready_blocks.keys():
+		if done >= limit:
+			break
+		_ready_blocks.erase(b)
+		var cells := block_cells(b)
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colours := PackedColorArray()
+		for c in cells:
+			var a: Array = _loose[c]
+			verts.append_array(a[Mesh.ARRAY_VERTEX])
+			normals.append_array(a[Mesh.ARRAY_NORMAL])
+			colours.append_array(a[Mesh.ARRAY_COLOR])
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colours
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = material
+		mi.set_meta("block", b)
+		if keep_arrays:
+			mi.set_meta("arrays", arrays)
+		add_child(mi)
+		for c in cells:
+			var old: MeshInstance3D = _chunks[c]
+			old.visible = false # queue_free only takes it away at the end of the frame
+			old.queue_free()
+			_chunks[c] = mi
+			_loose.erase(c)
+		done += 1
+	return done
+
+
+## Builds every missing chunk within `r` metres of `p` now, on this thread, and joins every whole
+## block: the ground as it stands once streaming has caught up (screenshots and measuring).
+func fill(p: Vector3, r: float) -> void:
+	for c in cells_within(p, r):
+		if not _chunks.has(c):
+			_add_built(c, {})
+	join_blocks(_ready_blocks.size())
 
 
 func _focus() -> Vector3:
@@ -233,16 +321,26 @@ func _process(delta: float) -> void:
 		_think = RETHINK
 		rethink(_focus())
 	take_finished(PER_FRAME)
+	join_blocks(JOINS_PER_FRAME)
 
 
-## Works out which chunks should exist around `p`: frees the far ones and queues the missing
-## ones, nearest first. Public so tests can drive it without a camera.
+## Works out which chunks should exist around `p`: frees the far ones (a joined block once all of
+## it is far) and queues the missing ones, nearest first. Public so tests can drive it without a camera.
 func rethink(p: Vector3) -> void:
 	var here := Vector2(p.x, p.z)
 	for c in _chunks.keys():
-		if _centre(c).distance_to(here) > DROP:
-			(_chunks[c] as Node).queue_free()
-			_chunks.erase(c)
+		if not _chunks.has(c) or _centre(c).distance_to(here) <= DROP: # gone with its block just now, or near
+			continue
+		var gone: Array[Vector2i] = [c]
+		if is_joined(c):
+			gone = block_cells(c / BLOCK)
+			if gone.any(func(m: Vector2i) -> bool: return _centre(m).distance_to(here) <= DROP):
+				continue
+		(_chunks[c] as Node).queue_free()
+		for m in gone:
+			_chunks.erase(m)
+			_loose.erase(m)
+		_ready_blocks.erase(c / BLOCK)
 	var todo: Array = []
 	for c in cells_within(p, RANGE):
 		if not _chunks.has(c):
@@ -276,6 +374,7 @@ func take_finished(limit: int) -> int:
 		var mi := _add(c, mesh)
 		if keep_arrays:
 			mi.set_meta("arrays", f[1])
+		_hold(c, f[1])
 		added += 1
 	return added
 

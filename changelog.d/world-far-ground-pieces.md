@@ -1,0 +1,1 @@
+- **Another load off your graphics card on the island.** The ground and the trees are now drawn in better-sized pieces, so most views take a good deal less drawing: about a fifth fewer calls to the graphics card, and no hill or tree has moved.
