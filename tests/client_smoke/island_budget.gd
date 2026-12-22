@@ -1,6 +1,7 @@
 extends SceneTree
-## The render budget all over an island (not a test: it prints and writes numbers, it never
-## fails). CI's render budget only measures Ashgrove's spawn; this stands at every beach landing
+## The render budget all over an island. It prints and writes numbers and never fails itself: CI
+## runs it on a few of the heaviest views (tests/client_smoke/island_run.sh) and render_budget.py
+## judges them. The client smoke test only measures Ashgrove's spawn; this stands at every beach landing
 ## and just outside the first site of every ruin kind on a generated island, at noon and night,
 ## and says what a frame there costs against the art bible's ceilings (section 7):
 ##
@@ -9,7 +10,8 @@ extends SceneTree
 ##     [--view=fallen_castle,windmill] [--parts[=Flora]] [--shots=/abs/dir] [--shard=0/4]
 ##
 ## A whole seed takes software GL a few minutes in one go: --shard=I/N does every Nth view, so
-## a few can run side by side.
+## a few can run side by side. A view's draw calls can differ by up to about 8 with which views
+## were measured before it, so compare runs of the same list.
 ##
 ## It draws the world the way the client does on Medium, without players, walkers or UI: your own
 ## figure is about 29k triangles more (render_baseline.json, 2026-11-30). The window is small on

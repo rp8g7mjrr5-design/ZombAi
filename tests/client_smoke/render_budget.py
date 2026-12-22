@@ -21,6 +21,13 @@ Frame time and world build time are reported, not gated: CI renders in software.
   python3 tests/client_smoke/render_budget.py --shot noon=/abs/noon.json --shot night=/abs/night.json \
       --shot low=/abs/low.json --out /abs/render_stats.json
 
+With --island it judges the generated islands instead (tests/client_smoke/island_run.sh): every
+view listed under "island" in the baseline must be measured at noon and night by
+island_budget.gd, and be at or under the island's own ceilings (scenery only, so they are lower).
+
+  python3 tests/client_smoke/render_budget.py --island /abs/1126.json --island /abs/7.json \\
+      --out /abs/island_stats.json
+
 Tested by tests/client_smoke/test_render_budget.py.
 """
 import argparse
@@ -38,6 +45,7 @@ GATED = {
     "texture_mem_mb": "texture memory (MB)",
 }
 RATCHETED = ("draw_calls", "primitives")
+ISLAND_TIMES = ("noon", "night") # island_budget.gd's TIMES
 REPORTED = {
     "objects": "objects",
     "video_mem_mb": "video memory (MB)",
@@ -105,6 +113,52 @@ def check_cheaper(shots: dict, baseline: dict) -> list:
     return out
 
 
+def check_island(rows: list, baseline: dict) -> list:
+    """Problems with the island views island_budget.gd measured (its rows, from every seed)."""
+    island = baseline.get("island", {})
+    ceilings = island.get("ceilings", {})
+    measured = {(str(r["seed"]), r["view"], r["time"]): r for r in rows}
+    wanted = [(seed, view, time) for seed, views in island.get("views", {}).items()
+              for view in views for time in ISLAND_TIMES]
+    if not wanted:
+        return ["no island views are listed in the baseline"]
+    out = []
+    for key in wanted:
+        if key not in measured:
+            out.append("seed %s %s %s: was not measured" % key)
+    for key, r in measured.items():
+        for k in RATCHETED:
+            if k not in r:
+                out.append("seed %s %s %s: " % key + f"{GATED[k]} was not measured")
+            elif k in ceilings and r[k] > ceilings[k]:
+                out.append("seed %s %s %s: " % key + f"{GATED[k]} {r[k]} is over the island's ceiling {ceilings[k]}")
+            elif r[k] <= 0:
+                out.append("seed %s %s %s: " % key + f"{GATED[k]} is {r[k]}, nothing was drawn")
+    return out
+
+
+def island_main(paths: list, out_path: str, baseline: dict) -> int:
+    rows = []
+    problems = []
+    for path in paths:
+        p = Path(path)
+        if p.exists():
+            rows += json.loads(p.read_text())
+        else:
+            problems.append(f"no island stats at {path} (did island_budget.gd finish?)")
+    problems += check_island(rows, baseline)
+    ceilings = baseline.get("island", {}).get("ceilings", {})
+    Path(out_path).write_text(json.dumps({"views": rows, "ceilings": ceilings, "problems": problems}, indent=2))
+    print("island render budget (scenery only):")
+    for r in sorted(rows, key=lambda r: -r.get("draw_calls", 0)):
+        print(f"  seed {r['seed']:<6} {r['view']:<18} {r['time']:<6} {r.get('draw_calls', '-'):>4} draw calls "
+              f"{r.get('primitives', '-'):>7} primitives")
+    for p in problems:
+        print("  FAIL: " + p)
+    print("island render budget " + ("FAILED" if problems else "ok") + f" (ceilings {ceilings}), details in {out_path}")
+    return 1 if problems else 0
+
+
 def notes(shots: dict, baseline: dict) -> list:
     """Things worth a look that don't fail: over the art bible's target, or a big win to lock in."""
     out = []
@@ -166,7 +220,10 @@ def main(argv=None) -> int:
     ap.add_argument("--shot", action="append", default=[], help="name=/path/to/stats.json")
     ap.add_argument("--out", required=True, help="where to write render_stats.json")
     ap.add_argument("--baseline", default=str(BASELINE))
+    ap.add_argument("--island", action="append", default=[], help="island_budget.gd's --out file, once a seed")
     args = ap.parse_args(argv)
+    if args.island:
+        return island_main(args.island, args.out, load_baseline(Path(args.baseline)))
     shots = {}
     missing = []
     for s in args.shot:
