@@ -93,6 +93,7 @@ static var layout_old := false ## the nodes' layout was the older {layers, slots
 static var coast_old := false ## the coast was the older Array of Dictionaries (written back packed)
 static var ranked_old := false ## the wildflowers' ranked layout was the older plain one (written back packed)
 static var layout_read := false ## ...and the island's layout (so it wasn't rolled at all)
+static var _saving: Thread ## still writing a world file, or null (save_later, finish_save)
 static var read_old := false ## the last read_data() read a file in an older, slower wrapping (written back once)
 
 
@@ -252,11 +253,11 @@ static func warm() -> String:
 			MoveSolids.world_plan()
 			BeachProps.world_plan()
 			TerrainStream.world_plan()
-			save_file() # (and a file in the old wrapping is written in the new one, once)
+			save_later() # (and a file in the old wrapping is written in the new one, once)
 		return "file"
 	roll()
 	if enabled():
-		save_file()
+		save_later()
 	return "rolled"
 
 
@@ -285,6 +286,14 @@ static func roll() -> void:
 
 ## The pieces as one Dictionary (what goes in the file).
 static func snapshot() -> Dictionary:
+	return _snapshot({
+		"coast": CoastPack.world_packed(), # flat arrays: as 20,000 Dictionaries it was slow to read
+		"node_layout": NodeLayoutPack.pack(NodeParts.world_layout()), # flat arrays: as {layers, slots} it was the slowest piece to read
+		"flora_ranked": FloraRankPack.pack(FloraParts.world_ranked()), # flat arrays, the same way
+	})
+
+
+static func _snapshot(packs: Dictionary) -> Dictionary:
 	return {
 		"format": FORMAT,
 		"config": WorldGen.config(),
@@ -293,9 +302,9 @@ static func snapshot() -> Dictionary:
 		"beaches": BeachGen.all(),
 		"props": Props.scatter(),
 		"flora": FloraParts.spots(),
-		"coast": CoastPack.world_packed(), # flat arrays: as 20,000 Dictionaries it was slow to read
-		"node_layout": NodeLayoutPack.pack(NodeParts.world_layout()), # flat arrays: as {layers, slots} it was the slowest piece to read
-		"flora_ranked": FloraRankPack.pack(FloraParts.world_ranked()), # flat arrays, the same way
+		"coast": packs.coast,
+		"node_layout": packs.node_layout,
+		"flora_ranked": packs.flora_ranked,
 		"solids_id": solids_id(),
 		"solids": WorldSolids.packed(), # flat arrays: as an Array of Dictionaries it was the slowest piece to read
 		"node_chunks": NodeProps.world_plan(),
@@ -309,6 +318,20 @@ static func snapshot() -> Dictionary:
 		"move_solids": MoveSolids.world_plan(),
 		"beach_chunks": BeachProps.world_plan(),
 		"terrain_start": TerrainStream.world_plan(),
+	}
+
+
+## The snapshot with its three slowest pieces left for the writing thread to pack (about 0.25 s
+## of a 3 km island's first landing), as Callables holding the plain rolls. Only for a roll still
+## in its plain shape: nothing writes to one once it is laid out. A packed one (a file read back)
+## makes its slots as they are asked for, so it is packed now, which is quick.
+static func _unpacked_yet() -> Dictionary:
+	var lay := NodeParts.world_layout()
+	var ranked := FloraParts.world_ranked()
+	return {
+		"coast": CoastPack.world_packed() if CoastPack.held() else CoastPack.pack.bind(CoastDress.parts()),
+		"node_layout": NodeLayoutPack.pack(lay) if NodeLayoutPack.is_packed(lay) else NodeLayoutPack.pack.bind(lay),
+		"flora_ranked": FloraRankPack.pack(ranked) if FloraRankPack.is_packed(ranked) else FloraRankPack.pack.bind(ranked),
 	}
 
 
@@ -444,6 +467,7 @@ static func load_file() -> bool:
 ## player's island is never rolled again just because the file's wrapping changed. Either older
 ## shape sets `read_old`, and warm() writes the file back in the current one once.
 static func read_data(p: String) -> Variant:
+	finish_save() # it may be the very file still being written
 	read_old = false
 	if not FileAccess.file_exists(p):
 		return null
@@ -524,27 +548,51 @@ static func _read_pieces(f: FileAccess) -> Variant:
 ## pieces go heaviest to decode first (the Arrays of Dictionaries, then by size), so the long
 ## ones start first and the short ones fill in round them.
 static func write_data(p: String, data: Variant) -> bool:
+	var pieces := _plain_pieces(data)
+	return not pieces.is_empty() and _write_pieces(p, pieces, true)
+
+
+## A snapshot as plain bytes, `[names, bytes of each, is each an Array]`, or [] when it can't be
+## a world file. The bytes are a copy: whatever the game does to its caches after this never
+## reaches the file. A piece still to be packed (`_unpacked_yet`) stays a Callable.
+static func _plain_pieces(data: Variant) -> Array:
 	if not data is Dictionary or (data as Dictionary).is_empty() or (data as Dictionary).size() > MAX_PIECES:
-		return false
+		return []
 	var d: Dictionary = data
 	var names: Array = d.keys()
-	var plains: Array[PackedByteArray] = []
+	var plains: Array = []
+	var slow: Array = []
 	for k in names:
 		if not k is String or (k as String).to_utf8_buffer().size() > MAX_KEY or (k as String).is_empty():
-			return false
-		plains.append(var_to_bytes(d[k]))
+			return []
+		plains.append(d[k] if d[k] is Callable else var_to_bytes(d[k]))
+		slow.append(d[k] is Array)
+	return [names, plains, slow]
+
+
+## Compresses the pieces (`side_by_side`: on every core, for a caller that is waiting) and
+## writes them to `p`.
+static func _write_pieces(p: String, pieces: Array, side_by_side: bool) -> bool:
+	var names: Array = pieces[0]
+	var slow: Array = pieces[2]
+	var plains: Array[PackedByteArray] = []
+	for piece in pieces[1]:
+		plains.append(var_to_bytes(piece.call()) if piece is Callable else piece)
 	var order := range(names.size())
 	order.sort_custom(func(a: int, b: int) -> bool:
-		var a_slow: bool = d[names[a]] is Array
-		var b_slow: bool = d[names[b]] is Array
-		if a_slow != b_slow:
-			return a_slow
+		if slow[a] != slow[b]:
+			return slow[a]
 		return plains[a].size() > plains[b].size())
 	var packed: Array[Array] = []
 	for i in names.size():
 		packed.append([])
-	_side_by_side(names.size(), func(i: int) -> void:
-		packed[i].append(plains[i].compress(FileAccess.COMPRESSION_ZSTD)))
+	var squeeze := func(i: int) -> void:
+		packed[i].append(plains[i].compress(FileAccess.COMPRESSION_ZSTD))
+	if side_by_side:
+		_side_by_side(names.size(), squeeze)
+	else:
+		for i in names.size():
+			squeeze.call(i)
 	var f := FileAccess.open(p, FileAccess.WRITE)
 	if f == null:
 		return false
@@ -574,26 +622,64 @@ static func _side_by_side(n: int, task: Callable) -> void:
 	WorkerThreadPool.wait_for_group_task_completion(id)
 
 
-## Writes the caches to this world's file and drops the oldest files past KEEP.
+## Writes the caches to this world's file, now, and drops the oldest files past KEEP.
 static func save_file() -> bool:
+	finish_save()
 	DirAccess.make_dir_recursive_absolute(dir)
-	var p := path()
+	var pieces := _plain_pieces(snapshot())
+	return not pieces.is_empty() and _save_pieces(path(), pieces, true)
+
+
+## The same, but only the copy is taken now (`_plain_pieces`); one low-priority thread
+## of its own (the worker pool's few low-priority slots paint the map) packs, compresses and
+## writes it while you are already ashore. Nobody on the beach needs the file: it is
+## for the next visit. `finish_save` waits for it: before the next save or read, and when the game
+## closes.
+static func save_later() -> void:
+	finish_save()
+	DirAccess.make_dir_recursive_absolute(dir)
+	var pieces := _plain_pieces(_snapshot(_unpacked_yet()))
+	if pieces.is_empty():
+		return
+	var p := path() # this world's, even if the next one is in force before it is written
+	_saving = Thread.new()
+	_saving.start(func() -> void: _save_pieces(p, pieces, false), Thread.PRIORITY_LOW)
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null:
+		_finish_on_close(tree.root)
+
+
+## Quitting a moment after landing still keeps the file: closing `root` waits for it.
+static func _finish_on_close(root: Node) -> void:
+	if not root.tree_exiting.is_connected(finish_save):
+		root.tree_exiting.connect(finish_save)
+
+
+## Waits for a file `save_later` is still writing. Nothing to wait for: returns at once.
+static func finish_save() -> void:
+	if _saving != null:
+		_saving.wait_to_finish()
+		_saving = null
+
+
+## Whole or not at all: written beside the real file, then moved over it.
+static func _save_pieces(p: String, pieces: Array, side_by_side: bool) -> bool:
 	var tmp := p + ".part"
-	if not write_data(tmp, snapshot()):
+	if not _write_pieces(tmp, pieces, side_by_side):
 		DirAccess.remove_absolute(tmp)
 		return false
-	if DirAccess.rename_absolute(tmp, p) != OK: # whole or not at all: a cut-short write is never read
+	if DirAccess.rename_absolute(tmp, p) != OK: # a cut-short write is never read
 		DirAccess.remove_absolute(tmp)
 		return false
-	_prune()
+	_prune(p.get_base_dir())
 	return true
 
 
-static func _prune() -> void:
+static func _prune(folder: String) -> void:
 	var files: Array = []
-	for name in DirAccess.get_files_at(dir):
+	for name in DirAccess.get_files_at(folder):
 		if name.ends_with(".bin"):
-			var full := "%s/%s" % [dir, name]
+			var full := "%s/%s" % [folder, name]
 			files.append([FileAccess.get_modified_time(full), full])
 	files.sort_custom(func(a, b): return a[0] > b[0])
 	for i in range(KEEP, files.size()):

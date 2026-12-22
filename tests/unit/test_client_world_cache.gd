@@ -208,6 +208,38 @@ func test_off_without_a_build_number_and_small_worlds_skip_it() -> void:
 	_end()
 
 
+## Landing never waits for the file: warm() hands it to a thread, and the file it writes is the
+## one save_file() writes, whatever the game changes in memory meanwhile, for the world that was
+## in force then, even when the next one already is.
+func test_the_file_is_written_after_you_land() -> void:
+	_begin()
+	_landed()
+	_wipe_dir()
+	var p := WorldCache.path()
+	var nodes: Array = WorldGen.node_spots()
+	var first: Variant = nodes[0]
+	check_eq(WorldCache.warm(), "rolled", "no file: rolled")
+	check(WorldCache._saving != null, "and its file is still being written, off the landing")
+	nodes[0] = null # the game touching its data straight after landing...
+	WorldGen.configure(6, 1500.0, WorldGen.ISLAND) # ...and moving on to another island
+	WorldCache.finish_save()
+	nodes[0] = first
+	check(WorldCache._saving == null, "finish_save() waits for it")
+	check(FileAccess.get_file_as_bytes(p) == _kept.bytes, "whole, under its own world's name, as it was at the landing")
+	check(not FileAccess.file_exists(p + ".part"), "with nothing half-written left beside it")
+	# Closing the game waits for it too (the window's own signal; the test run has no window).
+	_landed()
+	_wipe_dir()
+	var root := Node.new()
+	WorldCache._finish_on_close(root)
+	WorldCache._finish_on_close(root)
+	WorldCache.warm()
+	root.tree_exiting.emit()
+	check(WorldCache._saving == null and FileAccess.file_exists(p), "quitting straight after landing keeps the file")
+	root.free()
+	_end()
+
+
 func test_only_the_newest_files_are_kept() -> void:
 	_begin()
 	DirAccess.make_dir_recursive_absolute(DIR)
@@ -413,6 +445,7 @@ func test_a_file_in_one_frame_keeps_the_island_and_is_rewritten_once() -> void:
 	var rolled: Dictionary = _kept.snapshot
 	for k in rolled:
 		check(WorldCache.snapshot()[k] == rolled[k], "%s as rolled" % k)
+	WorldCache.finish_save()
 	check(FileAccess.get_file_as_bytes(p).slice(0, 4) == WorldCache.MAGIC.to_ascii_buffer(), "and the file is rewritten in pieces")
 	_forget()
 	check_eq(WorldCache.warm(), "file", "the rewritten file reads back")
@@ -437,6 +470,7 @@ func test_a_file_in_the_old_wrapping_keeps_the_island_and_is_rewritten_once() ->
 	var rolled: Dictionary = _kept.snapshot
 	for k in ["node_spots", "beaches", "props", "flora", "coast", "node_layout", "flora_ranked"]:
 		check(WorldCache.snapshot()[k] == rolled[k], "%s as rolled" % k)
+	WorldCache.finish_save()
 	check(FileAccess.get_file_as_bytes(p).slice(0, 4) == WorldCache.MAGIC.to_ascii_buffer(), "and the file is rewritten in pieces")
 	_forget()
 	check_eq(WorldCache.warm(), "file", "the rewritten file reads back")
@@ -798,6 +832,7 @@ func _landed() -> void:
 	_forget()
 	if _kept.is_empty():
 		check_eq(WorldCache.warm(), "rolled", "first visit rolls the island")
+		WorldCache.finish_save()
 		check(FileAccess.file_exists(WorldCache.path()), "and keeps it on disk")
 		_kept = {
 			"bytes": FileAccess.get_file_as_bytes(WorldCache.path()),
@@ -837,6 +872,7 @@ func _forget() -> void:
 
 
 func _wipe_dir() -> void:
+	WorldCache.finish_save() # never delete under a file still being written
 	if not DirAccess.dir_exists_absolute(DIR):
 		return
 	for n in DirAccess.get_files_at(DIR):
