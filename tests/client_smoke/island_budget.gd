@@ -6,7 +6,7 @@ extends SceneTree
 ##
 ##   xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path game \
 ##     -s tests/client_smoke/island_budget.gd -- --out=/abs/file.json [--seed=1126] [--gen=4] \
-##     [--view=fallen_castle,windmill] [--parts] [--shots=/abs/dir] [--shard=0/4]
+##     [--view=fallen_castle,windmill] [--parts[=Flora]] [--shots=/abs/dir] [--shard=0/4]
 ##
 ## A whole seed takes software GL a few minutes in one go: --shard=I/N does every Nth view, so
 ## a few can run side by side.
@@ -14,7 +14,8 @@ extends SceneTree
 ## It draws the world the way the client does on Medium, without players, walkers or UI: your own
 ## figure is about 29k triangles more (render_baseline.json, 2026-11-30). The window is small on
 ## purpose: what is counted does not depend on its size, only on its shape. --parts hides each part of
-## the world in turn and prints what it adds to the frame; --shots saves a picture of each view.
+## the world in turn and prints what it adds to the frame, --parts=Flora each layer of that part
+## instead; --shots saves a picture of each view.
 
 const RenderStats := preload("res://tests/client_smoke/render_stats.gd")
 const TIMES := {"noon": 0.5, "night": 0.0}
@@ -26,6 +27,7 @@ var seed_v := 1126
 var gen_v := WorldGen.LATEST
 var only_view := ""
 var parts := false
+var parts_of := "" ## the part whose own layers --parts hides in turn ("" = the whole world's parts)
 var shots := ""
 var shard := Vector2i(0, 1) ## which views: every y-th from the x-th
 
@@ -40,8 +42,9 @@ func _initialize() -> void:
 			gen_v = a.substr(6).to_int()
 		elif a.begins_with("--view="):
 			only_view = a.substr(7)
-		elif a == "--parts":
+		elif a == "--parts" or a.begins_with("--parts="):
 			parts = true
+			parts_of = a.trim_prefix("--parts").trim_prefix("=")
 		elif a.begins_with("--shots="):
 			shots = a.substr(8)
 		elif a.begins_with("--shard="):
@@ -113,6 +116,9 @@ func _run() -> void:
 		cam.look_at_from_position(from, at[name][1], Vector3.UP)
 		stream.rethink(from)
 		stream.fill(from, TerrainStream.RANGE)
+		# The meadow fills a few ms a frame as you walk: after a jump across the island it was still
+		# up to 26k triangles short when counted. This has it fill in one frame, as on landing.
+		world.get_node("Grass").set("filled", false)
 		for t in TIMES:
 			DayNight.pinned_fraction = TIMES[t]
 			dn.apply(TIMES[t])
@@ -123,7 +129,7 @@ func _run() -> void:
 				DirAccess.make_dir_recursive_absolute(shots)
 				root.get_texture().get_image().save_png(shots.path_join("%d-%s-%s.png" % [seed_v, name, t]))
 			if parts:
-				await _by_part(world, s)
+				await _by_part(world if parts_of == "" else world.get_node(parts_of), s)
 	if out != "":
 		FileAccess.open(out, FileAccess.WRITE).store_string(JSON.stringify(rows, " "))
 	quit(0)

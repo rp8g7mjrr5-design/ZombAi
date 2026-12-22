@@ -32,7 +32,8 @@ const RANGES := {
 	"FieldWalls": 220.0, "Hedges": 260.0,
 }
 
-## Chunk side per layer when it differs from SIZE. Visibility range is measured to a chunk, not
+## Chunk side per layer when it differs from SIZE (an island's forest and flora:
+## ISLAND_CHUNK_SIZES; ask `size_of`). Visibility range is measured to a chunk, not
 ## to each prop, so the cut is padded by half the chunk's diagonal (`cut_of`): nothing closer than
 ## its layer's range ever disappears. Short ranges get small chunks so that padding stays small;
 ## trees get big ones because every chunk is a draw call in the main pass and in each shadow
@@ -43,6 +44,20 @@ const CHUNK_SIZES := {
 	"FlowerStems": 32.0, "FlowerBlooms": 32.0,
 	"ReedBlades": 64.0, "ReedHeads": 64.0, "LilyPads": 64.0, "LilyBlooms": 32.0,
 	"RoadRuts": 64.0,
+}
+
+## The forest's and flora's chunk sides on a generated island, where they differ. The sizes above
+## were measured in Ashgrove, whose gatherable trees are a few whole layers; an island also draws
+## its ground, nodes and dressing in pieces, and four views went over the 300 draw calls (2026-12-22,
+## tests/client_smoke/island_budget.gd: up to 313). These layers are light (a birch chunk is a
+## few hundred triangles), so a bigger chunk costs few triangles and saves a call in the camera's
+## pass and in each shadow cascade: up to about 40 fewer on the worst views. The forest's trees are
+## the heavy ones: 192 m saved no more calls than 160 m and drew up to 37k more triangles.
+const ISLAND_CHUNK_SIZES := {
+	"Trunks": 160.0, "AshCrowns": 160.0, "PineTiers": 160.0, "Rocks": 128.0,
+	"BirchBark": 256.0, "BirchCrowns": 256.0, "BirchMarks": 128.0,
+	"MossRocks": 128.0, "Moss": 128.0,
+	"ReedBlades": 128.0, "ReedHeads": 128.0, "LilyPads": 128.0,
 }
 
 ## Small layers that don't cast shadows: their shadow is a few pixels nobody notices, and every
@@ -63,7 +78,10 @@ const QUALITY_SCRIPT := "res://client/quality.gd"
 const QUALITY_POLL := 0.5 ## seconds between looks at the Graphics setting (RangeWatch)
 
 
+## `layer`'s chunk side in the world in force, metres.
 static func size_of(layer: String) -> float:
+	if ISLAND_CHUNK_SIZES.has(layer) and WorldGen.is_island():
+		return ISLAND_CHUNK_SIZES[layer]
 	return CHUNK_SIZES.get(layer, SIZE)
 
 

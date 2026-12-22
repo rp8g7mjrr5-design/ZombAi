@@ -1,0 +1,1 @@
+- **Smoother across the whole island.** The island's woods, rocks, birches and reeds are now drawn in fewer, bigger pieces. The busiest spots ask less of your graphics card, which leaves more room for you and the dead. Nothing has moved, and nothing fades out any sooner.
