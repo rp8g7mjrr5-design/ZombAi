@@ -27,5 +27,17 @@
       "draw_calls": 255,
       "primitives": 577649
     }
+  },
+  "island": {
+    "_doc": "Render budget on generated islands, for tests/client_smoke/island_run.sh. views: seed -> the views island_budget.gd measures on every change, the heaviest of every view on the five CI seeds on 2026-12-22 (worst 284 draw calls, 556k triangles) plus the landing beaches. Scenery only, so the ceilings sit under the art bible's 300 and 600k to leave room for your own figure (about 29k triangles) and a few others. Ceilings only go down. When a change to the island moves the heaviest view, rerun island_budget.gd whole and change the list.",
+    "ceilings": {
+      "draw_calls": 290,
+      "primitives": 570000
+    },
+    "views": {
+      "1126": ["ford", "tannery", "watchtower", "landing-0", "landing-6"],
+      "2026": ["windmill", "lone_grave"],
+      "7": ["woodcutters_hut"]
+    }
   }
 }

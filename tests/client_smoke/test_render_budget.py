@@ -144,6 +144,37 @@ class MainTest(unittest.TestCase):
         self.assertEqual(b["cheaper"], {"low": "noon"})
         self.assertTrue(0 < b["min_saving"] < 0.5)
 
+    def test_island_views_are_judged(self):
+        b = {"island": {"ceilings": {"draw_calls": 290, "primitives": 570000}, "views": {"7": ["hut"]}}}
+        rows = [{"seed": 7, "view": "hut", "time": t, "draw_calls": 290, "primitives": 570000} for t in ("noon", "night")]
+        self.assertEqual(rb.check_island(rows, b), [])
+        p = rb.check_island([rows[0], dict(rows[1], draw_calls=291)], b)
+        self.assertEqual(p, ["seed 7 hut night: draw calls 291 is over the island's ceiling 290"])
+        p = rb.check_island([rows[0], dict(rows[1], primitives=570001)], b)
+        self.assertEqual(len(p), 1)
+        self.assertIn("primitives 570001", p[0])
+        self.assertEqual(rb.check_island(rows[:1], b), ["seed 7 hut night: was not measured"])
+        self.assertEqual(len(rb.check_island([rows[0], dict(rows[1], draw_calls=0)], b)), 1)
+        self.assertEqual(len(rb.check_island(rows, {})), 1)
+
+    def test_island_main_fails_on_a_missing_seed(self):
+        b = {"island": {"ceilings": {"draw_calls": 290}, "views": {"7": ["hut"]}}}
+        rows = [{"seed": 7, "view": "hut", "time": t, "draw_calls": 200, "primitives": 5} for t in ("noon", "night")]
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "base.json").write_text(json.dumps(b))
+            (d / "7.json").write_text(json.dumps(rows))
+            args = ["--baseline", str(d / "base.json"), "--out", str(d / "out.json"), "--island", str(d / "7.json")]
+            self.assertEqual(rb.main(args), 0)
+            self.assertEqual(json.loads((d / "out.json").read_text())["problems"], [])
+            self.assertEqual(rb.main(args + ["--island", str(d / "nope.json")]), 1)
+
+    def test_stored_island_budget_leaves_room_under_the_art_bible(self):
+        b = rb.load_baseline()
+        self.assertIn("1126", b["island"]["views"], "the live seed is always measured")
+        for k in rb.RATCHETED:
+            self.assertLess(b["island"]["ceilings"][k], b["art_bible"][k])
+
 
 if __name__ == "__main__":
     unittest.main()

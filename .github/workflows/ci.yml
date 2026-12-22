@@ -195,6 +195,11 @@ jobs:
         timeout-minutes: 8
         run: tests/client_smoke/run.sh build/client-smoke
 
+      - name: Island render budget (the heaviest views of three generated islands, noon and night)
+        if: steps.changes.outputs.code == 'true'
+        timeout-minutes: 5
+        run: tests/client_smoke/island_run.sh build/client-smoke/island
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
