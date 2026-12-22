@@ -120,10 +120,10 @@ const RANGES := {"NodeStones": 220.0, "NodeStumps": 220.0, VEIN_LAYER: 110.0, DE
 ## tests/client_smoke/island_budget.gd). Chunked, the camera and the shadows skip what they
 ## can't see. The range is the farthest any preset draws (Medium and High: 600 m), so no tree
 ## leaves the horizon; on Low, half of it plus the chunk's padding is still past Low's 400 m.
-## 512 m chunks, not 256: up to 90k more triangles a frame but about 25 fewer draw calls, and
-## draw calls are what an island is still over on.
+## 384 m chunks: with the ground in 128 m pieces, the size that keeps every view measured under
+## both ceilings. 512 m drew up to 170k more triangles, 256 m about 20 more draw calls.
 const ISLAND_CHUNK_SIZES := {
-	"NodeTrunks": 512.0, "NodeAshCrowns": 512.0, "NodePineTiers": 512.0, GLOW_LAYER: 512.0,
+	"NodeTrunks": 384.0, "NodeAshCrowns": 384.0, "NodePineTiers": 384.0, GLOW_LAYER: 384.0,
 }
 const ISLAND_RANGES := {
 	"NodeTrunks": 600.0, "NodeAshCrowns": 600.0, "NodePineTiers": 600.0, GLOW_LAYER: 600.0,
