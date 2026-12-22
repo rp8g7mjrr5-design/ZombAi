@@ -1,1 +1,0 @@
-Request (from world, 2026-12-21): `test_world_shore_probe::test_surely_above_is_never_wrong` fails when its file runs alone (also on `main`: "the water's bar proves more ground than the sand's (0 more)") and passes in the whole suite, so it depends on what ran before it. Have it set up its own world.

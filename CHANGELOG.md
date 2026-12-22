@@ -2,9 +2,12 @@
 
 ## Week 04 — Quicker Ashore
 
-Washing up on a fresh island and coming back to yours both got quicker, and every island the game can roll is now checked on every change, not just the one we play on.
+Washing up on a fresh island and coming back to yours both got quicker, the island asks far less of your graphics card, and every island the game can roll is now checked on every change, not just the one we play on.
 
 ### Quicker to land
+- A fresh island gets ready under you a little sooner again: the haycocks, standing stones and fallen logs out in the open country now find their spots in about a third of the time, every one in exactly the same place.
+- A fresh island lands a little sooner again: the old field walls and hedgerows work out where they stand in about half the time, every stone exactly where it was.
+- A fresh island lands a touch sooner again: the cart ruts and worn verges along the king's roads are laid with far fewer looks at the ground. Every rut sits exactly where it did.
 - A fresh island lands a touch sooner: the invisible shapes that keep the camera out of ruin walls, bridges and wrecks are now worked out in half the time. The camera hugs every wall exactly as before.
 - A fresh island is ready under your feet sooner: working out how high the ground stands now skips the hills, cliffs, marshes and bridges that can't be there, so the whole first landing is close to a second quicker. Every hill, beach and riverbank is exactly where it was.
 - Washing up on a fresh island is a touch quicker again: the forest, the mossy boulders, the lakeside birches, the wildflowers and the marsh reeds now take fewer steps to decide where they grow, with every one of them still exactly where it was.
@@ -13,6 +16,10 @@ Washing up on a fresh island and coming back to yours both got quicker, and ever
 - A first landing on a fresh island is a hair quicker: the mossy boulders and the trees out in the open fields now skip measuring ground where they could never grow, about 40 ms less of setting the scene. Every boulder and tree still stands exactly where it did.
 - Logging in is a touch snappier: the game no longer redraws every tree, stone and seep on the island to tell you they're still standing. Only the ones someone emptied get touched.
 - Coming back to the island is a hair quicker: the check on the trees' and stones' saved layout no longer sorts 79,000 numbers first (5 ms down to under 1 ms of every return landing).
+
+### Smoother to play
+- **The island runs lighter.** Your game was drawing every ash and pine on the whole island, all the time, even the ones behind you and over the hills. Now it only draws the ones you could see: about a quarter as many triangles in each frame, and every tree is still on the horizon.
+- **Another load off your graphics card on the island.** The ground and the trees are now drawn in better-sized pieces, so most views take a good deal less drawing: about a fifth fewer calls to the graphics card, and no hill or tree has moved.
 
 ### Behind the scenes
 - Every island gets checked now, not just the one we play on: five different island seeds are rolled on every change and must each have sea and a river, every kind of tree and stone, roads, ruins of every grade with loot inside, dry beaches to wash up on, and a herd and a ruin within a short walk of every beach.
