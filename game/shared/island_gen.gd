@@ -46,6 +46,7 @@ const SEA_DEPTH := -10.0
 ## that are under the water too (WorldGen.open_sea). Keep it at or above that fade's top.
 const LAKE_REACH := 1.4 ## a lake reaches its land out to radius * 1.15 * 1.15 + 6 m at most (its wobble is within ±1); this leaves room
 const OPEN_SEA_SHAPE := 1.08
+const COAST_FROM := 0.925 ## `shape` under this is inland of the beach band, the dunes and the sea (see `_land3`)
 const BEACH_H := 0.9 ## the flat beach band's height above the sea
 const HEART_REACH := 0.62 ## mountains rise within this fraction of the radius from the heart
 const LANDING_R := 10.0
@@ -73,6 +74,13 @@ const BRIDGE_HALF := 2.4
 const BRIDGE_REACH := 3.0
 const BRIDGE_CLEAR := 1.1
 const BRIDGE_MAX := 40.0
+## No bridge reaches ground this far (the river raster's distance) from a river, so `_land3` skips
+## the bridges there. Proof: a bridge's wet start had the raster's distance under
+## RIVER_HALF_WIDTH + 1.5 (_place_bridges), every point a bridge reaches is within BRIDGE_MAX +
+## BRIDGE_REACH + 15 m (its two dry ends, _dry_end) + BRIDGE_HALF + 0.4 m (its side) = 60.8 m of
+## that start, and the raster's bilinear sample of a capped distance changes by at most sqrt(2) m
+## a metre: 6.5 + 1.415 * 60.8 = 92.5 m, under this. test_world_ground_cost checks the margin.
+const BRIDGE_RIVER := 100.0
 const BRIDGE_DRY := 0.6 ## a bridge's end sits where the bank is this far over the water
 const V3_HILL_FLOOR := 9.0 ## a pine-hill patch's lowest hill
 const V3_HILL_PEAK := 30.0 ## and how much more its tallest crests add
@@ -81,6 +89,7 @@ const V3_MARSH_H := 1.0 ## the marsh floor's mean height above the water
 const V3_POOL := 2.4 ## how deep the pool noise cuts (anything under the water is a pool)
 const V3_MARSH_NEAR := Vector2(30.0, 160.0) ## metres from a river or lake where marsh fades out
 const DRY_SLACK := 0.01 ## metres of room surely_dry leaves for rounding
+const CEIL_SLACK := 0.01 ## and surely_field's ceiling, under the snow line
 const V3_SITE_SLACK := 0.28 ## a site's pad may sit on ground this much (x its radius) more uneven than v2's
 
 ## The location pool (the map plan, 2026-11-26). Each entry:
@@ -502,49 +511,100 @@ static func marsh_at(L: Dictionary, x: float, z: float) -> float:
 	return marsh_weight(L, x, z, i, hill_weight(L, x, z, i, m), m)
 
 
-static func _land3(L: Dictionary, x: float, z: float) -> float:
+## The ground at (x, z) with the flat pads: what WorldGen.height answers on an island, to the
+## last bit, in as few GDScript calls as it can (one, on version 3 and up). Every call costs
+## twice as much on the worker threads as on one (devlog world, 2026-12-18), so the looks that
+## read thousands of heights while an island is built (CoastDress first) read them here.
+## `L` must be WorldGen's built layout (WorldGen._ensure() first).
+static func ground(L: Dictionary, x: float, z: float) -> float:
+	if int(L.get("v", 2)) >= 3:
+		return _land3(L, x, z, true)
+	return WorldGen._pads(x, z, land(L, x, z))
+
+
+static func _land3(L: Dictionary, x: float, z: float, pads := false) -> float:
 	# surely_dry() works from a floor under this sum: keep it true when this changes.
-	# shape(), cliff(), _mount(), hill_weight() and WorldGen._uplift() inline, shape and cliff
-	# sharing the one angle from the centre: the same sums in the same order, so the same land
-	# to the last bit (test_world_land_speed holds it), only fewer calls.
+	# shape(), cliff(), _mount(), hill_weight(), _ang(), bridge_at(), WorldGen._uplift(),
+	# WorldGen._sample() and (with `pads`) WorldGen._pads() inline, shape and cliff sharing the
+	# one angle from the centre: the same sums in the same order, so the same land to the last
+	# bit (test_world_land_speed and test_world_ground_calls hold it), only fewer calls.
 	var p := Vector2(x, z) - (L.center as Vector2)
 	var a := p.angle()
+	var ca := cos(a) * 1.4 # _ang's spot on the coast's noises, shared by the coast and the cliffs
+	var sa := sin(a) * 1.4
 	var half: float = L.half
 	var radius: float = L.radius
-	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(ca, sa)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
 	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var inl := clampf(1.0 - s, 0.0, 1.0)
 	var u := clampf((L.uplift as FastNoiseLite).get_noise_2d(x, z) * 0.85 + 0.5, 0.0, 1.0) # WorldGen._uplift
-	var road_k := 1.0 - smoothstep(WorldGen.ROAD_HALF_WIDTH, WorldGen.ROAD_SOFT, WorldGen._sample(L.road_d, x, z))
+	# WorldGen._sample's cell and weights, the same for the roads' and the river's rasters.
+	var dim: int = L.dim
+	var fx := clampf((x + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var fz := clampf((z + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var ri := iz * dim + ix
+	var road_d: PackedFloat32Array = L.road_d
+	var road := lerpf(lerpf(road_d[ri], road_d[ri + 1], tx), lerpf(road_d[ri + dim], road_d[ri + dim + 1], tx), tz)
+	var road_k := 1.0 - smoothstep(WorldGen.ROAD_HALF_WIDTH, WorldGen.ROAD_SOFT, road)
 	var soft := 1.0 - 0.85 * road_k # only the small bumps go: the roads climb the hills, never cut trenches
 	var detail: float = (L.detail as FastNoiseLite).get_noise_2d(x, z) * (1.0 + 3.0 * u * inl)
 	var swell: float = (L.swell as FastNoiseLite).get_noise_2d(x, z) * lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, inl))
 	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
 	var mount := smoothstep(0.0, 1.0, 1.0 - dh)
-	var rr := 1.0 - absf((L.ridge as FastNoiseLite).get_noise_2d(x, z))
-	var crags := mount * (V3_MOUNT.x + V3_MOUNT.y * rr * rr * rr * (0.5 + 0.7 * u))
-	var hill: float = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * smoothstep(0.10, 0.30, inl) * (1.0 - mount) # hill_weight
+	# The ground's own cost (2026-12-20): a term whose weight is surely 0 here is not read. Each
+	# skip below gives the very value the full sum gives (a 0 weight times anything finite is 0),
+	# so the land is the same to the last bit (test_world_ground_cost).
+	var crags := 0.0 # past the heart's reach (most of an island) the crags are mount 0 x anything
+	if mount > 0.0:
+		var rr := 1.0 - absf((L.ridge as FastNoiseLite).get_noise_2d(x, z))
+		crags = mount * (V3_MOUNT.x + V3_MOUNT.y * rr * rr * rr * (0.5 + 0.7 * u))
+	var hill := 0.0 # hill_weight: 0 on the coast's first band (inl 0.10) and in the crags (mount 1)
+	var hill_in := smoothstep(0.10, 0.30, inl)
+	if hill_in > 0.0 and mount < 1.0:
+		hill = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * hill_in * (1.0 - mount)
 	var hills := 0.0
 	if hill > 0.0:
 		var b := 1.0 - absf((L.knolls as FastNoiseLite).get_noise_2d(x, z)) # rounded crests
 		hills = hill * (V3_HILL_FLOOR + V3_HILL_PEAK * b * b)
 	var h := 2.0 + V3_BASE_RISE * inl + swell + hills + crags + detail * soft
-	# marsh_weight, asked only where the fen noise could make one (most of an island is no fen).
-	var wet := 0.0 if (L.fen as FastNoiseLite).get_noise_2d(x, z) <= 0.08 else marsh_weight(L, x, z, inl, hill, mount)
+	var river_d: PackedFloat32Array = L.river_d # WorldGen._sample of the river, read once for the marsh and the banks
+	var rd := lerpf(lerpf(river_d[ri], river_d[ri + 1], tx), lerpf(river_d[ri + dim], river_d[ri + dim + 1], tx), tz)
+	# marsh_weight inline, asked only where it can be over 0: inside its inland band (0.07 to
+	# 0.62), off the crags, and where the fen noise could make one (most of an island is no fen).
+	var wet := 0.0
+	if inl > 0.07 and inl < 0.62 and mount < 1.0:
+		var f: float = (L.fen as FastNoiseLite).get_noise_2d(x, z)
+		if f > 0.08:
+			var fen := smoothstep(0.08, 0.30, f)
+			if fen > 0.0:
+				var d := rd
+				for l in L.lakes:
+					d = minf(d, Vector2(x, z).distance_to(l.center) - float(l.radius))
+				var near := 1.0 - smoothstep(V3_MARSH_NEAR.x, V3_MARSH_NEAR.y, d)
+				var w := fen * maxf(near, smoothstep(0.30, 0.45, f) * 0.85)
+				w *= smoothstep(0.07, 0.14, inl) * (1.0 - smoothstep(0.45, 0.62, inl))
+				wet = w * (1.0 - hill) * (1.0 - mount)
 	if wet > 0.0:
 		var pool: float = (L.pool as FastNoiseLite).get_noise_2d(x, z)
 		h = lerpf(h, V3_MARSH_H + pool * V3_POOL, smoothstep(0.0, 0.7, wet))
-	# The coast, the lakes and the rivers, as version 2.
-	var c := smoothstep(0.18, 0.45, _ang(L.cliff_n, a))
-	var beach := smoothstep(0.93, 0.99, s) * (1.0 - c)
-	h = lerpf(h, BEACH_H, beach)
-	if L.has("dunes"):
-		var ridge := 1.0 - absf(s - V4_DUNE_AT) / V4_DUNE_HALF
-		if ridge > 0.0:
-			var tall := clampf((L.dunes as FastNoiseLite).get_noise_2d(x, z) * 1.6 + 0.55, 0.0, 1.0)
-			h += V4_DUNE_H * smoothstep(0.0, 1.0, ridge) * tall * (1.0 - c) * soft
-	var sea := smoothstep(0.995, 1.08 - 0.05 * c, s)
-	h = lerpf(h, SEA_DEPTH, sea)
+	# The coast, the lakes and the rivers, as version 2. Inland of COAST_FROM the beach band
+	# (from 0.93), the dune ridge (from V4_DUNE_AT - V4_DUNE_HALF) and the sea (from 0.995) all
+	# weigh 0, and lerping by 0 leaves h as it is: the cliff noise is not read.
+	if s >= COAST_FROM:
+		var c := smoothstep(0.18, 0.45, (L.cliff_n as FastNoiseLite).get_noise_2d(ca, sa))
+		var beach := smoothstep(0.93, 0.99, s) * (1.0 - c)
+		h = lerpf(h, BEACH_H, beach)
+		if L.has("dunes"):
+			var ridge := 1.0 - absf(s - V4_DUNE_AT) / V4_DUNE_HALF
+			if ridge > 0.0:
+				var tall := clampf((L.dunes as FastNoiseLite).get_noise_2d(x, z) * 1.6 + 0.55, 0.0, 1.0)
+				h += V4_DUNE_H * smoothstep(0.0, 1.0, ridge) * tall * (1.0 - c) * soft
+		var sea := smoothstep(0.995, 1.08 - 0.05 * c, s)
+		h = lerpf(h, SEA_DEPTH, sea)
 	var wobble := INF # read once, and only when a lake is in reach
 	for l in L.lakes:
 		var d: float = Vector2(x, z).distance_to(l.center)
@@ -556,15 +616,49 @@ static func _land3(L: Dictionary, x: float, z: float) -> float:
 		var k := 1.0 - smoothstep(lr * 0.55, lr * 1.15 + 6.0, d)
 		if k > 0.0:
 			h = lerpf(h, WorldGen.LAKE_BED, k)
-	var rd := WorldGen._sample(L.river_d, x, z)
 	if rd < WorldGen.RIVER_CAP:
 		var bank := clampf(10.0 + 0.5 * maxf(h - WorldGen.KINGDOM_WATER, 0.0), 10.0, 40.0)
 		var k := 1.0 - smoothstep(WorldGen.RIVER_HALF_WIDTH, WorldGen.RIVER_HALF_WIDTH + bank, rd)
 		h = lerpf(h, minf(h, WorldGen.RIVER_BED), k)
-	if L.has("bridges") and not (L.bridges as Array).is_empty():
-		var br := bridge_at(L, x, z)
-		if br.y > 0.0:
-			h = lerpf(h, maxf(h, br.x), br.y)
+	if rd < BRIDGE_RIVER and L.has("bridges"): # past BRIDGE_RIVER from a river no bridge reaches
+		for br in L.bridges: # bridge_at: the first bridge that reaches (x, z)
+			var ba: Vector2 = br.a
+			var ab: Vector2 = (br.b as Vector2) - ba
+			var len2 := ab.length_squared()
+			var t := (Vector2(x, z) - ba).dot(ab) / len2
+			if t < 0.0 or t > 1.0:
+				continue
+			var side := absf((Vector2(x, z) - ba).cross(ab)) / sqrt(len2)
+			if side > BRIDGE_HALF + 0.4:
+				continue
+			var low := minf(float(br.ha), float(br.hb))
+			var top := maxf(WorldGen.KINGDOM_WATER + BRIDGE_CLEAR, low)
+			var deck := maxf(lerpf(float(br.ha), float(br.hb), t), lerpf(low, top, smoothstep(0.0, 0.3, minf(t, 1.0 - t))))
+			# Through a Vector2 as bridge_at returns it, so the deck and its weight round the same.
+			var bv := Vector2(deck, 1.0 - smoothstep(BRIDGE_HALF - 0.3, BRIDGE_HALF + 0.4, side))
+			if bv.y > 0.0:
+				h = lerpf(h, maxf(h, bv.x), bv.y)
+			break
+	if not pads:
+		return h
+	# WorldGen._pads: only the pads that reach this cell, in the same order.
+	var pad_list: Array = L.pads
+	var grid: Variant = L.get("pad_grid")
+	if grid != null:
+		# Most cells hold no pad: a miss returns at once, with no empty list made for it.
+		var here: Variant = (grid as Dictionary).get(Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL))))
+		if here == null:
+			return h
+		for pi in here:
+			var pad: Dictionary = pad_list[pi]
+			var k := 1.0 - smoothstep(pad.r, pad.r + pad.blend, Vector2(x, z).distance_to(pad.c))
+			if k > 0.0:
+				h = lerpf(h, pad.h, k)
+		return h
+	for pad in pad_list:
+		var k := 1.0 - smoothstep(pad.r, pad.r + pad.blend, Vector2(x, z).distance_to(pad.c))
+		if k > 0.0:
+			h = lerpf(h, pad.h, k)
 	return h
 
 
@@ -801,7 +895,7 @@ static func _biome3(L: Dictionary, x: float, z: float, h: float) -> String:
 	var a := p.angle()
 	var half: float = L.half
 	var radius: float = L.radius
-	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(cos(a) * 1.4, sin(a) * 1.4)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z) # _ang inline
 	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
 	var inl := i + (L.wobble as FastNoiseLite).get_noise_2d(x * 1.3, z * 1.3) * 0.06
@@ -855,7 +949,7 @@ static func wood_or_field(L: Dictionary, x: float, z: float) -> String:
 	var a := p.angle()
 	var half: float = L.half
 	var radius: float = L.radius
-	var r: float = radius * (1.0 + 0.26 * _ang(L.coast_n, a)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z)
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(cos(a) * 1.4, sin(a) * 1.4)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z) # _ang inline
 	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
 	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
 	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
@@ -869,6 +963,62 @@ static func wood_or_field(L: Dictionary, x: float, z: float) -> String:
 	if inl < 0.6:
 		return "wood" if m > -0.05 else "field"
 	return "field" if m < 0.05 else "wood"
+
+
+## True only where _biome3 surely never says forest, pine hills, stone hills or snow at (x, z),
+## found without reading the ground: wood_or_field's "field" (never forest or pine hills, at any
+## height), away from the heart (_mount at most 0.25, so only ground over SNOW_LINE could make
+## stone hills), and a ceiling over `_land3` there (plus its pads and bridges) under SNOW_LINE.
+## False says nothing; a true is always right. For scatters that keep a try only in a wood or on
+## the stony hills (FloraSpots' boulders): about half an island's land tries are such fields.
+## It leans on how `_land3` is summed, as surely_dry does from below: change `_land3` and check
+## this still holds (test_world_boulder_skip holds it against the real ground).
+static func surely_field(L: Dictionary, x: float, z: float) -> bool:
+	if int(L.get("v", 2)) < 3:
+		return false
+	var m: float = (L.moist as FastNoiseLite).get_noise_2d(x, z)
+	if m > 0.22:
+		return false # wood_or_field's first "wood"
+	var radius: float = L.radius
+	var dh: float = Vector2(x, z).distance_to(L.heart) / (radius * HEART_REACH) # _mount
+	var mount := smoothstep(0.0, 1.0, 1.0 - dh)
+	if mount > 0.25:
+		return false # _biome3's stone hills by the heart need no snow line
+	var p := Vector2(x, z) - (L.center as Vector2)
+	var a := p.angle()
+	var half: float = L.half
+	var r: float = radius * (1.0 + 0.26 * (L.coast_n as FastNoiseLite).get_noise_2d(cos(a) * 1.4, sin(a) * 1.4)) + half * 0.08 * (L.bays as FastNoiseLite).get_noise_2d(x, z) # _ang inline
+	var s := maxf(p.length() / maxf(r, 1.0), maxf(absf(x), absf(z)) / half / 0.95)
+	var i := clampf(1.0 - s, 0.0, 1.0) # inland()
+	var hill: float = smoothstep(0.02, 0.24, (L.hills as FastNoiseLite).get_noise_2d(x, z)) * smoothstep(0.10, 0.30, i) * (1.0 - mount) # hill_weight
+	if hill > 0.4:
+		return false # pine hills
+	var inl := i + (L.wobble as FastNoiseLite).get_noise_2d(x * 1.3, z * 1.3) * 0.06
+	if inl >= 0.6 and m >= 0.05 or inl >= 0.32 and inl < 0.6 and m > -0.05:
+		return false # wood_or_field's other "wood"s
+	# The ceiling: _land3's sum with each term at its most (uplift, the ridge and the knolls at
+	# 1, the road's softening at none), then what can only lift it: a dune, a bridge's deck and
+	# the pads. The marsh, the beach, the sea, lakes and rivers only pull it toward ground far
+	# under the snow line.
+	var bar := WorldGen.SNOW_LINE - CEIL_SLACK
+	var swell: float = (L.swell as FastNoiseLite).get_noise_2d(x, z) * lerpf(V3_SWELL.x, V3_SWELL.y, smoothstep(0.05, 0.6, i))
+	var top := 2.0 + V3_BASE_RISE * i + swell + hill * (V3_HILL_FLOOR + V3_HILL_PEAK) + mount * (V3_MOUNT.x + V3_MOUNT.y * 1.2)
+	if top > bar:
+		return false
+	top += maxf((L.detail as FastNoiseLite).get_noise_2d(x, z), 0.0) * (1.0 + 3.0 * i)
+	if L.has("dunes") and absf(s - V4_DUNE_AT) < V4_DUNE_HALF:
+		top += V4_DUNE_H
+	if top > bar:
+		return false
+	if L.has("bridges") and not (L.bridges as Array).is_empty():
+		var br := bridge_at(L, x, z)
+		if br.y > 0.0 and br.x > bar:
+			return false
+	if L.has("pad_grid"):
+		for k in L.pad_grid.get(Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL))), []):
+			if float(L.pads[k].h) > bar:
+				return false
+	return true
 
 # ---------------------------------------------------------------------------------------
 # Water

@@ -149,36 +149,91 @@ static func mote_at(mote: Dictionary, t: float) -> Dictionary:
 	return {"pos": o + drift + Vector3(0.0, life * c.b, 0.0), "alpha": sin(life * PI), "life": life}
 
 
-## The Motes node WorldBuilder adds (hidden until DayNight says it is dusk).
+## The Motes node WorldBuilder adds (hidden until DayNight says it is dusk). Nothing is rolled
+## here: the pool (about 1,200 anchors and 11,000 sparks on a 3 km island, some 12 ms of
+## GDScript) waits for the first time the motes show, at dusk or on a night landing (`fill()`),
+## so a daytime landing pays nothing for sparks it can't see (Basics 3). Pass `anchor_list` to
+## draw from your own anchors (tests); left empty, they come from `ResourceNodes` when filled.
 static func build(anchor_list: Array = []) -> MultiMeshInstance3D:
-	if anchor_list.is_empty():
-		anchor_list = anchors()
-	var p := pool(anchor_list, MAX_SCALE)
-	var customs: PackedColorArray = p[1]
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = quad
-	mm.instance_count = customs.size()
-	mm.buffer = buffer(p[0], customs)
-	mm.visible_instance_count = visible_count(anchor_list.size(), _scale())
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = NODE_NAME
 	mmi.multimesh = mm
 	mmi.material_override = material()
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.extra_cull_margin = CULL_MARGIN
-	mmi.set_meta("anchors", anchor_list.size())
-	var ids := {}
-	for a in anchor_list.size():
-		ids[int(anchor_list[a].id)] = a
-	mmi.set_meta("ids", ids) # node id -> anchor index, for set_dark()
-	mmi.set_meta("customs", customs) # the live look, to give a regrown node its sparks back
+	if not anchor_list.is_empty():
+		mmi.set_meta("anchor_list", anchor_list)
+		mmi.set_meta("ids", _ids(anchor_list))
+	else:
+		mmi.set_meta("nodes", ResourceNodes.all()) # read by id until the roll (cached, no copy)
 	mmi.set_meta("dark", {})
 	mmi.visible = false
 	return mmi
+
+
+## Has this Motes node rolled its pool yet?
+static func is_filled(mmi: MultiMeshInstance3D) -> bool:
+	return mmi != null and mmi.has_meta("customs")
+
+
+## Roll the pool into a Motes node from `build()`, once; later calls do nothing. Plumes put out
+## before it was rolled (a login's empty nodes) come up dark.
+static func fill(mmi: MultiMeshInstance3D) -> void:
+	if mmi == null or is_filled(mmi):
+		return
+	var anchor_list: Array = mmi.get_meta("anchor_list", [])
+	if anchor_list.is_empty():
+		anchor_list = anchors()
+	var p := pool(anchor_list, MAX_SCALE)
+	var customs: PackedColorArray = p[1]
+	var count := anchor_list.size()
+	var ids: Dictionary = mmi.get_meta("ids") if mmi.has_meta("ids") else _ids(anchor_list)
+	var mm := mmi.multimesh
+	mm.instance_count = customs.size()
+	mm.buffer = buffer(p[0], drawn(customs, ids, mmi.get_meta("dark", {}), count))
+	mm.visible_instance_count = visible_count(count, _scale())
+	mmi.set_meta("anchors", count)
+	mmi.set_meta("ids", ids) # node id -> anchor index, for set_dark()
+	mmi.set_meta("customs", customs) # the live look, to give a regrown node its sparks back
+	mmi.remove_meta("anchor_list")
+	mmi.remove_meta("nodes")
+
+
+## The look `fill()` draws: `customs` with every plume in `off` (node ids) put out at size 0.
+## `customs` itself is left as it was (the live look a regrown node gets back).
+static func drawn(customs: PackedColorArray, ids: Dictionary, off: Dictionary, count: int) -> PackedColorArray:
+	if off.is_empty():
+		return customs
+	var out := customs.duplicate()
+	for id in off:
+		if ids.has(id):
+			for i in slots(int(ids[id]), count):
+				var c := out[i]
+				c.a = 0.0
+				out[i] = c
+	return out
+
+
+static func _ids(anchor_list: Array) -> Dictionary:
+	var ids := {}
+	for a in anchor_list.size():
+		ids[int(anchor_list[a].id)] = a
+	return ids
+
+
+## Does node `id` breathe sparks in this Motes node? Before the pool is rolled, the node list
+## `build()` kept is read by id, so a login's thousands of set_dark calls roll nothing.
+static func _has_anchor(mmi: MultiMeshInstance3D, id: int) -> bool:
+	if mmi.has_meta("ids"):
+		return (mmi.get_meta("ids") as Dictionary).has(id)
+	var nodes: Array = mmi.get_meta("nodes", [])
+	return id >= 0 and id < nodes.size() and KINDS.has(nodes[id].kind)
 
 
 ## The pool indices of anchor `a`'s motes (all of them, at High's size), given `count` anchors.
@@ -191,30 +246,33 @@ static func slots(a: int, count: int) -> Array:
 
 ## Put out (dark = true) or relight the motes over resource node `id` in `world`. Returns false
 ## when the world has no motes or the node breathes none (a pine, an outcrop). Cheap: it touches
-## only that anchor's few instances, and the same state again is a no-op.
+## only that anchor's few instances, and the same state again is a no-op. Before the pool is
+## rolled it only remembers the state, and `fill()` draws it.
 static func set_dark(world: Node, id: int, dark: bool) -> bool:
 	if world == null:
 		return false
 	var mmi := world.get_node_or_null(NODE_NAME) as MultiMeshInstance3D
 	if mmi == null:
 		return false
-	var ids: Dictionary = mmi.get_meta("ids", {})
-	if not ids.has(id):
+	if not _has_anchor(mmi, id):
 		return false
 	var off: Dictionary = mmi.get_meta("dark", {})
 	if off.has(id) == dark:
 		return true
+	if dark:
+		off[id] = true
+	else:
+		off.erase(id)
+	mmi.set_meta("dark", off)
+	if not is_filled(mmi):
+		return true
+	var ids: Dictionary = mmi.get_meta("ids")
 	var customs: PackedColorArray = mmi.get_meta("customs")
 	for i in slots(int(ids[id]), int(mmi.get_meta("anchors", 0))):
 		var c: Color = customs[i]
 		if dark:
 			c.a = 0.0 # a zero-size quad: no pixels, same draw call
 		mmi.multimesh.set_instance_custom_data(i, c)
-	if dark:
-		off[id] = true
-	else:
-		off.erase(id)
-	mmi.set_meta("dark", off)
 	return true
 
 
@@ -240,6 +298,7 @@ static func apply(world: Node, value: float) -> void:
 		mmi.visible = on
 	if not on:
 		return
+	fill(mmi) # the first dusk (or a night landing) rolls the pool, once
 	material().set_shader_parameter("amount", v)
 	var want := visible_count(int(mmi.get_meta("anchors", 0)), _scale())
 	if mmi.multimesh.visible_instance_count != want:

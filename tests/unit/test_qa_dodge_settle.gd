@@ -110,3 +110,49 @@ func test_a_server_that_never_shows_the_end_fails() -> void:
 	check_eq(b.settled, 0, "never judged on the old snapshot")
 	check(bot.failures.size() == 1 and "no snapshot showed" in bot.failures[0], "a silent server fails: %s" % [bot.failures])
 	_free(bot)
+
+
+## On main (CI run 50314045370) the hut-building bot dodged straight back from a walker into
+## its own wall three times: the dash rightly went nowhere, on the server too, and the
+## first-frame check failed the run. A dodge a solid holds is counted, not failed.
+func test_a_dodge_into_the_bench_is_walled_not_failed() -> void:
+	var bench := Crafting.workbench_pos()
+	var centre := Vector3(bench.x, Terrain.height(bench.x, bench.z), bench.z)
+	# Pushed out of the spawn bench's box onto its nearest face, then dodging at its middle.
+	var start := MoveSolids.settle(centre, centre.y)
+	check(Vector2(start.x - centre.x, start.z - centre.z).length() > 0.3, "the start stands against the bench")
+	var yaw := atan2(centre.x - start.x, centre.z - start.z)
+	var bot: Node = BotScript.new()
+	bot.my_id = ME
+	bot.net = FakeNet.new()
+	var b = Behaviour.new()
+	b.bot = bot
+	b.name = "client_dodge"
+	b._pred = Prediction.new()
+	b.on_snapshot(100, [ME, start.x, start.y, start.z, 0.0])
+	b._on_play_sent("c2s_dodge", [yaw])
+	check_eq(b.predicted, 1, "the dash is predicted")
+	b._walk_sent(DT)
+	check(b._pred.position.distance_to(start) < 0.01, "the bench holds the dash: %s from %s" % [b._pred.position, start])
+	check_eq(bot.failures.size(), 0, "a dodge into a bench is no failure: %s" % [bot.failures])
+	check_eq(b.walled, 1, "it is counted as walled")
+	_free(bot)
+
+
+func test_a_dash_that_never_ran_still_fails() -> void:
+	var bot: Node = BotScript.new()
+	bot.my_id = ME
+	bot.net = FakeNet.new()
+	var b = Behaviour.new()
+	b.bot = bot
+	b.name = "client_dodge"
+	b._pred = Prediction.new()
+	var start := Vector3(0.0, Terrain.height(0.0, 0.0), 0.0)
+	b.on_snapshot(100, [ME, start.x, start.y, start.z, 0.0])
+	b._on_play_sent("c2s_dodge", [0.0])
+	b._pred.cancel_dash() # the press predicted nothing that moves
+	b._walk_sent(DT)
+	check(bot.failures.size() == 1 and "didn't move" in bot.failures[0], "a dash that never ran fails: %s" % [bot.failures])
+	check_eq(b.walled, 0, "and isn't counted as walled")
+	check(not Behaviour.walled_on_press({}, start), "no dash is never walled")
+	_free(bot)

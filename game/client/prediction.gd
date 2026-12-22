@@ -157,10 +157,10 @@ func replay(from: Vector3) -> Vector3:
 ## Starts a dash heading `yaw` (Dodge.heading), of load kind `kind` (Burden), the moment you press: false (and nothing
 ## starts) before the first snapshot, or while the last dash and its recovery are still on
 ## (Dodge.is_busy: the server would refuse it as "busy" too).
-func start_dash(yaw: float, kind: String = "medium") -> bool:
+func start_dash(yaw: float, kind: String = "medium", carry: float = 0.0) -> bool:
 	if not has_position or not is_finite(yaw) or Dodge.is_busy(dash, clock):
 		return false
-	dash = Dodge.start(yaw, clock, kind)
+	dash = Dodge.start(yaw, clock, kind, carry) # `carry`: the run you hold its way (Dodge.carry), as the server's
 	dash.answered = -1.0
 	dashes += 1
 	return true
@@ -202,7 +202,7 @@ func dash_unseen() -> Vector3:
 		return Vector3.ZERO
 	var seen := 0.0
 	if float(dash.answered) >= 0.0:
-		seen = Dodge.eased((clock - float(dash.answered)) / Dodge.dash_of(dash))
+		seen = Dodge.eased((clock - float(dash.answered)) / Dodge.dash_of(dash), Dodge.exit_of(dash))
 	var unseen := float(dash.done) - seen
 	if unseen <= 0.0:
 		return Vector3.ZERO

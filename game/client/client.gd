@@ -109,6 +109,7 @@ var reticle: Reticle
 ## under it) since the last frame, and whether that press is still held.
 var _click_tap := false
 var _click_down := false
+var _dodge_held_until := -INF ## a dodge pressed just before the last one was over goes then (Dodge.BUFFER), until this clock
 var _winded_until := -INF ## when the stamina bar last ran dry, plus Vitals.WINDED_SECONDS
 ## The attack keys (AttackInput): a right-click the game took since the last frame, when your
 ## own swing ends (from s2c_swing, on the _now() clock), and when the last c2s_attack went out.
@@ -125,6 +126,15 @@ var _swing_until := 0.0
 var _jump_at := -INF ## when Space last started your hop (Jump), on _now()'s clock
 var _jump_token := 0 ## moves on with every hop, so a landing scuff belongs to its own jump
 var _attack_sent_at := -INF
+const SWING_TURN_RATE := 32.0 ## 1/s: how fast your body turns into your own swing (else 14)
+var _swing_yaw := 0.0 ## the yaw your last swing went out with (SwingAim)
+var _face_swing_until := -INF ## you face _swing_yaw until then: the swing's blow has landed
+## The walker or grazer your swing settled on ({id, herd}, SwingAim.locked), or {}: the blow
+## follows it through the windup (SwingTrack), from _swing_yaw0 at _swing_at until _swing_lands.
+var _swing_lock := {}
+var _swing_yaw0 := 0.0
+var _swing_at := -INF
+var _swing_lands := -INF
 var sfx_whoosh_light: AudioStreamPlayer
 var sfx_whoosh_heavy: AudioStreamPlayer
 var sfx_thwack: AudioStreamPlayer ## your swing landed on something
@@ -700,10 +710,57 @@ func _move_vector() -> Vector2:
 ## `m` capped as the server caps it: by your facing, a crouch and a raised guard. The eased
 ## move (Momentum) is capped again, so a turn or a raised guard never runs ahead of the server.
 func _capped_move(m: Vector2) -> Vector2:
-	m = Movement.limit_for_facing(m, ActionCamera.facing_yaw(cam.move_yaw()))
+	m = Movement.limit_for_facing(m, _swing_yaw if _facing_swing() else ActionCamera.facing_yaw(cam.move_yaw()))
 	if crouch_input.up:
 		m = Crouch.limit_move(m) # crouched, you creep, as on the server
 	return Guard.limit_move(m) if guard_input.up else m # a guard is held at a walk, as on the server
+
+
+## Whether your body is still committed to your last swing: from the press until its blow
+## lands (Server._on_input holds your facing the same way).
+func _facing_swing() -> bool:
+	return _now() < _face_swing_until
+
+
+## Whether your swing is still turning after the one it settled on (SwingTrack): in its windup.
+func _tracking() -> bool:
+	return not _swing_lock.is_empty() and _now() < _swing_lands and _facing_swing()
+
+
+## Turn your swing after the walker (or grazer) it settled on, where you see it now, within
+## SwingTrack.follow's bound (the server takes the same yaw only within the same bound).
+func _follow_lock() -> void:
+	if not _tracking():
+		return
+	var id := int(_swing_lock.id)
+	var now := _now()
+	var at: Vector3
+	if bool(_swing_lock.get("herd", false)):
+		if not herd.has(id):
+			_swing_lock = {}
+			return
+		at = herd.position(id, now)
+	else:
+		if not zombai.has(id):
+			_swing_lock = {}
+			return
+		at = zombai.position(id, now)
+	var from: Vector3 = prediction.position if prediction.has_position else (avatars[my_id].node as Node3D).position
+	_swing_yaw = SwingTrack.follow(_swing_yaw0, SwingTrack.yaw_to(from, at, _swing_yaw), _swing_at, now, _swing_lands)
+	if avatars.has(my_id):
+		avatars[my_id].yaw = _swing_yaw
+
+
+## What a swing may settle on (SwingAim): the walkers and grazers you see, where you see them.
+func _swing_targets() -> Array:
+	var now := _now()
+	var out := []
+	for id in zombai.walkers.keys():
+		var k := zombai.kind(int(id))
+		out.append({"id": int(id), "pos": zombai.position(int(id), now), "radius": float(Gloam.KINDS.get(k, Gloam.KINDS.walker).radius)})
+	for cid in herd.ids():
+		out.append({"id": int(cid), "pos": herd.position(int(cid), now), "radius": Wildlife.BODY_RADIUS, "herd": true})
+	return out
 
 
 func _process(delta: float) -> void:
@@ -751,6 +808,7 @@ func _process(delta: float) -> void:
 	if logged_in and prediction.has_position:
 		# seq + 1 is the input that will carry this frame's walk to the server.
 		prediction.advance(seq + 1, move, delta)
+		_step_held_dodge()
 	var t := 1.0 - exp(-14.0 * delta)
 	var ear: Vector3 = prediction.position if logged_in and prediction.has_position else camera.position
 	for id in avatars:
@@ -762,7 +820,9 @@ func _process(delta: float) -> void:
 			n.position = prediction.position + Vector3(0, hop, 0)
 		else:
 			n.position = n.position.lerp(a.target, t)
-		n.rotation.y = lerp_angle(n.rotation.y, a.yaw, t)
+		# Into your own swing the body turns fast (SWING_TURN_RATE): it is square on the line
+		# the blow is checked along before the windup ends, even a quick jab's.
+		n.rotation.y = lerp_angle(n.rotation.y, a.yaw, 1.0 - exp(-SWING_TURN_RATE * delta) if id == my_id and _facing_swing() else t)
 		# The whole body moves on its skeleton: idle, walk and run by rendered speed; while
 		# gathering it turns to the node and works it (AvatarAnimator).
 		var anim: AvatarAnimator = a.anim
@@ -794,11 +854,14 @@ func _process(delta: float) -> void:
 	_send_accum += delta
 	if _send_accum >= GameConfig.TICK_DT:
 		_send_accum = 0.0
-		if move != _last_sent or move != Vector2.ZERO or placing or seq % 10 == 0:
+		if move != _last_sent or move != Vector2.ZERO or placing or seq % 10 == 0 or _tracking():
 			seq += 1
 			# While moving you face where the camera looks (or your kept heading in free-look);
 			# while placing a campfire you turn to aim it, standing still.
 			var yaw: float = ActionCamera.facing_yaw(cam.move_yaw()) if move != Vector2.ZERO or placing else (avatars[my_id].yaw if avatars.has(my_id) else 0.0)
+			if _facing_swing():
+				_follow_lock()
+				yaw = _swing_yaw # committed to the blow until it lands (the server holds it too)
 			net.c2s_input.rpc_id(1, seq, move, yaw)
 			_last_sent = move
 			if avatars.has(my_id):
@@ -807,6 +870,7 @@ func _process(delta: float) -> void:
 			seq += 1
 	if avatars.has(my_id):
 		var me: Node3D = avatars[my_id].node
+		cam.rolling = Dodge.is_dashing(prediction.dash, prediction.clock)
 		var xf := cam.step(me.position, delta, Callable(Terrain, "height"), ActionCamera.camera_solids(me.position))
 		if look_window.visible:
 			# The appearance window: face your traveller from the front, a little to one side.
@@ -879,9 +943,23 @@ func _update_gather(delta: float, my_pos: Vector3, eye: Vector3, look: Vector3) 
 		# The server never cuts a gather short for a swing: cancel it first (reliable, ordered).
 		if bool(attack.cancel_gather) and str(op.get("op", "")) != "cancel":
 			net.play.c2s_gather_cancel.rpc_id(1)
-		var swing_yaw := ActionCamera.facing_yaw(cam.move_yaw())
-		net.play.c2s_attack.rpc_id(1, str(attack.kind), swing_yaw) # face where the camera looks, like c2s_input
+		# The blow goes where the reticle points, and settles on the walker it is on (SwingAim).
+		var weapon := SwingPrediction.weapon_for(gather_prompt.pack, hands)
+		var aim_at := _swing_targets()
+		var swing_yaw := SwingAim.yaw_for(my_pos, eye, look, weapon, str(attack.kind), aim_at, ActionCamera.facing_yaw(cam.move_yaw()))
+		# ... and follows the one it settled on through its windup (SwingTrack; melee only).
+		var lock := SwingAim.locked(my_pos, eye, look, weapon, str(attack.kind), aim_at) if SwingTrack.tracks(weapon) else {}
+		_swing_lock = {} if lock.is_empty() else {"id": int(lock.id), "herd": bool(lock.get("herd", false))}
+		_swing_yaw0 = swing_yaw
+		_swing_at = _now()
+		_swing_lands = _now() + Weapons.hit_at(weapon, str(attack.kind))
+		net.play.c2s_attack.rpc_id(1, str(attack.kind), swing_yaw)
 		_attack_sent_at = _now()
+		# You face the blow until it lands (the server holds it too): the body never turns
+		# off the line the blow is checked along.
+		_swing_yaw = swing_yaw
+		var a := Weapons.attack(weapon, str(attack.kind))
+		_face_swing_until = _now() + (float(a.windup) + float(a.active) if not a.is_empty() else 0.0)
 		if avatars.has(my_id):
 			avatars[my_id].yaw = swing_yaw # turn into the blow now, not the old heading
 			_predict_swing(str(attack.kind))
@@ -1341,7 +1419,7 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		hold = 0.0
 	if bool(bf.ambush):
 		ambushes_seen += 1
-	var events := zombai.struck(kind, walker_ids, downed, _now(), hold, answered.get("walkers", []))
+	var events := zombai.struck(kind, walker_ids, downed, _now(), hold, answered.get("walkers", []), blow_knocks(peer_id, kind, walker_ids))
 	if zombai_figures != null:
 		zombai_figures.play_events(events, zombai, _now()) # a swatted hound's yelp (the rest are silent here)
 	var ranged := Weapons.ranged(hand_kit.weapon_of(peer_id))
@@ -1354,6 +1432,25 @@ func _on_zombai_struck(peer_id: int, kind: String, walker_ids: Array, downed: Ar
 		_feel_blow(feel)
 	elif peer_id != my_id and not events.is_empty():
 		_play_hit_at(peer_id, Sfx.HIT_WALKER, FINISH_PITCH if finish else 1.0)
+
+
+## Which way `peer_id`'s `kind` blow knocks each of `walker_ids` (walker id -> Knockback.push), as
+## the server works it out: from where they stand, the way they swung, with what's in their hand.
+## Empty when we don't see the swinger (the reels then rock straight back).
+func blow_knocks(peer_id: int, kind: String, walker_ids: Array) -> Dictionary:
+	var out := {}
+	if not avatars.has(peer_id):
+		return out
+	var n: Node3D = avatars[peer_id].node
+	if n == null or not is_instance_valid(n):
+		return out
+	var yaw := _swing_yaw if peer_id == my_id else float(avatars[peer_id].get("yaw", n.rotation.y))
+	var weapon := hand_kit.weapon_of(peer_id) if hand_kit != null else ""
+	for w in walker_ids:
+		var id := int(w)
+		if zombai.has(id):
+			out[id] = Knockback.push(n.position, yaw, weapon, kind, zombai.position(id, _now()))
+	return out
 
 
 ## How a `kind` blow landing on `walker_ids` now feels (HitFeel): {feel, finish, ambush}.
@@ -1375,9 +1472,11 @@ func _blow_feel(kind: String, walker_ids: Array) -> Dictionary:
 ## If a walker you see is surely in it (ImpactPrediction.sure_hits, from where you stand, facing
 ## `yaw`, the way you swung), the blow lands now: the smack, the hit-stop, the camera dip and the
 ## walker's jerk, on the frame your weapon reaches it instead of a round trip later.
-func _impact_now(weapon: String, kind: String, token: int, yaw: float) -> void:
+func _impact_now(weapon: String, kind: String, token: int) -> void:
 	if not logged_in or not avatars.has(my_id) or int(avatars[my_id].get("swing_token", 0)) != token:
 		return
+	_follow_lock() # the blow's last turn after its walker, this frame
+	var yaw := _swing_yaw # where the blow went: the press, turned after its walker (SwingTrack)
 	var now := _now()
 	var from: Vector3 = prediction.position if prediction.has_position else (avatars[my_id].node as Node3D).position
 	var list := []
@@ -2187,6 +2286,7 @@ func _update_hand(id: int, a: Dictionary) -> void:
 	# Hands free, an axe or club hangs at your side where the camera behind you can see it; it
 	# comes up into the work grip as the arms go to a swing, chop, guard or draw.
 	HeldItems.set_carry(skel, HeldItems.carry_for((a.anim as AvatarAnimator).action_weight))
+	RealBody.set_fist(skel, (a.anim as AvatarAnimator).fists(HeldItems.held(skel))) # guarding, or punching
 	var t := DayNight.now_world_seconds()
 	HeldItems.light_torch(skel, id == my_id, t, Lamps.night_glow(DayNight.now_fraction()))
 	HeldItems.animate_flame(skel, t)
@@ -2908,22 +3008,22 @@ func _show_swing(peer_id: int, weapon: String, kind: String, seconds: float) -> 
 		release.connect(_swing_whoosh.bind(peer_id, kind == "heavy", token))
 		# Your own swing shown on the press: its blow lands on screen when it reaches a walker.
 		if peer_id == my_id and not swing_prediction.pending.is_empty():
-			release.connect(_impact_now.bind(weapon, kind, token, float(avatars[peer_id].yaw)))
+			release.connect(_impact_now.bind(weapon, kind, token))
 
 
 ## Which body clip a swing plays: a haymaker at a Zombai down on the ground in front of the
 ## swinger is a downward finishing chop ("finish", AvatarClips.swing), so the killing blow on
-## a crawler or a tripped walker looks like one. A bow always plays "shoot". Everything else
-## plays as swung.
+## a crawler or a tripped walker looks like one. Otherwise the weapon picks it
+## (AvatarClips.clip_for): a bow always plays "shoot", a spear thrusts ("thrust", "lunge"),
+## everything else plays as swung.
 func swing_clip(kind: String, peer_id: int, weapon: String) -> String:
-	if Weapons.ranged(weapon):
-		return "shoot" # a bow is drawn and loosed, whatever the click
-	if kind != "heavy" or not avatars.has(peer_id):
-		return kind
+	var clip := AvatarClips.clip_for(kind, weapon)
+	if Weapons.ranged(weapon) or kind != "heavy" or not avatars.has(peer_id):
+		return clip
 	var n: Node3D = avatars[peer_id].node
 	if zombai.grounded_in_swing(n.position, float(avatars[peer_id].yaw), weapon, _now()):
 		return "finish"
-	return kind
+	return clip
 
 
 var sfx_twang := {} ## heavy (bool) -> AudioStreamPlayer: your own bow loosing (Sfx.twang)
@@ -3018,15 +3118,34 @@ func _jump_land(token: int) -> void:
 ## which answers with s2c_dodge. Your pack's weight picks the dodge (Burden): a light pack
 ## and a medium one roll, a heavy one hops.
 func _dodge(yaw: float) -> void:
+	_dodge_held_until = -INF
 	var kind := Burden.class_of(_pack)
+	_face_swing_until = -INF # a dodge cuts the swing: you are free to turn
+	_swing_lock = {}
 	if dodge_predictable(vitals_bar.known, vitals_bar.hp, vitals_bar.stamina, _now(), _winded_until) \
-			and avatars.has(my_id) and prediction.start_dash(yaw, kind):
+			and avatars.has(my_id) and prediction.start_dash(yaw, kind, Dodge.carry(_ramped_move, yaw)):
 		_show_dodge(my_id, yaw, kind)
 		vitals_bar.spend(VitalsBar.dodge_points(vitals_bar.stamina, kind), "dodge") # the cost leaves the bar as you roll
 		_watch_close_calls()
 	elif Dodge.is_busy(prediction.dash, prediction.clock):
-		return # mashing the dodge key mid-dash: the server would only say "busy"
+		# Mid-dash the server would only say "busy". Pressed just before the roll is over, the
+		# press is held and goes the moment it may (_step_held_dodge), heading where the keys
+		# point then; mashing earlier than that does nothing.
+		if Dodge.buffers(prediction.dash, prediction.clock):
+			_dodge_held_until = prediction.clock + Dodge.BUFFER + Dodge.BUFFER_MARGIN
+		return
 	net.play.c2s_dodge.rpc_id(1, yaw)
+
+
+## A held dodge press (Dodge.BUFFER) goes as soon as the last dodge is over, heading the way
+## the move keys point now (Dodge.heading). Run every frame.
+func _step_held_dodge() -> void:
+	if _dodge_held_until == -INF:
+		return
+	if prediction.clock > _dodge_held_until or not logged_in:
+		_dodge_held_until = -INF
+	elif Dodge.buffer_ready(prediction.dash, prediction.clock):
+		_dodge(Dodge.heading(_move_vector(), ActionCamera.facing_yaw(cam.move_yaw())))
 
 
 ## Whether a dodge pressed now is shown before the server answers: only when it will almost
@@ -3345,6 +3464,8 @@ func _step_hurt_edge() -> void:
 ## owner, 2026-11-25).
 func _on_attack_refused(_kind: String, reason: String) -> void:
 	vitals_bar.release() # a refused swing costs nothing: the points held on the press come back
+	_face_swing_until = -INF # no swing: nothing to face
+	_swing_lock = {}
 	if swing_prediction.on_refused(_now()) and avatars.has(my_id):
 		# The swing shown on the press is taken back: the arms ease out of it, no blow sounds.
 		avatars[my_id].swing_token = int(avatars[my_id].get("swing_token", 0)) + 1

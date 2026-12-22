@@ -66,6 +66,54 @@ func test_the_dash_covers_its_distance_in_any_ticks() -> void:
 		check_eq(Dodge.advance(d, p, t + 1.0), p, "over: it moves nothing more")
 
 
+func test_a_press_just_before_the_last_dodge_is_over_is_held() -> void:
+	# owner, 2026-12-17: the roll "still needs polish"; an early press used to be dropped.
+	var d := Dodge.start(PI, 10.0, "medium")
+	var over := 10.0 + Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS
+	check(not Dodge.buffers(d, 10.1), "mashing mid-dash holds nothing")
+	check(Dodge.buffers(d, over - Dodge.BUFFER + 0.01), "a press just before the end is held")
+	check(not Dodge.buffers(d, over + 0.01), "nothing to hold once it is over")
+	check(not Dodge.buffers({}, 10.0), "nothing to hold with no dodge")
+	check_near(Dodge.busy_left(d, over - 0.1), 0.1, 0.0001, "busy_left counts down")
+	check(not Dodge.buffer_ready(d, over), "a held press waits past the end ...")
+	check(Dodge.buffer_ready(d, over + Dodge.BUFFER_MARGIN + 0.001), "... by a tick, then goes")
+	check(not Dodge.is_busy(d, over + Dodge.BUFFER_MARGIN), "and the server would take it then")
+	check(Dodge.buffer_ready({}, 10.0), "no dodge: ready at once")
+
+
+func test_a_roll_carries_the_run_its_way() -> void:
+	# owner, 2026-12-17: "as close to ARC Raiders as possible": out of a run a roll goes further.
+	check_near(Dodge.carry(Vector2(0, 1), 0.0), 1.0, 0.0001, "running ahead, rolling ahead: all of it")
+	check_near(Dodge.carry(Vector2(0, 1), PI * 0.5), 0.0, 0.0001, "rolling across the run: none")
+	check_near(Dodge.carry(Vector2(0, 1), PI), 0.0, 0.0001, "rolling back against it: none, never less")
+	check_near(Dodge.carry(Vector2(0, 0.5), 0.0), 0.5, 0.0001, "a walk carries half")
+	check_near(Dodge.carry(Vector2(0, 3), 0.0), 1.0, 0.0001, "a too-long move is capped")
+	check(Dodge.carry(Vector2(NAN, 1), 0.0) == 0.0, "not a number carries nothing")
+	for kind in Dodge.KINDS:
+		var standing := Dodge.start(0.0, 0.0, kind)
+		var running := Dodge.start(0.0, 0.0, kind, 1.0)
+		check_near(Dodge.distance_of(standing), float(Dodge.KINDS[kind].distance), 0.0001, "%s: standing is unchanged" % kind)
+		check_near(Dodge.distance_of(running), float(Dodge.KINDS[kind].distance) * (1.0 + Dodge.RUN_CARRY), 0.0001, "%s: running goes further" % kind)
+		check_near(Dodge.dash_of(running), Dodge.dash_of(standing), 0.0001, "%s: in the same time (watchers still read its kind)" % kind)
+	check_near(Dodge.distance_of(Dodge.start(0.0, 0.0, "medium", 7.0)), Dodge.DISTANCE * (1.0 + Dodge.RUN_CARRY), 0.0001, "carry is capped at 1")
+
+
+func test_the_server_rolls_further_out_of_a_run() -> void:
+	var srv := _server(_field())
+	srv.sessions[1].character.inventory = {"stone": 40} # a medium load
+	srv.sessions[1].move = Vector2(1, 0) # running along +x
+	var r: Dictionary = srv.dodge_request(1, PI / 2.0) # and rolling that way
+	check(bool(r.ok), "dodged: %s" % r)
+	check_near(Dodge.distance_of(srv.sessions[1].dodge), Dodge.DISTANCE * (1.0 + Dodge.RUN_CARRY), 0.001, "it carries the run")
+	srv.sessions[1].dodge = {}
+	srv.test_now += 5.0
+	srv.sessions[1].move = Vector2(0, 1) # running along +z, rolling across it along +x
+	r = srv.dodge_request(1, PI / 2.0)
+	check(bool(r.ok), "dodged again: %s" % r)
+	check_near(Dodge.distance_of(srv.sessions[1].dodge), Dodge.DISTANCE, 0.001, "across the run it carries none")
+	srv.free()
+
+
 func test_heading_follows_the_keys_else_steps_back() -> void:
 	check_near(Dodge.heading(Vector2(1, 0), 0.0), PI / 2.0, 0.001, "held right: dash right")
 	check_near(absf(Dodge.heading(Vector2.ZERO, 0.0)), PI, 0.001, "nothing held: straight back")
@@ -285,7 +333,8 @@ func test_slower_and_shorter_than_before() -> void:
 func test_the_dash_eases_into_its_landing() -> void:
 	check_near(Dodge.eased(0.0), 0.0, 0.0001)
 	check_near(Dodge.eased(1.0), 1.0, 0.0001)
-	check(Dodge.eased(0.5) > 0.7, "most of the ground goes in the push")
+	check(Dodge.eased(0.5) >= 0.6, "more of the ground goes in the push")
+	check(Dodge.eased(0.5, 0.0) > 0.7, "and the hop's (exit 0) more still")
 	check_near(Dodge.eased(2.0), 1.0, 0.0001, "clamped")
 	var d := Dodge.start(0.0, 10.0, "medium")
 	var p := Vector3.ZERO
@@ -299,3 +348,24 @@ func test_the_dash_eases_into_its_landing() -> void:
 		last = step
 		p = q
 	check_near(p.z, Dodge.DISTANCE, 0.01, "and still lands its whole distance")
+
+
+func test_the_roll_keeps_its_speed_into_the_run() -> void:
+	# Owner, 2026-12-17: the roll "still feels off", match ARC Raiders. The dash no longer brakes
+	# to a dead stop: it ends at EXIT_SPEED of its average and hands that to the walk.
+	check(Dodge.EXIT_SPEED > 0.3 and Dodge.EXIT_SPEED < 1.0, "quickest at the push, still moving at the end")
+	var dt := 0.001
+	check_eq(Dodge.exit_of(Dodge.start(0.0, 0.0, "heavy")), 0.0, "the heavy hop lands and stops, braced")
+	check_eq(Dodge.exit_of({}), Dodge.EXIT_SPEED, "an older dict is a roll")
+	var end_speed := (Dodge.eased(1.0) - Dodge.eased(1.0 - dt)) / dt
+	var start_speed := (Dodge.eased(dt) - Dodge.eased(0.0)) / dt
+	check_near(end_speed, Dodge.EXIT_SPEED, 0.01, "ends at EXIT_SPEED of the average")
+	check_near(start_speed, 2.0 - Dodge.EXIT_SPEED, 0.01, "starts as far above it")
+	var run := Dodge.start(0.0, 0.0, "medium", 1.0)
+	var exit_ms := Dodge.EXIT_SPEED * Dodge.distance_of(run) / Dodge.dash_of(run)
+	check(exit_ms > 0.6 * GameConfig.WALK_SPEED, "out of a run it is still most of a run as it lands (%.1f m/s)" % exit_ms)
+	# Every kind still clears a raised grab in time: half way through the dash it is out of reach.
+	for k in Dodge.KINDS:
+		var d := Dodge.start(0.0, 0.0, k)
+		var p := Dodge.advance(d, Vector3.ZERO, Dodge.dash_of(d) * 0.5)
+		check(p.z > Gloam.GRAB_REACH - Gloam.GRAB_START, "%s: past a closing grab half way through (%.2f m)" % [k, p.z])

@@ -71,9 +71,11 @@ static func generate() -> Array:
 	var k := WorldGen.is_kingdom()
 	var n := scale_for_world()
 	# Shores grow with the edge of the water, not the area, so birches scale by its square root.
-	_scatter(out, "birch", int(BIRCHES * sqrt(n)), SEED_OFFSET, blockers, _shore_band, _is_shore)
+	_scatter(out, "birch", int(BIRCHES * sqrt(n)), SEED_OFFSET, blockers, _shore_band, _is_shore, Callable(), ISLAND_BIRCH)
 	if k:
-		_scatter(out, "boulder", int(BOULDERS * n), SEED_OFFSET + 1, blockers, _is_kingdom_forest_ground, _gentle(1.4))
+		# On a v3+ island about half the land is a field no ground can turn into a wood or the
+		# stony hills (WorldGen.surely_field): those tries skip the ground's three reads.
+		_scatter(out, "boulder", int(BOULDERS * n), SEED_OFFSET + 1, blockers, _is_kingdom_forest_ground, _gentle(1.4), _not_surely_field, ISLAND_BOULDER)
 	else:
 		_scatter(out, "boulder", int(BOULDERS * n), SEED_OFFSET + 1, blockers, _forest_band, _is_forest_floor)
 	var mask := FastNoiseLite.new() # where flower meadows are; patches cluster where it is high
@@ -88,7 +90,7 @@ static func generate() -> Array:
 	var meadow := func(x: float, z: float, y: float) -> bool:
 		return _is_kingdom_field(x, z, y) if k else _grass_band(x, z, y)
 	_scatter(out, "flowers", int(FLOWER_PATCHES * n), SEED_OFFSET + 2, blockers, meadow,
-		_gentle(0.5) if k else _is_grassland, meadow_spot)
+		_gentle(0.5) if k else _is_grassland, meadow_spot, ISLAND_FLOWERS, mask)
 	if WorldGen.is_island():
 		_place_palms(out, blockers) # appended last, so every other spot is where it was
 	if WorldGen.gen_version() >= WorldGen.ISLAND_HILLS:
@@ -121,7 +123,7 @@ static func _world_seed() -> int:
 ## island two in five tries land in the sea, and the old order asked the road and every ruin
 ## before it found out. The order never changes which spots grow, only how fast (same RNG
 ## draws, same tests; `test_world_flora_speed.gd` and `test_world_forest_rolls.gd` hold it).
-static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blockers: _Grid, ground: Callable, fits: Callable, spot := Callable()) -> void:
+static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blockers: _Grid, ground: Callable, fits: Callable, spot := Callable(), island := -1, mask: FastNoiseLite = null) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _world_seed() + seed_offset
 	var h := WorldGen.half_size() - 4.0
@@ -131,38 +133,159 @@ static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blo
 	var placed := 0
 	var tries := 0
 	var max_tries := count * (KINGDOM_TRIES if k else 60)
+	TryRuns.warm()
+	# On an island the kind's looks are written out in `_island_try`: the same answers in fewer calls.
+	var isl := island >= 0 and WorldGen.is_island()
+	# The looks run side by side on the worker threads (TryRuns), a batch of tries at a time:
+	# every try's rolls drawn here in the old order, then the tries whose looks passed are kept in
+	# order, and only that walk asks the blockers (a spot keeps off the spots placed before it).
+	var rolls := PackedFloat64Array()
 	while placed < count and tries < max_tries:
-		tries += 1
-		var x := rng.randf_range(-h, h)
-		var z := rng.randf_range(-h, h)
-		var rot := rng.randf() * TAU
-		var s := rng.randf_range(0.75, 1.3)
-		var tone := rng.randf()
-		var bloom := rng.randi_range(0, BLOOM_COUNT - 1)
-		if Vector2(x - sp.x, z - sp.z).length() < SPAWN_CLEAR:
-			continue
-		if WorldGen.open_sea(x, z):
-			continue # no flora grows in the open sea (every `ground` says no to water)
-		if spot.is_valid() and not spot.call(x, z):
-			continue
-		var y := Terrain.height(x, z)
-		if not ground.call(x, z, y):
-			continue
-		if k and (WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or ForestScatter.on_pad(x, z, pads)):
-			continue # the king's roads and the ruins' pads stay clear
-		var hx := Terrain.height(x + 1.0, z)
-		var hz := Terrain.height(x, z + 1.0)
-		var slope := absf(hx - y) + absf(hz - y)
-		if not fits.call(x, z, y, slope):
-			continue
-		var p := Vector3(x, y, z)
-		if not ResourceNodes.near(p, NODE_CLEARANCE).is_empty() or blockers.hit(p):
-			continue
-		if k and WorldGen.near_sand_at(x, z, y, hx, hz):
-			continue # birches, boulders and flowers keep off the beach (palms grow there)
-		blockers.add(p) # flora doesn't stack on flora either
-		out.append({"kind": kind, "pos": p, "rot": rot, "scale": s, "tone": tone, "bloom": bloom})
-		placed += 1
+		var n := TryRuns.batch(count - placed, placed, tries, max_tries - tries)
+		rolls.resize(n * ROLLS)
+		for i in n:
+			rolls[i * ROLLS] = rng.randf_range(-h, h)
+			rolls[i * ROLLS + 1] = rng.randf_range(-h, h)
+			rolls[i * ROLLS + 2] = rng.randf() * TAU
+			rolls[i * ROLLS + 3] = rng.randf_range(0.75, 1.3)
+			rolls[i * ROLLS + 4] = rng.randf()
+			rolls[i * ROLLS + 5] = rng.randi_range(0, BLOOM_COUNT - 1)
+		var look := _island_try.bind(rolls, sp, pads, island, mask) if isl else _try.bind(rolls, sp, k, pads, ground, fits, spot)
+		var found := TryRuns.each(n, look)
+		for i in n:
+			tries += 1
+			if found[i] == null:
+				continue
+			var p: Vector3 = found[i]
+			if blockers.hit(p):
+				continue
+			blockers.add(p) # flora doesn't stack on flora either
+			out.append({"kind": kind, "pos": p, "rot": rolls[i * ROLLS + 2], "scale": rolls[i * ROLLS + 3], "tone": rolls[i * ROLLS + 4], "bloom": int(rolls[i * ROLLS + 5])})
+			placed += 1
+			if placed >= count:
+				break
+
+
+const ROLLS := 6 ## rolls a flora try draws: x, z, turn, scale, tone, bloom
+
+
+## Flora try `i` of `_scatter` (its rolls at `rolls[i * ROLLS]`): where it would grow, or null when
+## a look turns it down. Everything but the blockers, which depend on the tries before it; only
+## reads, so tries run on any thread in any order. The looks run cheapest and most-often-failing
+## first: on a 3 km island two in five tries land in the sea, and the old order asked the road and
+## every ruin before it found out. The order never changes which spots grow, only how fast.
+static func _try(i: int, rolls: PackedFloat64Array, sp: Vector3, k: bool, pads: PackedFloat64Array, ground: Callable, fits: Callable, spot: Callable) -> Variant:
+	var x := rolls[i * ROLLS]
+	var z := rolls[i * ROLLS + 1]
+	if Vector2(x - sp.x, z - sp.z).length() < SPAWN_CLEAR:
+		return null
+	if WorldGen.open_sea(x, z):
+		return null # no flora grows in the open sea (every `ground` says no to water)
+	if spot.is_valid() and not spot.call(x, z):
+		return null
+	var y := Terrain.height(x, z)
+	if not ground.call(x, z, y):
+		return null
+	if k and (WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or ForestScatter.on_pad(x, z, pads)):
+		return null # the king's roads and the ruins' pads stay clear
+	var hx := Terrain.height(x + 1.0, z)
+	var hz := Terrain.height(x, z + 1.0)
+	var slope := absf(hx - y) + absf(hz - y)
+	if not fits.call(x, z, y, slope):
+		return null
+	var p := Vector3(x, y, z)
+	if not ResourceNodes.near(p, NODE_CLEARANCE).is_empty():
+		return null
+	if k and WorldGen.near_sand_at(x, z, y, hx, hz):
+		return null # birches, boulders and flowers keep off the beach (palms grow there)
+	return p
+
+
+## Which kind's looks `_island_try` runs (the scatters `generate` asks on a kingdom).
+const ISLAND_BIRCH := 0 ## _shore_band, then _is_shore
+const ISLAND_BOULDER := 1 ## _not_surely_field, _is_kingdom_forest_ground, then _gentle(1.4)
+const ISLAND_FLOWERS := 2 ## the meadow mask and wood_or_field, _is_kingdom_field, then _gentle(0.5)
+
+
+## `_try` on an island for one of the kingdom's three scatters (`mode`: ISLAND_BIRCH, _BOULDER or
+## _FLOWERS; `mask` is the flowers' meadow noise), in fewer GDScript calls: every call costs about
+## twice as much on the worker threads (devlog world, 2026-12-18). The kind's `spot`, `ground`
+## and `fits` looks are written out, and it reads WorldGen's layout straight through IslandGen
+## (`ground`, `biome_for`, `shape`, `wood_or_field`, `surely_field`, `surely_dry`), samples the
+## road raster inline, takes near_sand_at's two quick outs inline and asks
+## `ResourceNodes.any_near`. The same looks in the same order, so the same answer for every try
+## (test_world_flora_calls holds it to `_try`).
+static func _island_try(i: int, rolls: PackedFloat64Array, sp: Vector3, pads: PackedFloat64Array, mode: int, mask: FastNoiseLite) -> Variant:
+	var x := rolls[i * ROLLS]
+	var z := rolls[i * ROLLS + 1]
+	if Vector2(x - sp.x, z - sp.z).length() < SPAWN_CLEAR:
+		return null
+	var L: Dictionary = WorldGen._L
+	if L.has("pad_grid") and IslandGen.shape(L, x, z) >= IslandGen.OPEN_SEA_SHAPE \
+			and not L.pad_grid.has(Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL)))):
+		return null # WorldGen.open_sea inline
+	if mode == ISLAND_BOULDER:
+		if IslandGen.surely_field(L, x, z):
+			return null
+	elif mode == ISLAND_FLOWERS:
+		if not (mask.get_noise_2d(x, z) > 0.15 and IslandGen.wood_or_field(L, x, z) != "wood"):
+			return null
+	var y := IslandGen.ground(L, x, z)
+	var wl := WorldGen.KINGDOM_WATER
+	if mode == ISLAND_BIRCH:
+		if not (y >= wl + 0.6 and y <= wl + 5.0):
+			return null
+	else:
+		var b := IslandGen.biome_for(L, x, z, y)
+		if mode == ISLAND_BOULDER:
+			if not (b == "forest" or b == "stone_hills" or b == "pine_hills"):
+				return null
+		elif not (b == "farmland" or b == "moor"):
+			return null
+	# WorldGen.road_distance inline (WorldGen._sample on the road raster)
+	var dim: int = L.dim
+	var half: float = L.half
+	var road: PackedFloat32Array = L.road_d
+	var fx := clampf((x + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var fz := clampf((z + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var k := iz * dim + ix
+	var rd := lerpf(lerpf(road[k], road[k + 1], tx), lerpf(road[k + dim], road[k + dim + 1], tx), fz - iz)
+	if rd < WorldGen.ROAD_HALF_WIDTH + 1.0 or ForestScatter.on_pad(x, z, pads):
+		return null
+	var hx := IslandGen.ground(L, x + 1.0, z)
+	var hz := IslandGen.ground(L, x, z + 1.0)
+	var slope := absf(hx - y) + absf(hz - y)
+	if mode == ISLAND_BIRCH:
+		# _is_shore inline: the ground band again, then open water within the probe
+		if y < wl + 0.6 or y > wl + 5.0 or slope > 0.9:
+			return null
+		var probe := SHORE_PROBE + WorldGen.SAND_CLEAR
+		var floor_ok := WorldGen._gen >= WorldGen.ISLAND_HILLS # WorldGen.surely_above's own gate
+		var wet := false
+		for j in 8:
+			var a := TAU * j / 8.0
+			var px := x + cos(a) * probe
+			var pz := z + sin(a) * probe
+			if floor_ok and IslandGen.surely_dry(L, px, pz, wl):
+				continue
+			if IslandGen.ground(L, px, pz) < wl:
+				wet = true
+				break
+		if not wet:
+			return null
+	elif slope >= (1.4 if mode == ISLAND_BOULDER else 0.5):
+		return null
+	var p := Vector3(x, y, z)
+	if ResourceNodes.any_near(p, NODE_CLEARANCE):
+		return null
+	# WorldGen.near_sand_at, its two quick outs inline
+	if y <= WorldGen.SAND_HIGH and y - (Vector2(hx - y, hz - y).length() * 1.5 + 0.3) * WorldGen.SAND_CLEAR <= WorldGen.SAND_TOP \
+			and WorldGen._sand_within(x, z, y, WorldGen.SAND_CLEAR):
+		return null
+	return p
 
 
 ## A birch's height band: dry ground a little above the water.
@@ -264,21 +387,27 @@ static func _place_marsh(out: Array, blockers: _Grid) -> void:
 	var n := int(2.0 * h / MARSH_CELL)
 	var sp := WorldGen.spawn_point()
 	var pads := ForestScatter.ruin_pads(WorldGen.ruin_sites())
+	# Only v3+ islands have marshes: their looks read the layout straight through IslandGen
+	# (marsh_at, ground) and ResourceNodes.any_near, in fewer calls; the same answers.
+	var L: Dictionary = WorldGen._L
+	var fen: FastNoiseLite = L.fen
 	for gx in n:
 		for gz in n:
 			var x0 := -h + gx * MARSH_CELL
 			var z0 := -h + gz * MARSH_CELL
-			if WorldGen.marsh_at(x0 + MARSH_CELL * 0.5, z0 + MARSH_CELL * 0.5) < MARSH_CELL_MIN:
-				continue # most cells: one cheap look and no rng drawn
+			var cx := x0 + MARSH_CELL * 0.5
+			var cz := z0 + MARSH_CELL * 0.5
+			if fen.get_noise_2d(cx, cz) <= 0.08 or IslandGen.marsh_at(L, cx, cz) < MARSH_CELL_MIN:
+				continue # most cells: one cheap look (marsh_at's own fen gate, inline) and no rng drawn
 			for t in MARSH_TRIES:
 				var x := x0 + rng.randf() * MARSH_CELL
 				var z := z0 + rng.randf() * MARSH_CELL
 				var rot := rng.randf() * TAU
 				var s := rng.randf_range(0.8, 1.25)
 				var tone := rng.randf()
-				if WorldGen.marsh_at(x, z) < MARSH_MIN:
+				if fen.get_noise_2d(x, z) <= 0.08 or IslandGen.marsh_at(L, x, z) < MARSH_MIN:
 					continue
-				var y := Terrain.height(x, z)
+				var y := IslandGen.ground(L, x, z)
 				var kind := ""
 				if y >= wl + REED_GROUND.x and y <= wl + REED_GROUND.y:
 					kind = "reeds"
@@ -291,11 +420,11 @@ static func _place_marsh(out: Array, blockers: _Grid) -> void:
 				if WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + 1.0 or ForestScatter.on_pad(x, z, pads):
 					continue
 				if kind == "reeds":
-					var slope := absf(Terrain.height(x + 1.0, z) - y) + absf(Terrain.height(x, z + 1.0) - y)
+					var slope := absf(IslandGen.ground(L, x + 1.0, z) - y) + absf(IslandGen.ground(L, x, z + 1.0) - y)
 					if slope > REED_SLOPE:
 						continue
 				var p := Vector3(x, y if kind == "reeds" else wl, z)
-				if not ResourceNodes.near(p, NODE_CLEARANCE).is_empty() or blockers.hit(p):
+				if ResourceNodes.any_near(p, NODE_CLEARANCE) or blockers.hit(p):
 					continue
 				blockers.add(p)
 				out.append({"kind": kind, "pos": p, "rot": rot, "scale": s, "tone": tone, "bloom": 0})
@@ -330,6 +459,12 @@ static func _is_grassland(_x: float, _z: float, y: float, slope: float) -> bool:
 static func _is_kingdom_forest_ground(x: float, z: float, y: float) -> bool:
 	var b := WorldGen.biome_for(x, z, y)
 	return b == "forest" or b == "stone_hills" or b == "pine_hills"
+
+
+## A boulder's look before the ground: no to a spot that is surely a field (never forest, pine
+## or stone hills, so `_is_kingdom_forest_ground` would say no to it at any height).
+static func _not_surely_field(x: float, z: float) -> bool:
+	return not WorldGen.surely_field(x, z)
 
 
 ## A kingdom's wildflowers: the old fields and the moor (slope < 0.5).

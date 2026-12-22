@@ -270,3 +270,25 @@ func test_camera_solids_include_decoration() -> void:
 	c.pitch = 0.0
 	var xf := _settle(c, shoulder - Vector3(ActionCamera.SHOULDER, ActionCamera.PIVOT_HEIGHT, 0), _deep, [biggest])
 	check(not WorldSolids.inside(xf.origin, biggest), "stepped camera ends outside the %s" % biggest.source)
+
+
+func test_the_camera_trails_a_roll_a_little_and_settles() -> void:
+	# owner, 2026-12-17: the roll "as close to ARC Raiders as possible": the body pulls away
+	# from a steady camera mid-roll, then the camera settles back on it.
+	var flat := func(_x: float, _z: float) -> float: return 0.0
+	var lags := []
+	for rolling in [false, true]:
+		var c := ActionCamera.new()
+		c.place(Vector3.ZERO, 0.0)
+		c.rolling = rolling
+		var feet := Vector3.ZERO
+		for i in 25: # a 2.4 m roll over 0.42 s at 60 fps
+			feet = Vector3(0, 0, 2.4 * Dodge.eased(float(i + 1) / 25.0))
+			c.step(feet, 1.0 / 60.0, flat)
+		lags.append(c.pivot.distance_to(feet))
+		c.rolling = false
+		for i in 60:
+			c.step(feet, 1.0 / 60.0, flat)
+		check(c.pivot.distance_to(feet) < 0.01, "settles back on the body after it")
+	check(lags[1] > lags[0], "trails further mid-roll (%.2f m against %.2f m)" % [lags[1], lags[0]])
+	check(lags[1] < 0.5, "but never loses the body (%.2f m)" % lags[1])

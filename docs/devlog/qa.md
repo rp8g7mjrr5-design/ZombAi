@@ -2853,3 +2853,251 @@ exact but touches `server.gd`; leave it unless the check flakes again.
 
 **Branch:** built from an owner-started project thread, so it is on `claude/project-thread-inxpa0`
 (the session's branch), not `ws/builder/`.
+
+## 2026-12-17 — cloth-pickup-retry
+
+Red `main` first (builder step 4): CI run 50107632351 on 92526a5 (#705, a client-only change to
+the road dressing) failed one bot check: `bot_3: [gameplay_gloam] walker 13 went down and left no
+cloth (the first in a login always does)`. Builder run, 2026-12-17 13:07 Chicago.
+
+**What a player feels:** nothing directly; fixes reach players again (a red `main` holds every
+deploy and release until it is green).
+
+**What the stats said:** `cloth_pickups=1 cloth_toasts=0`. The walker went down, the bot pressed E
+once, and no cloth toast came. The run's artifact (server log) can't be downloaded from this box
+(the blob host is blocked by the session's network policy), so I could not see the `[gloam] ... put
+walker 13 down, its cloth falls` or `[pack] ... picked up` lines. #705 touches no server or bot
+code, so this is a race, not a regression.
+
+**Ways one press can miss, all in the server as it is:**
+- `_on_place` drops a c2s_place sent within `PLAY_REQUEST_GAP` (0.1 s) of the player's last one,
+  with no answer at all; any other behaviour on bot_3 sending c2s_place then eats the press.
+- `pickup_request` takes the *nearest* stack within `GroundDrops.REACH`, not the cloth: anything
+  else lying at the bot's feet is taken first, and its toast is not the cloth's.
+- The bot only knew "no toast", so it could not say which.
+
+**What shipped (tests only):** `gameplay_gloam` presses E again every `PICKUP_GAP` (0.6 s) until
+the cloth's toast comes, inside the same `CLOTH_WITHIN` (3 s, so up to five presses). It keeps the
+last `s2c_drops`, and the verdict now tells two failures apart: no cloth ever lay within
+`REACH + 0.5` of the bot (the first-down rule broke: same message as before), or a cloth lay in
+reach and every press failed (new message, with the refusal reasons). New stat
+`cloth_on_ground`. Unit test `tests/unit/test_bot_gloam_cloth_pickup.gd` drives the behaviour with
+a fake bot: the retry, the stop after the toast, and both verdicts.
+
+**Not tested locally:** the behaviour runs only in long runs (>= 120 s, after the reconnect), and
+CI's bot test took 21 minutes; CI's PR run is the real check. No changelog fragment: nothing a
+player sees changed.
+
+**Next self:** if `gameplay_gloam` fails again with "left no cloth", it is real (no cloth was on
+`s2c_drops` near the bot): look at `_walker_spoils` and whether another behaviour put a walker
+down earlier in bot_3's second login (`gloam_downs` counts every down in the session). If it fails
+with "lay in reach", the refusal reasons say whether it was "none" (server position off from the
+bot's) or the rate gap.
+
+## 2026-12-18 — dodge-into-wall
+
+**Why:** `main` went red on #715 (CI run 50314045370, Bot tests). #715 only changed where
+boulders and trees are tried, so the diff was not the cause. All three problems were
+`bot03646_7: [client_dodge] a predicted dodge didn't move the bot on the frame it was pressed`.
+Bot 7 is the hut builder (`restart bot03646_7: pieces_seen=13`). Its `client_dodge` stats were
+`predicted=4 answered=4 settled=4 max_settled_error_m=0 landings_heard=4`. So the server agreed
+with every one of those dodges. Three of them went nowhere because the bot dodged straight back
+from a walker into its own wall, and `Dodge.advance` correctly ends a dash against solids
+(`MoveSolids.settle`) on both the client and the server. The first-frame check only asked
+whether the bot had moved at least 1 cm.
+
+**What changed:** `client_dodge.walled_on_press(dash, from)` returns true when the dash really
+ran on that frame (`done > 0`) and MoveSolids settles its free first step back onto the
+starting point. Those presses are now counted (new stat `walled`) instead of failed. A dash
+that never ran (no dash, `done == 0`) still fails, so a broken prediction can't hide behind
+this check.
+
+**Tests:** two new cases in `test_qa_dodge_settle.gd`: a dodge into the spawn bench's face
+counts as walled with no failure, and a dash cancelled before its first frame still fails.
+
+**Not done / notes to next run:**
+- I didn't run the bot test locally (lean testing): CI's run on this PR is the check. A rare
+  flake can still come from a dodge that clips only the corner of a solid. In that case the
+  dash slides along the solid, so the bot moves more than 1 cm and the check still passes.
+- Making the build bot dodge sideways inside its hut would make it play more like a person,
+  but this check would still need to be fair to a player who backs into a wall, so I left the
+  bot alone.
+
+## 2026-12-19 — gloam-dodge-away
+
+**Why:** #719 (a docs and `tools/` PR, no game code) went red on its PR run (CI run
+50408997864, Bot tests): `bot37189_3: [gameplay_gloam] walker 9's grab landed through our
+dodge`, and so `never dodged walker 9's grab`. Its stats: `dodges=1 dodge_refusals={}`, so the
+server accepted the dodge, and `trip_wire=True stepped_in=3`. A dodge escapes a grab only by
+distance (`Gloam` resolves the grab when `grab_at` passes, on flat distance <= the walker's
+reach of 2.0 m; the walker stands still through its windup). So after a full accepted dash the
+bot can only be grabbed if it dashed toward the walker or a solid cut the dash short. The bot
+dodged `Dodge.heading(Vector2.ZERO, _face)`: straight back from the facing it held since
+/gloam. That holds only while the walker comes straight down that line. After the trip and
+three step-ins, it can stand off the line, and a bench, wall or tree behind the bot (bot 3 is
+a basics-run bot with a camp) stops the dash. I couldn't read the server log: the artifact
+download host is blocked from this session, so which of the two it was is a guess.
+
+**What changed (only `tests/bot_test/behaviours/gameplay_gloam.gd`):**
+- `dodge_yaw(me, seen, face)`: the dodge heads straight away from where s2c_gloam last showed
+  the walker, as a player backs off the arms they see. With no wire or the walker on top of us,
+  it is the old straight-back.
+- When health drops after the dodge was sent: if the wire puts the walker past its reach plus
+  0.4 m (`out_of_its_reach`), it wasn't its grab (another of the dead, the cold), so it's
+  counted in `other_hurts` and the dodge still stands. If the dash covered under half the
+  shortest dodge's distance (`dodge_walled`), it's counted in `dodges_walled` and re-armed for
+  the next grab. After `DODGE_TRIES` (3) walled tries, it goes on to the block so the rest of
+  the fight is still tested. A full dash that is still grabbed fails as before, now with the
+  metres moved and the walker's distance in the message.
+- The end checks: "never dodged" doesn't fire after 3 walled tries, and "never blocked" still
+  applies after them.
+
+**Tests:** `tests/unit/test_bot_gloam_dodge.gd` (5 cases, using the cloth test's fake bot):
+the dodge's heading for a walker in front, behind, missing and on top; the walled and reach
+rules; a walled dodge re-arms and after 3 goes to the block with no failure; a hurt with the
+walker out of reach is set aside; a full dash still grabbed fails. I didn't run the bot test
+locally: the gloam fight only runs in long runs (bot *_3, at least 120 s), so CI's full run is
+the check. I re-ran #719's failed jobs; it changes no game code.
+
+**Notes to next run:** if `dodges_walled` or `other_hurts` show up often in CI stats, move
+the gloam fight further from the bot's camp (`clear_of_fires` only checks fires, not built
+pieces) instead of loosening these checks.
+
+## 2026-12-19 — five-seeds
+
+# Five seeds in CI (2026-12-19)
+
+New `tests/unit/test_qa_five_seeds.gd`: generator v4 at 1.5 km on seeds 1126, 7, 42, 2026 and
+31337, about 0.45 s a seed (2.3 s in all on the build box), so the CI cost is a couple of
+seconds of the unit job. A unit test, not a bot-test island phase, because it is the cheap way
+to cover five islands; it checks the static half of "the basics run's first steps" (a ruin, a
+herd, starter nodes and bow scrub from every landing).
+
+What it holds per seed: sea on the whole border and at least one river; every node kind 30+
+(seen 47 to 363) and none in the water; 4+ roads with king's roads and tracks; 40+ ruins (seen
+54 to 58) on dry land, every grade present, loot spots in every grade and each spot's
+`Loot.roll` finds something within 6 tries; 3+ landings (all five have 4) on dry low ground by
+the water with 4+ starter nodes inside 80 m; the nearest ruin within 220 m (seen 94 to 171);
+a herd within `Wildlife.LANDING_HERD_REACH` (v4's promise); 4+ dry scrub within the basics
+run's widest search of that ruin.
+
+Found while measuring: at 1.5 km, seed 42's fourth landing has its nearest ruin 119 m off but
+that ruin's nearest herd 357 m away, just past the basics run's `HUNT_REACH` (350). The
+landing itself has a herd within 300 m, so players are fine; only the basics *bot*, which
+hunts from its camp, would miss it. The test checks the game's promise (from the landing), not
+the bot's route. If the basics run ever plays a 1.5 km island, let it hunt from the landing's
+herd when its camp's is past reach.
+
+Not done (follow-up): the basics run's first steps *played* on one of the other seeds in turn.
+Rotating the bot test's seed makes a red PR depend on the day; a fixed second seed would add a
+whole server phase of CI time. Left for a run that can weigh that against the CI budget.
+
+## 2026-12-19 — gloam-guard-facing
+
+`ws/builder/layout-check` (#722) went red three CI runs in a row on combat bot checks that its
+diff never touches: twice `gameplay_gloam` ("a grab on our guard took 15 health, not about 3.8",
+then "3 tries to parry walker N all missed the window", "never blocked"), once `gameplay_kick`
+(fixed by the run before this one). `main` stayed green, so this is a flake, not the PR.
+
+Cause, read from the code (the bot-test artifact can't be downloaded from the session; its host
+is not on the network allow list): the server only counts a guard when `Guard.covers` puts the
+walker inside the 100-degree front arc of the yaw the player sends. During BLOCK and PARRY the
+bot held `_face`, the line it faced at `/gloam`. Since #720 the dodge heads away from where the
+wire shows the walker, which is not always straight back along `_face`, so the walker can close
+from the side. A grab there lands in full (15) on a raised guard, and every parry try after it
+misses the same way. The stats fit: `grabs_dodged=1`, `guard_up_seen=True`, `grabs_blocked=0`.
+
+Fix: in BLOCK and PARRY the bot turns its guard to the walker as last seen on the wire
+(`haymaker_yaw`), as a player would. The failure line now says whether the walker stood inside
+or outside the guard's front, so a repeat tells us at once if it's something else (for example
+stamina: `Vitals.hit` drops the block when winded). Unit test:
+`test_guard_turns_to_a_walker_that_closes_from_the_side`.
+
+Next self: if `gameplay_gloam` fails again with "inside our guard's front", look at stamina and
+`winded_until` after the dodge, not facing.
+
+## 2026-12-19 — kick-claw-race
+
+# Bot test: the kick bot no longer fails when the crawler's claw beat the wire (2026-12-19)
+
+PR #722 (client, layout check) went red on one bot-test problem unrelated to it:
+`bot89272_1: [gameplay_kick] crawler 28 took our jab but the wire never showed it reel`.
+Its stats: before=1.32, farthest=1.3, bitten=1, client_kicks=1, too_late=0.
+
+Reading: the crawler's claw went up ("grab") between the last 5 Hz gloam wire and our jab
+landing. `Gloam` (crawler branch) only kicks a crawler not already in grab, recover or stagger,
+so the jab hit but didn't kick, and the claw came (bitten=1). The behaviour only counted
+"too late" when the wire *before* the jab showed the claw, so this one-wire race failed.
+
+Fix: `gameplay_kick` records the crawler's state on the first wire after the jab. If it never
+reeled and that first state is grab or recover, it is counted as `clawed_first` (same thing as
+too_late, the wire a beat behind) instead of failed. A first wire showing hunt with no reel
+still fails, so a kick that really stops working is still caught; the server rule itself stays
+held by `test_gameplay_kick`.
+
+Next self: if `clawed_first` shows up often in CI stats, consider having the bot jab only right
+after a wire that shows the crawler freshly risen (hunt, far from its claw range).
+
+## 2026-12-19 — roster-already-race
+
+# Bot test: "already in Spawn Meadow" is judged on the next snapshot (2026-12-19)
+
+PR #722 (client, layout check) went red a third time on something it doesn't touch: the image
+test's `imgbot_1: [gameplay_roster_v5] told we're in Spawn Meadow 48.7 m from spawn`. The same
+line was seen once before (2026-12-15, 47.9 m) and listed under "seen once, watch for repeats".
+Its second bot passed; main's last six CI runs are green.
+
+Reading: the server judges `UNSTUCK_NEAR` from where *it* has us when `c2s_unstuck` lands
+(`Server.unstuck_request`), the behaviour from `bot.my_pos`, the last snapshot it had. Two
+sightings at ~48 m, both on the Ashgrove image container, say the server had already moved us
+near spawn (a death and respawn, most likely; no bot dev command teleports) before the bot's
+snapshot caught up. Not proven: no server log from the container in the CI output names it.
+
+Fix: a far "already" no longer fails at once. `_already_far` holds it, and the first snapshot
+after the answer judges it (`already_was_wrong(asked_far, now)`): still out of the meadow then,
+the server really was wrong and it fails as before, once. The distance now comes from
+`WorldGen.spawn_point()` (what the server uses) rather than `GameConfig.SPAWN_POINT`, which is
+only right on Ashgrove; the "said ok" check after a trip home uses it too.
+Unit test: `test_bot_roster_unstuck.gd`.
+
+Next self: if a "(… m on the next snapshot)" failure ever shows up, the server's answer really
+is wrong; look at `unstuck_request`'s `pos` versus the snapshot's.
+
+## 2026-12-20 — night-swing-knockdown
+
+# qa: a knock-down mid-swing is not a lost swing (2026-12-20, ws/builder/ground-cost)
+
+CI on PR 728 failed the night phase with `bot..._night4: [qa_night_walkers] a heavy swing
+never landed` (10 heavies, 9 answered, 2 knock-downs). The server's knock-down clears the
+swing (`s.swing = {}` next to `Vitals.full()`), so a heavy still in its windup when the bot
+goes down never gets `s2c_swing_hits`. The behaviour kept `_swinging` set and timed out
+after `SWING_TIMEOUT`. Nothing to do with the PR's island change; it was a flake waiting to
+happen on any run where a walker downs a bot during its haymaker's windup.
+
+Fix: `_on_system` clears `_swinging` on `Vitals.KNOCKED_DOWN_TEXT`. A swing that goes
+unanswered without a fall still fails. Unit test
+`test_a_knock_down_mid_swing_is_not_a_lost_swing` in `test_qa_night_walkers.gd`.
+
+Note to next self: a dodge also cuts a swing's windup (`dodge_request`), but this behaviour
+never dodges while `_swinging` (on_play returns early), so it can't hit the same trap.
+
+## 2026-12-20 — vitals-outside-hit
+
+# 2026-12-20: the health bot check forgives a real grab (on ws/builder/ground-cost)
+
+CI on PR 728 (a world-only change, bit-identical ground) failed the bot test with
+`bot84249_6: [gameplay_vitals] health after the fight should hold at 70: Health 55/100, ... in combat.`
+A walker's grab is 15 points (`guard.gd`), so a walker grabbed the bot while the check waited out
+its own `/hurt 30` fight. That's play, not a healing bug.
+
+`gameplay_vitals` now:
+- keeps `_ceiling`, the lowest health it was hit to since its `/hurt 30` (from the `/vitals`
+  answers and from `net.vitals_changed`, so a grab that started and ended inside the wait counts);
+- on an "in combat" answer at HEAL, waits out the new fight again (`MAX_REWAITS` 4, then lets
+  the heal step go with stat `heal_skipped` instead of failing);
+- wants health held at `max(min(70, ceiling), cap)` once out of combat. Health rising in combat,
+  or dropping with no hit seen, still fails.
+
+Unit test `test_qa_vitals_outside_hit.gd` (6). Not run locally: the full bot test (CI runs it).
+Next time: if `heal_skipped` shows up often in CI logs, keep the vitals bot away from walkers
+instead (the knock-down step already waits on "wildlife_stalking").

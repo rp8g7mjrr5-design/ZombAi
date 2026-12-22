@@ -3282,3 +3282,648 @@ Builder 3 of a parallel round the owner started ("Lets get them going"); claim `
 **Tests** (`test_world_grass_ground`, now 10): the two above, plus `test_a_whole_cell_reads_what_point_by_point_reads` (30 cells at the v3 landing: same heights, growth and colours as `filled()` point by point, and the same number of heights read). The frozen-copy tests still hold every tuft on Ashgrove, v3 and v4. Full unit suite: 2,521 passed. Client-side art only: no server, protocol, save or island-file change, so no local bot test (CI runs it).
 
 **Next self:** what is left is `Terrain.height` and `growth()`'s own lookups (biome, dune weight, the bare check), all in scripts in the island file's key. Don't touch them alone; ride along with a change that rolls the island anyway.
+
+## 2026-12-18 — boulder-field-skip
+
+### Basics 3: the boulders (and the forest's open-ground trees) skip fields that can't hold them
+Builder run, 2026-12-18 (the 07:07 Chicago slot). Item: world backlog, "Basics 3, the boulders'
+field skip" (follow-up from #674). Client's Basics 3 items above it in the other backlogs all
+need `client.gd`, which both open owner PRs (#667, #700) change, so they were skipped.
+
+**What a player feels:** a first landing on a fresh island (every new player, every wipe) sets
+its scene about 40 ms sooner. Small; every boulder and tree is where it was.
+
+**Measured first** (4.3 headless, 4-core box, seed 1126 at 3 km, a copy of the boulders' loop
+with timers, not shipped). The boulders were 140 to 170 ms (v3, v4), 4,143 tries for 900
+boulders on v4: 1,409 in the open sea (5 ms), 1,278 on land that is wood_or_field's "field" away
+from the heart (every one turned away by `_is_kingdom_forest_ground`; 2,483 of 5,356 land tries
+in a wider sample, none ever kept), 377 other biome no's, and the 900 kept, which cost **95 ms**
+on their own (the slope's two heights 24 ms, `near_sand_at` 20 ms, nodes and blockers 13 ms, the
+first height and biome most of the rest). So the field skip can only take the field tries'
+ground reads, about 20 to 25 ms, not the "about 100 ms" the item hoped.
+
+**What shipped**
+- `IslandGen.surely_field(L, x, z)` (and `WorldGen.surely_field`): true only where `_biome3` can
+  never say forest, pine hills, stone hills or snow. It is wood_or_field's "field" (same sums),
+  `_mount` at most 0.25 (so the heart's own stone-hill rule can't fire, and only ground over the
+  snow line could make stone hills), and a **ceiling** over `_land3` under `SNOW_LINE`: the sum
+  with uplift, ridge and knolls at 1 and no road softening, plus a dune where the ridge reaches,
+  then any bridge deck and pad height in reach (the marsh, beach, sea, lakes and rivers only pull
+  it toward ground far under 38 m). About 3.5 us a call against about 20 us for a height and a
+  biome. On the live island the highest sure-field ground sampled is 24 m.
+- `FloraSpots`' kingdom boulders pass `_not_surely_field` as `_scatter`'s ground-free `spot`
+  look. Same RNG draws, only tries the old order turned away skip.
+- `ForestScatter`: a try whose keep roll is in [`KINGDOM_FIELD_KEEP` 0.16, `KINGDOM_OPEN_KEEP`
+  0.32) is kept only in a wood or on the stony hills, so it skips a sure field too (about 2,000 of
+  16,500 ground reads at seed 1126; the call is made only in that keep band, or it would cost
+  as much as it saves). Tries at or over 0.32 keep the cheaper wood_or_field check.
+
+**Result:** boulders, ten interleaved runs in one process: v3 median 127 to 122 ms, v4 154 to
+145 ms (minimum 144 to 127). The forest's gain (about 2,000 reads times about 17 us, less the
+calls) is lost in this box's ±20% wall-time noise; by counts it is about 25 ms. Spots identical:
+the forest and flora frozen copies in `test_world_forest_rolls` and `test_world_flora_speed` and
+`test_world_shore_probe` still pass on v3 1126 and v4 7.
+
+**Rolls the island file once.** `island_gen.gd`, `worldgen.gd`, `forest_scatter.gd` and
+`flora_spots.gd` are all in `WorldCache`'s key, so players' cached islands are rebuilt once after
+this lands (a first landing instead of a return one). The key already rolled on 17 December
+(#711), and nearly every world PR rolls it, so I didn't hold it back; but this is the kind of
+small win the integrator might rather batch. Say so in the digest if it should wait next time.
+
+**Tests:** new `test_world_boulder_skip.gd` (6): the promise against the real ground and biome
+on v3 1126, v4 1126, v4 7 and v4 42 at 4 km (no wrong answer, ground always under the snow line,
+about half the land answered); round every pad of v4 1126 and up the heart's slopes; no promise on
+v2, a kingdom or Ashgrove; `KINGDOM_FIELD_KEEP` is the most `KINGDOM_KEEP` gives a non-wood,
+non-stony biome; the same boulders with and without the skip; and the skip is taken on over a
+third of the boulders' land tries. Mutation check: `surely_field` with the heart's limit at 0.9
+and the ceiling's slack at -30 m fails three of them. Full unit suite run locally (see PR).
+Shared world code only, no server rule, protocol or save change, so no local bot test (CI runs it).
+
+**Not done:** calling `surely_field` on every forest try with keep >= 0.16. Most of those are
+woods, where it answers false after one noise or several; by the per-call costs (about 12,000
+calls) it would cost about what it saves. Estimated from counts, not timed.
+
+**Next self:** the boulders' kept tries (95 ms) are what is left; the slope's two heights and the
+beach ring there are the same reads the forest pays per tree. Batch with other first-landing work.
+
+## 2026-12-18 — forest-flora-threads
+
+Builder run, 2026-12-18 (the 13:07 Chicago slot). Item: world backlog, "Basics 3, a first landing
+under 3 s". Client's Basics 3 items still need `client.gd`, which both open owner PRs (#667, #700)
+change, so they were skipped again.
+
+**What a player feels:** a first landing on a fresh island (every new player, every wipe, and
+every player once after this lands, because it rolls the island file) sets its scene about half a
+second to a second sooner on a 4-core machine. Every tree, rock and flower is where it was.
+
+**Timed first** (`tools/time_first_landing.gd`, 4.3 headless, 4-core box, seed 1126 at 3 km):
+v4 roll 8.9 s + draw 0.8 s = 9.8 s; v3 7.4 + 0.6 = 8.0 s (down from 12.8 / 9.4 on 14 Dec). The
+biggest steps now: CoastDress.parts 1.7 to 1.9 s (already threaded), FloraParts.spots 1.5 s,
+Props.scatter 1.1 to 1.4 s, WorldSolids.all 0.5 to 0.7 s, the v4 layout 0.5 s, node_spots 0.5 s.
+
+**What shipped**
+- `TryRuns` (game/shared): a scatter's tries in batches. The rolls are drawn on the calling
+  thread in the old order (every try draws all of its rolls before any look, in both loops), the
+  pure looks of a batch run in jobs of 64 on `WorkerThreadPool`, each try into its own slot, then
+  the caller walks the slots in order and stops where the old loop stopped. The first batch is
+  1,024 tries; later ones are sized from the keep rate so far plus 10%, at most 8,192. `warm()`
+  fills the lazy state the looks read first (layout, ResourceNodes and its grid, Ashgrove's
+  noises, the island's coast floor via the new `WorldGen.warm_reads`), so the threads only read.
+- `ForestScatter._scatter_kingdom`: the try is `_kingdom_try`, same looks, same order. Ashgrove's
+  forest stays the old serial loop (small, and its frozen copies are many).
+- `FloraSpots._scatter` (birches, boulders, flowers): the try is `_try`; the blockers ("flora
+  doesn't stack on flora") are asked only in the ordered walk, on the calling thread, since they
+  depend on the spots before. Palms and marsh are unchanged (serial).
+- `TryRuns.SIDE_BY_SIDE` (static, default true) turns the threads off, for tests and timing.
+
+**Result** (same process, interleaved, three reps; this VM's wall time swings ±30%): forest v4
+1.34 to 1.95 s serial vs 0.99 to 1.03 s side by side; flora 2.1 to 3.2 s vs 1.27 to 1.48 s. In
+whole-landing runs against a worktree of main: v3 Props.scatter 1.30 to 0.85 s, FloraParts.spots
+1.71 to 1.12 s; v4 1.06 to 0.94 s and 1.46 to 1.29 s. So roughly 0.3 to 1 s off a landing here.
+
+**Why not 4 times faster (the real finding).** A bench: 20,000 calls reading one FastNoiseLite
+30 times each: serial 70 ms, four threads **106 ms**; reading it through a static Dictionary
+(like `WorldGen._L`): 248 ms serial, **497 ms** threaded; pure maths: 394 to 87 ms. Every Variant
+copy of a shared Object or Dictionary bumps its atomic reference count, and four cores fighting
+over one cache line undo the threads. With each job reading its own copy of the noise, threaded
+beat serial (110 to 83 ms). So the looks scale only as far as their pure maths does; CoastDress's
+threads hit the same wall. Filed as the world follow-up "the threads that fight over one counter":
+pass each job its own copy of the layout instead of reading `WorldGen._L`. Big, so not in this run.
+
+**Rolls the island file once** (`forest_scatter.gd`, `flora_spots.gd`, `worldgen.gd` are in
+`WorldCache`'s key, and the new `try_runs.gd` joins it). The server rolls the same forest on its
+own worker threads now (MoveSolids reads `ForestScatter.scatter()` and `FloraSpots.spots()`), so a
+server start is a little quicker too. No protocol, save or rule change.
+
+**Tests:** new `test_world_try_runs.gd` (3): the forest and flora side by side equal one thread
+walking every try on Ashgrove, v3 1126 1.5 km, v4 1126 2 km and v4 7 1.5 km; `each` answers in
+order for 0, 1, 64, 65 and 1,000 tries; `batch` never runs past the tries left and stays in
+[64, 8192]. The frozen copies of the old loops (`test_world_forest_rolls`, `test_world_flora_speed`,
+`test_world_shore_probe`, `test_world_boulder_skip`) still hold spot for spot. Full unit suite:
+2,617 passed. Shared world code with no rule change, so no local bot test (CI runs it).
+
+**Next self:** the counter fight above is the lever for everything threaded (CoastDress 1.7 s too).
+Measure it on one look first: `Terrain.height` with a per-job layout copy.
+
+## 2026-12-18 — thread-calls
+
+### Basics 3: why the worker threads barely help, measured (no game change)
+Builder run, 2026-12-18 (the 17:07 Chicago slot). Item: world follow-up "the threads that fight
+over one counter" (from #718). Client's Basics 3 items still need `client.gd`, which both open
+owner PRs (#667, #700) change, so they were skipped again; gameplay's pack item touches
+`gloam.gd`, also in #667.
+
+**What a player feels:** nothing yet. This run found that the follow-up's plan (give each worker
+job its own copy of the layout) would not have made a landing faster for players, and why, so the
+next runs spend their time on the lever that does. I chose to ship the measurement and the
+corrected backlog rather than a change I had just shown to be worthless.
+
+**The measurements** (4-core box, Godot 4.3-stable; the editor binary we test with, and the 4.3
+**release export template**, which can run a project folder and a `-s` script directly; I pulled
+just `templates/linux_release.x86_64` out of the 1 GB `.tpz` with HTTP range reads):
+- `tools/bench_thread_calls.gd`, one job vs 8 jobs on WorkerThreadPool, 800,000 steps:
+  - pure maths inline: x4.0 editor, x4.3 release (scales);
+  - one static GDScript call a step: x0.37 editor, x0.50 release (twice as *slow* on threads);
+  - a self call on the job's own object: x0.51 / x0.52 (same);
+  - a shared FastNoiseLite: x0.94 editor, **x4.1 release**; the job's own copy: x1.03 / x4.4.
+- So #718's finding that one shared noise was slower on threads is the editor's debug checks on
+  every Object call (ObjectDB's lock); a release build scales on a shared noise. Per-job copies
+  of `WorldGen._L` and its noises: 80,000 `IslandGen.land` calls, serial 570 ms, 8 jobs on the
+  shared layout 650 ms, on per-job deep copies 500 ms (editor). Not worth the plumbing.
+- The real wall is in the VM: `GDScriptFunction::call` builds `stack[ADDR_STACK_CLASS] =
+  Variant(script)` on every call, and a GDScript is RefCounted, so every call does an atomic
+  increment and decrement on its script's count. Four cores calling into one script (and the
+  looks call WorldGen, IslandGen, Terrain all the time) fight over that one cache line. 4.4-stable
+  and 4.5-stable have the same line, so an engine upgrade wouldn't fix it.
+- CoastDress (already threaded): threaded 1.35 s vs the same looks on one thread 1.46 s, release.
+- A whole cold v4 landing (seed 1126, 3 km, `tools/time_first_landing.gd`): editor 7.8 s, release
+  5.9 s; with `TryRuns.SIDE_BY_SIDE` off, 7.9 s and 6.3 s. Players see the release number.
+
+**What didn't work / not tried:** loading a private copy of a script per job
+(`ResourceLoader.CACHE_MODE_IGNORE`) would give each job its own count for calls *inside* that
+script, but every call out to WorldGen or Terrain still meets the shared one, and two copies of a
+class's static state is a trap. Not pursued.
+
+**Next self:** take "fewer calls in the hottest looks": one inlined island height for the looks
+(Terrain.height on an island is about ten GDScript calls), same land to the bit, timed on the
+release template. Pure-maths looks scale four-fold on threads, so every call removed counts twice.
+
+**Tests:** no game code changed (a tool and notes only), so the unit suite and bot test are as on
+main; CI runs them. No changelog fragment: nothing a player sees changed.
+
+**CI fix (2026-12-19, next run):** this PR's bot test failed on a flake outside its diff:
+`client_craft_window` on bot_1 predicted "1 pine wood and 1 plant fibre" where the server said
+"1 plant fibre". bot_1 is the ground-drops bot: its `c2s_place("pickup")` handed a stack back
+between the window's last s2c_inventory and the press. The quiet-moment guard only heard chat
+lines; it now also hears pack-changing play requests (`bot.play_sent`: c2s_place,
+c2s_pack_drop, c2s_chest, c2s_build). Unit tests in `test_qa_craft_window_race.gd`.
+
+## 2026-12-19 — ground-one-call
+
+### Basics 3: an island height in one call (CoastDress about 1.9 s to 1.1 s)
+Builder run, 2026-12-19 (the 21:07 Chicago slot). Item: world "fewer calls in the hottest looks"
+(from #719), its first step, CoastDress. Client's Basics 3 items still need `client.gd`, which both
+open owner PRs (#667, #700) change, so they were skipped again.
+
+**What a player feels:** washing up on a fresh island (every player after the 7 January wipe) is
+about a second shorter, and every other height read on an island (the terrain, the server's
+ground checks) is a little cheaper too. Nothing on the island moves.
+
+**What changed:**
+- `IslandGen._land3` inlines what it used to call per height: `_ang` (the coast's and cliffs'
+  noise, sharing one cos/sin), `WorldGen._sample` (one cell and weights for both the road and
+  the river rasters), `bridge_at`, and, with `pads = true`, `WorldGen._pads`.
+  `IslandGen.ground(L, x, z)` is that in one call; `WorldGen.height` uses it on islands, and
+  `Terrain.height` reads `WorldGen._gen` instead of calling `is_kingdom()`. A height on an island
+  went from about ten GDScript calls to four from `Terrain.height`, one from `ground`.
+- `WorldGen.coast_at` walks the coast with `shape` and `_ang` inline (about 100 steps a look).
+- `IslandGen._biome3` reads the coast's noise inline.
+- `CoastDress.cross_section` and its `put` read `IslandGen.ground` and `IslandGen.biome_for`
+  straight from the layout.
+
+**Bit for bit:** two traps. `bridge_at` returns a `Vector2`, so its deck and weight are rounded
+to float32; the inline version goes through a `Vector2` too (a mutation check with the deck
+off by 1 mm failed 230 spots, so the test sees bridges). `_sample`'s `dim - 1.001` and the
+`get_noise_2d` arguments convert the same way inline. New `test_world_ground_calls` holds
+`Terrain.height` and `IslandGen.ground` to a frozen copy of the old chain (old `_land3` +
+`_pads`) on v4 seeds 1126 (3 km) and 7 (1.5 km), v3 1126 and v2 seed 5, at 20,000 random spots
+plus rings round every pad and along and beside every bridge, and `coast_at` to its frozen walk
+at 720 bearings; `test_world_land_speed`, `test_world_coast_speed` and
+`test_world_biome_speed` still hold their frozen copies.
+
+**Timings** (this 4-core box, editor binary, noisy: other runs' numbers swung 20%):
+- `CoastDress.generate` (threaded, v4 1126 3 km): about 1.7 s before, 1.1 s after.
+- Serial: `coast_at` for all 2,261 looks 377 ms to 135 ms; `cross_section` 1,496 to 1,102 ms;
+  80,000 `Terrain.height` about 1,250 to 770 ms.
+- Whole cold landing, `tools/time_first_landing.gd`: v4 9.5 s to 8.5 s (CoastDress 1,969 to
+  1,192 ms), v3 7.0 s to 6.2 s (1,832 to 968 ms). On the release template it should be about
+  a quarter lower again (#719's 7.8 vs 5.9 s); not re-measured this run.
+
+**The island file rolls once.** `island_gen.gd`, `worldgen.gd` and `coast_dress.gd` are in
+the island file's key (`WorldCache.sources`), so each player's first landing after this update
+is a cold one, as after every change to a roll. The parked grass-fill items ("ride along with a
+change that rolls the island anyway") could have ridden here; I kept this PR to one item.
+
+**Next self:** the forest and the flora now lead the roll (`Props.scatter` ~0.9 s,
+`FloraParts.spots` ~1.1 s on v4): point their height and biome reads at `IslandGen.ground` /
+`IslandGen.biome_for` the same way and count what else they call per try. The cross-section
+still walks 120 m of sea per look; a proved bound could skip most of that (backlog note).
+
+## 2026-12-20 — forest-flora-calls
+
+### Basics 3: fewer calls in the forest's and flora's looks
+Builder run, 2026-12-20 (the 07:07 Chicago slot). Item: world "fewer calls in the forest's and
+flora's looks" (follow-up from #725). Client's Basics 3 items still need `client.gd`, which the
+owner's open #667 and #700 change, so they were skipped again; no owner branch touches the
+scatters.
+
+**What a player feels:** a fresh island (every player's after the 7 January wipe) lands a little
+sooner. Honestly small: the forest gets about 0.1 to 0.3 s quicker, the flora within the noise.
+
+**What changed:**
+- `ForestScatter._island_try`: `_kingdom_try` written for islands. It reads `WorldGen._L` through
+  `IslandGen.ground`, `biome_for`, `shape` (the open sea), `wood_or_field` and `surely_field`
+  straight, samples the road raster inline (`WorldGen._sample`), takes `near_sand_at`'s two quick
+  outs inline (only `_sand_within` is still called) and asks `ResourceNodes.any_near`.
+  `_kingdom_try` stays for v1 kingdoms.
+- `FloraSpots._island_try(mode, mask)`: `_try` for the three kingdom scatters on islands
+  (birch, boulder, flowers), with each kind's `spot`, `ground` and `fits` callables written out
+  (the birch's eight shore probes read `IslandGen.surely_dry` / `ground` straight). `_try` and its
+  callables stay for Ashgrove and v1 kingdoms.
+- `FloraSpots._place_marsh` (v3+ islands only, serial) checks `marsh_at`'s fen gate inline per
+  cell and reads `IslandGen.marsh_at` / `ground` and `any_near`.
+- `ResourceNodes.any_near(pos, r)`: `not near(pos, r).is_empty()` without `all()`'s config
+  compare (which builds a Dictionary per call), the list or the sort; about half `near`'s cost.
+
+**Bit for bit:** `test_world_forest_flora_calls` holds each island try to the general one,
+try for try (`var_to_bytes` equal) on v4 1126 3 km, v4 7, v3 5 and v2 1126, `any_near` to `near`
+at 20,000 points (half of them by a node), and the marsh walk to a frozen copy of the old one on
+v4 and v3. Mutations (road clear +0.05, birch probe -0.3 m, flowers' slope 0.49) fail it. The
+older whole-scatter tests (`test_world_props_speed`, `test_world_flora_speed`) still pass. A
+`str()` fingerprint of `Props.scatter()` and `FloraParts.spots()` on five worlds was unchanged.
+
+**Timings** (this 4-core box, editor binary, noisy: the same run swings 15%):
+- Serial, 40,000 tries on v4 1126: forest 1.80 s to 1.35-1.65 s; boulders 1.30 to 1.17 s;
+  flowers 0.47 to 0.38 s; birches 1.33 vs 1.50 s (noise; v3 1.49 to 1.27 s).
+- Threaded, inside `generate()` on v4 1126: birches about 0.33 s, boulders 0.09 s, flowers 0.22 s,
+  palms 0.08 s, marsh 0.31 to 0.26 s.
+- `tools/time_first_landing.gd` GV=4, two runs each: `Props.scatter` 962/790 ms before, 676/661
+  ms after; `FloraParts.spots` 865/979 before, 887/776 after. Whole landings 7.1-8.6 s either way
+  (the noise is bigger than the gain).
+
+**Why it's small:** with the calls round it gone, `IslandGen.ground` itself (`_land3`, about
+16 µs a read here) is most of what a kept spot pays, three reads each (the spot and its slope),
+and `biome_for` another 7.5 µs. The next lever is inside `_land3` (backlog note), or a bound that
+skips the birches' inland tries (the birch scatter always runs all 12,740 tries on v4 1126: it
+wants 637 and finds 133).
+
+**The island file does not roll:** none of the changed files are in `WorldCache.sources`' key
+(spots are unchanged anyway).
+
+**No bot behaviour:** nothing a player does changed, only how fast the same island is rolled;
+the bot test's island phases roll it as before.
+
+## 2026-12-20 — birch-tries
+
+# world: the birches' tries, measured and dropped (2026-12-20, builder run, no code)
+
+Backlog follow-up "The birches' tries" (from ws/builder/forest-flora-calls) asked for a proved
+bound that skips the birch scatter's inland tries before the ground read. Tried the obvious
+one in `FloraSpots._island_try`: `IslandGen.surely_dry(L, x, z, KINGDOM_WATER + 5.0)` before
+`IslandGen.ground`, which is safe (true means the ground is over the birch band, which the read
+would turn down) and moved no birch (same tries, `var_to_bytes` equal).
+
+It made the birch tries **slower**, 12,000 tries serial on the editor binary:
+
+| island | without | with | tries it skipped |
+|---|---|---|---|
+| v4 1126, 3 km | 476 / 521 ms | 496 / 534 ms | 1935 (16%) |
+| v4 7, 1.5 km | 441 / 441 ms | 459 / 462 ms | 1713 (14%) |
+| v4 42, 2 km | 388 / 382 ms | 404 / 402 ms | 1468 (12%) |
+
+`surely_dry` gives up (false) within 40 m of a river and near every lake, and its swell and
+detail floor sits far under the real ground, so it proves "over 5 m" on only one try in seven,
+while it costs most of a ground read on the rest. Not shipped.
+
+Note to next self: a birch skip only pays if it costs a fraction of `ground`. The candidates are
+a precomputed raster (a coarse "lowest ground in this cell" grid built once per layout, like
+`river_d`), or a looser floor that ignores rivers and lakes where the birch only cares about
+*above* the band (rivers and lakes pull the land *down*, which is what `surely_dry` guards
+against; for an upper bound we'd need the opposite, a ceiling, which `_land3`'s hills and crags
+make loose). A cell grid is the one worth trying, and only if the first landing still waits on
+`FloraParts.spots`.
+
+## 2026-12-20 — ground-cost
+
+### Basics 3: the ground's own cost
+Builder run, 2026-12-20 (the 10:07 Chicago slot). Item: world follow-up "the ground's own cost"
+from ws/builder/forest-flora-calls (#727). Client's Basics 3 items still need `client.gd`, which
+the owner's open #667 and #700 change; gameplay's top items need `server.gd` (#667). Nothing the
+owner has open touches `island_gen.gd`.
+
+**What a player feels:** a fresh island (every player's after the 7 January wipe) is ready
+sooner: the cold v4 landing here went from about 7.6-7.9 s to 6.7-7.1 s.
+
+**Profile first (v4 1126 3 km, 40,000 random spots, editor binary):** `IslandGen.ground` was
+9.3 µs a read, but its eleven noise reads together are only about 1.2 µs (0.06 to 0.13 µs each,
+native). The rest is GDScript. By section: the prelude (angle, coast, bays, shape) 1.2 µs, the
+raster cell 0.6, detail to hills 1.8, the marsh 1.2, the coast sums 0.6, the lakes loop 0.7,
+the river 0.6, the bridges loop 1.5 (four bridges, read everywhere), the pads 1.5.
+
+**What changed (`_land3` only):** each skip gives the very value the full sum gives, because
+the skipped term's weight is exactly 0 there and lerping by 0 or adding a 0 leaves h alone:
+- the ridge noise and crags only where `mount > 0` (about 63% of the land is past the heart);
+- the hills noise only where `smoothstep(0.10, 0.30, inl) > 0` and `mount < 1`;
+- `marsh_weight` inline (same sums, same order) and only for `0.07 < inl < 0.62`, `mount < 1`,
+  so the fen noise is not read outside that band. The river sample is read once for the marsh,
+  the banks and the bridges. `marsh_weight` itself is unchanged (frozen tests call it);
+- the cliff noise, beach, dunes and sea only for `shape >= COAST_FROM` (0.925; the beach starts
+  at 0.93, the dune ridge at 0.929, the sea at 0.995);
+- the bridges loop only where the river raster says under `BRIDGE_RIVER` (100 m). The bound is
+  proved in its comment (a bridge's wet start is under 6.5 m, a bridge reaches at most 60.8 m
+  from it, the bilinear sample of a capped distance moves at most sqrt(2) m a metre: 92.5 m) and
+  checked: on five islands no bridge spot is past 50 m;
+- a pad cell with no pad returns at once, without making an empty list.
+
+**Bit for bit:** `test_world_ground_cost` holds `IslandGen.ground` to a frozen copy of the old
+one with `var_to_bytes` on v4 1126 3 km, v4 7 1.5 km, v4 42 2 km, v3 1126 and v3 5: 20,000
+random spots, round every pad, and spots walked out to each skip's edge. Mutations (COAST_FROM
+0.94, BRIDGE_RIVER 4, the marsh band from 0.08, the hills from 0.01) all fail it.
+`test_world_ground_calls` and `test_world_land_speed` still pass. One theoretical gap: where h is
+exactly -0.0 before a 0-weight lerp the old sum gave +0.0; equal as numbers, never seen.
+
+**Timings** (this 4-core box, editor binary, noisy):
+- `ground` 9.3-9.4 µs to 7.2-7.4 µs a read (random spots, a third of them at sea).
+- `tools/time_first_landing.gd` GV=4, two runs each: node_spots 540 to 462 ms, BeachGen 111 to
+  79 ms, Props.scatter 724/753 to 675/653 ms, FloraParts.spots 910/934 to 856/817 ms,
+  CoastDress.parts 1136/1177 to 883/823 ms; the whole landing 7600/7875 to 7146/6662 ms.
+
+**The island file rolls once:** `island_gen.gd` is in `WorldCache.sources`' key, so a player's
+saved island is rolled again once after this update (as it already was by #727, whose note said
+otherwise: `forest_scatter.gd`, `flora_spots.gd` and `resource_nodes.gd` are in the key too, see
+`WorldCache.sources()`). The rolled data is unchanged.
+
+**No bot behaviour:** nothing a player does changed, only how fast the same island is rolled.
+
+**Next:** the lakes loop and the pad lookup are the biggest non-noise pieces left; both want a
+per-layout bound, which means a key in the layout file (backlog note). After that the prelude
+(angle, coast noise, shape) is the floor every read pays.
+
+## 2026-12-20 — ruin-columns
+
+### Basics 3: time the landing again, then the ruins' camera columns
+Builder run, 2026-12-20 (the 21:07 Chicago slot). Item: world's top, "Basics 3, a first
+landing under 3 s". Client's Basics 3 items still need `client.gd`, which the owner's open #667
+and #700 change; nothing the owner has open touches `world_solids.gd` or the timer.
+
+**What a player feels:** honestly little: a fresh island lands about 60 ms sooner. The useful
+part of this run is the measurement: the timer now quotes what players wait.
+
+**The timer (`tools/time_first_landing.gd`):**
+- Its first line says which binary ran (`OS.has_feature("editor")` / `"template_release"`), and
+  its header says how to run the release template on a project folder, as the integrator asked
+  (from #719).
+- It now follows `WorldCache.roll()` step for step. It had skipped `RoadDressing.world_plan`,
+  `RuinKit.world_plan`, `BeachProps.world_plan` and `TerrainStream.world_plan`, so their cost
+  showed up hidden inside `WorldSolids.all` (RuinKit's parts, 200 ms) and the draw's
+  `TerrainStream.make`. Totals are the same work, now in the right lines.
+- Getting the template without the 1 GB tpz: the tpz is a zip, so a 40-line Python reader with
+  HTTP range requests pulls just `templates/linux_release.x86_64` (66 MB) in a minute.
+
+**Where a cold v4 1126 3 km landing stands** (4-core box, both noisy, a first run after a fresh
+import is about 30% slower and was thrown away):
+- Release template: roll about 4.85 s, landing about 5.2 s.
+- Editor binary: roll about 5.5 to 6.0 s, landing 6.1 to 6.6 s.
+- The biggest steps left (editor): FloraParts.spots about 0.7 s, CoastDress.parts 0.55 to 0.58,
+  layout 0.56, node_spots 0.47 to 0.53, Props.scatter 0.44 to 0.50, WorldSolids.all 0.42,
+  NodeParts.world_layout 0.37 to 0.40, RoadRuts.world_plan 0.38, FieldWalls.world_plan 0.32,
+  MoveSolids.ensure 0.31, RuinKit.world_plan 0.24. No single step is over 15% of the whole any
+  more: 3 s needs many small cuts or moving whole steps onto threads/behind the login screen.
+
+**What changed (`WorldSolids.box_columns`):** inside `WorldSolids.all`, with RuinKit's parts
+paid for by its own plan, the ruins' and beaches' `part_solid` was the biggest piece: about
+15,000 parts cut into about 49,500 columns, 137 ms in the old loop (editor). The eight-corner
+loop is written out: corner c is `lo` plus its set edges in the old order (a term times 0.0
+adds nothing, so `((lo + dx) + dy) + dz` is what the loop summed), the cell steps and the half
+diagonal are hoisted out of the inner loop, the list is sized once. 72 ms now. Release template:
+`WorldSolids.all` about 400 to 340 ms.
+
+**Bit for bit:** `test_world_solid_columns` holds `box_columns` to a frozen copy of the old one
+with `var_to_bytes` on every landmark part of v4 1126 3 km and v3 5 2 km and on 3,000 random
+boxes (upright, tipped, flat, identity). Mutation: `p6 := p4 + dy` (the same corner, summed in
+another order) fails both, so the test sees float order, not just geometry. One theoretical gap:
+where a sum was exactly -0.0 the old `+ 0.0` made it +0.0; never seen in the comparisons.
+
+**The island file:** `world_solids.gd` is under `SOLIDS_ROOTS`, so a saved island's solids are
+built again once after this update (WorldCache.warm's `solids_old` path, about 0.4 s); the
+solids come out the same.
+
+**No bot behaviour:** nothing a player does changed, only how fast the same solids are made.
+
+**Next:** see the timing list above. The cheapest lever left inside `WorldSolids` is the
+scatter's `solid_of`/`_column` (backlog note). Bigger: `CoastDress.parts` and `FloraParts.spots`.
+
+## 2026-12-21 — ruts-calls
+
+### Basics 3: the roads' ruts and verges, fewer ground reads
+Builder run, 2026-12-21 (the 07:07 Chicago slot). Item: world's top, "Basics 3, a first landing
+under 3 s". Client's Basics 3 items still need `client.gd`, which the owner's open #667 and #700
+change; nothing the owner has open touches `road_ruts.gd`.
+
+**What a player feels:** a fresh island lands about 50 to 60 ms sooner. Small; the ruts were one
+of the steps the timer listed at about 0.38 s with nothing done to them yet.
+
+**Tried first and dropped: the ruts on the worker threads.** I split both loops into rolls on the
+calling thread (in the old order) and jobs whose ground reads ran through `TryRuns.each`, joined
+back in order. Bit for bit the same strips, but no quicker at all on this 4-core box (310 to 330 ms
+either way, several runs). It agrees with #719's finding: a GDScript call costs about twice as much
+on a worker thread, and a strip is almost nothing but calls. Not shipped.
+
+**What shipped (`RoadRuts._strip`):** `_strip` now takes the heights at its two ends instead of
+reading them. When a strip bends and splits, its halves get the end heights and the middle height
+already read (they used to read them again: two of a split's three reads were repeats). A verge
+patch's middle is its centre, whose height the patch already read for its colour; it is taken
+when `(q0 + q1) * 0.5 == mid` exactly (float32 halving can miss by a bit, then it reads as
+before). Every height is `IslandGen.ground(WorldGen._L, ...)`, the one call `WorldGen.height`
+makes on an island (ruts only exist on islands), so one call a height instead of two.
+
+**Numbers** (editor binary, v4 1126 3 km, best of 10 in one process, two runs each, this noisy
+box): ruts 92-96 ms to 86-100 ms (no change: ruts rarely split, three reads each are all new);
+verges 197-205 ms to 143-167 ms. `RoadRuts.world_plan` 305-370 ms to 242-272 ms over four runs.
+
+**Bit for bit:** `test_world_ruts_calls` holds `ruts()` and `verges()` to a frozen copy of the old
+loops with `var_to_bytes` on v4 1126 3 km and v3 5 2 km (about 5,000 of each on the big island).
+Mutation: the joined strips reversed (while threaded) failed it.
+
+**Where the verges' time goes now:** with the colour replaced by a constant, verges take about
+90 ms, so `verge_colour` (`Palette.ground_at`) is 55 to 75 ms of it. `palette.gd` is in the island
+file's key, so that cut rides along with a change that rolls the island anyway (backlog note).
+
+**The island file:** `road_ruts.gd` is reached from `SOLIDS_ROOTS`, so a saved island's solids and
+chunk plans are built again once after this update (about 0.4 s); they come out the same.
+
+**No bot behaviour:** nothing a player does changed, only how fast the same strips are laid.
+
+**Next:** the timer's list (devlog 2026-12-20): `FloraParts.spots`, `CoastDress.parts`, the
+layout, `node_spots`, `Props.scatter`. `FieldRuns.make` (about 0.24 s of `FieldWalls.world_plan`,
+walking every field edge) has had nothing done to it yet and is worth a profile.
+
+## 2026-12-21 — field-runs-reads
+
+### Basics 3: the field walls' runs, fewer reads
+Builder run, 2026-12-21 (the 10:07 Chicago slot). Item: world's top, "Basics 3, a first landing
+under 3 s". Client's Basics 3 items still need `client.gd`, which the owner's open #667 and #700
+change; nothing the owner has open touches `field_runs.gd`. Picked `FieldRuns.make` because the
+last note named it (about 0.24 s of `FieldWalls.world_plan`, nothing done to it yet).
+
+**What a player feels:** a fresh v4 island lands about 0.1 to 0.2 s sooner (editor binary, this
+noisy 4-core box). The server's first feeding-ground lookup (`Gloam.feeding_grounds`) gets the
+same cut, and on Ashgrove and v2/v3 worlds it no longer walks the fields at all.
+
+**Where the time went** (editor, v4 1126 3 km): one look along a field edge read the ground three
+times (`_ground_ok`'s own `WorldGen.height`, `biome_at`'s, and the loop's `last_h` for the next
+look's slope), at about 9 to 11 µs each. Worse, every look that passed the other checks measured
+all 123 ruin sites, about 53 µs a look, more than everything else together.
+
+**What shipped (`FieldRuns.make`, `_cut`, `_ground_ok`):**
+- One `IslandGen.ground(WorldGen._L, ...)` a look (what `WorldGen.height` calls on an island),
+  handed to the slope, the water line and `IslandGen.biome_for`. The look at t = 0 stands exactly
+  on corner `a` (`a + dir * 0.0`), so it takes the corner's height.
+- A corner's height is read once into a dictionary; up to four edges look at each corner.
+- Each edge keeps only the sites whose keep-clear ring comes within a metre of the segment
+  (`Geometry2D.get_closest_point_to_segment`); a look lies on the segment to within float noise,
+  so a dropped site can never turn a look down. The kept ones run the exact old test.
+- The checks are pure, so their order changes no answer: the spawn ring, road and river (about
+  2 µs each) now go before the biome.
+- `make()` returns `[]` where `enabled()` is false. Its only other reader, Gloam, passes it to
+  `CountrySpots.spots_of`, which returns `[]` under the very same condition.
+
+**Numbers** (editor, best of 4 in one process, old copy loaded beside the new): 1126 3 km 300-350
+ms to 126-160 ms; seed 7 2 km 86-130 to 46-65; seed 42 1.5 km 59-63 to 31-34. The first cut (one
+read a look plus the corner cache, no site filter) alone was only about 20% off; the site loop was
+the real cost.
+
+**Bit for bit:** `test_world_field_runs_reads` holds `make()` to a frozen copy of the old walk with
+`var_to_bytes` on three v4 islands (1126 3 km, 7 2 km, 42 1.5 km; 327, 167 and 84 runs).
+Mutation: shrinking the site filter's slack to -3 m fails all three.
+
+**The island file:** `field_runs.gd` is reached from `SOLIDS_ROOTS` (through `FieldWalls`), not
+the rolls' `ROOTS`, so a saved island's solids and chunk plans are built again once after this
+update (about 0.4 s); they come out the same.
+
+**No bot behaviour:** nothing a player does changed, only how fast the same walls are found.
+
+**Next:** the timer's list (devlog 2026-12-20): `FloraParts.spots`, `CoastDress.parts`, the
+layout, `node_spots`, `Props.scatter`. Worth a look for the same pattern: any other pass that
+loops over all of `WorldGen.ruin_sites()` per look (`CountrySpots._ok` does, per candidate spot).
+
+## 2026-12-21 — country-spots-calls
+
+### Basics 3: v4's country spots, fewer calls
+Builder run, 2026-12-21 (the 13:07 Chicago slot). Item: world's top, "Basics 3, a first landing
+under 3 s". Client's Basics 3 items still need `client.gd`, which the owner's open #667 and #700
+change; nothing the owner has open touches `country_spots.gd` (#667 touches `gloam.gd`, which
+calls `CountrySpots.spots_of`, but not this file). Picked it because the last note named it:
+`CountrySpots._ok` measured every ruin site and every field wall run for each candidate spot.
+
+**What a player feels:** a fresh v4 island lands about 70 ms sooner (editor binary). Small, but
+one of the steps the timer lists with nothing done to it yet. The server's feeding-ground lookup
+(`Gloam.feeding_grounds`) shares the code and gets a little quicker too (19 to 16 ms).
+
+**Where the time went** (editor, v4 1126 3 km, this run's landing timer: `CountryDressing.world_plan`
+154 ms of a 5.9 s editor landing): `CountrySpots.make` was about 110 ms of it. Every kept spot that
+passed the spawn check measured all 123 sites and then all 327 wall runs (`_seg_dist` each), and
+read the ground twice in calls through WorldGen (its own height, then `biome_at`'s and `_ok`'s).
+
+**What shipped (`CountrySpots.make`, `_near_lists`, `_ok_at`):**
+- Before the walk, every site's and wall run's keep-clear box (grown by `MAX_REACH` 9 m, the stone
+  circle, plus a metre and a cell of slack) is listed on each cell of make()'s own 66 m grid. A
+  spot is drawn inside its cell, so a site or wall left off the cell's list is farther than any
+  kind's reach and could never turn it down. `test_the_near_lists_cover_every_kind` holds
+  `MAX_REACH` to the widest `REACH`.
+- One `IslandGen.ground(WorldGen._L, ...)` a look (spots only exist on v4 islands), handed to
+  `IslandGen.biome_for` and the node check; the six dry-land reads call IslandGen directly.
+- `ResourceNodes.any_near` instead of building and sorting `near()`'s list (make() calls
+  `ResourceNodes.all()` first, since `any_near` doesn't).
+- `_ok` became `_ok_at` (nothing outside the file called it).
+
+**Numbers** (editor, three calls in one process, all within 1 ms of each other): 1126 3 km
+109-111 ms to 41 ms; seed 7 2 km 33.6 to 17.4 ms.
+
+**Bit for bit:** `test_world_country_spots_calls` holds `make()` and `spots_of("feeding_ground")`
+to a frozen copy of the old walk with `var_to_bytes` on three v4 islands (1126 3 km, 7 2 km,
+42 1.5 km). Mutation: dropping the walls' lists changes 1126 from 448 to 471 spots. Shrinking the
+lists' slack to minus 6 m changed nothing on 1126, which says how much room the slack has, not
+that it is loose.
+
+**Unit run:** 2661 passed. One earlier full run had a timing flake in
+`test_world_shore_probe` ("birches grow quicker", 298 against 270 ms on this busy box); nothing
+here touches the birches, and it passed on the next run.
+
+**The island file:** `country_spots.gd` is reached through `CountryDressing` from the solids'
+roots, so a saved island's solids and chunk plans are built again once after this update (about
+0.4 s); they come out the same.
+
+**No bot behaviour:** nothing a player does changed, only how fast the same spots are found.
+
+**Next:** the timer's list: `FloraParts.spots`, `CoastDress.parts`, the layout, `node_spots`,
+`Props.scatter` (this run's editor timings: 862, 893, 465, 388, 747 ms, a noisy first pass).
+
+## 2026-12-21 — island-node-trees
+
+### The island drew every tree on it, every frame (ws/builder/island-node-trees)
+
+**Picked** "v4 ready to freeze": it has a date (the 7 January wipe) and the top item, the landing
+time, has had most of the last week's runs. The owner's open PRs hold `client.gd`, `server.gd`, `gloam.gd` and
+`carved.gd`, so items needing those waited.
+
+**Found.** New tool `tests/client_smoke/island_budget.gd` stands at every landing and the first of
+each ruin kind and counts draw calls and triangles. Every view on seed 1126 cost 1.56 to 1.65M
+triangles against a 600k ceiling, on v3 (live) as well as v4. `--parts` put 1.42M of it on
+`ResourceNodes`: the trunk, crown and pine layers were one MultiMesh each. That was measured and
+right on Ashgrove (512 m, 50k triangles), and nobody had looked since the 3 km island. CI only measures Ashgrove.
+
+**Fix.** On islands those layers (and the glow) are chunked at 512 m with a 600 m range, the far
+plane on Medium and High, so nothing leaves the horizon. Ashgrove is untouched, so CI's baseline
+doesn't move.
+
+| Seed 1126, noon | Before | After |
+|---|---|---|
+| landing 0 | 326 calls, 1.62M | 346 calls, 397k |
+| windmill | 286 calls, 1.61M | 298 calls, 364k |
+| burned farmstead | 270 calls, 1.58M | 288 calls, 374k |
+
+Seeds 7, 42, 2026 and 31337 (every sixth view, 69 frames): median 308 calls and 353k triangles, worst 381
+calls and 500k. Worst seen on 1126: quarry at night, 507k. Your own figure adds about 29k.
+
+**Tried:** 256 m chunks: up to 90k fewer triangles but about 25 more draw calls, and draw calls are what is still over.
+
+**Notes to next self**
+- Draw calls got 10 to 20 worse on a view and were already over 300. Follow-up filed; the ground is the place to look.
+- The counts come from software GL; the frame time on a real GPU was not measured.
+- Counts wobble by up to about 30k triangles: the grass fills over a few frames.
+- Every tree still shows in the before/after shots (`/mnt/project-files/world/island-budget/`).
+- The node plan is in the island file and its key hashes this script, so the first landing after the update rolls the island once more.
+- Headless MultiMeshes don't keep instances: read positions from the plan's buffers in tests.
+
+## 2026-12-21 — far-ground-pieces
+
+### The island's ground in 128 m pieces (ws/builder/far-ground-pieces)
+
+**Picked** the draw call half of "v4 ready to freeze": it has a date (the 7 January wipe), and the
+owner's open PRs hold `client.gd`, `server.gd` and `gloam.gd`, which most other top items need.
+
+**Built.** `TerrainStream` still builds, streams and drops 64 m chunks. Once all of a 2 x 2 block's
+chunks stand, `join_blocks` swaps them for one mesh holding the same triangles, one block a frame.
+A joined block is dropped when all of it is past `DROP`. Ashgrove (built whole) is not joined, so
+CI's render baseline doesn't move.
+
+The gatherable trees' pieces went from 512 m to 384 m (`NodeProps.ISLAND_CHUNK_SIZES`). Bigger
+ground pieces cull less finely, 15k to 40k more triangles a view, and that took seed 2026's charcoal camp
+from about 592k to 621k, over the 600k ceiling. The smaller tree pieces give back more than that.
+
+| Seed, view | Before | Ground only | Ground and trees |
+|---|---|---|---|
+| 7, woodcutter's hut, night (most calls) | 408 calls, 421k | 311 calls, 428k | 297 calls, 296k |
+| 2026, charcoal camp, night (most triangles) | 310 calls, 592k | 249 calls, 617k | 246 calls, 479k |
+| 1126, landing 0, noon | 346 calls, 397k | 282 calls, 424k | 290 calls, 376k |
+| 1126, quarry, night | 301 calls, 508k | 240 calls, 532k | 245 calls, 453k |
+
+The final sizes were measured on 9 views at noon and night (seeds 7, 1126, 2026): worst 297 calls
+and 479k. With the ground alone, 144 sampled frames on seeds 7, 42, 2026 and 31337 had a worst of
+290 calls; the final sizes were not rerun over all of those.
+
+**Tried:** 256 m ground pieces: 14 fewer calls at the median, 4 at the worst view, up to 41k more
+triangles. 256 m tree pieces: fewer triangles still, but about 20 more calls, four of the 18
+frames back over 300.
+
+**Notes to next self**
+- `island_budget.gd` used to fill the ground only to 600 m, where the game goes to 680 m. It now
+  fills like the game (`TerrainStream.fill`), so the "before" column is slightly kind and its
+  shots had gaps on the horizon that players never saw.
+- A join costs about 0.3 to 0.5 ms on the main thread (editor binary, software GL).
+- Your own figure (about 29k triangles, plus its draw calls), walkers and UI are not in these counts, so 297 has no room to spare.
+- `test_world_shore_probe::test_surely_above_is_never_wrong` fails on `main` too when its file runs alone, and passes in the whole suite: it leans on state an earlier test leaves behind. Filed for qa.
+- The node plan's script changed, so the first landing after the update rolls the island once more.
+- Counts come from software GL; frame time on a real GPU was not measured.
+- Unjoined chunks keep their arrays in memory until their block is whole, then let them go.

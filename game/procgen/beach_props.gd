@@ -232,6 +232,8 @@ static func build() -> Node3D:
 		var layer_node := Node3D.new()
 		layer_node.name = l
 		var mat := layer_material(l)
+		var r := float(RANGES.get(l, 0.0))
+		var cut := Chunks.cut_for(r, CHUNK, scale)
 		for i in keys.size():
 			var k: Vector2i = keys[i]
 			var buf: PackedFloat32Array = p.bufs[i]
@@ -242,11 +244,11 @@ static func build() -> Node3D:
 			mm.instance_count = buf.size() / 16
 			mm.buffer = buf # (copied: a kept plan is never written through)
 			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "c%d_%d" % [k.x, k.y]
+			mmi.name = Chunks.chunk_name(k)
 			mmi.multimesh = mm
 			mmi.material_override = mat
 			mmi.position = Chunks.centre(k, CHUNK)
-			Chunks.set_range(mmi, float(RANGES.get(l, 0.0)), CHUNK, scale)
+			Chunks.set_cut(mmi, r, CHUNK, cut)
 			if NO_SHADOW.has(l):
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			layer_node.add_child(mmi)

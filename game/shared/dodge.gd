@@ -43,10 +43,20 @@ const RECOVER_SECONDS := 0.3 ## after the dash before the next dodge can start
 ## The light roll's 2.9 m is one turn of the curled body (AvatarClips.ROLL_RADIUS 0.46 m), so
 ## the roll goes over the ground the way a ball would instead of skating.
 const KINDS := {
-	"light": {"distance": 2.9, "dash": 0.48, "recover": 0.22, "cost": 0.8},
-	"medium": {"distance": DISTANCE, "dash": DASH_SECONDS, "recover": RECOVER_SECONDS, "cost": 1.0},
-	"heavy": {"distance": 1.8, "dash": 0.52, "recover": 0.45, "cost": 1.3},
+	"light": {"distance": 2.9, "dash": 0.48, "recover": 0.22, "cost": 0.8, "exit": EXIT_SPEED},
+	"medium": {"distance": DISTANCE, "dash": DASH_SECONDS, "recover": RECOVER_SECONDS, "cost": 1.0, "exit": EXIT_SPEED},
+	"heavy": {"distance": 1.8, "dash": 0.52, "recover": 0.45, "cost": 1.3, "exit": 0.0},
 }
+## The rolls' speed as their dash ends, as a share of its average (Dodge.eased): about a jog for
+## a standing roll (the landing crouch soaks it up) and most of a run out of a run (RUN_CARRY),
+## which the run you hold picks straight up. The heavy hop keeps 0: it lands and stops, braced.
+const EXIT_SPEED := 0.6
+## Rolling out of a run (owner, 2026-12-17: "as close to ARC Raiders as possible"; in the
+## grounded shooters we take after, a roll out of a sprint goes further and faster than one
+## from standing): a dodge carries the run you hold its way, up to this share more distance in
+## the same seconds (Dodge.carry). A standing roll is unchanged, so every kind still clears a
+## grab from standing, and running only adds.
+const RUN_CARRY := 0.3
 const CLOSE_CALL := 0.35 ## seconds before a grab closes that count as reading it
 const CLOSE_CALL_REFUND := 0.6 ## share of the dodge's stamina a close call gives back
 ## What a dodger is told when it can't (s2c_dodge's reason): never shown as text in a fight
@@ -59,12 +69,24 @@ static func kind_data(kind: String) -> Dictionary:
 	return KINDS.get(kind, KINDS.medium)
 
 
-## A new dodge heading `yaw`, started at `now`, of kind `kind` (Burden.class_of your pack).
-static func start(yaw: float, now: float, kind: String = "medium") -> Dictionary:
+## A new dodge heading `yaw`, started at `now`, of kind `kind` (Burden.class_of your pack),
+## carrying `carry` (0..1, Dodge.carry) of a run into it: that share of RUN_CARRY is added to
+## its distance, over the same seconds (so it is quicker too).
+static func start(yaw: float, now: float, kind: String = "medium", carry_share: float = 0.0) -> Dictionary:
 	var k := kind if KINDS.has(kind) else "medium"
 	var data: Dictionary = KINDS[k]
+	var c := clampf(carry_share, 0.0, 1.0) if is_finite(carry_share) else 0.0
 	return {"yaw": wrapf(yaw, -PI, PI), "started": now, "done": 0.0, "kind": k,
-		"distance": float(data.distance), "dash": float(data.dash), "recover": float(data.recover)}
+		"distance": float(data.distance) * (1.0 + RUN_CARRY * c), "dash": float(data.dash), "recover": float(data.recover)}
+
+
+## The run a dodge heading `yaw` carries (0..1): how much of the move you hold (`move`, world
+## x, z as c2s_input, length up to 1 at a full run) already goes that way. Rolling out of a
+## run goes further; rolling across it, or from standing, doesn't.
+static func carry(move: Vector2, yaw: float) -> float:
+	if not is_finite(move.x) or not is_finite(move.y) or not is_finite(yaw):
+		return 0.0
+	return clampf(move.limit_length(1.0).dot(direction(yaw)), 0.0, 1.0)
 
 
 ## Seconds dodge `d` dashes for.
@@ -108,12 +130,23 @@ static func is_close_call(grab_left: float) -> bool:
 	return grab_left > 0.0 and grab_left <= CLOSE_CALL
 
 
-## How much of a dash's distance is covered `share` (0..1) of the way through its seconds:
-## an ease-out, quickest at the push and slowing into the landing, so the body carries weight
-## instead of sliding at one speed and stopping dead. Its top speed is twice the average.
-static func eased(share: float) -> float:
+## How much of a dash's distance is covered `share` (0..1) of the way through its seconds,
+## for a dash that ends at `exit` of its average speed. Quickest at the push, then holding its
+## speed into the landing (owner, 2026-12-17: the roll "still feels off", match ARC Raiders):
+## the speed falls in a straight line from (2 - exit) times the average to exit times it, so a
+## roll comes out still moving and runs on instead of braking to a dead stop and lurching into
+## the run. exit 0 is the plain ease-out every dodge had before (top speed twice the average).
+static func eased(share: float, exit: float = EXIT_SPEED) -> float:
 	var x := clampf(share, 0.0, 1.0)
-	return 1.0 - (1.0 - x) * (1.0 - x)
+	if x >= 1.0:
+		return 1.0 # exactly: done reaches 1 and the dash is over, whatever rounding says
+	var e := clampf(exit, 0.0, 1.0)
+	return (2.0 - e) * x - (1.0 - e) * x * x
+
+
+## The share of its average speed dodge `d` ends at (its kind's "exit"; an older dict: a roll's).
+static func exit_of(d: Dictionary) -> float:
+	return float(kind_data(str(d.get("kind", "medium"))).get("exit", EXIT_SPEED))
 
 
 ## Whether `d` (a dodge in flight, or {}) still moves you at `now`.
@@ -124,6 +157,35 @@ static func is_dashing(d: Dictionary, now: float) -> bool:
 ## Whether a new dodge is refused as "busy" at `now`: the last one's dash and recovery aren't over.
 static func is_busy(d: Dictionary, now: float) -> bool:
 	return not d.is_empty() and now < float(d.started) + dash_of(d) + recover_of(d)
+
+
+## A dodge pressed this close (seconds) to the end of the last one's dash and recovery is
+## held and goes the moment it may (owner, 2026-12-17: the roll "still needs polish"): a press
+## a hair early used to be thrown away, which reads as the game eating the key. Client side:
+## the server only ever sees a dodge it may start.
+const BUFFER := 0.25
+## A held press goes this long after the client's own busy window ends, so it reaches the
+## server after the server's (started on the first press's arrival) has ended too: a tick.
+const BUFFER_MARGIN := 0.05
+
+
+## Seconds until a new dodge is no longer "busy" at `now` (0 if it isn't).
+static func busy_left(d: Dictionary, now: float) -> float:
+	if d.is_empty():
+		return 0.0
+	return maxf(float(d.started) + dash_of(d) + recover_of(d) - now, 0.0)
+
+
+## Whether a dodge pressed at `now`, while `d` is still busy, is held for later (BUFFER)
+## instead of thrown away.
+static func buffers(d: Dictionary, now: float) -> bool:
+	var left := busy_left(d, now)
+	return left > 0.0 and left <= BUFFER
+
+
+## Whether a held press may go at `now`: `d` has been over for BUFFER_MARGIN.
+static func buffer_ready(d: Dictionary, now: float) -> bool:
+	return busy_left(d, now - BUFFER_MARGIN) <= 0.0
 
 
 ## Why a dodge heading `yaw` can't start now, or "": "unknown" (not a number), "busy", then
@@ -147,7 +209,7 @@ static func direction(yaw: float) -> Vector2:
 static func advance(d: Dictionary, pos: Vector3, now: float) -> Vector3:
 	if d.is_empty():
 		return pos
-	var share := eased((now - float(d.started)) / dash_of(d))
+	var share := eased((now - float(d.started)) / dash_of(d), exit_of(d))
 	var step := share - float(d.done)
 	if step <= 0.0:
 		return pos

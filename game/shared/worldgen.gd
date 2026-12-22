@@ -260,8 +260,9 @@ static func water_level() -> float:
 ## Ground height in metres on the kingdom. Terrain.height is the public entry point.
 static func height(x: float, z: float) -> float:
 	_ensure()
-	var h := IslandGen.land(_L, x, z) if _gen >= ISLAND else _land(x, z)
-	return _pads(x, z, h)
+	if _gen >= ISLAND:
+		return IslandGen.ground(_L, x, z) # the land and the pads in one call (v3 and up)
+	return _pads(x, z, _land(x, z))
 
 
 ## The biome at (x, z): "water", "shore", "snow", or one of BIOMES. The spawn plot reads as
@@ -391,6 +392,17 @@ static func surely_above(x: float, z: float, h: float) -> bool:
 	return IslandGen.surely_dry(_L, x, z, h)
 
 
+## True only where a version 3+ island's biome at (x, z) is certainly never forest, pine hills,
+## stone hills or snow, whatever the ground's height (IslandGen.surely_field), found without
+## reading the ground. False everywhere else and on every other world, so a false says nothing.
+## For scatters that keep a try only in a wood or on the stony hills (FloraSpots' boulders).
+static func surely_field(x: float, z: float) -> bool:
+	if _gen < ISLAND_HILLS:
+		return false
+	_ensure()
+	return IslandGen.surely_field(_L, x, z)
+
+
 ## "wood" where a version 3+ island's biome at (x, z) is certainly never farmland or moor, "field"
 ## where it is certainly never forest or pine hills, whatever the ground's height there
 ## (IslandGen.wood_or_field), found without reading the ground; "" on every other world, which
@@ -400,6 +412,14 @@ static func wood_or_field(x: float, z: float) -> String:
 		return ""
 	_ensure()
 	return IslandGen.wood_or_field(_L, x, z)
+
+## Fills what the scatters' looks build lazily on first read, so worker threads only read
+## (TryRuns.warm): today the island's coast floor, which the beach ring's disc bound keeps.
+static func warm_reads() -> void:
+	_ensure()
+	if _gen >= ISLAND_HILLS and _L.has("coast_n"):
+		IslandGen._coast_floor_of(_L)
+
 
 ## True only where an island's ground is certainly open sea, found without reading the
 ## ground: past the coast's sea fade (IslandGen.OPEN_SEA_SHAPE) the land is the sea floor, which
@@ -457,12 +477,22 @@ static func coast_at(a: float) -> Dictionary:
 	if _gen < ISLAND:
 		return {}
 	_ensure()
-	var c: Vector2 = _L.center
+	var L := _L
+	var c: Vector2 = L.center
 	var dir := Vector2.from_angle(a)
-	var r: float = _L.radius * 0.6
-	while r < float(_L.half) * 1.4:
+	var r: float = L.radius * 0.6
+	var half: float = L.half
+	var radius: float = L.radius
+	var coast_n: FastNoiseLite = L.coast_n
+	var bays: FastNoiseLite = L.bays
+	while r < half * 1.4:
 		var p := c + dir * r
-		if IslandGen.shape(_L, p.x, p.y) >= 0.96:
+		# IslandGen.shape(L, p.x, p.y) inline (the same sums: the coast is walked a hundred steps
+		# a look, thousands of looks an island, so the calls cost more than the sums).
+		var q := p - c
+		var qa := q.angle()
+		var qr: float = radius * (1.0 + 0.26 * coast_n.get_noise_2d(cos(qa) * 1.4, sin(qa) * 1.4)) + half * 0.08 * bays.get_noise_2d(p.x, p.y)
+		if maxf(q.length() / maxf(qr, 1.0), maxf(absf(p.x), absf(p.y)) / half / 0.95) >= 0.96:
 			return {"pos": p, "sea": dir}
 		r += 4.0
 	return {}

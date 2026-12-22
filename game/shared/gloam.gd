@@ -1455,7 +1455,10 @@ static func id_of_key(key: Variant) -> int:
 ## breaks the grab (a weaker one leaves the grab coming). Any blow turns it on whoever
 ## struck it. A heavy blow on one that is down hits GROUND_HEAVY as hard. At 0 hp it is gone.
 ## Returns {down: bool, broke_grab: bool, grounded: bool, swatted: bool, ...} or {} for an unknown id.
-static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool) -> Dictionary:
+## `knock` (Knockback.push) is the way the blow drives it, its length the weapon's heft: every
+## shove the blow gives (the reel, a hitch, a kick, a check) goes that way, that much further.
+## Left out, a shove goes straight away from `from`, as it did before the knock (2026-12-18).
+static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: float, damage: float, stagger: bool, knock: Vector2 = Vector2.ZERO) -> Dictionary:
 	var w := get_by_id(state, id)
 	if w.is_empty():
 		return {}
@@ -1539,7 +1542,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 			state.rescues = int(state.get("rescues", 0)) + 1
 		w.state = "stagger"
 		w.until = now + STAGGER_SECONDS
-		_shove(w, from, now, STAGGER_SHOVE)
+		_shove(w, from, now, STAGGER_SHOVE, knock)
 	elif str(w.kind) == "hound" and (winding or bool(w.get("darting", false))):
 		# Swatted (2026-12-09): any blow, a quick jab too, on a hound darting in or about to
 		# bite turns it away: the bite is off and it springs back out to its ring.
@@ -1558,7 +1561,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.state = "stagger" # reels back (_shove moves only a staggered one)
 		w.until = now + SPRINTER_CHECK
 		w.target = from
-		_shove(w, from, now, SPRINTER_CHECK_SHOVE)
+		_shove(w, from, now, SPRINTER_CHECK_SHOVE, knock)
 		w.riposte_until = now + SPRINTER_CHECK_RIPOSTE # off its line: the next blow punishes it
 		state.checks = int(state.get("checks", 0)) + 1
 	elif str(w.kind) == "crawler" and not str(w.state) in ["grab", "recover", "stagger"]:
@@ -1568,7 +1571,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.state = "stagger"
 		w.until = now + CRAWLER_KICK_SECONDS
 		w.target = from
-		_shove(w, from, now, CRAWLER_KICK)
+		_shove(w, from, now, CRAWLER_KICK, knock)
 		state.kicks = int(state.get("kicks", 0)) + 1
 	elif str(w.kind) == "walker" and str(w.state) in ["hunt", "drawn", "wander", "wary"] and now >= float(w.get("jab_ok_at", -INF)):
 		# The jab's hitch (JAB_HITCH): knocked back a step, then on at you again.
@@ -1576,7 +1579,7 @@ static func strike(state: Dictionary, id: int, by: int, from: Vector3, now: floa
 		w.state = "stagger"
 		w.until = now + JAB_HITCH
 		w.target = from
-		_shove(w, from, now, JAB_SHOVE)
+		_shove(w, from, now, JAB_SHOVE, knock)
 		w.nudge = true # a jab's step back never knocks the one behind over (_knock_into)
 		state.hitches = int(state.get("hitches", 0)) + 1
 	elif not str(w.state) in ["grab", "recover", "stagger", "stumble"] and now >= float(w.get("bolting_until", -INF)):
@@ -1627,10 +1630,13 @@ static func parried(state: Dictionary, id: int, now: float, from: Variant = null
 
 ## Starts walker `w` sliding `metres` away from `from` over SHOVE_SECONDS (_move), knocking
 ## anyone it backs into once (_knock_into).
-static func _shove(w: Dictionary, from: Vector3, now: float, metres: float) -> void:
+static func _shove(w: Dictionary, from: Vector3, now: float, metres: float, knock: Vector2 = Vector2.ZERO) -> void:
 	var away := _flat(w.pos) - _flat(from)
 	w.shove = away.normalized() if away.length() > 0.01 else Vector2(sin(float(w.yaw)), cos(float(w.yaw))) * -1.0
 	w.shove_m = metres
+	if knock.length() > 0.01:
+		w.shove = knock.normalized() # the way the weapon was moving (Knockback.push) ...
+		w.shove_m = metres * maxf(knock.length(), 1.0) # ... and its heft
 	w.shove_until = now + SHOVE_SECONDS
 	w.erase("knocked")
 	w.erase("nudge")

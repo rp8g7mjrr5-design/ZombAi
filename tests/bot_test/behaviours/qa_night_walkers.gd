@@ -847,6 +847,9 @@ func _on_system(text: String) -> void:
 			repair.lost = true # the sack holds the spare and its parts now
 			_repair_waiting = false
 		_target = -1
+		# Going down clears a swing still in its windup (server knock-down: s.swing = {}), so
+		# no s2c_swing_hits follows it; waiting for one failed CI on PR 728.
+		_swinging = false
 		if not _try.is_empty():
 			_try.hp_lost = true
 			_try.raised = false # the server dropped everything when we went down

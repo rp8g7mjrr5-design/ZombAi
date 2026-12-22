@@ -65,6 +65,19 @@ const CHEST_KEEP := 0.75 ## share of the legs' turn the spine and chest undo
 const BACK_FROM := 1.9 ## rad off your facing past which a move is a backpedal (about 110 deg)
 const GETUP_BREAK := 1.2 ## m/s: walking off while getting up cuts it short (after GETUP_MIN)
 const GETUP_MIN := 0.45
+## A dodge's recovery (coming up out of the roll, or straightening after the hop) is broken off
+## into the run once its dash is over and you are already moving off at DODGE_BREAK m/s: you
+## roll out into your stride instead of gliding along half-crouched while the clip finishes
+## (owner, 2026-12-17: "the dodge roll still needs polish").
+const DODGE_BREAK := 1.2
+## s after the dash ends: the feet are under you, and the dash's own speed has faded from
+## `speed` (a roll now lands still moving, Dodge.EXIT_SPEED, so this is a little longer than 0.1)
+const DODGE_BREAK_AFTER := 0.15
+## The cross-fade from a broken-off dodge into the run: quicker than an ordinary one (XFADE.move),
+## so you come up out of the low crouch (AvatarClips, the roll's rise) already striding, the way
+## a combat roll ends in a run, instead of standing up straight first (owner, 2026-12-17: the
+## roll "still feels off").
+const DODGE_BREAK_FADE := 0.16
 const JOLT_EASE := 5.0 ## 1/s: a blow on the guard settles in a fifth of a second
 const SHOVE_SECONDS := 0.32 ## a parry's shove: the forearms thrown out and back to the guard
 const SHOVE_OUT := 0.25 ## the share of it spent throwing them out (fast), the rest easing back
@@ -281,6 +294,13 @@ func block(up: bool) -> void:
 		action = ""
 
 
+## Whether the hands are closed into fists (RealBody.set_fist; owner, 2026-12-17): while the
+## guard is up, and through a swing with nothing in hand (`holding` is what the hand holds, ""
+## for bare hands). Otherwise they hang open.
+func fists(holding: String) -> bool:
+	return action == "block" or (action == "swing" and holding == "")
+
+
 ## A blow landed on the raised guard: the chest rocks back and the forearms take it.
 func block_hit() -> void:
 	if action == "block":
@@ -345,7 +365,7 @@ func wince() -> float:
 		var a := action_args
 		var wu := float(a.get("windup", 0.3))
 		var land := wu + float(a.get("active", 0.1))
-		var heavy := str(a.get("kind", "")) == "heavy"
+		var heavy := str(a.get("kind", "")) in ["heavy", "lunge"] # a spear's lunge strains like a haymaker
 		if action_t < wu:
 			w = maxf(w, WINCE_HEAVY * (action_t / maxf(wu, 0.01)) if heavy else 0.0)
 		elif action_t < land:
@@ -537,8 +557,13 @@ func _body_transitions() -> void:
 			if body_t >= AvatarClips.LAND:
 				_go("move")
 		"dodge":
-			if body_t >= AvatarClips.dodge_length(dodge_kind):
+			if body_t >= AvatarClips.dodge_length(dodge_kind) \
+					or (speed > DODGE_BREAK and body_t >= float(Dodge.kind_data(dodge_kind).dash) + DODGE_BREAK_AFTER):
+				var broke := body_t < AvatarClips.dodge_length(dodge_kind)
 				_go("move")
+				if broke:
+					_xfade_len = DODGE_BREAK_FADE
+					_xfade = DODGE_BREAK_FADE
 		"getup":
 			# Walking off cuts getting up short (the cross-fade carries it), so you never
 			# glide across the grass half-crouched.

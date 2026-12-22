@@ -1,1 +1,0 @@
-- Light your brazier and take out your hammer: a faint warm band now glows just inside your claim's pegs, the line no Zombai can rise inside. Let the fire go out and the band goes with it.

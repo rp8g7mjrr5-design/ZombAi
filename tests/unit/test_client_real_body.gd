@@ -32,7 +32,7 @@ func test_every_option_builds_a_far_body() -> void:
 func test_near_bodies_stay_in_budget() -> void:
 	for st in [Carved.style(LOOK, 7), Carved.zombai_style(1)]:
 		var a := RealBody.figure_arrays(RealBody.shape_of(st), 0)
-		var tris: int = (a.tris as PackedInt32Array).size() / 3
+		var tris := RealBody.shown_tris(a)
 		check(tris > 10000 and tris <= RealBody.MAX_TRIS, "near body %d triangles" % tris)
 		var s := _span(a.verts)
 		check(s[1].y > 1.72 and s[1].y < 1.9, "about 1.8 m before height scaling (%.2f)" % s[1].y)
@@ -149,7 +149,7 @@ func test_the_busiest_looks_stay_in_budget() -> void:
 		var look := LOOK.duplicate()
 		look.merge(lk, true)
 		var shape := RealBody.shape_of(Carved.style(look, 7))
-		var near: int = (RealBody.figure_arrays(shape, 0).tris as PackedInt32Array).size() / 3
+		var near := RealBody.shown_tris(RealBody.figure_arrays(shape, 0))
 		var far: int = (RealBody.figure_arrays(shape, 1).tris as PackedInt32Array).size() / 3
 		check(near <= RealBody.MAX_TRIS, "%s: %d near triangles" % [lk, near])
 		check(far <= RealBody.MAX_TRIS_FAR, "%s: %d far triangles" % [lk, far])
@@ -310,3 +310,90 @@ func test_a_zombai_tear_frays_at_its_edge() -> void:
 	check(dark > 0 and dark < n, "some of the shirt frays, not all of it (%d of %d)" % [dark, n])
 	check(RealBody._paint_cloth(Vector3(0, 1.1, 0.15), false, true, Vector2(100.0, 0.3)) == RealBody._paint_cloth(Vector3(0, 1.1, 0.15), false, true), "the living's cloth has no tears")
 	check(RealBody.ROT_VEIN > 0.0 and RealBody.ROT_VEIN < 1.0, "the veins darken, never blacken")
+
+
+func test_fingers_are_whole_tubes_with_nails() -> void:
+	# owner, 2026-12-18: "our characters still look like shit kind of the fingers and all". A
+	# 1.8 cm finger on the 1.2 cm meshing grid broke into stubs and webbing, so the near hands
+	# draw their fingers and thumb as smooth tubes.
+	var tb := RealSculpt.tube(PackedVector3Array([Vector3.ZERO, Vector3(0, -0.04, 0), Vector3(0, -0.07, 0.01)]),
+		PackedFloat32Array([0.01, 0.009, 0.008]), Vector3.RIGHT, 0.85, 10, 2, true)
+	var vs: PackedVector3Array = tb.verts
+	check_eq(tb.normals.size(), vs.size(), "a normal for every vertex")
+	check_eq(tb.nail.size(), vs.size(), "a nail weight for every vertex")
+	var out := 0
+	var tris: PackedInt32Array = tb.tris
+	for i in range(0, tris.size(), 3):
+		var f := (vs[tris[i + 1]] - vs[tris[i]]).cross(vs[tris[i + 2]] - vs[tris[i]])
+		if f.dot(tb.normals[tris[i]] + tb.normals[tris[i + 1]] + tb.normals[tris[i + 2]]) > 0.0:
+			out += 1
+	check_eq(out, 0, "every triangle winds like the grid's (clockwise seen from outside)")
+	var nailed := 0
+	for i in vs.size():
+		if tb.nail[i] > 0.5:
+			nailed += 1
+			check(vs[i].y < -0.05 and vs[i].x > 0.0, "the nail is on the back of the tip (%s)" % vs[i])
+	check(nailed > 0, "a fingernail")
+	# the near hands: ten digits, and the far body still meshes its hands from the grid
+	var near := RealBody.part_arrays("hands:1", 0)
+	var far := RealBody.part_arrays("hands:1", 1)
+	check((near.tris as PackedInt32Array).size() / 3 > (far.tris as PackedInt32Array).size() / 3, "the near hands carry the fingers")
+	check_eq(RealBody._digits(1.0, false).size(), 5, "four fingers and a thumb")
+	var lo := INF
+	for v in near.verts:
+		if (v as Vector3).x > 0.0:
+			lo = minf(lo, (v as Vector3).y)
+	check(lo < RealBody.WRIST.y - 0.16, "the fingers hang below the palm (lowest %.3f)" % lo)
+
+
+func test_the_hands_close_into_fists() -> void:
+	# owner, 2026-12-17: "when we block our hands should be in a fist". A living traveller's
+	# near body carries a fist for each hand as well as the open hand; only one pair shows.
+	for b in [0, 1, 2, 3]:
+		var open: int = (RealBody.part_arrays("hands:%d" % b, 0).tris as PackedInt32Array).size() / 3
+		var fist := RealBody.part_arrays("fists:%d" % b, 0)
+		var n: int = (fist.tris as PackedInt32Array).size() / 3
+		check(n > 300 and n <= open, "build %d: a fist pair (%d) never costs more than the open hands (%d)" % [b, n, open])
+		# a fist is compact: nothing hangs far below the wrist, as the open fingers do
+		var lo := INF
+		for v in fist.verts:
+			lo = minf(lo, (v as Vector3).y)
+		check(lo > RealBody.WRIST.y - 0.13, "build %d: the fingers are rolled up (lowest %.3f)" % [b, lo])
+		var skin := RealBody._weights(Vector3(RealBody.WRIST.x, RealBody.WRIST.y - 0.08, 0.0), "Left")
+		check(skin[0][0] == AvatarSkeleton.index_of("LeftHand"), "the fist rides the hand bone")
+	var shape := RealBody.shape_of(Carved.style(LOOK, 7))
+	check(RealBody.parts_of(shape).any(func(k): return str(k).begins_with("fists")), "a traveller has fists")
+	check(not RealBody.parts_of(RealBody.shape_of(Carved.zombai_style(1))).any(func(k): return str(k).begins_with("fists")), "a Zombai's hands only claw")
+	var far := RealBody.figure_arrays(shape, 1)
+	check_eq(RealBody.shown_tris(far), (far.tris as PackedInt32Array).size() / 3, "the far body has no fists")
+
+
+func test_set_fist_swaps_the_near_material_only_on_a_change() -> void:
+	var sk := Carved.skinned(7, LOOK)
+	RealBody.dress(sk, Carved.style(LOOK, 7), true)
+	var near := sk.get_node("Real0") as MeshInstance3D
+	var open_mat := near.material_override
+	check(RealBody.set_fist(sk, true), "closed")
+	var fist_mat := near.material_override as ShaderMaterial
+	check(fist_mat != open_mat, "the near body changed material")
+	check_near(float(fist_mat.get_shader_parameter("fist")), 1.0, 0.001, "its hands closed")
+	check((sk.get_node("Real1") as MeshInstance3D).material_override == open_mat, "the far body is left alone")
+	RealBody.set_fist(sk, true)
+	check(near.material_override == fist_mat, "holding a fist changes nothing")
+	RealBody.set_fist(sk, false)
+	check(near.material_override == open_mat, "opened again")
+	expect_error("Parameter \"m\" is null") # freeing a skinned figure in the headless dummy renderer
+	sk.free()
+	RealBody.forget()
+
+
+func test_fists_while_guarding_or_punching() -> void:
+	var anim := AvatarAnimator.new()
+	check(not anim.fists(""), "at rest the hands hang open")
+	anim.block(true)
+	check(anim.fists(""), "the guard closes them")
+	check(anim.fists("wooden_club"), "with a weapon in hand too")
+	anim.block(false)
+	anim.swing("swing_light", 0.12, 0.1, 0.22)
+	check(anim.fists(""), "a bare-handed swing is a punch")
+	check(not anim.fists("wooden_club"), "a swing with a club holds it as before")

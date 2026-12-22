@@ -93,12 +93,13 @@ static func _look(out: Array, a: float, r: PackedFloat32Array, lands: Array, mar
 	var side := Vector2(-sea.y, sea.x)
 	var here: Vector2 = cut.water
 	var near := _near(here, lands, marks, picks)
+	var L: Dictionary = WorldGen._L
 	var put := func(layer: String, along: float, up_m: float, basis: Basis, lift: float, color: Color) -> void:
 		var q: Vector2 = here - sea * up_m + side * along
 		if _blocked(q, near):
 			return
-		var y := Terrain.height(q.x, q.y)
-		if y < Terrain.water_level() + 0.02:
+		var y := IslandGen.ground(L, q.x, q.y) # Terrain.height on an island, in one call
+		if y < WorldGen.KINGDOM_WATER + 0.02:
 			return
 		out.append({"layer": layer, "xform": Transform3D(basis, Vector3(q.x, y + lift, q.y)), "color": color})
 	var width: float = cut.width
@@ -159,18 +160,23 @@ static func _look(out: Array, a: float, r: PackedFloat32Array, lands: Array, mar
 ## The beach across the coast point `p` (sea the unit seaward direction): {water: Vector2, the
 ## first dry ground walking in from the sea; width: metres of sand from there to the back of
 ## the beach}, or {} on a cliff or where there's no sand.
+## Islands only. Reads the layout straight (IslandGen.ground and biome_for, the same answers as
+## Terrain.height and WorldGen.biome_for): every look walks about 65 heights across its beach, so
+## the calls on the way were most of the coast's cost.
 static func cross_section(p: Vector2, sea: Vector2) -> Dictionary:
-	var wl := Terrain.water_level()
+	WorldGen._ensure()
+	var L: Dictionary = WorldGen._L
+	var wl := WorldGen.KINGDOM_WATER
 	var water := Vector2.INF
 	var back := 0.0
 	var d := -PROBE_SEA
 	while d < PROBE_LAND:
 		var q := p - sea * d
-		var h := Terrain.height(q.x, q.y)
+		var h := IslandGen.ground(L, q.x, q.y)
 		if water == Vector2.INF:
 			if h > wl:
 				water = q
-		elif WorldGen.biome_for(q.x, q.y, h) != "shore" or h > 3.0:
+		elif IslandGen.biome_for(L, q.x, q.y, h) != "shore" or h > 3.0:
 			break
 		else:
 			back = d

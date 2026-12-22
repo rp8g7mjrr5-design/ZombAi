@@ -327,42 +327,103 @@ func test_an_exported_build_reads_the_baked_id() -> void:
 	check(not FileAccess.file_exists(WorldCache.ROLLS_FILE), "the scratch bake is cleaned up")
 
 
-func test_the_file_is_one_frame_and_reads_back_quicker() -> void:
+func test_the_file_is_in_pieces_and_reads_back_quicker() -> void:
 	# Basics 3, a return landing: Godot's compressed file decompressed a 3 km island's 40 MB in
-	# 4 KB blocks, about 280 ms of every landing; one zstd frame is about 50 ms.
+	# 4 KB blocks, about 280 ms of every landing; one zstd frame (2026-12-15) was about 100 ms
+	# decompressed and decoded on one thread; a frame a piece is read side by side on every core.
 	_begin()
 	_landed()
 	var p := WorldCache.path()
 	var head := FileAccess.get_file_as_bytes(p).slice(0, 4)
-	check(head == WorldCache.MAGIC.to_ascii_buffer(), "a new file is written whole-frame")
+	check(head == WorldCache.MAGIC.to_ascii_buffer(), "a new file is written piece by piece")
 	var rolled: Dictionary = _kept.snapshot
 	var read: Dictionary = WorldCache.read_data(p)
 	check(not WorldCache.read_old, "and read as one")
+	check_eq(read.size(), rolled.size(), "every piece is in it")
 	for k in rolled:
 		check(read.get(k) == rolled[k], "%s comes back exactly" % k)
-	# The same snapshot in the old wrapping, timed against the new one.
+	# The same snapshot in both older wrappings, timed against the new one.
 	var old_p := "%s/old_wrapping.bin" % DIR
 	var f := FileAccess.open_compressed(old_p, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
 	f.store_var(read, false)
 	f.close()
+	var frame_p := "%s/one_frame.bin" % DIR
+	_write_one_frame(frame_p, read)
 	var old_us := 1 << 62
+	var frame_us := 1 << 62
 	var new_us := 1 << 62
 	for i in 3:
 		var t := Time.get_ticks_usec()
 		WorldCache.read_data(old_p)
 		old_us = mini(old_us, Time.get_ticks_usec() - t)
 		t = Time.get_ticks_usec()
+		WorldCache.read_data(frame_p)
+		frame_us = mini(frame_us, Time.get_ticks_usec() - t)
+		t = Time.get_ticks_usec()
 		WorldCache.read_data(p)
 		new_us = mini(new_us, Time.get_ticks_usec() - t)
-	print("  world file read: old wrapping %.1f ms, one frame %.1f ms" % [old_us / 1000.0, new_us / 1000.0])
-	check(new_us < old_us, "one frame reads quicker than the old blocks")
+	# Only printed against one frame: on a one- or two-core runner the pieces can't spread out,
+	# and a timing check there would flake. The side-by-side gain is measured in the devlog.
+	print("  world file read: old wrapping %.1f ms, one frame %.1f ms, in pieces %.1f ms (%d cores)" % [old_us / 1000.0, frame_us / 1000.0, new_us / 1000.0, OS.get_processor_count()])
+	check(new_us < old_us, "the pieces read quicker than the old blocks")
 	check(FileAccess.get_file_as_bytes(p).size() <= FileAccess.get_file_as_bytes(old_p).size(), "and the file is no bigger")
 	_end()
 
 
+func test_the_pieces_go_slowest_to_decode_first() -> void:
+	# The Arrays of Dictionaries (the forest, flora, node spots and beaches) decode slowest, so
+	# they lead the file and start first on the worker threads; the rest follow biggest first.
+	_begin()
+	_landed()
+	var f := FileAccess.open(WorldCache.path(), FileAccess.READ)
+	f.get_buffer(4)
+	var n := f.get_32()
+	var order: Array = []
+	var plain_sizes: Array = []
+	for i in n:
+		order.append(f.get_buffer(f.get_32()).get_string_from_utf8())
+		plain_sizes.append(f.get_64())
+		f.get_buffer(f.get_64())
+	f.close()
+	var rolled: Dictionary = _kept.snapshot
+	check_eq(order.size(), rolled.size(), "a piece for every part of the snapshot")
+	var arrays := 0
+	for k in order:
+		if rolled[k] is Array:
+			arrays += 1
+	for i in order.size():
+		check((rolled[order[i]] is Array) == (i < arrays), "%s: the Arrays of Dictionaries come first" % order[i])
+	for i in range(1, order.size()):
+		if (i < arrays) == (i - 1 < arrays):
+			check(plain_sizes[i] <= plain_sizes[i - 1], "%s: then biggest first" % order[i])
+	_end()
+
+
+func test_a_file_in_one_frame_keeps_the_island_and_is_rewritten_once() -> void:
+	# Every file written from 2026-12-15 to 2026-12-17 is one frame: it must still be read (never
+	# rolled again), then written in pieces so the next landing reads side by side.
+	_begin()
+	_landed()
+	var p := WorldCache.path()
+	var data: Dictionary = WorldCache.read_data(p)
+	_write_one_frame(p, data)
+	_forget()
+	check_eq(WorldCache.warm(), "file", "a one-frame file is still read, the island not rolled")
+	check(WorldCache.solids_read and WorldCache.chunks_read and WorldCache.terrain_read, "every piece in it is taken")
+	var rolled: Dictionary = _kept.snapshot
+	for k in rolled:
+		check(WorldCache.snapshot()[k] == rolled[k], "%s as rolled" % k)
+	check(FileAccess.get_file_as_bytes(p).slice(0, 4) == WorldCache.MAGIC.to_ascii_buffer(), "and the file is rewritten in pieces")
+	_forget()
+	check_eq(WorldCache.warm(), "file", "the rewritten file reads back")
+	check(not WorldCache.read_old, "in the new wrapping")
+	_end()
+
+
 func test_a_file_in_the_old_wrapping_keeps_the_island_and_is_rewritten_once() -> void:
-	# Every player's file today is Godot's compressed file: it must still be read (never rolled
-	# again, about 9 s), then written in the new wrapping so the next landing is the quick one.
+	# Every player's file before 2026-12-15 is Godot's compressed file: it must still be read
+	# (never rolled again, about 9 s), then written in the new wrapping so the next landing is
+	# the quick one.
 	_begin()
 	_landed()
 	var p := WorldCache.path()
@@ -376,30 +437,60 @@ func test_a_file_in_the_old_wrapping_keeps_the_island_and_is_rewritten_once() ->
 	var rolled: Dictionary = _kept.snapshot
 	for k in ["node_spots", "beaches", "props", "flora", "coast", "node_layout", "flora_ranked"]:
 		check(WorldCache.snapshot()[k] == rolled[k], "%s as rolled" % k)
-	check(FileAccess.get_file_as_bytes(p).slice(0, 4) == WorldCache.MAGIC.to_ascii_buffer(), "and the file is rewritten whole-frame")
+	check(FileAccess.get_file_as_bytes(p).slice(0, 4) == WorldCache.MAGIC.to_ascii_buffer(), "and the file is rewritten in pieces")
 	_forget()
 	check_eq(WorldCache.warm(), "file", "the rewritten file reads back")
 	check(not WorldCache.read_old, "in the new wrapping")
 	_end()
 
 
-func test_a_cut_short_frame_is_ignored() -> void:
+func test_a_cut_short_or_broken_file_is_ignored() -> void:
 	_begin()
 	_landed()
 	var p := WorldCache.path()
 	var bytes := FileAccess.get_file_as_bytes(p)
-	for case in ["cut", "size"]:
+	for case in ["cut", "size", "count", "none", "after", "name", "frame"]:
 		var f := FileAccess.open(p, FileAccess.WRITE)
-		if case == "cut":
-			f.store_buffer(bytes.slice(0, bytes.size() / 2)) # a write cut off halfway
-		else:
-			f.store_buffer(bytes.slice(0, 4))
-			f.store_64(1 << 40) # a size no island has
-			f.store_buffer(bytes.slice(12))
+		f.store_buffer(bytes.slice(0, 4))
+		match case:
+			"cut":
+				f.store_buffer(bytes.slice(4, bytes.size() / 2)) # a write cut off halfway
+			"size":
+				f.store_64(1 << 40) # a size no island has, where the count and first name go
+				f.store_buffer(bytes.slice(12))
+			"count":
+				f.store_32(WorldCache.MAX_PIECES + 1)
+				f.store_buffer(bytes.slice(8))
+			"none":
+				f.store_32(0)
+			"after":
+				f.store_buffer(bytes.slice(4))
+				f.store_32(7) # something after the last piece
+			"name":
+				f.store_32(1)
+				f.store_32(WorldCache.MAX_KEY + 1)
+				f.store_buffer(bytes.slice(12))
+			"frame":
+				# the first piece's plain size one bigger than its frame holds
+				var name_len := bytes.decode_u32(8)
+				var at := 12 + name_len
+				var edited := bytes.slice(4)
+				edited.encode_u64(at - 4, bytes.decode_u64(at) + 1)
+				f.store_buffer(edited)
 		f.close()
 		check(WorldCache.read_data(p) == null, "%s: nothing is read" % case)
 		check(not WorldCache.load_file(), "%s: and no world is taken from it" % case)
 	_end()
+
+
+## `data` in the wrapping of 2026-12-15: MAGIC_ONE_FRAME, its plain size and one zstd frame.
+func _write_one_frame(p: String, data: Dictionary) -> void:
+	var plain := var_to_bytes(data)
+	var f := FileAccess.open(p, FileAccess.WRITE)
+	f.store_buffer(WorldCache.MAGIC_ONE_FRAME.to_ascii_buffer())
+	f.store_64(plain.size())
+	f.store_buffer(plain.compress(FileAccess.COMPRESSION_ZSTD))
+	f.close()
 
 
 func test_the_walls_you_walk_round_come_back_from_the_file() -> void:

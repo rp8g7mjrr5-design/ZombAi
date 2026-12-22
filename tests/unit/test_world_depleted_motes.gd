@@ -86,10 +86,10 @@ func test_dark_keeps_the_pool_and_draw_call() -> void:
 	var world := _world()
 	var mmi := world.get_node(Motes.NODE_NAME) as MultiMeshInstance3D
 	var nodes := world.get_node("ResourceNodes") as Node3D
-	var before := mmi.multimesh.instance_count
 	var was := Quality.level
 	Quality.level = Quality.MEDIUM
 	Motes.apply(world, 1.0)
+	var before := mmi.multimesh.instance_count
 	var shown := mmi.multimesh.visible_instance_count
 	for n in ResourceNodes.all():
 		if n.kind == "ash":

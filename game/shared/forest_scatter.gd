@@ -67,6 +67,10 @@ const KINGDOM_KEEP := {"forest": 1.0, "stone_hills": 0.32, "moor": 0.16, "farmla
 ## The most KINGDOM_KEEP keeps of any biome but the two woods (forest, pine_hills): a try whose
 ## keep roll is at or over this grows only in a wood (test_world_forest_rolls checks it).
 const KINGDOM_OPEN_KEEP := 0.32
+## The most KINGDOM_KEEP keeps of any biome WorldGen.surely_field allows (farmland, moor, marsh;
+## water and shore keep nothing): a try whose keep roll is at or over this never grows on such a
+## field (test_world_boulder_skip checks it).
+const KINGDOM_FIELD_KEEP := 0.16
 
 
 ## How many decorative trees and rocks a world gets for `count` on Ashgrove: the same on
@@ -89,56 +93,156 @@ static func _scatter_kingdom(count: int) -> Array:
 	var h := WorldGen.half_size() - 4.0
 	var sp := WorldGen.spawn_point()
 	var pads := ruin_pads(WorldGen.ruin_sites())
+	var max_tries := target * 10
 	var tries := 0
-	while out.size() < target and tries < target * 10:
-		tries += 1
-		var x := rng.randf_range(-h, h)
-		var z := rng.randf_range(-h, h)
-		var keep := rng.randf()
-		var r := rng.randf()
-		var sc := rng.randf_range(0.7, 1.4)
-		var rot := rng.randf() * TAU
-		if Vector2(x - sp.x, z - sp.z).length() < KINGDOM_SPAWN_CLEAR:
-			continue
-		if WorldGen.open_sea(x, z):
-			continue # open sea, known without reading the ground (two in five tries on an island)
-		if keep >= KINGDOM_OPEN_KEEP and WorldGen.wood_or_field(x, z) == "field":
-			continue # kept only in a wood, and no wood grows here: known without reading the ground
-		var y := Terrain.height(x, z)
-		var biome := WorldGen.biome_for(x, z, y)
-		if keep >= float(KINGDOM_KEEP.get(biome, 0.0)):
-			continue # water, shore, snow, or an open stretch of field and moor
-		# Cheapest looks first (the road, then the ruin pads, then the beach ring, which reads
-		# the ground up to 17 times); the order never changes which spots are kept.
-		if WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + KINGDOM_ROAD_CLEAR:
-			continue
-		if on_pad(x, z, pads):
-			continue
-		# The slope's two reads also serve the beach ring's own slope test (near_sand_at).
-		var hx := Terrain.height(x + 1.0, z)
-		var hz := Terrain.height(x, z + 1.0)
-		if WorldGen.near_sand_at(x, z, y, hx, hz):
-			continue # no forest tree or rock at the beach's edge (owner, 2026-11-27); palms grow there (Flora)
-		var slope := absf(hx - y) + absf(hz - y)
-		var kind := "rock"
-		if slope < (1.4 if biome == "pine_hills" else 0.8): # pines hold the steep sides of the pine hills
-			match biome:
-				"forest":
-					kind = ("pine" if r < 0.8 else "ash") if y > 16.0 else ("ash" if r < 0.6 else ("pine" if r < 0.9 else "rock"))
-				"stone_hills":
-					kind = "pine" if r < 0.45 else "rock"
-				"moor":
-					kind = "rock" if r < 0.55 else "pine"
-				"pine_hills":
-					kind = "pine" if r < 0.88 else "rock"
-				"marsh":
-					kind = "snag" if r < 0.55 else "ash" # drowned dead trees and a few alders
-				_:
-					kind = "ash" if r < 0.75 else "rock"
-		if not ResourceNodes.near(Vector3(x, 0.0, z), NODE_CLEARANCE).is_empty():
-			continue
-		out.append({"pos": Vector3(x, y - 0.1, z), "scale": sc, "kind": kind, "rot": rot})
+	TryRuns.warm()
+	# An island's tries read its layout straight (`_island_try`): the same looks in fewer calls.
+	var look := _island_try if WorldGen.is_island() else _kingdom_try
+	# The tries run side by side on the worker threads (TryRuns), a batch at a time: every try's
+	# rolls drawn here in the old order, its looks worked anywhere, then kept in order until the
+	# forest is full, so it stops on the same try as one thread walking them (same trees).
+	var rolls := PackedFloat64Array()
+	while out.size() < target and tries < max_tries:
+		var n := TryRuns.batch(target - out.size(), out.size(), tries, max_tries - tries)
+		rolls.resize(n * ROLLS)
+		for i in n:
+			rolls[i * ROLLS] = rng.randf_range(-h, h)
+			rolls[i * ROLLS + 1] = rng.randf_range(-h, h)
+			rolls[i * ROLLS + 2] = rng.randf()
+			rolls[i * ROLLS + 3] = rng.randf()
+			rolls[i * ROLLS + 4] = rng.randf_range(0.7, 1.4)
+			rolls[i * ROLLS + 5] = rng.randf() * TAU
+		var found := TryRuns.each(n, look.bind(rolls, sp, pads))
+		for it: Variant in found:
+			tries += 1
+			if it != null:
+				out.append(it)
+				if out.size() >= target:
+					break
 	return out
+
+
+const ROLLS := 6 ## rolls a kingdom try draws: x, z, keep, kind, scale, turn
+
+
+## The kingdom forest's try `i` (its rolls at `rolls[i * ROLLS]`): the tree or rock it grows, or
+## null when a look turns it down. Only reads, so tries run on any thread in any order.
+static func _kingdom_try(i: int, rolls: PackedFloat64Array, sp: Vector3, pads: PackedFloat64Array) -> Variant:
+	var x := rolls[i * ROLLS]
+	var z := rolls[i * ROLLS + 1]
+	var keep := rolls[i * ROLLS + 2]
+	var r := rolls[i * ROLLS + 3]
+	if Vector2(x - sp.x, z - sp.z).length() < KINGDOM_SPAWN_CLEAR:
+		return null
+	if WorldGen.open_sea(x, z):
+		return null # open sea, known without reading the ground (two in five tries on an island)
+	if keep >= KINGDOM_OPEN_KEEP:
+		if WorldGen.wood_or_field(x, z) == "field":
+			return null # kept only in a wood, and no wood grows here: known without reading the ground
+	elif keep >= KINGDOM_FIELD_KEEP and WorldGen.surely_field(x, z):
+		return null # kept only in a wood or on the stony hills, and neither is here at any height
+	var y := Terrain.height(x, z)
+	var biome := WorldGen.biome_for(x, z, y)
+	if keep >= float(KINGDOM_KEEP.get(biome, 0.0)):
+		return null # water, shore, snow, or an open stretch of field and moor
+	# Cheapest looks first (the road, then the ruin pads, then the beach ring, which reads
+	# the ground up to 17 times); the order never changes which spots are kept.
+	if WorldGen.road_distance(x, z) < WorldGen.ROAD_HALF_WIDTH + KINGDOM_ROAD_CLEAR:
+		return null
+	if on_pad(x, z, pads):
+		return null
+	# The slope's two reads also serve the beach ring's own slope test (near_sand_at).
+	var hx := Terrain.height(x + 1.0, z)
+	var hz := Terrain.height(x, z + 1.0)
+	if WorldGen.near_sand_at(x, z, y, hx, hz):
+		return null # no forest tree or rock at the beach's edge (owner, 2026-11-27); palms grow there (Flora)
+	var slope := absf(hx - y) + absf(hz - y)
+	var kind := "rock"
+	if slope < (1.4 if biome == "pine_hills" else 0.8): # pines hold the steep sides of the pine hills
+		match biome:
+			"forest":
+				kind = ("pine" if r < 0.8 else "ash") if y > 16.0 else ("ash" if r < 0.6 else ("pine" if r < 0.9 else "rock"))
+			"stone_hills":
+				kind = "pine" if r < 0.45 else "rock"
+			"moor":
+				kind = "rock" if r < 0.55 else "pine"
+			"pine_hills":
+				kind = "pine" if r < 0.88 else "rock"
+			"marsh":
+				kind = "snag" if r < 0.55 else "ash" # drowned dead trees and a few alders
+			_:
+				kind = "ash" if r < 0.75 else "rock"
+	if not ResourceNodes.near(Vector3(x, 0.0, z), NODE_CLEARANCE).is_empty():
+		return null
+	return {"pos": Vector3(x, y - 0.1, z), "scale": rolls[i * ROLLS + 4], "kind": kind, "rot": rolls[i * ROLLS + 5]}
+
+
+## `_kingdom_try` on an island, in fewer GDScript calls (every call costs about twice as much on
+## the worker threads, devlog world 2026-12-18): it reads WorldGen's layout straight through
+## IslandGen (`ground`, `biome_for`, `shape`, `wood_or_field`, `surely_field`), samples the road
+## raster inline, takes near_sand_at's two quick outs inline and asks `ResourceNodes.any_near`.
+## The same looks in the same order, so the same answer for every try
+## (test_world_forest_calls holds it to `_kingdom_try`).
+static func _island_try(i: int, rolls: PackedFloat64Array, sp: Vector3, pads: PackedFloat64Array) -> Variant:
+	var x := rolls[i * ROLLS]
+	var z := rolls[i * ROLLS + 1]
+	var keep := rolls[i * ROLLS + 2]
+	var r := rolls[i * ROLLS + 3]
+	if Vector2(x - sp.x, z - sp.z).length() < KINGDOM_SPAWN_CLEAR:
+		return null
+	var L: Dictionary = WorldGen._L
+	if L.has("pad_grid") and IslandGen.shape(L, x, z) >= IslandGen.OPEN_SEA_SHAPE \
+			and not L.pad_grid.has(Vector2i(int(floor(x / WorldGen.PAD_CELL)), int(floor(z / WorldGen.PAD_CELL)))):
+		return null # WorldGen.open_sea inline
+	if keep >= KINGDOM_OPEN_KEEP:
+		if IslandGen.wood_or_field(L, x, z) == "field":
+			return null
+	elif keep >= KINGDOM_FIELD_KEEP and IslandGen.surely_field(L, x, z):
+		return null
+	var y := IslandGen.ground(L, x, z)
+	var biome := IslandGen.biome_for(L, x, z, y)
+	if keep >= float(KINGDOM_KEEP.get(biome, 0.0)):
+		return null
+	# WorldGen.road_distance inline (WorldGen._sample on the road raster)
+	var dim: int = L.dim
+	var half: float = L.half
+	var road: PackedFloat32Array = L.road_d
+	var fx := clampf((x + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var fz := clampf((z + half) / WorldGen.RASTER_CELL, 0.0, dim - 1.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var k := iz * dim + ix
+	var rd := lerpf(lerpf(road[k], road[k + 1], tx), lerpf(road[k + dim], road[k + dim + 1], tx), fz - iz)
+	if rd < WorldGen.ROAD_HALF_WIDTH + KINGDOM_ROAD_CLEAR:
+		return null
+	if on_pad(x, z, pads):
+		return null
+	var hx := IslandGen.ground(L, x + 1.0, z)
+	var hz := IslandGen.ground(L, x, z + 1.0)
+	# WorldGen.near_sand_at, its two quick outs inline
+	if y <= WorldGen.SAND_HIGH and y - (Vector2(hx - y, hz - y).length() * 1.5 + 0.3) * WorldGen.SAND_CLEAR <= WorldGen.SAND_TOP \
+			and WorldGen._sand_within(x, z, y, WorldGen.SAND_CLEAR):
+		return null
+	var slope := absf(hx - y) + absf(hz - y)
+	var kind := "rock"
+	if slope < (1.4 if biome == "pine_hills" else 0.8):
+		match biome:
+			"forest":
+				kind = ("pine" if r < 0.8 else "ash") if y > 16.0 else ("ash" if r < 0.6 else ("pine" if r < 0.9 else "rock"))
+			"stone_hills":
+				kind = "pine" if r < 0.45 else "rock"
+			"moor":
+				kind = "rock" if r < 0.55 else "pine"
+			"pine_hills":
+				kind = "pine" if r < 0.88 else "rock"
+			"marsh":
+				kind = "snag" if r < 0.55 else "ash"
+			_:
+				kind = "ash" if r < 0.75 else "rock"
+	if ResourceNodes.any_near(Vector3(x, 0.0, z), NODE_CLEARANCE):
+		return null
+	return {"pos": Vector3(x, y - 0.1, z), "scale": rolls[i * ROLLS + 4], "kind": kind, "rot": rolls[i * ROLLS + 5]}
 
 
 static func _on_ruin(x: float, z: float, ruins: Array) -> bool:

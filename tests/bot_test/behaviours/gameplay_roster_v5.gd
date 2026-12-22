@@ -35,6 +35,10 @@ var _login_at := 0.0
 var _expect_home := false
 var homes := 0
 var already := 0
+## "Already in Spawn Meadow" while our last snapshot put us out of it: judged on the next
+## snapshot instead, since the server may have moved us (a respawn, a death) after the snapshot
+## we asked from. -1 when nothing is waiting; else how far the ask's snapshot was from spawn.
+var _already_far := -1.0
 
 
 func setup(net: Node) -> void:
@@ -56,6 +60,7 @@ func on_login(_reconnect: bool, _character: Dictionary) -> void:
 	_gathering = false
 	_asked_at = -1.0 # an ask from before the logout belongs to the old session
 	_expect_home = false
+	_already_far = -1.0
 
 
 func _on_roster(entries: Array) -> void:
@@ -99,7 +104,7 @@ func _on_unstuck(ok: bool, text: String, wait_seconds: float) -> void:
 		fail("s2c_unstuck_result we didn't ask for: %s" % text)
 		return
 	_asked_at = -1.0
-	var from_spawn := Vector2(_asked_from.x - GameConfig.SPAWN_POINT.x, _asked_from.z - GameConfig.SPAWN_POINT.z).length()
+	var from_spawn := _from_spawn(_asked_from)
 	if ok:
 		homes += 1
 		if absf(wait_seconds - GameConfig.UNSTUCK_COOLDOWN) > 0.01:
@@ -108,7 +113,7 @@ func _on_unstuck(ok: bool, text: String, wait_seconds: float) -> void:
 	elif text == "You're already in Spawn Meadow.":
 		already += 1
 		if from_spawn > GameConfig.UNSTUCK_NEAR + 3.0: # we may have walked a little since the ask
-			fail("told we're in Spawn Meadow %.1f m from spawn" % from_spawn)
+			_already_far = from_spawn # the next snapshot says where the server has us
 	elif text.begins_with("You can return to Spawn Meadow again in"):
 		if wait_seconds <= 0.0:
 			fail("cooldown refusal with no wait: %s" % text)
@@ -120,10 +125,28 @@ func _on_unstuck(ok: bool, text: String, wait_seconds: float) -> void:
 		fail("unexpected unstuck answer: %s" % text)
 
 
+## Metres from the server's spawn point (WorldGen's, as the server measures it: the origin on
+## Ashgrove, the island's spawn plot elsewhere), on the ground plane.
+static func _from_spawn(p: Vector3) -> float:
+	var sp := WorldGen.spawn_point()
+	return Vector2(p.x - sp.x, p.z - sp.z).length()
+
+
+## True when "already in Spawn Meadow" was a wrong answer: the snapshot we asked from put us
+## `asked_far` m out, and the first snapshot after the answer still has us `now` m out.
+static func already_was_wrong(asked_far: float, now: float) -> bool:
+	return asked_far > GameConfig.UNSTUCK_NEAR + 3.0 and now > GameConfig.UNSTUCK_NEAR + 3.0
+
+
 func on_snapshot(_tick: int, _entries: Array) -> void:
+	if _already_far >= 0.0:
+		var now := _from_spawn(bot.my_pos)
+		if already_was_wrong(_already_far, now):
+			fail("told we're in Spawn Meadow %.1f m from spawn (%.1f m on the next snapshot)" % [_already_far, now])
+		_already_far = -1.0
 	if _expect_home:
 		_expect_home = false
-		var d := Vector2(bot.my_pos.x - GameConfig.SPAWN_POINT.x, bot.my_pos.z - GameConfig.SPAWN_POINT.z).length()
+		var d := _from_spawn(bot.my_pos)
 		# 3 m spot, plus one tick of walking if the bot was holding a key.
 		if d > 3.0 + GameConfig.WALK_SPEED * GameConfig.TICK_DT * 2.0 + 0.05:
 			fail("Return to Spawn Meadow said ok but we're %.1f m from spawn" % d)

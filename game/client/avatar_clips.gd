@@ -690,10 +690,67 @@ static func block(jolt: float = 0.0, shove: float = 0.0) -> Dictionary:
 	return out
 
 
+## Which body clip a swing of `kind` with `weapon` plays (before client.swing_clip's "finish"):
+## a spear thrusts ("thrust" on a tap, "lunge" on a hold), a bow shoots, everything else is
+## swung as its kind says.
+static func clip_for(kind: String, weapon: String) -> String:
+	if Weapons.ranged(weapon):
+		return "shoot"
+	if weapon in SPEARS:
+		return "lunge" if kind == "heavy" else "thrust"
+	return kind
+
+
+const SPEARS := ["wooden_spear", "stone_spear"]
+
+
+## The spear's ready stance: side-on, the right hand back at the hip and the left forward
+## under the shaft, the point level at the walker's chest.
+static func spear_ready() -> Dictionary:
+	var out := make({
+		"Spine": Vector3(0.08, -0.3, 0.0), "Chest": Vector3(0.06, -0.2, 0.0),
+		"Neck": Vector3(-0.04, 0.28, 0.0), "Head": Vector3(-0.02, 0.2, 0.0),
+		"armLeft": {"x": -0.95, "z": -0.2, "elbow": -0.7, "hand": -0.2},
+		"armRight": {"x": 0.15, "z": 0.2, "elbow": -1.3, "hand": 1.2},
+	})
+	out.crouch = 0.08
+	out.feet = Vector2(0.24, -0.2)
+	return out
+
+
+## A spear's thrust (`heavy` false, a tap) or lunge (true, a hold) `t` seconds in. The right
+## hand draws back past the hip in the windup, then drives the shaft out straight through the
+## left hand, the right shoulder coming round behind it; the lunge sinks lower, steps the lead
+## foot long and reaches as far as the arm goes.
+static func spear(heavy: bool, t: float, windup: float, active: float, recovery: float) -> Dictionary:
+	var ready := spear_ready()
+	var d := 1.0 if heavy else 0.0
+	var draw := make({
+		"Spine": Vector3(0.06, -0.45 - 0.15 * d, 0.0), "Chest": Vector3(0.04, -0.32 - 0.1 * d, 0.0),
+		"Neck": Vector3(-0.04, 0.42 + 0.12 * d, 0.0), "Head": Vector3(-0.02, 0.3 + 0.1 * d, 0.0),
+		"armLeft": {"x": -0.9, "z": -0.22, "elbow": -0.8, "hand": -0.2},
+		"armRight": {"x": 0.45 + 0.15 * d, "z": 0.25, "elbow": -1.55, "hand": 1.0 - 0.15 * d},
+	})
+	draw.crouch = 0.1 + 0.06 * d
+	draw.feet = Vector2(0.26 + 0.04 * d, -0.22 - 0.04 * d)
+	var drive := make({
+		"Spine": Vector3(0.18 + 0.12 * d, 0.2 + 0.15 * d, 0.0), "Chest": Vector3(0.12 + 0.08 * d, 0.15 + 0.1 * d, 0.0),
+		"Neck": Vector3(-0.12 - 0.08 * d, -0.2 - 0.15 * d, 0.0), "Head": Vector3(-0.08 - 0.06 * d, -0.14 - 0.1 * d, 0.0),
+		"armLeft": {"x": -1.15 - 0.15 * d, "z": -0.25, "elbow": -0.35, "hand": -0.2},
+		"armRight": {"x": -1.0 - 0.25 * d, "z": 0.1, "elbow": -0.35, "hand": 1.0},
+	})
+	drive.crouch = 0.1 + 0.12 * d
+	drive.feet = Vector2(0.3 + 0.16 * d, -0.22 - 0.1 * d)
+	var follow := blend(drive, ready, 0.3)
+	var keys := [[0.0, ready], [windup, draw, "smooth"], [windup + active, drive, "snap"],
+		[windup + active + recovery * 0.35, follow, "out"], [windup + active + recovery, ready, "smooth"]]
+	return timeline(keys, t)
+
+
 const FINISH_DROP := 0.22 ## how far the hips drop as the finishing chop lands (m)
 
 
-## A swing of `kind` ("light", "heavy", "finish" or "shoot") `t` seconds in, with the weapon's phase lengths
+## A swing of `kind` ("light", "heavy", "finish", "shoot", or a spear's "thrust" and "lunge") `t` seconds in, with the weapon's phase lengths
 ## (Weapons: windup, active, recovery). Bare-handed for now, like the server (PR 180):
 ## light is a quick left jab, heavy a loaded right haymaker that turns the whole body.
 ## "finish" is the heavy aimed at a Zombai down on the ground (client.swing_clip): the right
@@ -701,6 +758,8 @@ const FINISH_DROP := 0.22 ## how far the hips drop as the finishing chop lands (
 ## "shoot" is the short bow (client.swing_clip): the bow arm comes up at the target, the other
 ## hand draws the string back to the cheek, holds through the windup and flies open as it looses.
 static func swing(kind: String, t: float, windup: float, active: float, recovery: float) -> Dictionary:
+	if kind == "thrust" or kind == "lunge":
+		return spear(kind == "lunge", t, windup, active, recovery)
 	var g := guard()
 	var keys: Array
 	if kind == "shoot":
@@ -953,13 +1012,15 @@ static func jump_land(t: float, hard: float = 1.0) -> Dictionary:
 ## The dodge (Dodge, protocol v16), `t` seconds after the press, dashing `rel` rad off where
 ## the body faces (0 ahead, +PI/2 to its own left, +-PI straight back: the usual step out of a
 ## grab). Your load picks the body (`kind`, Burden and Dodge.KINDS):
-## - **light**, a tuck roll: drop, curl into a ball and go over once along the line (a back
-##   roll going back, a shoulder roll to a side), and come up out of it on bent knees.
+## - **light**, a tuck roll: drop, turn into the line and go over once along it as a ball (a
+##   forward shoulder roll any way but straight back, a back roll straight back), and come up
+##   out of it on bent knees, turning back to your facing.
 ## - **medium**, the same roll over a little more time (owner, 2026-12-16: the everyday dodge
 ##   should be a real roll, the way grounded third-person shooters do it, not a skimming dash).
 ## - **heavy**, a braced hop: a deep load, a short low hop, and a heavy landing that sinks the
 ##   hips and throws the arms out to keep the balance, then a slow straighten.
-## It never turns the body: you keep facing what you are fighting. dodge_length(kind) long,
+## The hop never turns the body; the roll turns only for its own length and comes back to
+## where you were facing (the camera's aim) as you stand. dodge_length(kind) long,
 ## the dash and its recovery (Dodge), so you are standing just as the next one is allowed.
 const DODGE := Dodge.DASH_SECONDS + Dodge.RECOVER_SECONDS
 static func dodge_length(kind: String = "medium") -> float:
@@ -1009,14 +1070,20 @@ static func _dodge_hop(t: float, rel: float) -> Dictionary:
 const ROLL_RADIUS := 0.46 ## m: the hip joint's height while curled
 const ROLL_MIDDLE := Vector3(0.0, 0.14, 0.18) ## the curled ball's middle from the hip joint (m, body space)
 static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Dictionary:
-	var f := cos(rel)
-	var s := sin(rel)
+	# The body turns into the roll (owner, 2026-12-17: "as close to ARC Raiders as possible"):
+	# ahead, to a side or on a slant it is always a forward shoulder roll the way you go, the
+	# hips swung round onto the line in the dip and back to your facing as you come up. Only
+	# straight back (ROLL_BACK_FROM) stays a back roll, still facing what you backed away from.
+	var back := absf(wrapf(rel, -PI, PI)) > ROLL_BACK_FROM
+	var face := wrapf(rel - PI, -PI, PI) if back else wrapf(rel, -PI, PI)
+	var f := -1.0 if back else 1.0
+	var s := 0.0
 	var k := Dodge.kind_data(kind)
 	var dash := float(k.dash)
 	var total := dodge_length(kind)
 	var stand := make({})
 	stand_legs(stand, 0.0)
-	var dip := _dodge_pose(f, s, 0.3, 0.6, 0.0, 0.22) # the first step in, low
+	var dip := _dodge_pose(f, s, 0.32, 1.0, 0.0, 0.3) # the long low step in, diving over the lead knee
 	var ball := make({
 		"root": Vector3(0.0, ROLL_RADIUS - HIP, 0.0),
 		"Spine": Vector3(0.85, 0.0, 0.0), "Chest": Vector3(0.65, 0.0, 0.0),
@@ -1031,32 +1098,65 @@ static func _dodge_roll(t: float, rel: float, kind: String = "light") -> Diction
 		"arms": {"x": -0.55, "z": 0.3, "elbow": -1.1},
 	})
 	plant_legs(kneel, {"Left": Vector2(0.16, ANKLE), "Right": Vector2(-0.12, ANKLE)}, {"Left": 0.0, "Right": 0.5})
-	var tuck_in := 0.07
-	var open_at := dash - 0.02
-	var p: Dictionary = timeline([[0.0, stand], [tuck_in * 0.6, dip, "out"], [tuck_in + 0.05, ball, "smooth"],
-		[open_at, ball, "linear"], [dash + 0.06, kneel, "out"], [total, stand, "smooth"]], t)
-	# One turn over the ground: eased in as the body pitches over, quickest upside down,
-	# finished as the feet come round under it.
-	var spin := TAU * smoothstep(0.02, open_at + 0.04, t)
-	if t >= open_at + 0.04:
-		spin = 0.0 # a whole turn is no turn: the body is upright again
-	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
-	var turn := Vector3.ZERO
-	if absf(f) >= absf(s):
-		turn.x = spin * signf(f if f != 0.0 else 1.0) # ahead: tip forward; back: over backwards
+	var tuck_in := ROLL_DIVE
+	var p: Dictionary
+	var share := roll_turn(t, dash)
+	if t < dash:
+		p = timeline([[0.0, stand], [tuck_in * 0.6, dip, "out"], [tuck_in + 0.05, ball, "smooth"]], t)
+		# The last part of the turn opens the ball: the legs come round under you and the chest
+		# lifts, so you come out of it on your feet with the roll's speed instead of stalling
+		# head-down in a tuck and popping up after it (owner, 2026-12-17: "still needs polish").
+		p = blend(p, kneel, roll_open(share))
 	else:
-		turn.z = -spin * signf(s) # +z tilts to its own right: rolling left tips the other way
+		# Holding a move key breaks off into the run before this ends (AvatarAnimator, DODGE_BREAK).
+		# Up out of the crouch leaning into the line, still low (rise), then tall: a run broken
+		# off from here goes into the stride from a low lean, not from standing bolt upright.
+		var rise := _dodge_pose(f, s, 0.16, 0.8, 0.0, 0.26)
+		p = timeline([[dash, kneel], [dash + float(k.recover) * 0.5, rise, "smooth"], [total, stand, "smooth"]], t)
+	# One turn over the ground, following the ground the dash covers (Dodge.eased, softened at
+	# the push so the body tips over instead of snapping): done as the dash ends.
+	var spin := TAU * share if share < 1.0 else 0.0 # a whole turn is no turn: upright again
+	var hips: Vector3 = p.get("Hips", Vector3.ZERO)
+	# Swung onto the line as the body drops, back round as it comes up (the get-up's first part).
+	# The turn goes with the dive (no snap round on the press) and starts back as the ball opens.
+	var swing := smoothstep(0.0, tuck_in * 0.9, t) * (1.0 - smoothstep(dash - 0.05, dash + float(k.recover) * 0.6, t))
+	var turn := Vector3(spin * f, face * swing, 0.0) # ahead: tip forward; back: over backwards
 	p["Hips"] = hips + turn
 	# Turn about the ball's middle, not the hip joint: the curled body sits ahead of and above
-	# the hips, so the root moves to keep that middle where it was; then the whole ball is
+	# the hips, so the root moves to keep that middle where it was; then the whole body is
 	# set on the turf (lowest_point), so the head never goes through it and nothing floats.
-	var curl := clampf((t - tuck_in * 0.6) / 0.06, 0.0, 1.0) * (1.0 - clampf((t - open_at) / 0.06, 0.0, 1.0))
+	# That holds until the feet are under you, then eases off into the plain crouch.
+	var tucked := clampf((t - tuck_in * 0.6) / 0.06, 0.0, 1.0)
+	var curl := tucked * (1.0 - roll_open(share))
 	var mid := ROLL_MIDDLE * curl
-	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + mid - Basis.from_euler(turn) * mid
+	var root: Vector3 = (p.get("root_pos", Vector3.ZERO) as Vector3) + Basis.from_euler(Vector3(0.0, turn.y, 0.0)) * mid - Basis.from_euler(turn) * mid
 	p["root_pos"] = root
-	root.y -= lowest_point(p) * curl
+	# From the press: through the dive the feet are on the turf anyway, and as the legs fold
+	# under the falling body it is set down on what touches first instead of hanging in the air.
+	var grounded := maxf(tucked, smoothstep(0.0, tuck_in * 0.6, t)) * (1.0 - clampf((t - dash) / 0.06, 0.0, 1.0))
+	root.y -= lowest_point(p) * grounded
 	p["root_pos"] = root
 	return p
+
+
+## The share (0..1) of its one turn a roll of `dash` seconds has gone over `t` seconds in:
+## half the dash's own ease-out (Dodge.eased, so the ball turns as fast as it travels) and half
+## a smoothstep (so it tips over from standing rather than snapping round). 1 from the dash's end.
+static func roll_turn(t: float, dash: float) -> float:
+	var u := clampf((t - 0.03) / maxf(dash - 0.03, 0.001), 0.0, 1.0)
+	return 0.5 * Dodge.eased(u) + 0.5 * smoothstep(0.0, 1.0, u)
+
+
+## How far the ball has opened toward the landing crouch `share` of the way round (roll_turn):
+## shut until four fifths of the turn, the feet under you as it completes.
+static func roll_open(share: float) -> float:
+	return smoothstep(ROLL_OPEN_FROM, 1.0, share)
+const ROLL_OPEN_FROM := 0.8
+## Seconds from the press until the body is curled (owner, 2026-12-17: the roll "still feels
+## off", match ARC Raiders): a low dive over the lead knee onto the shoulder, not a drop
+## straight onto the head the frame you press (it was 0.07 s).
+const ROLL_DIVE := 0.12
+const ROLL_BACK_FROM := PI * 0.75 ## rad off your facing: from here round to straight back, a back roll
 
 
 ## Points on the body, as [bone, offset from that bone's joint in its own space, how far the

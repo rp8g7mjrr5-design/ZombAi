@@ -59,6 +59,9 @@ var wildlife := Wildlife.new_state()
 ## Ticks between s2c_wildlife sends: 4 at 20 Hz is 5 a second, plenty for animals that the
 ## client interpolates, at a quarter of the snapshot's bandwidth.
 const WILDLIFE_SEND_TICKS := 4
+## Where the grazers and walkers were sent over the last SwingTrack.SEEN_SECONDS (SwingTrack.remember):
+## a blow lands on one where its swinger saw it, not only where it is now (_land_swing).
+var seen_targets := {}
 ## After the last grazer leaves a player's view, the empty s2c_wildlife goes out this many
 ## sends in a row (it is unreliable, so one lost packet must not leave a herd frozen on screen).
 const WILDLIFE_GOODBYES := 3
@@ -124,6 +127,10 @@ const KICK_RIG_DISTANCE := 1.7
 ## away, just past where it senses you behind it (Gloam.SIGHT_BEHIND) and in bare hands' reach
 ## for the next few tenths of a second.
 const HITCH_RIG_DISTANCE := 1.3
+## "/gloam knock" (bots, dev servers): a walker rises HITCH_RIG_DISTANCE off, facing you, still
+## recovering from a grab that missed for this long, so a bot's bare-handed haymaker over the wire
+## meets the left side of its head before it can grab: it must be knocked to its right (Knockback).
+const KNOCK_RIG_RECOVER := 2.0
 ## "/gloam feeding": where the rigged pack's carcass lies, so a hound wandering anywhere round it
 ## (Gloam.WANDER_RADIUS) stays past its sight (Gloam.HOUND_SIGHT) with FEED_RIG_MARGIN to spare,
 ## inside the view range. (It was 30 m, and a hound wandering 8 m our way came to 22 m and saw us.)
@@ -508,6 +515,8 @@ func _tick() -> void:
 	if tick % WILDLIFE_SEND_TICKS == 0:
 		_send_wildlife()
 		_send_gloam(gloam_now)
+		# Where everyone is shown the grazers and walkers now: a blow checks them there too.
+		SwingTrack.remember(seen_targets, Wildlife.targets(wildlife) + Gloam.targets(gloam), gloam_now)
 	_flush_inventories()
 	_flush_roster()
 	entries = snapshot_entries()
@@ -2114,6 +2123,14 @@ func _on_input(id: int, seq: int, move: Vector2, yaw: float) -> void:
 	if not is_finite(move.x) or not is_finite(move.y):
 		move = Vector2.ZERO
 	s.yaw = wrapf(yaw, -PI, PI) if is_finite(yaw) else s.yaw
+	# Your body is committed to a swing until its blow lands: you face the way you swung, so
+	# what everyone sees you swing at is what the blow is checked against (_land_swing).
+	var sw: Dictionary = s.get("swing", {})
+	if not sw.is_empty() and not bool(sw.landed):
+		# ... turning only after the walker it settled on, within SwingTrack's bound.
+		if is_finite(yaw) and SwingTrack.tracks(str(sw.weapon)):
+			sw.yaw = SwingTrack.follow(float(sw.get("yaw0", sw.yaw)), wrapf(yaw, -PI, PI), float(sw.started), now_seconds(), float(sw.lands_at))
+		s.yaw = float(sw.yaw)
 	# Full speed only where you face: a backpedal is a walk (Movement.limit_for_facing).
 	s.move = Movement.limit_for_facing(move, float(s.yaw))
 	if Guard.is_up(s.get("guard", {})):
@@ -3405,7 +3422,7 @@ func attack_request(id: int, kind: String, yaw: float) -> Dictionary:
 	yaw = wrapf(yaw, -PI, PI)
 	s.yaw = yaw
 	_lower_guard(id) # a swing drops the guard (Guard: it never locks you in)
-	s.swing = {"weapon": weapon, "kind": kind, "yaw": yaw, "started": now,
+	s.swing = {"weapon": weapon, "kind": kind, "yaw": yaw, "yaw0": yaw, "started": now,
 		"lands_at": now + Weapons.hit_at(weapon, kind), "done_at": now + Weapons.swing_seconds(weapon, kind), "landed": false}
 	s.swings = int(s.get("swings", 0)) + 1
 	_send_vitals_if_changed(id)
@@ -3438,7 +3455,7 @@ func dodge_request(id: int, yaw: float) -> Dictionary:
 	var cut: bool = not s.get("swing", {}).is_empty() and not bool(s.swing.landed)
 	s.swing = {}
 	_lower_guard(id) # dodging out of a guard drops it
-	s.dodge = Dodge.start(yaw, now, kind)
+	s.dodge = Dodge.start(yaw, now, kind, Dodge.carry(s.get("move", Vector2.ZERO), yaw)) # out of a run it goes further
 	s.dodge.close = _close_call_walkers(id, now)
 	s.dodges = int(s.get("dodges", 0)) + 1
 	_send_vitals_if_changed(id)
@@ -3611,7 +3628,8 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	var s: Dictionary = sessions[id]
 	var pos := CharacterData.position(s.character)
 	var bow := Weapons.ranged(str(sw.weapon))
-	var targets: Array = Wildlife.targets(wildlife) + Gloam.targets(gloam)
+	# Each target where it is now, or where the swinger was shown it a moment ago (SwingTrack).
+	var targets: Array = SwingTrack.as_seen(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), Wildlife.targets(wildlife) + Gloam.targets(gloam), seen_targets, now)
 	var flight := Weapons.reach(str(sw.weapon), str(sw.kind))
 	if bow:
 		# Arrows stop at walls (ArrowPath): nothing behind the first solid in the way is struck.
@@ -3637,7 +3655,9 @@ func _land_swing(id: int, sw: Dictionary, now: float) -> Array:
 	for wid in walkers:
 		var bolts_before := int(gloam.get("bolts", 0))
 		var fell_at: Vector3 = Gloam.get_by_id(gloam, int(wid)).get("pos", pos)
-		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger)
+		# It goes the way the weapon was moving when it met it (Knockback, owner 2026-12-18).
+		var knock := Knockback.push(pos, float(sw.yaw), str(sw.weapon), str(sw.kind), fell_at)
+		var r := Gloam.strike(gloam, int(wid), id, pos, now, damage, stagger, knock)
 		if int(gloam.get("bolts", 0)) > bolts_before:
 			print("[gloam] %s broke a pack: the last hound bolts" % s.character.name)
 		if int(r.get("rescued", -1)) >= 0:
@@ -3948,7 +3968,7 @@ func gloam_command(id: int, arg: String) -> String:
 		dist = RESCUE_RIG_DISTANCE
 	if word == "kick":
 		dist = KICK_RIG_DISTANCE
-	if word == "hitch":
+	if word in ["hitch", "knock"]:
 		dist = HITCH_RIG_DISTANCE
 	if word == "legs":
 		dist = LEGS_RIG_DISTANCE
@@ -4028,6 +4048,14 @@ func gloam_command(id: int, arg: String) -> String:
 		w.target = Vector3(w.pos.x + sin(yaw) * Gloam.WANDER_RADIUS, 0.0, w.pos.z + cos(yaw) * Gloam.WANDER_RADIUS)
 		w.until = now_seconds() + Gloam.BEHIND_LINGER
 		return "A Zombai rises %.1f m in front of you, its back to you (walker %d)." % [dist, int(w.id)]
+	if word == "knock":
+		# "/gloam knock" (bots, dev servers): a walker rises in bare hands' reach facing you, off
+		# balance from a grab that missed (KNOCK_RIG_RECOVER), for a haymaker to knock it across.
+		w.yaw = Gloam._yaw_to(w.pos, pos)
+		w.state = "recover"
+		w.prey = id
+		w.until = now_seconds() + KNOCK_RIG_RECOVER
+		return "A Zombai rises %.1f m in front of you, facing you, off balance (walker %d)." % [dist, int(w.id)]
 	if word == "check":
 		# "/gloam check" (bots, dev servers): a sprinter rises in reach with its swipe on you
 		# already winding up (SWAT_RIG_WINDUP), so a bot's light jab can check it (Gloam.strike).
