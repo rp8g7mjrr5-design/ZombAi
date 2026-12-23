@@ -84,6 +84,54 @@ func test_you_can_walk_up_it() -> void:
 	WorldGen.reset()
 
 
+## Up the stair and down again on the server's own step (settle), `x` metres off its middle: the
+## feet rest on every tread they cross, never in it, never over it, and never jolt.
+func test_your_feet_are_on_the_treads() -> void:
+	for s in [1126, 7, 42]:
+		WorldGen.configure(s, 3000.0, WorldGen.ISLAND_FINDS)
+		for y in _yards():
+			var treads := RuinKit.parts(y).filter(func(p): return p.name == "stair_tread")
+			for x: float in [-0.7, 0.0, 0.7]:
+				for way: float in [1.0, -1.0]:
+					var from := -RuinLayout.BAILEY_RING + 1.0 if way > 0.0 else -RuinLayout.BAILEY_RING - RuinLayout.MOUND_STAIR - 1.0
+					var at := RuinLayout.to_world(y, Vector2(x, from))
+					var up := RuinLayout.to_world(y, Vector2(x, from - way)) - at
+					up.y = 0.0
+					var met := {}
+					var jolt := 0.0
+					var off := 0.0
+					for i in int((RuinLayout.MOUND_STAIR + 2.0) / 0.1):
+						var next := MoveSolids.settle(at + up * 0.1, at.y)
+						jolt = maxf(jolt, absf(next.y - at.y))
+						at = next
+						off = maxf(off, absf(MoveSolids.off_ground(at)))
+						for k in treads.size():
+							var p: Transform3D = treads[k].xform
+							var l := p.affine_inverse() * at # the tread's own frame, a unit box
+							if absf(l.x) < 0.5 and absf(l.z) < 0.3:
+								met[k] = true
+								var deep := (0.5 - l.y) * RuinParts.STAIR_THICK
+								check(absf(deep) < 0.09, "seed %d, %.1f m off the middle: feet on the tread, not %.2f m in it" % [s, x, deep])
+					check(met.size() >= treads.size() - 1, "seed %d: it crossed the flight (%d of %d)" % [s, met.size(), treads.size()])
+					check(jolt < 0.4, "seed %d: no jolt on the way (%.2f m)" % [s, jolt])
+					check(off < 0.01, "seed %d: and nobody floats (%.2f m)" % [s, off])
+	WorldGen.reset()
+
+
+func test_you_can_step_on_and_off_its_side() -> void:
+	WorldGen.configure(1126, 3000.0, WorldGen.ISLAND_FINDS)
+	for y in _yards():
+		for z in range(2, 20, 3):
+			var foot := RuinLayout.to_world(y, Vector2(1.2, -RuinLayout.BAILEY_RING - z))
+			var on := RuinLayout.to_world(y, Vector2(0.9, -RuinLayout.BAILEY_RING - z))
+			var top := MoveSolids.floor_at(on, foot.y)
+			check(top > -INF, "a step up from the slope beside it, %d m up" % z)
+			check_eq(MoveSolids.floor_at(foot, foot.y + 2.0), -INF, "and beside it you stand on the hill")
+			check_eq(MoveSolids.floor_at(on, top - MoveSolids.STEP_UP - 0.1), -INF, "never lifted onto it from far below")
+	WorldGen.reset()
+	check_eq(MoveSolids.floor_at(Vector3(300.0, 90.0, 300.0), 90.0), -INF, "Ashgrove has none")
+
+
 func test_nothing_grows_on_it() -> void:
 	for s in [1126, 7]:
 		WorldGen.configure(s, 3000.0, WorldGen.ISLAND_FINDS)
