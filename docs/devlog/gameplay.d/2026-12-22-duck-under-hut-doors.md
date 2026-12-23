@@ -32,3 +32,10 @@ walked to, and so can every beach spot. CI holds v4 1126 at 3 km and the other f
 - `move_solids.gd` and `ruin_layout.gd` are in the island file's key, so the first landing after
   the update rolls the island once more.
 - No bot walks into a hut on the wire; the unit test uses the server's own `Movement.step`.
+
+**CI went red once, for another reason.** Both tool-gate bots timed out walking to node 403 on
+Ashgrove, which has no ruins, so this change can't reach it. They walked dead straight, and stopped
+between 2.4 and 3 m from the node (after the reconnect the server still answered the press). The
+likely cause is another bot's camp in the way; CI's logs can't be downloaded from here, so that
+is not proven. A 4 m wall 2.4 m short of the node gives the same symptoms in a unit test. The
+walk now steps round, as `qa_gather_ledger`'s does, and a timeout says where the bot stopped.

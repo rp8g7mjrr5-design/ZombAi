@@ -22,6 +22,13 @@ const ToolGate := preload("res://tests/bot_test/tool_gate.gd")
 
 const SETTLE := 0.5
 const WALK_TIMEOUT := 40.0
+## The straight way to the node can be shut: another bot builds its camp wherever it stops, and
+## walls stand in everybody's way. A walk that stops gaining ground steps round, sides in turn
+## (as qa_gather_ledger's does).
+const STUCK_CHECK := 1.5 ## seconds between two progress checks
+const STUCK_MIN := 1.0 ## metres closer it must get each check, or it steps round
+const DETOUR_SECONDS := 1.4
+const DETOUR_ANGLE := deg_to_rad(75.0)
 const ANSWER_TIMEOUT := 3.0
 const LINE_TIMEOUT := 2.0
 const HOLD := 10.0 ## fresh: seconds to stand at the node after the refusal, before hanging up
@@ -61,6 +68,12 @@ var emptied := false
 var paid := 0
 var _paid_seen := 0 ## veteran: items from s2c_gather_result
 var reconnect_ok := false
+
+var _check_at := -1.0
+var _check_d := INF
+var _detour_until := -1.0
+var _detour_side := 1.0
+var detours := 0
 
 
 func setup(net: Node) -> void:
@@ -204,7 +217,15 @@ func _walk_to_node() -> bool:
 	if flat.length() <= ResourceNodes.GATHER_RANGE - 0.6:
 		bot.move = Vector2.ZERO
 		return true
-	bot.move = flat.normalized()
+	if bot.elapsed >= _check_at:
+		if is_finite(_check_d) and _check_d - flat.length() < STUCK_MIN:
+			_detour_until = bot.elapsed + DETOUR_SECONDS
+			_detour_side = -_detour_side
+			detours += 1
+		_check_d = flat.length()
+		_check_at = bot.elapsed + STUCK_CHECK
+	var side := _detour_side if bot.elapsed < _detour_until else 0.0
+	bot.move = flat.normalized().rotated(DETOUR_ANGLE * side)
 	bot.yaw = atan2(bot.move.x, bot.move.y)
 	return false
 
@@ -232,7 +253,7 @@ func on_play(_delta: float) -> void:
 				_to(S.SETTLING)
 				_deadline = bot.elapsed + SETTLE
 			elif bot.elapsed - _since > WALK_TIMEOUT:
-				fail("could not walk to tier-2 node %d in %.0f s" % [node_id, WALK_TIMEOUT])
+				fail("could not walk to tier-2 node %d in %.0f s: stopped at %s after %d detours" % [node_id, WALK_TIMEOUT, bot.my_pos, detours])
 				_to(S.DONE)
 		S.SETTLING:
 			if bot.elapsed >= _deadline:
@@ -329,7 +350,7 @@ func _partner_stood_at_node() -> bool:
 func on_finish() -> void:
 	if role == "":
 		return
-	var out := {"role": role, "node": node_id, "refusals": refusals, "lines": lines}
+	var out := {"role": role, "node": node_id, "refusals": refusals, "lines": lines, "detours": detours}
 	if role == "fresh":
 		if refusals < 2:
 			fail("refused %d times at tier-2 node %d, wanted 2 (before and after a reconnect)" % [refusals, node_id])
