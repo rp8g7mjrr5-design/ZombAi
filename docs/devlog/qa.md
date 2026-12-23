@@ -3101,3 +3101,79 @@ its own `/hurt 30` fight. That's play, not a healing bug.
 Unit test `test_qa_vitals_outside_hit.gd` (6). Not run locally: the full bot test (CI runs it).
 Next time: if `heal_skipped` shows up often in CI logs, keep the vitals bot away from walkers
 instead (the knock-down step already waits on "wildlife_stalking").
+
+## 2026-12-22 — bot-pit-and-lure
+
+# main red on cbca0cf (#738): two bot checks, neither about the change (ws/builder/bot-pit-and-lure)
+
+#738 only changed how the island is drawn; the bot test on `main` failed on two older checks:
+
+1. `[gameplay_hunt] the second /lure brought grazer 10, not the wounded 9`. `/lure` took the
+   nearest *wounded* grazer, and two can be wounded at once (a haymaker lands on everyone in its
+   arc, or another bot struck one). `Wildlife.lure` now takes `mine`, the one this player lured
+   last, and brings that back before any other wounded one while it is still hurt.
+2. `[gameplay_build] walker 0 came across its stake pit ... without going over`. With the failing
+   run's own coordinates and nothing about, the walker crosses 0.03 m from the pit's middle. A
+   campfire within `Gloam.FIRE_KEEPAWAY` (6 m) turns it "wary", and it can then come round the pit
+   to the bot: in a sweep of 441 fire spots round the pit, 24 did exactly that. That is the dead
+   keeping off fire, not a broken pit. The check now keeps the walker's track and fails only when it
+   was seen over the pit's middle (0.6 m), hunting the whole way, and never tripped
+   (`crossed_unsprung`). Coming round is counted as `pit_walk_round` and prints the track.
+
+**Not proven:** CI's server log can't be downloaded from here, so that a fire was the cause in
+that run is a guess from the geometry. If it fails again the message now carries the whole track.
+
+**Also:** `test_world_shore_probe::test_surely_above_is_never_wrong` failed when its file ran
+without the whole suite (it read `WorldGen._L` before anything had laid the island out). One line fixes it.
+
+**Tests:** the unit suite in three shards (each with its own `XDG_DATA_HOME`, about 6 minutes):
+all passed but that shore probe test, which now passes on its own. Bot test: 8 bots, 150 s,
+WebSocket, Postgres, side phases off: passed, `hunts=1 downs=1 pit_fell=1 pit_climbed=1 pit_walk_round=0`.
+No patch note: nothing here changes for players.
+
+**Next self:** if `pit_walk_round` is often 1 in CI, the pit isn't being tested; have
+`/raise pitwalk` wait or refuse while a fire burns near the way in. A "wary" walker backing off a
+fire also crosses a pit without falling (`Gloam.stumble` doesn't list "wary"), left as it is.
+
+## 2026-12-22 — island-budget-gate
+
+# The island's render budget is gated in CI (ws/builder/island-budget-gate)
+
+**Picked** qa's island smoke item: the views went over 300 draw calls twice this month and were only
+found by hand (#734, #738). The higher world items are done, small trims, or need a real GPU;
+several gameplay and client ones need files in the owner's open PRs (#667, #700).
+
+**Built.** `tests/client_smoke/island_run.sh` runs `island_budget.gd` for each seed under "island" in
+`render_baseline.json`, side by side, and `render_budget.py --island` judges them. A view that
+wasn't measured, or drew nothing, fails too. It is its own step in CI's smoke job, which is far
+shorter than the bot job (about 4 against 25 minutes), so a PR does not wait longer.
+
+**Ceilings:** 290 draw calls and 570k triangles, under the art bible's 300 and 600k, because these
+are scenery only: your own figure is about 29k triangles. Today's worst are 284 and 556k.
+
+**Checked**
+- Two runs of the list gave identical counts, view for view. It took 39 s here on 4 cores.
+- With #738's bigger pieces switched off, it fails on 7 of the 16 frames (worst 313).
+
+**Notes to next self**
+- A view's draw calls depend on which views came before it: seed 1126's tannery at noon is 275 in
+  this list, 283 in a whole-seed run. The cause was not looked into. Compare like with like.
+- It checks the views that are heaviest *today*. A change that makes another place the worst can slip
+  by, so after changing the island's props or pieces, still run every view (about 3.5 minutes a
+  seed with four shards) and update the list.
+- It measures `WorldGen.LATEST` (v4), not the v3 island live until the 7 January wipe.
+
+## 2026-12-23 — bow-fall (integrator)
+
+Main went red on d7af425 (#741), which passed its own PR run: `gameplay_bow` on bot _2, "7 shots left
+the bow but 10 arrows left the pack". The hunting pair knocked the bot down mid-round. A fall drops
+half of your two biggest stacks (`Sacks.pick`), so 4 shots, 3 arrows sacked and 3 shots empty the
+quiver of 10. The bot's stats show 2 sacks dropped and `gameplay_vitals` accounts for one. CI's server
+log can't be downloaded from here, so the fall itself was inferred, not seen.
+
+#742: the round ends at a fall, `arrows_sacked` and `fell` are counted, and nothing is failed for what
+a cut round didn't show. A 130 s run with a fall forced mid-round passed (`fell=1 arrows_sacked=4
+arrows_spent=3 shots_seen=4`). The unforced twin, sharing the same 4 cores, failed once on
+`gameplay_build` "no answer to the doorway step"; not looked into.
+
+**Next self:** if `fell` is often above 0, the bow round isn't being tested; keep the bot on its feet.
