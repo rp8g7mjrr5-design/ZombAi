@@ -20,6 +20,7 @@ func _init() -> void:
 		printerr("verify: could not open storage: ", store.last_error)
 		quit(1)
 		return
+	clear_nodes()
 	var bad := 0
 	for bot_name in expected:
 		var entry: Variant = expected[bot_name]
@@ -66,3 +67,11 @@ func _init() -> void:
 	store.close()
 	print("verify: %d/%d characters persisted correctly (position, pack and old XP)" % [expected.size() - bad, expected.size()])
 	quit(0 if bad == 0 else 1)
+
+
+## Puts every resource node out of the way. Loading settles a character clear of what stands
+## (CharacterData.normalize), and this process never saw the gathering: a tree the server knew was
+## felled would stand here again and push whoever was saved on its stump (CI 2026-12-23, main red:
+## 5 cm off). Nobody is saved inside a node that stood, so no position needs one to check it.
+static func clear_nodes() -> void:
+	MoveSolids.set_nodes_down(range(ResourceNodes.count()))
