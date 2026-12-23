@@ -92,7 +92,7 @@ static func _scatter_kingdom(count: int) -> Array:
 	var out: Array = []
 	var h := WorldGen.half_size() - 4.0
 	var sp := WorldGen.spawn_point()
-	var pads := ruin_pads(WorldGen.ruin_sites())
+	var pads := ruin_pads(WorldGen.clear_sites())
 	var max_tries := target * 10
 	var tries := 0
 	TryRuns.warm()

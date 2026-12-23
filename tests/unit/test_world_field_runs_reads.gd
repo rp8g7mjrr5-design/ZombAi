@@ -45,7 +45,7 @@ static func _frozen_make() -> Array:
 	var style := FastNoiseLite.new()
 	style.seed = int(cfg.seed) + 911
 	style.frequency = 1.0 / 420.0
-	var sites := WorldGen.ruin_sites()
+	var sites := WorldGen.clear_sites()
 	var sp := WorldGen.spawn_point()
 	var out: Array = []
 	var keys := corners.keys()

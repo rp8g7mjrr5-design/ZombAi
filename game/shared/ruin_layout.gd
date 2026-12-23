@@ -733,6 +733,7 @@ static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 
 ## Pieces with walls round a floor: grass doesn't grow inside them (is_bare).
 const BAILEY_RING := 12.8 ## metres: the stakes round a bailey's yard, inside its 15 m pad
+const MOUND_STAIR := 22.0 ## metres: the stair from a bailey's back gate to its motte's, along the ground plan (IslandGen.BAILEY_OUT less the two rings)
 const MOTTE_RING := 11.0 ## metres: the stakes round the motte's top, inside its 13 m pad
 const HOLY_WELL_APRON := 2.1 ## metres: half the flagged apron round the holy well, kept bare
 const ROADBLOCK_ROAD := 3.5 ## metres: half the road through a roadblock (its local x axis); the camp keeps off it
@@ -791,7 +792,7 @@ static func is_bare(x: float, z: float) -> bool:
 			for fp in fps:
 				var c: Vector2 = (fp.pos as Vector2).rotated(-yaw) + Vector2(r.pos.x, r.pos.z)
 				rects.append([c, Vector2(1.0, 0.0).rotated(-yaw - float(fp.rot)), fp.half])
-			sites.append(Vector3(r.pos.x, r.pos.z, float(r.radius)))
+			sites.append(Vector3(r.pos.x, r.pos.z, float(p.get("reach", r.radius)))) # `reach`: a path that runs on past the pad
 			all_rects.append(rects)
 		_bare_sites = sites
 		_bare_rects = all_rects
@@ -2125,7 +2126,8 @@ static func motte(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Diction
 ## slept and kept its horses. A ring of stakes with two gates, one to the mound (-z) and one to
 ## the fields (+z), a trodden way between them; the hall down one side, the stable down the other,
 ## the well, a cold fire and the watch's spears by the outer gate. Loot: the hall's chest, a sack
-## in the stable, a crate at its front, and the one who held the outer gate.
+## in the stable, a crate at its front, and the one who held the outer gate. A timber stair runs
+## from the back gate up the mound to the motte's own, off this pad (its `reach`).
 static func bailey(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
 	var rng := _seeded(layout_seed, site_pos)
 	var pieces: Array = []
@@ -2159,7 +2161,9 @@ static func bailey(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictio
 	var rack := Vector2(-side * rng.randf_range(4.2, 4.8), rng.randf_range(8.0, 8.6))
 	pieces.append({"piece": "spear_rack", "pos": rack, "rot": _facing(rack, Vector2.ZERO), "seed": rng.randi()})
 	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-0.8, 0.8), BAILEY_RING - rng.randf_range(1.4, 2.2)), "rot": rng.randf() * TAU})
-	return {"pieces": pieces, "loot": loot, "bare": [
+	pieces.append({"piece": "mound_stair", "pos": Vector2(0.0, -BAILEY_RING), "rot": PI, "length": MOUND_STAIR, "seed": rng.randi()})
+	return {"pieces": pieces, "loot": loot, "reach": BAILEY_RING + MOUND_STAIR, "bare": [
+		{"pos": Vector2(0.0, -BAILEY_RING - MOUND_STAIR * 0.5), "rot": 0.0, "half": Vector2(1.45, MOUND_STAIR * 0.5)},
 		{"pos": Vector2.ZERO, "rot": 0.0, "half": Vector2(1.5, BAILEY_RING)},
 		{"pos": Vector2.ZERO, "rot": 0.0, "half": Vector2(3.4, 3.0)},
 		{"pos": fire, "rot": 0.0, "half": Vector2(1.5, 1.5)}]}

@@ -159,7 +159,7 @@ static func _old_scatter_kingdom(count: int) -> Array:
 	var out: Array = []
 	var h := WorldGen.half_size() - 4.0
 	var sp := WorldGen.spawn_point()
-	var pads := ForestScatter.ruin_pads(WorldGen.ruin_sites())
+	var pads := ForestScatter.ruin_pads(WorldGen.clear_sites())
 	var tries := 0
 	while out.size() < target and tries < target * 10:
 		tries += 1

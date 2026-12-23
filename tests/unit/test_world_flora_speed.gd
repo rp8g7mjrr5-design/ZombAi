@@ -96,7 +96,7 @@ func _old_scatter(out: Array, kind: String, count: int, seed_offset: int, blocke
 	var h := WorldGen.half_size() - 4.0
 	var sp := WorldGen.spawn_point()
 	var k := WorldGen.is_kingdom()
-	var ruins := WorldGen.ruin_sites()
+	var ruins := WorldGen.clear_sites()
 	var placed := 0
 	var tries := 0
 	var max_tries := count * (FloraParts.KINGDOM_TRIES if k else 60)

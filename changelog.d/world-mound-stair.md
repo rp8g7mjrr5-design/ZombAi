@@ -1,0 +1,1 @@
+- **Take the stairs to the keep.** From the 7 January wipe, a timber stair climbs each castle mound: split logs set in the hill, posts and a slack hand rope, straight from the yard's back gate to the keep's. Look for the posts on the hillside. It is the quick way up to the harder half, and the way you will be running back down.

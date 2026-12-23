@@ -18,7 +18,7 @@ func test_the_forest_tries_answer_as_before() -> void:
 		TryRuns.warm()
 		var rolls := _rolls(c[0], ForestScatter.ROLLS)
 		var sp := WorldGen.spawn_point()
-		var pads := ForestScatter.ruin_pads(WorldGen.ruin_sites())
+		var pads := ForestScatter.ruin_pads(WorldGen.clear_sites())
 		var bad := 0
 		var kept := 0
 		for i in TRIES:
@@ -39,7 +39,7 @@ func test_the_flora_tries_answer_as_before() -> void:
 		TryRuns.warm()
 		var rolls := _rolls(c[0] + 1, FloraSpots.ROLLS)
 		var sp := WorldGen.spawn_point()
-		var pads := ForestScatter.ruin_pads(WorldGen.ruin_sites())
+		var pads := ForestScatter.ruin_pads(WorldGen.clear_sites())
 		var mask := FastNoiseLite.new() # as FloraSpots.generate makes it
 		mask.seed = int(c[0]) + FloraSpots.SEED_OFFSET + 3
 		mask.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -133,7 +133,7 @@ static func _old_place_marsh(out: Array, blockers: FloraSpots._Grid) -> void:
 	var h := WorldGen.half_size() - 4.0
 	var n := int(2.0 * h / FloraSpots.MARSH_CELL)
 	var sp := WorldGen.spawn_point()
-	var pads := ForestScatter.ruin_pads(WorldGen.ruin_sites())
+	var pads := ForestScatter.ruin_pads(WorldGen.clear_sites())
 	for gx in n:
 		for gz in n:
 			var x0 := -h + gx * FloraSpots.MARSH_CELL

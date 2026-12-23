@@ -232,6 +232,7 @@ const BAILEY_OUT := 46.0 ## metres from the mound's middle to the yard's: its ed
 const BAILEY_BLEND := 6.0 ## metres: short, so the yard never eats the mound's slope away
 const BAILEY_STEP := 3.5 ## metres: the most the land round the yard's edge may stand over or under it
 const BAILEY_CLIMB := 1.0 ## how much a metre of extra climb to the keep weighs against a metre of uneven yard
+const STAIR_CLEAR := 2.5 ## metres: the clearing halfway up a bailey's stair, where neither pad keeps the trees off it
 const REFUGE := {"kind": "mountain_refuge", "grade": 1, "radius": 8.0, "ground": ["stone_hills", "pine_hills"], "count": 1.0}
 const REFUGE_LOOK := 24 ## good spots weighed; the highest wins, the last shelter below the snow
 const ROADBLOCK := {"kind": "roadblock", "grade": 2, "radius": 12.0, "band": [0.15, 0.85], "count": 1.5}
@@ -1851,6 +1852,7 @@ static func _place_baileys(L: Dictionary, seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed * 6029 + 223
 	var r: float = BAILEY.radius
+	L.clearings = []
 	for motte in L.ruins.duplicate():
 		if str(motte.kind) != str(MOTTE.kind):
 			continue
@@ -1876,6 +1878,9 @@ static func _place_baileys(L: Dictionary, seed: int) -> void:
 		_add_site(L, {"id": L.ruins.size(), "kind": BAILEY.kind, "grade": int(BAILEY.grade), "pos": best, "radius": r,
 			"layout_seed": layout_seed, "rot": PI * 0.5 - away.angle()})
 		(L.pads[-1] as Dictionary).blend = BAILEY_BLEND
+		# The stair up to the keep's gate (RuinLayout.bailey) crosses the gap between the two pads.
+		var mid := c + away * (float(MOTTE.radius) + BAILEY_OUT - r) * 0.5
+		L.clearings.append({"pos": Vector3(mid.x, 0.0, mid.y), "radius": STAIR_CLEAR})
 
 
 ## How far the land round a bailey's edge at `p` strays from its middle, in metres (the side

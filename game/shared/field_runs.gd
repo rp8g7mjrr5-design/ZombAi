@@ -41,7 +41,7 @@ static func make() -> Array:
 	var style := FastNoiseLite.new()
 	style.seed = int(cfg.seed) + 911
 	style.frequency = 1.0 / 420.0
-	var sites := WorldGen.ruin_sites()
+	var sites := WorldGen.clear_sites()
 	var sp := WorldGen.spawn_point()
 	var L: Dictionary = WorldGen._L # built by spawn_point(); runs only exist on islands
 	# A corner's ground height, read once: up to four edges look at each corner, and an edge's

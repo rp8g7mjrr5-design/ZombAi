@@ -516,6 +516,14 @@ static func ruin_sites() -> Array:
 	return _L.ruins
 
 
+## Everything the scenery keeps off as it keeps off a ruin's pad: the ruin sites, and version 4's
+## clearings between them ({pos: Vector3, radius}: the stair from a bailey up to its motte).
+## The sites themselves before version 4.
+static func clear_sites() -> Array:
+	var sites := ruin_sites()
+	return sites + (_L.clearings as Array) if not sites.is_empty() and _L.has("clearings") else sites
+
+
 ## The king's roads: Array of PackedVector2Array polylines (x, z), each linking two sites
 ## (spawn or ruins). Every ruin is reachable from spawn along them. Empty on Ashgrove.
 static func roads() -> Array:
@@ -1324,7 +1332,7 @@ static func _place_landing_rings(out: Array, grid: Dictionary, rng: RandomNumber
 ## candidate made the node spots about 0.45 s slower to place; while they are placed it reads only
 ## the locations listed for p's cell (`_site_cells`), with the same sum, so the answer is the same.
 static func _on_site(p: Vector2) -> bool:
-	var sites: Array = _L.ruins
+	var sites: Array = clear_sites() if _site_cells.is_empty() else []
 	if not _site_cells.is_empty():
 		sites = _site_cells.get(Vector2i(int(floor(p.x / SITE_CELL)), int(floor(p.y / SITE_CELL))), [])
 	for s in sites:
@@ -1337,7 +1345,7 @@ static func _on_site(p: Vector2) -> bool:
 ## a spot on a cell's edge never misses one). A grid of plain lists, never stored in the layout.
 static func _index_sites() -> Dictionary:
 	var grid := {}
-	for s in _L.ruins:
+	for s in clear_sites():
 		var reach: float = s.radius + SITE_CLEAR + 1.0
 		var x: float = s.pos.x
 		var z: float = s.pos.z
