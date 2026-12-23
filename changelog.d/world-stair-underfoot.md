@@ -1,0 +1,1 @@
+- **A stair you feel under your boots.** On the next island, the timber stair up a castle mound carries you: your feet land on its split logs all the way to the keep, instead of sinking shin-deep into them.

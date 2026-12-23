@@ -5,7 +5,8 @@ class_name MoveSolids
 ## one and each one a player set down, Benches.placed) and every piece built (Building 3,
 ## BuildPieces.placed). Foundations, floors and roofs are also tops: a body whose feet are
 ## within STEP_UP of one steps up and stands on it (`settle`), so you walk up onto your hut's
-## floor; from lower down (a foundation's high side on a slope) it is a wall. And the ruins:
+## floor; from lower down (a foundation's high side on a slope) it is a wall. A castle mound's
+## timber stair is a top too, tread to tread, and stops nobody (`_stair_at`). And the ruins:
 ## every wall, post, crate and chimney of every ruin set piece and bridge parapet stands in the
 ## way (`ruin_solids`), worked out from the very parts the client draws (`RuinParts`), so a town
 ## you walk into has walls and you go in by its doors and gaps. And the forest: every ash, pine
@@ -125,6 +126,8 @@ static var _ruin_grid := {} ## the same for ruin_solids(), filed once a world
 static var _from: Array = [] ## the Benches.placed list `_all` was built from (by identity)
 static var _pieces_from: Array = [] ## and the BuildPieces.placed list
 static var _for := {} ## and the WorldGen config (the spawn bench moves with the world)
+static var _stairs: Array = [] ## each mound stair's RuinParts.stair_floor, for the world in `_stairs_for`
+static var _stairs_for := {}
 static var _ruins: Array = [] ## ruin_solids(), for the world in `_ruins_for`
 static var _ruins_for := {}
 static var _ruins_filed_for := {} ## the world _ruin_grid was filed for
@@ -272,6 +275,7 @@ static func ensure() -> void:
 ## or takes them from `set_world_plan`, anew).
 static func reset_world() -> void:
 	_pk_drop()
+	_stairs_for = {}
 	_ruins_for = {}
 	_trees_for = {}
 	_flora_for = {}
@@ -340,8 +344,8 @@ static func settle(p: Vector3, from_y: float, radius: float = BODY_RADIUS) -> Ve
 	return q
 
 
-## The highest top (a foundation, floor or roof) under the flat point of `p` that feet at
-## `from_y` can step onto, or -INF.
+## The highest top (a foundation, floor or roof, or a castle mound's timber stair) under the flat
+## point of `p` that feet at `from_y` can step onto, or -INF.
 static func floor_at(p: Vector3, from_y: float) -> float:
 	_refresh()
 	var best := -INF
@@ -353,7 +357,33 @@ static func floor_at(p: Vector3, from_y: float) -> float:
 		var half: Vector2 = s.half
 		if absf(rel.dot(ax)) <= half.x and absf(rel.dot(Vector2(-ax.y, ax.x))) <= half.y:
 			best = float(s.y1)
-	return best
+	var stair := _stair_at(p.x, p.z)
+	return stair if stair > best and stair <= from_y + STEP_UP else best
+
+
+## The top of the mound stair under (x, z), or -INF off every stair: straight from one tread to
+## the next, so you climb it smoothly, and leaning across with them.
+static func _stair_at(x: float, z: float) -> float:
+	if _stairs_for != _for: # floor_at has just refreshed it
+		_stairs_for = _for
+		_stairs = []
+		for r in WorldGen.ruin_sites():
+			if r.kind == "motte_bailey":
+				for piece in RuinLayout.plan(r).pieces:
+					if piece.piece == "mound_stair":
+						_stairs.append(RuinParts.stair_floor(r, piece))
+	for s in _stairs:
+		var rel := Vector2(x, z) - (s.at as Vector2)
+		var across := rel.dot(s.side)
+		if absf(across) > RuinParts.STAIR_WALK:
+			continue
+		var row := (rel.dot(s.dir) - RuinParts.STAIR_FIRST) / RuinParts.STAIR_STEP
+		var tops: PackedFloat64Array = s.tops
+		if row < 0.0 or row > tops.size() - 1:
+			continue
+		var i := mini(int(row), tops.size() - 2)
+		return lerpf(tops[i], tops[i + 1], row - i) + across * lerpf(s.leans[i], s.leans[i + 1], row - i)
+	return -INF
 
 
 ## How far `p` is off what it should stand on: the ground, or the top of a foundation, floor,
