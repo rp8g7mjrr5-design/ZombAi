@@ -121,6 +121,7 @@ const PLACES := {
 	"shipwreck": [["cloth", 1, 3, 12], ["plant_fibre", 2, 4, 10], ["waterskin", 1, 1, 8], ["torch", 1, 1, 6], ["stone_maul", 1, 1, 4]],
 	"tithe_barn": [["plant_fibre", 3, 5, 14], ["apples", 2, 4, 10], ["berries", 2, 4, 8], ["cloth", 1, 2, 8], ["stone_axe", 1, 1, 3]],
 	"old_motte": [["stone_spear", 1, 1, 10], ["wooden_spear", 1, 1, 6], ["arrow", 2, 5, 10], ["torch", 1, 2, 8], ["cloth", 1, 2, 6], ["stone_maul", 1, 1, 4]],
+	"motte_bailey": [["cooked_meat", 1, 3, 12], ["wooden_spear", 1, 1, 8], ["arrow", 2, 4, 8], ["cloth", 1, 2, 8], ["torch", 1, 2, 6], ["waterskin", 1, 1, 6]],
 	"tannery": [["hide", 1, 3, 14], ["cloth", 1, 2, 8], ["plant_fibre", 2, 4, 8], ["waterskin", 1, 1, 6], ["stone_axe", 1, 1, 3]],
 	"peat_cutting": [["torch", 1, 2, 12], ["plant_fibre", 2, 4, 10], ["cooked_meat", 1, 2, 8], ["waterskin", 1, 1, 6], ["cloth", 1, 1, 5]],
 	"salt_pans": [["cooked_meat", 2, 4, 14], ["cloth", 1, 2, 8], ["waterskin", 1, 1, 8], ["plant_fibre", 1, 3, 6], ["torch", 1, 1, 4]],

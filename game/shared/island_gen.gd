@@ -223,6 +223,15 @@ const HAY_SPACING := 0.6 ## of SPACING: a field at haymaking, not a settlement
 const MOTTE := {"kind": "old_motte", "grade": 2, "radius": 13.0, "band": [0.2, 0.75], "ground": ["farmland", "moor", "forest"], "count": 1.0}
 const MOTTE_LIFT := 6.0 ## metres the motte's flat top stands over the land round it
 const MOTTE_BLEND := 16.0 ## metres over which its steep sides fall back to the land
+## Version 4: the bailey, the motte's lower yard: a staked ring on the flat at the mound's foot,
+## where the garrison lived. Grade 1, so the yard is the easy half and the keep above it the hard
+## one. Placed after everything else, in the clear ground the motte's own spacing keeps round it,
+## so no other site, pad or id moves.
+const BAILEY := {"kind": "motte_bailey", "grade": 1, "radius": 15.0}
+const BAILEY_OUT := 46.0 ## metres from the mound's middle to the yard's: its edge meets the mound's foot
+const BAILEY_BLEND := 6.0 ## metres: short, so the yard never eats the mound's slope away
+const BAILEY_STEP := 3.5 ## metres: the most the land round the yard's edge may stand over or under it
+const BAILEY_CLIMB := 1.0 ## how much a metre of extra climb to the keep weighs against a metre of uneven yard
 const REFUGE := {"kind": "mountain_refuge", "grade": 1, "radius": 8.0, "ground": ["stone_hills", "pine_hills"], "count": 1.0}
 const REFUGE_LOOK := 24 ## good spots weighed; the highest wins, the last shelter below the snow
 const ROADBLOCK := {"kind": "roadblock", "grade": 2, "radius": 12.0, "band": [0.15, 0.85], "count": 1.5}
@@ -335,6 +344,7 @@ static func build(L: Dictionary, seed: int, size: float) -> void:
 		_place_smugglers(L, seed, size)
 		_place_potteries(L, seed, size)
 		_place_finds(L, seed, size)
+		_place_baileys(L, seed)
 		# The dunes rise only now, so every site, road and find is placed on v3's land; a pad
 		# that reaches the ridge flattens it as it flattens everything.
 		L.dunes = WorldGen._noise(25, 1.0 / 90.0, 2) ## where the dune ridge stands tall, low or breaks
@@ -1832,6 +1842,60 @@ static func _place_mottes(L: Dictionary, seed: int, size: float) -> void:
 		site.pos = Vector3(p.x, float(pad.h), p.y)
 		id += 1
 		placed += 1
+
+
+## A bailey for each motte, on whichever side of the mound the land lies most level and nearest
+## the mound's own foot, dry and off the roads. The motte turns to face it, so its gate looks down on the yard; the yard's local -z
+## is toward the mound and its outer gate at +z. A motte with no such side stands alone.
+static func _place_baileys(L: Dictionary, seed: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 6029 + 223
+	var r: float = BAILEY.radius
+	for motte in L.ruins.duplicate():
+		if str(motte.kind) != str(MOTTE.kind):
+			continue
+		var c := Vector2(motte.pos.x, motte.pos.z)
+		var turn := rng.randf() * TAU
+		var layout_seed := rng.randi() & 0x7FFFFFFF
+		var best := Vector2.INF
+		var least := INF
+		for k in 24:
+			var p := c + Vector2.from_angle(turn + TAU * k / 24.0) * BAILEY_OUT
+			var step := _bailey_step(L, p, c, r)
+			if step > BAILEY_STEP:
+				continue
+			# Level ground first, then the side the mound falls away from least: an easy climb.
+			var bad := step + BAILEY_CLIMB * absf(float(motte.pos.y) - MOTTE_LIFT - land(L, p.x, p.y))
+			if bad < least:
+				least = bad
+				best = p
+		if best == Vector2.INF:
+			continue
+		var away := (best - c).normalized()
+		motte.rot = PI * 0.5 - away.angle()
+		_add_site(L, {"id": L.ruins.size(), "kind": BAILEY.kind, "grade": int(BAILEY.grade), "pos": best, "radius": r,
+			"layout_seed": layout_seed, "rot": PI * 0.5 - away.angle()})
+		(L.pads[-1] as Dictionary).blend = BAILEY_BLEND
+
+
+## How far the land round a bailey's edge at `p` strays from its middle, in metres (the side
+## against the mound at `c` left out), or INF where the yard can't stand: wet, on a road, on the
+## snow or against another pad.
+static func _bailey_step(L: Dictionary, p: Vector2, c: Vector2, r: float) -> float:
+	var h := land(L, p.x, p.y)
+	if h < 1.5 or h > WorldGen.SNOW_LINE - 10.0 or shape(L, p.x, p.y) > 0.97:
+		return INF
+	if WorldGen._water_gap(p) < r + BAILEY_BLEND + 2.0 or WorldGen._sample(L.road_d, p.x, p.y) < r + BAILEY_BLEND + 2.0:
+		return INF
+	for pad in L.pads:
+		if (pad.c as Vector2) != c and p.distance_to(pad.c) < float(pad.r) + float(pad.blend) + r + BAILEY_BLEND:
+			return INF
+	var step := 0.0
+	for k in 12:
+		var q := p + Vector2.from_angle(TAU * k / 12.0) * (r + BAILEY_BLEND)
+		if q.distance_to(c) > float(MOTTE.radius) + MOTTE_BLEND:
+			step = maxf(step, absf(land(L, q.x, q.y) - h))
+	return step
 
 
 ## Mountain refuges: a stone hut on the highest good ground of the hills, the last shelter below

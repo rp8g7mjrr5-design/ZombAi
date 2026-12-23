@@ -22,7 +22,7 @@ class_name RuinLayout
 const KINDS := ["burned_farmstead", "roadside_shrine", "woodcutters_hut", "abandoned_village", "market_town",
 	"wrecked_cart", "watchtower", "shepherds_fold", "barber_surgeon", "watermill",
 	"fishers_hut", "old_meadow", "toll_bridge", "old_mine", "walled_abbey", "garrison_fort", "fallen_castle",
-	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "ford", "sawpit", "salt_pans", "peat_cutting", "hay_meadow", "bell_pits", "tree_lookout", "tar_kiln", "fish_weir", "ice_house", "smugglers_cache", "potters_yard"] ## ruin kinds with a set piece
+	"travellers_rest", "lone_grave", "cairn_cache", "hunters_blind", "charcoal_camp", "barrow_tomb", "windmill", "beacon_tower", "old_orchard", "quarry", "deserters_camp", "old_battlefield", "manor_house", "fishing_village", "coaching_inn", "drowned_chapel", "old_gallows", "plague_hamlet", "wayside_smithy", "burning_ground", "hermitage", "stone_circle", "shipwreck", "tithe_barn", "old_motte", "mountain_refuge", "holy_well", "roadblock", "tannery", "lake_landing", "apiary", "lime_kiln", "ford", "sawpit", "salt_pans", "peat_cutting", "hay_meadow", "bell_pits", "tree_lookout", "tar_kiln", "fish_weir", "ice_house", "smugglers_cache", "potters_yard", "motte_bailey"] ## ruin kinds with a set piece
 const LOOT_KINDS := ["crate", "chest", "sack", "body"]
 const FARM_YARD := 19.0 ## metres: everything in a farmstead stands inside this radius (pad is 22)
 const SHRINE_YARD := 7.5 ## metres: everything at a roadside shrine stands inside this radius (pad is 9)
@@ -145,6 +145,8 @@ static func plan(r: Dictionary) -> Dictionary:
 			return ford(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"lime_kiln":
 			return lime_kiln(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
+		"motte_bailey":
+			return bailey(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"potters_yard":
 			return potters_yard(int(r.get("layout_seed", 0)), r.get("pos", Vector3.ZERO))
 		"smugglers_cache":
@@ -730,6 +732,7 @@ static func town(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictiona
 
 
 ## Pieces with walls round a floor: grass doesn't grow inside them (is_bare).
+const BAILEY_RING := 12.8 ## metres: the stakes round a bailey's yard, inside its 15 m pad
 const MOTTE_RING := 11.0 ## metres: the stakes round the motte's top, inside its 13 m pad
 const HOLY_WELL_APRON := 2.1 ## metres: half the flagged apron round the holy well, kept bare
 const ROADBLOCK_ROAD := 3.5 ## metres: half the road through a roadblock (its local x axis); the camp keeps off it
@@ -2116,6 +2119,51 @@ static func motte(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Diction
 	pieces.append({"piece": "firering", "pos": Vector2(side * rng.randf_range(2.6, 3.4), ring - rng.randf_range(3.2, 4.0)),
 		"rot": rng.randf() * TAU, "seed": rng.randi()})
 	return {"pieces": pieces, "loot": loot}
+
+
+## A motte's bailey (grade 1, v4): the lower yard at the mound's foot, where the garrison ate,
+## slept and kept its horses. A ring of stakes with two gates, one to the mound (-z) and one to
+## the fields (+z), a trodden way between them; the hall down one side, the stable down the other,
+## the well, a cold fire and the watch's spears by the outer gate. Loot: the hall's chest, a sack
+## in the stable, a crate at its front, and the one who held the outer gate.
+static func bailey(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	var rng := _seeded(layout_seed, site_pos)
+	var pieces: Array = []
+	var loot: Array = []
+	pieces.append({"piece": "palisade", "pos": Vector2.ZERO, "rot": 0.0, "radius": BAILEY_RING, "gate": PI * 0.5,
+		"back_gate": -PI * 0.5, "seed": rng.randi()})
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	# The hall, its door to the yard.
+	var hsize := Vector2(rng.randf_range(8.6, 9.6), rng.randf_range(4.8, 5.2))
+	var hall := Vector2(side * rng.randf_range(6.9, 7.2), rng.randf_range(-0.8, 0.4))
+	var hrot := -side * PI * 0.5
+	pieces.append({"piece": "cottage", "pos": hall, "rot": hrot, "size": hsize, "roof": "half" if rng.randf() < 0.6 else "gone",
+		"door_x": rng.randf_range(-1.0, 1.0), "table_side": 1.0, "seed": rng.randi()})
+	loot.append({"kind": "chest", "pos": hall + _house_side(Vector2(rng.randf_range(-2.2, 2.2), -hsize.y * 0.5 + 1.05), hrot),
+		"rot": hrot + rng.randf_range(-0.15, 0.15)})
+	# The stable across the yard from it.
+	var ssize := Vector2(rng.randf_range(7.4, 8.4), rng.randf_range(4.0, 4.4))
+	var stable := Vector2(-side * rng.randf_range(7.2, 7.5), rng.randf_range(-0.6, 0.6))
+	var srot := side * PI * 0.5
+	var standing := rng.randi_range(1, 2)
+	pieces.append({"piece": "barn", "pos": stable, "rot": srot, "size": ssize, "standing": standing, "seed": rng.randi()})
+	loot.append({"kind": "sack", "pos": stable + _house_side(_barn_floor(Vector2(rng.randf_range(-2.2, 2.2), rng.randf_range(-0.6, 0.6)), standing), srot),
+		"rot": rng.randf() * TAU})
+	loot.append({"kind": "crate", "pos": stable + _house_side(Vector2(rng.randf_range(-2.0, 2.0), ssize.y * 0.5 + 1.0), srot),
+		"rot": srot + rng.randf_range(-0.4, 0.4)})
+	# The well at the mound's end, off the way through; the watch's fire and spears at the other.
+	var well := Vector2(-side * rng.randf_range(3.2, 3.8), -rng.randf_range(7.4, 8.2))
+	pieces.append({"piece": "well", "pos": well, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var fire := Vector2(side * rng.randf_range(2.6, 3.2), rng.randf_range(7.2, 7.8))
+	pieces.append({"piece": "firering", "pos": fire, "rot": rng.randf() * TAU, "seed": rng.randi()})
+	var rack := Vector2(-side * rng.randf_range(4.2, 4.8), rng.randf_range(8.0, 8.6))
+	pieces.append({"piece": "spear_rack", "pos": rack, "rot": _facing(rack, Vector2.ZERO), "seed": rng.randi()})
+	loot.append({"kind": "body", "pos": Vector2(rng.randf_range(-0.8, 0.8), BAILEY_RING - rng.randf_range(1.4, 2.2)), "rot": rng.randf() * TAU})
+	return {"pieces": pieces, "loot": loot, "bare": [
+		{"pos": Vector2.ZERO, "rot": 0.0, "half": Vector2(1.5, BAILEY_RING)},
+		{"pos": Vector2.ZERO, "rot": 0.0, "half": Vector2(3.4, 3.0)},
+		{"pos": fire, "rot": 0.0, "half": Vector2(1.5, 1.5)}]}
+
 
 ## A holy well (grade 1, v4): a spring under a little roof where pilgrims came off the road for
 ## water and a blessing. A rag tree beside it, hung with the strips they tied on for the sick;

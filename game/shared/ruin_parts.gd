@@ -3323,7 +3323,11 @@ static func _palisade(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var rng := _rng(piece)
 	var o: Vector2 = piece.pos
 	var rad: float = piece.radius
-	var gate: float = piece.gate
+	var gates: Array = [float(piece.gate)]
+	if piece.has("back_gate"): # a second way through, opposite or anywhere else
+		gates.append(float(piece.back_gate))
+	var off_gate := func(a: float) -> float: # radians from the nearest gate's middle
+		return gates.reduce(func(least: float, g: float) -> float: return minf(least, absf(wrapf(a - g, -PI, PI))), INF)
 	var put := func(n: String, layer: String, local: Vector3, sz: Vector3, c: Color, tilt := Basis.IDENTITY, far := false) -> void:
 		_put(out, r, o, 0.0, n, layer, local, sz, c, tilt, far)
 	var bark := Pal.TRUNK.lerp(OLD_TIMBER, 0.45)
@@ -3333,8 +3337,7 @@ static func _palisade(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var run_start := -1
 	for i in n:
 		var a := TAU * float(i) / float(n)
-		var off := absf(wrapf(a - gate, -PI, PI))
-		if off < gap:
+		if off_gate.call(a) < gap:
 			continue
 		var at := Vector2.from_angle(a) * rad
 		var out_dir := Vector3(cos(a), 0.0, sin(a))
@@ -3356,15 +3359,16 @@ static func _palisade(out: Array, r: Dictionary, piece: Dictionary) -> void:
 	var segs := 18
 	for k in segs:
 		var a := TAU * (float(k) + 0.5) / float(segs)
-		if absf(wrapf(a - gate, -PI, PI)) < gap + PI / float(segs):
+		if off_gate.call(a) < gap + PI / float(segs):
 			continue
 		var at := Vector2.from_angle(a) * (rad - 0.22)
 		put.call("palisade_rail", "RuinWood", Vector3(at.x, 1.25, at.y), Vector3(TAU * rad / float(segs) + 0.1, 0.12, 0.1), OLD_TIMBER,
 			Basis(Vector3.UP, -a + PI * 0.5))
-	for sgn in [-1.0, 1.0]:
-		var a: float = gate + sgn * (gap + 0.03)
-		var at := Vector2.from_angle(a) * rad
-		put.call("gate_post", "RuinRound", Vector3(at.x, 1.6, at.y), Vector3(0.28, 3.2, 0.28), bark.darkened(0.08), Basis.IDENTITY, true)
+	for gate in gates:
+		for sgn in [-1.0, 1.0]:
+			var a: float = gate + sgn * (gap + 0.03)
+			var at := Vector2.from_angle(a) * rad
+			put.call("gate_post", "RuinRound", Vector3(at.x, 1.6, at.y), Vector3(0.28, 3.2, 0.28), bark.darkened(0.08), Basis.IDENTITY, true)
 
 
 ## A rack of spears: an A-frame of two crossed poles a side and a bar, three or four spears
