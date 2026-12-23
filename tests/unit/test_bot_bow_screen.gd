@@ -46,3 +46,13 @@ func test_a_knock_is_expected_only_behind_on_the_shove_line() -> void:
 	check(not BowBehaviour.knock_expected(me, ours, Vector2(0.0, 9.0)), "between us: it is shoved away from it")
 	check(not BowBehaviour.knock_expected(me, ours, Vector2(0.0, 12.5)), "too far back for the shove")
 	check(not BowBehaviour.knock_expected(me, ours, Vector2.INF), "no second seen")
+
+
+## Knocked down mid-round, half the arrows go into the sack: they were never shot (CI 2026-12-23,
+## #741: "7 shots left the bow but 10 arrows left the pack", 4 shot, 3 sacked, 3 shot).
+func test_arrows_a_fall_left_in_the_sack_were_not_shot() -> void:
+	var dropped := int(Sacks.pick({Weapons.ARROW: 6})[Weapons.ARROW])
+	check_eq(BowBehaviour.split_loss(6, 6 - dropped, true), Vector2i(dropped, 0), "the sack's share is no shot")
+	check_eq(BowBehaviour.split_loss(6, 6 - dropped - 1, true), Vector2i(dropped, 1), "a shot in the same update still counts")
+	check_eq(BowBehaviour.split_loss(6, 5, false), Vector2i(0, 1), "standing: every arrow gone was shot")
+	check_eq(BowBehaviour.split_loss(3, 10, false), Vector2i.ZERO, "arrows gained are no loss")
