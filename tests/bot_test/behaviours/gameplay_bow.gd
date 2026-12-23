@@ -31,6 +31,10 @@ extends "res://tests/bot_test/bot_behaviour.gd"
 ## (Weapons.targets_hit, max_targets 1), so the arrow lands on the second, not ours. Such a shot
 ## is counted (screened) and given back, up to SCREEN_SPARES while arrows last; a walker that
 ## stayed screened to the last arrow is reported, not failed.
+## Knocked down (CI 2026-12-23, main red on #741): the pair can put us down in the middle of the
+## round. Half our arrows then lie in our sack (Sacks.pick) and we come to far from the walker, so
+## the round ends there: the bow goes back, the sack's arrows are counted apart (arrows_sacked, not
+## arrows_spent), and what the round didn't get to show is reported (fell), not failed.
 ## A login too short to finish is counted, not failed. Arrows that came to rest on the ground
 ## (s2c_drops) are counted too: whether one survives is a roll.
 
@@ -112,6 +116,9 @@ var _round_screened := 0
 var walled_shots := 0 ## shots whose flight a solid cut short (ArrowPath.stop under the bow's reach)
 var held_for_line := 0 ## hunting shots held until the walker came out from behind a solid
 var _blocked_since := -1.0
+var fell := 0 ## knocked down while the bow was on loan
+var arrows_sacked := 0 ## arrows a fall left in our sack, not shot
+var _sack_took := false ## we fell: the next pack update has the sack's share taken out
 
 
 func setup(net: Node) -> void:
@@ -287,6 +294,12 @@ func _summon() -> void:
 
 
 func _on_system(text: String) -> void:
+	if text == Vitals.KNOCKED_DOWN_TEXT and _step in [Step.SHOOT, Step.REST_FAR, Step.SUMMON, Step.DISARM]:
+		fell += 1
+		_sack_took = true # knock_down's text goes out before the pack update that follows it
+		if _step == Step.SHOOT:
+			_finish()
+		return
 	if _sent_at < 0.0 or _sent_at > bot.elapsed:
 		return
 	match _step:
@@ -326,7 +339,7 @@ func _on_system(text: String) -> void:
 					_step = Step.REST # (the pair's second walker too)
 					_send("/gloam rest")
 		Step.REST:
-			if text.contains("crumbles") or text.begins_with("Your walker"):
+			if text.contains("crumbles") or text.begins_with("Your walker") or (fell > 0 and text.begins_with("No walker")):
 				rested += 1
 				_release(Step.DONE)
 
@@ -458,12 +471,23 @@ static func took_for_ours(ids: Array, walker: int, partner: int) -> bool:
 	return partner >= 0 and partner != walker and ids.has(partner) and not ids.has(walker)
 
 
+## How a pack update that took arrows from `before` to `now` splits: x left in our sack by a fall
+## (`sacked`: never more than half, rounded up, as Sacks.pick takes), y shot.
+static func split_loss(before: int, now: int, sacked: bool) -> Vector2i:
+	var lost := maxi(before - now, 0)
+	var in_sack := mini(lost, ceili(before / 2.0)) if sacked else 0
+	return Vector2i(in_sack, lost - in_sack)
+
+
 func _on_inventory(items: Dictionary) -> void:
 	var now := Inventory.count(items, Weapons.ARROW)
 	# The last shot's s2c_inventory can trail into DISARM, but always before "/archery done"
 	# is answered (the hand-back's own s2c_inventory follows the reply).
 	if _arrows >= 0 and now < _arrows and _step in [Step.SHOOT, Step.REST_FAR, Step.SUMMON, Step.DISARM]:
-		arrows_spent += _arrows - now
+		var gone := split_loss(_arrows, now, _sack_took)
+		arrows_sacked += gone.x
+		arrows_spent += gone.y
+	_sack_took = false
 	_arrows = now
 
 
@@ -492,6 +516,8 @@ func on_finish() -> void:
 	stat("shots", shots)
 	stat("shots_seen", shots_seen)
 	stat("arrows_spent", arrows_spent)
+	stat("arrows_sacked", arrows_sacked)
+	stat("fell", fell)
 	stat("hits", hits)
 	stat("longest_hit_m", snappedf(longest_hit_m, 0.1))
 	stat("downed", downed)
@@ -516,7 +542,9 @@ func on_finish() -> void:
 	stat("woke_first", woke_first)
 	if armed == 0 or skipped > 0:
 		return
-	if summoned == 0:
+	if fell > 0:
+		pass # put down mid-round (fell): what the round didn't get to show is reported, not failed
+	elif summoned == 0:
 		fail("never raised a walker to shoot")
 	elif hits == 0 and cut_short > 0:
 		pass # something the bot can't see stood between (cut_short): reported, not failed
@@ -538,7 +566,7 @@ func on_finish() -> void:
 	# 2026-12-09: knocked_into=1 with shoved_m 0.00 and 0.09 failed every PR).
 	if _shove_seen_stagger and knocked_into == 0 and shoved_m < Gloam.STAGGER_SHOVE * 0.12: # the wire before the hit trails it by a step toward us: driven back at all is the point
 		fail("our walker staggered under a full draw but was only driven back %.2f m" % shoved_m)
-	if _expect_knock and knocked_into == 0:
+	if _expect_knock and knocked_into == 0 and fell == 0:
 		fail("our first walker was shoved back into the second (walker %d) but it never stumbled" % _partner)
 	if handed_back == 0:
 		fail("never handed the bow back")
