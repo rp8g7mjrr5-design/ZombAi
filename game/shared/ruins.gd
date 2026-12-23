@@ -71,6 +71,7 @@ const LABELS := {
 	"salt_pans": "Salt Pans",
 	"peat_cutting": "Peat Cutting",
 	"old_motte": "Old Motte",
+	"motte_bailey": "Motte Bailey",
 	"roadblock": "Roadblock",
 	"tithe_barn": "Tithe Barn",
 	"holy_well": "Holy Well",

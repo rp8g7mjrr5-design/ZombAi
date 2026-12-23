@@ -1,0 +1,1 @@
+- **The old mottes have their yards back.** From the 7 January wipe, look for a ring of stakes at the foot of each castle mound: a fallen hall, a stable, a well and a cold watch fire. The yard is the quiet half, with a chest in the hall. Its back gate opens on the climb to the keep, where the harder half waits.
