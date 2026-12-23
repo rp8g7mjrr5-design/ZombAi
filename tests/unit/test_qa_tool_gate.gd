@@ -79,3 +79,41 @@ func test_old_xp_must_be_kept_exactly() -> void:
 	var changed := kept.duplicate()
 	changed["toolcraft"] = int(changed["toolcraft"]) + 8
 	check(ToolGate.old_xp_problem(kept, changed).contains("toolcraft"), "changed XP fails: nothing earns it any more")
+
+
+class WalkBot extends Node:
+	var my_pos := Vector3.ZERO
+	var move := Vector2.ZERO
+	var yaw := 0.0
+	var elapsed := 0.0
+
+
+## Another bot's hut can stand across the way to the node (CI, 2026-12-23: both gate bots stood
+## against something just short of node 403 until their walk timed out): they step round it.
+func test_the_walk_to_the_node_goes_round_a_wall() -> void:
+	WorldGen.reset()
+	var id := ToolGate.gate_node({}, GameConfig.SPAWN_POINT)
+	var node := ResourceNodes.get_by_id(id)
+	var from := ToolGate.veteran_spot(id, GameConfig.SPAWN_POINT)
+	var to := Vector2(node.pos.x - from.x, node.pos.z - from.z)
+	var c := Vector2(node.pos.x, node.pos.z) - to.normalized() * 2.4
+	var wall := {"c": c, "ax": to.normalized().orthogonal(), "half": Vector2(2.0, 0.1),
+		"y0": node.pos.y - 3.0, "y1": node.pos.y + 3.0, "top": false}
+	MoveSolids.ensure()
+	MoveSolids._file(MoveSolids._grid, wall, MoveSolids.CELL)
+	var b: RefCounted = load("res://tests/bot_test/behaviours/qa_tool_gate.gd").new()
+	var walker := WalkBot.new()
+	b.bot = walker
+	b.node_id = id
+	walker.my_pos = from
+	var there := false
+	while walker.elapsed < b.WALK_TIMEOUT and not there:
+		there = b._walk_to_node()
+		walker.my_pos = Movement.step(walker.my_pos, walker.move, GameConfig.TICK_DT)
+		walker.elapsed += GameConfig.TICK_DT
+	check(there, "reached the node round the wall (%s after %.0f s)" % [walker.my_pos, walker.elapsed])
+	check(b.detours > 0, "the wall was in the way (%d detours)" % b.detours)
+	b.bot = null
+	walker.free()
+	MoveSolids.reset_world()
+	WorldGen.reset()

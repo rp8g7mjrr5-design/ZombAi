@@ -10,6 +10,8 @@ extends TestCase
 
 const Basics := preload("res://tests/bot_test/behaviours/qa_basics_run.gd")
 
+const LootWalk := preload("res://tests/unit/loot_walk.gd")
+
 const SEEDS := [1126, 7, 42, 2026, 31337]
 const SIZE := 1500.0
 const CAMP_REACH := 220.0 ## from a landing to its nearest ruin (seen: 94 to 171 m)
@@ -27,6 +29,9 @@ func test_five_islands_are_playable() -> void:
 		_check_roads(tag)
 		_check_ruins_and_loot(tag, s)
 		_check_landings(tag)
+		if s != 1126: # test_gameplay_ruin_walls walks that one, at full size
+			var bad := LootWalk.unreachable(Ruins.all())
+			check(bad.is_empty(), tag + ": every crate, chest and body can be walked to: %s" % str(bad))
 	WorldGen.reset()
 
 
