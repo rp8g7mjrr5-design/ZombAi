@@ -1,1 +1,0 @@
-- **The log huts are open.** The beam over the door used to stop you dead in the open doorway of every log hut on the island: woodcutters', fishers', the smithies' and more. Now you duck under it and walk in, and so can the dead. A few crates nobody could reach are yours to search.

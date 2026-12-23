@@ -25,14 +25,16 @@ Until these four play end to end in a real session, they come before any polish:
 3. **A generated map** from a seed (roadmap Phase 1), big enough to explore, fast to load.
 4. **Landmarks with loot:** ruins seen from a distance, walked to, searched for loot worth
    the walk (crates, chests, bodies, graded by the ruin).
-Where they stand (integrator, 2026-12-22): every location kind on the live island has a set piece and
+Where they stand (integrator, 2026-12-23): every location kind on the live island has a set piece and
 loot by place, base building has landed (Buildings 1 to 6), the scenery is solid, you can crouch to
 sneak, and v4's grim places bite back. The basics run bot plays every basic end to end on v4 on every
 run: a fresh character picks a look, washes up, searches a ruin, makes camp, hunts and cooks, and holds
 its fire through the first night; the bot test also restarts the server and plays a monthly wipe
-mid-run. The island's scenery now draws inside the render budget (#734, #735), with almost no draw
-calls to spare. What is left: the last of the island's load time (first landing: about 5.2 s on a
-release build against an aim of 3 s, many small steps and, on a real GPU, the shaders; return landing:
+mid-run. The island's scenery draws inside the render budget on all five test seeds (at most 284 draw
+calls of 300), and CI fails a change that takes it over 290 (#738, #740). Log huts can be walked into
+(#741). v4 freezes at the 7 January wipe: a change to its land, props or ruins lands before then or waits
+for v5. What is left: the last of the island's load time (first landing: 4.7 to 5.6 s on a release build
+over the five seeds against an aim of 3 s, nearly all of it the roll, in many small steps and, on a real GPU, the shaders; return landing:
 reading the island file, which could start behind the login screen, and its `install`) and the far hood.
 Nothing left on the basics? Fix bugs or add tests for the basics before polishing anything.
 

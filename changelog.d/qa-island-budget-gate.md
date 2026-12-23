@@ -1,1 +1,0 @@
-- **A steadier island.** Every update is now checked at the busiest views on three generated islands, day and night, so a change that would make them heavy to draw is caught before it reaches you.

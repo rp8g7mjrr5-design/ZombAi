@@ -1,1 +1,0 @@
-- **Ashore a little sooner.** The first time you land on a new island, the game saves a copy so your next visit is quick. It now does most of that after you're on the beach, instead of keeping you behind the dark screen for it.

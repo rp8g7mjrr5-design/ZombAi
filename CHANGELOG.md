@@ -4,7 +4,11 @@
 
 Washing up on a fresh island and coming back to yours both got quicker, the island asks far less of your graphics card, and every island the game can roll is now checked on every change, not just the one we play on.
 
+### New places to go
+- **The log huts are open.** The beam over the door used to stop you dead in the open doorway of every log hut on the island: woodcutters', fishers', the smithies' and more. Now you duck under it and walk in, and so can the dead. A few crates nobody could reach are yours to search.
+
 ### Quicker to land
+- **Ashore a little sooner.** The first time you land on a new island, the game saves a copy so your next visit is quick. It now does most of that after you're on the beach, instead of keeping you behind the dark screen for it.
 - A fresh island gets ready under you a little sooner again: the haycocks, standing stones and fallen logs out in the open country now find their spots in about a third of the time, every one in exactly the same place.
 - A fresh island lands a little sooner again: the old field walls and hedgerows work out where they stand in about half the time, every stone exactly where it was.
 - A fresh island lands a touch sooner again: the cart ruts and worn verges along the king's roads are laid with far fewer looks at the ground. Every rut sits exactly where it did.
@@ -18,10 +22,12 @@ Washing up on a fresh island and coming back to yours both got quicker, the isla
 - Coming back to the island is a hair quicker: the check on the trees' and stones' saved layout no longer sorts 79,000 numbers first (5 ms down to under 1 ms of every return landing).
 
 ### Smoother to play
+- **Smoother across the whole island.** The island's woods, rocks, birches and reeds are now drawn in fewer, bigger pieces. The busiest spots ask less of your graphics card, which leaves more room for you and the dead. Nothing has moved, and nothing fades out any sooner.
 - **The island runs lighter.** Your game was drawing every ash and pine on the whole island, all the time, even the ones behind you and over the hills. Now it only draws the ones you could see: about a quarter as many triangles in each frame, and every tree is still on the horizon.
 - **Another load off your graphics card on the island.** The ground and the trees are now drawn in better-sized pieces, so most views take a good deal less drawing: about a fifth fewer calls to the graphics card, and no hill or tree has moved.
 
 ### Behind the scenes
+- **A steadier island.** Every update is now checked at the busiest views on three generated islands, day and night, so a change that would make them heavy to draw is caught before it reaches you.
 - Every island gets checked now, not just the one we play on: five different island seeds are rolled on every change and must each have sea and a river, every kind of tree and stone, roads, ruins of every grade with loot inside, dry beaches to wash up on, and a herd and a ruin within a short walk of every beach.
 
 ## Week 03 — Walls That Stand
