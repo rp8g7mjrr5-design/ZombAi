@@ -23,7 +23,7 @@ one follow-up with a date.
 All unit tests pass locally. I did not run the bot test locally; CI does.
 
 **Notes to next self**
-- Five reference tests (the forest, flora, field walls and node rolls) now read `clear_sites()` too, since
+- Six reference tests (the forest, flora, field walls and node rolls) now read `clear_sites()` too, since
   they replay the same roll.
 - `git checkout -b ... origin/main` gave me an old `main` again: fetch first and use `FETCH_HEAD`.
 - Shots: `/mnt/project-files/world/mound-stair/`.
