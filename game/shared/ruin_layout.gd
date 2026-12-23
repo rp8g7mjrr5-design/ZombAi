@@ -808,6 +808,13 @@ static func is_bare(x: float, z: float) -> bool:
 	return false
 
 
+## Where a thing meant for `p` on a barn's floor lies (the barn's own frame): with one of its two
+## bays down (`standing` 1) the +x half is under the fallen roof, where nobody could see or
+## reach it, so it lies in the half still standing.
+static func _barn_floor(p: Vector2, standing: int) -> Vector2:
+	return p if standing > 1 else Vector2(-maxf(absf(p.x), 0.9), p.y)
+
+
 static func _seeded(layout_seed: int, site_pos: Vector3) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = layout_seed if layout_seed != 0 else hash(Vector2i(int(site_pos.x), int(site_pos.z)))
@@ -1786,8 +1793,9 @@ static func manor(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> Diction
 	var stable := Vector2(-side * (half.x - 1.4 - ssize.y * 0.5), rng.randf_range(0.0, 2.0))
 	var srot := rot + side * PI * 0.5
 	pieces.append({"piece": "barn", "pos": at.call(stable), "rot": srot, "size": ssize, "standing": rng.randi_range(1, 2), "seed": rng.randi()})
+	var stood: int = pieces.back().standing
 	loot.append({"kind": "crate", "pos": at.call(stable) + _house_side(Vector2(rng.randf_range(-2.5, 2.5), ssize.y * 0.5 + 1.0), srot), "rot": srot + rng.randf_range(-0.4, 0.4)})
-	loot.append({"kind": "sack", "pos": at.call(stable) + _house_side(Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-0.8, 0.8)), srot), "rot": rng.randf() * TAU})
+	loot.append({"kind": "sack", "pos": at.call(stable) + _house_side(_barn_floor(Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-0.8, 0.8)), stood), srot), "rot": rng.randf() * TAU})
 	# The dovecote in the front corner on the kitchen's side, the well in the yard.
 	var dove := Vector2(side * (half.x - 3.2), half.y - 3.2)
 	pieces.append({"piece": "dovecote", "pos": at.call(dove), "rot": rot + PI * 0.25 * side, "seed": rng.randi()})
@@ -1827,7 +1835,8 @@ static func coaching_inn(layout_seed: int, site_pos: Vector3 = Vector3.ZERO) -> 
 	var ssize := Vector2(rng.randf_range(8.5, 9.5), rng.randf_range(4.6, 5.0))
 	var stable := Vector2(8.5 * flip, -6.6 - ssize.y * 0.5)
 	pieces.append({"piece": "barn", "pos": stable, "rot": 0.0, "size": ssize, "standing": rng.randi_range(1, 2), "seed": rng.randi()})
-	loot.append({"kind": "sack", "pos": stable + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-0.8, 0.6)), "rot": rng.randf() * TAU})
+	var stood: int = pieces.back().standing
+	loot.append({"kind": "sack", "pos": stable + _barn_floor(Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-0.8, 0.6)), stood), "rot": rng.randf() * TAU})
 	# Across the road: the smithy with its bench out front, and a cottage.
 	var msize := Vector2(rng.randf_range(4.2, 4.6), rng.randf_range(3.2, 3.5))
 	var smithy := Vector2(-9.0 * flip, 6.6 + msize.y * 0.5)

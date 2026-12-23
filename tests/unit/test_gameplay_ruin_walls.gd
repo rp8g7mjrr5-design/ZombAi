@@ -3,12 +3,12 @@ extends TestCase
 ## town"). MoveSolids makes every ruin part that stands in the way a solid, from the very parts
 ## the client draws (RuinParts, shared, so the server and the client's prediction agree): you
 ## stop at a cottage's wall, go in by its door, an arrow stops at it, and every loot spot in a
-## town, a village and a plague hamlet can still be reached on foot. Puts the world back to
-## Ashgrove.
+## ruin can still be reached on foot. Puts the world back to Ashgrove.
 
 const SEED := 1126
 const GEN := 4
-const STEP := 0.3 ## metres: the reach check's grid
+const LootWalk := preload("res://tests/unit/loot_walk.gd")
+const BEACH_OUT := 25.0 ## metres from a beach spot that count as away from its wreck or shack
 
 
 func _island() -> void:
@@ -131,61 +131,79 @@ func test_an_arrow_stops_at_a_cottage_wall() -> void:
 	WorldGen.reset()
 
 
-## Every loot spot of every ruin of `kinds` has a free place to stand within reach of it that
-## a body can walk to from outside the ruin (a flood fill over a STEP grid round the ruin).
-func _unreachable(kinds: Array) -> Array:
-	var out: Array = []
-	for r in Ruins.all():
-		if not str(r.kind) in kinds:
-			continue
-		var spots := RuinLayout.loot_spots(r)
-		var c: Vector3 = r.pos
-		var rad := 8.0
-		for s in spots:
-			rad = maxf(rad, Vector2(s.pos.x - c.x, s.pos.z - c.z).length() + 5.0)
-		var n := ceili(rad / STEP)
-		var free := func(k: Vector2i) -> bool:
-			var x := c.x + float(k.x) * STEP
-			var z := c.z + float(k.y) * STEP
-			var p := Vector3(x, Terrain.height(x, z), z)
-			return MoveSolids.push_out(p).distance_to(p) < 0.001
-		var seen := {}
-		var q: Array = []
-		for i in range(-n, n + 1):
-			for e in [Vector2i(i, -n), Vector2i(i, n), Vector2i(-n, i), Vector2i(n, i)]:
-				if not seen.has(e):
-					seen[e] = free.call(e)
-					if seen[e]:
-						q.append(e)
-		var h := 0
-		while h < q.size():
-			var k: Vector2i = q[h]
-			h += 1
-			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				var m: Vector2i = k + d
-				if absi(m.x) > n or absi(m.y) > n or seen.has(m):
-					continue
-				seen[m] = free.call(m)
-				if seen[m]:
-					q.append(m)
-		var reach := Loot.REACH - 0.3
-		var cells := ceili(reach / STEP)
-		for s in spots:
-			var sk := Vector2i(roundi((s.pos.x - c.x) / STEP), roundi((s.pos.z - c.z) / STEP))
-			var ok := false
-			for dx in range(-cells, cells + 1):
-				for dz in range(-cells, cells + 1):
-					if not ok and Vector2(dx, dz).length() * STEP <= reach and seen.get(sk + Vector2i(dx, dz), false):
-						ok = true
-			if not ok:
-				out.append("%s %s at %s" % [r.kind, s.kind, str(s.pos)])
-	return out
-
-
-func test_every_town_village_and_hamlet_spot_can_be_reached() -> void:
+## Every log hut's door, on the island players know: the lintel over it hangs at 1.66 m, lower
+## than a body is tall, and used to stop you dead in the open doorway of every one of them.
+func test_you_walk_in_at_every_log_huts_door() -> void:
 	_island()
-	var kinds := ["market_town", "abandoned_village", "plague_hamlet"]
+	var huts := 0
+	var shut: Array = []
+	for r in Ruins.all():
+		if not RuinLayout.has_plan(str(r.kind)):
+			continue
+		for piece in RuinLayout.plan(r).pieces:
+			if piece.piece != "hut":
+				continue
+			huts += 1
+			var c := [r, piece]
+			var hz: float = (piece.size as Vector2).y * 0.5
+			var inside := _walk(_at(c, piece.door_x, hz + 1.5), _dir(c, Vector2(0.0, -1.0)), 1.0)
+			if _local_z(c, inside) > hz - 0.8:
+				shut.append("%s at %s" % [r.kind, str(r.pos)])
+	check(huts >= 10, "the island has log huts to walk into (%d)" % huts)
+	check(shut.is_empty(), "you walk in at every hut's door: %s" % str(shut))
+	WorldGen.reset()
+
+
+func test_you_duck_under_a_lintel_but_not_under_a_low_beam() -> void:
+	WorldGen.reset()
+	var beam := func(foot: float) -> Dictionary:
+		var p := Vector3(20.0, 0.0, 20.0)
+		p.y = Terrain.height(p.x, p.z) + foot + 0.13
+		return {"name": "hut_log", "layer": "RuinRound", "xform": Transform3D(Basis.from_scale(Vector3(3.0, 0.26, 0.26)), p)}
+	check(MoveSolids.ruin_part_box(beam.call(1.66)).is_empty(), "a hut's lintel: duck under it")
+	check(not MoveSolids.ruin_part_box(beam.call(1.2)).is_empty(), "a beam at your chest still stops you")
+
+
+## Every loot spot of every ruin and landing beach can be walked to from outside and searched
+## with no wall between (loot_walk.gd). The live island at its full size.
+func test_every_loot_spot_can_be_walked_to() -> void:
+	_island()
 	check(Ruins.all().any(func(r): return r.kind == "market_town"), "the island has a town to check")
-	var bad := _unreachable(kinds)
+	var bad := LootWalk.unreachable(Ruins.all())
+	for s in BeachGen.loot_spots():
+		if not LootWalk.new(s.pos, BEACH_OUT).can_reach(s.pos):
+			bad.append("beach %s at %s" % [s.kind, str(s.pos)])
 	check(bad.is_empty(), "every loot spot is in reach of somewhere you can walk to: %s" % str(bad))
 	WorldGen.reset()
+
+
+## The walk itself can tell: a crate boxed in on all four sides is out of reach, and one gap in
+## the wall a body fits through (at an angle to the grid) lets you in.
+func test_the_loot_walk_knows_a_closed_room_from_an_open_door() -> void:
+	WorldGen.reset()
+	var at := Vector2(30.0, 30.0)
+	for gap in [0.0, 0.78]:
+		var room: Array = []
+		var turn := 0.4
+		for i in 4:
+			var ax := Vector2.from_angle(turn + PI * 0.5 * i)
+			var out := ax.orthogonal()
+			var c := at + out * 3.0
+			if i > 0 or gap == 0.0:
+				room.append(_box(c, ax, 3.1))
+			else:
+				for side in [-1.0, 1.0]:
+					room.append(_box(c + ax * side * (3.1 + gap * 0.5) * 0.5, ax, (3.1 - gap * 0.5) * 0.5))
+		MoveSolids.reset_world()
+		MoveSolids.ensure()
+		for s in room:
+			MoveSolids._file(MoveSolids._grid, s, MoveSolids.CELL)
+		var spot := Vector3(at.x, Terrain.height(at.x, at.y), at.y)
+		check_eq(LootWalk.new(spot, 8.0).can_reach(spot), gap > 0.0, "a %.2f m gap" % gap)
+	MoveSolids.reset_world()
+	WorldGen.reset()
+
+
+func _box(c: Vector2, ax: Vector2, half_long: float) -> Dictionary:
+	var y := Terrain.height(c.x, c.y)
+	return {"c": c, "ax": ax, "half": Vector2(half_long, 0.1), "y0": y - 1.0, "y1": y + 2.5, "top": false}

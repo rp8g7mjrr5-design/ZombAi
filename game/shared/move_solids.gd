@@ -50,6 +50,10 @@ const STEP_UP := 0.55 ## metres a body steps up onto a top without being stopped
 const RUIN_MIN_TALL := 0.65 ## metres over the ground under the part's middle
 const RUIN_MAX_TILT := 0.42 ## radians (about 24 degrees) off upright, for one of the part's axes
 const RUIN_MIN_HALF := 0.05 ## metres: half its width, the wider way across
+## A ruin part whose underside is at least this high over the ground stops nobody: you duck your
+## head under it. A log hut's lintel hangs at 1.66 m and a body is BODY_HEIGHT (1.8 m) tall, so
+## every log hut's open doorway was shut by it. The wall under a wall's upper blocks still stops you.
+const RUIN_DUCK := 1.55
 ## Ruin parts you get past although they are drawn: the plague hamlet's door boards are rotten
 ## and give as you shoulder in (a boarded cottage is the only way to the body inside).
 const RUIN_GIVES := ["door_board"]
@@ -473,8 +477,8 @@ static func ruin_part_box(part: Dictionary) -> Dictionary:
 	var up_axis: Vector3 = axes[up]
 	if xf.origin.y + absf(up_axis.y) * 0.5 - ground < RUIN_MIN_TALL:
 		return {} # knee-high or less at its middle (a beam fallen with one end on a wall): stepped over
-	if y0 > ground + BODY_HEIGHT + 1.0:
-		return {} # high overhead (a roof, an upper floor): nothing a body on the ground meets
+	if y0 >= ground + RUIN_DUCK:
+		return {} # overhead (a door's lintel, a roof, an upper floor): you duck under it
 	return {"c": c, "ax": ax, "half": half, "y0": y0, "y1": y1, "top": false, "ruin": true}
 
 
