@@ -56,7 +56,8 @@ const RUIN_MIN_HALF := 0.05 ## metres: half its width, the wider way across
 const RUIN_DUCK := 1.55
 ## Ruin parts you get past although they are drawn: the plague hamlet's door boards are rotten
 ## and give as you shoulder in (a boarded cottage is the only way to the body inside).
-const RUIN_GIVES := ["door_board"]
+## A stair's hand rope hangs slack: you step over it.
+const RUIN_GIVES := ["door_board", "stair_rope"]
 ## Ruin parts that are only in the way while they lie level: a half-roofed townhouse's upper floor
 ## has slumped into the ground storey at 20 to 34 degrees, and a box round that slope filled the
 ## whole room to the walls, so the crate under it could only be searched through the wall

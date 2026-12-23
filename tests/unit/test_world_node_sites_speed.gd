@@ -28,7 +28,7 @@ func test_same_nodes_on_a_kingdom() -> void:
 func test_the_site_grid_answers_like_every_site() -> void:
 	WorldGen.configure(7, 1500.0, WorldGen.ISLAND_FINDS)
 	WorldGen._ensure()
-	var sites: Array = WorldGen._L.ruins
+	var sites: Array = WorldGen.clear_sites()
 	check(sites.size() > 40, "a v4 island has its many places (%d)" % sites.size())
 	WorldGen._site_cells = WorldGen._index_sites()
 	var rng := RandomNumberGenerator.new()

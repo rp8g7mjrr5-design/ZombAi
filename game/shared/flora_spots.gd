@@ -129,7 +129,7 @@ static func _scatter(out: Array, kind: String, count: int, seed_offset: int, blo
 	var h := WorldGen.half_size() - 4.0
 	var sp := WorldGen.spawn_point()
 	var k := WorldGen.is_kingdom()
-	var pads := ForestScatter.ruin_pads(WorldGen.ruin_sites())
+	var pads := ForestScatter.ruin_pads(WorldGen.clear_sites())
 	var placed := 0
 	var tries := 0
 	var max_tries := count * (KINGDOM_TRIES if k else 60)
@@ -386,7 +386,7 @@ static func _place_marsh(out: Array, blockers: _Grid) -> void:
 	var h := WorldGen.half_size() - 4.0
 	var n := int(2.0 * h / MARSH_CELL)
 	var sp := WorldGen.spawn_point()
-	var pads := ForestScatter.ruin_pads(WorldGen.ruin_sites())
+	var pads := ForestScatter.ruin_pads(WorldGen.clear_sites())
 	# Only v3+ islands have marshes: their looks read the layout straight through IslandGen
 	# (marsh_at, ground) and ResourceNodes.any_near, in fewer calls; the same answers.
 	var L: Dictionary = WorldGen._L

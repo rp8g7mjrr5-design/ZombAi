@@ -390,7 +390,7 @@ static func _kingdom_ground_ok(x: float, z: float, kind: String) -> bool:
 		return false
 	if WorldGen.river_distance(x, z) < WorldGen.RIVER_HALF_WIDTH + 4.0:
 		return false
-	for s in WorldGen.ruin_sites():
+	for s in WorldGen.clear_sites():
 		if Vector2(x - s.pos.x, z - s.pos.z).length() < float(s.radius) + 6.0:
 			return false
 	return true

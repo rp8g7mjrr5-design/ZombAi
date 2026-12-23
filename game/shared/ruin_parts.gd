@@ -18,7 +18,12 @@ class_name RuinParts
 ## A new set piece goes here, like every other: MoveSolids.ruin_part_box decides from its parts
 ## alone which of them stand in the way, so its walls stop you with no more work.
 
-const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "shaft_dark", "tar_floor", "ice_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth", "ford_path"] ## parts that lie flat on the ground: no camera solid (WorldSolids), nothing to stop a body (MoveSolids)
+const FLAT_PARTS := ["street", "bridge_deck", "boardwalk_plank", "marsh_pool", "forge_floor", "trough_water", "ash_ring", "pit_dark", "pit_lime", "threshing_floor", "well_flag", "sawpit_floor", "shaft_dark", "tar_floor", "ice_floor", "pit_liquor", "bank_floor", "pan_floor", "clay_floor", "trodden_earth", "ford_path", "stair_tread"] ## parts that lie flat on the ground: no camera solid (WorldSolids), nothing to stop a body (MoveSolids)
+const STAIR_STEP := 0.46 ## metres between a mound stair's treads, along the ground plan
+const STAIR_THICK := 0.34 ## metres: its logs and earth, mostly sunk
+const DRAWN_CELL := 4.0 ## metres: TerrainMesh.CELL, the drawn ground's grid
+const STAIR_POSTS := 2.05 ## metres between its hand rope's posts
+const STAIR_FROM := 0.09 ## radians: gentler than this the way is only trodden earth
 const CHIMNEY_HEIGHT := 7.2 ## metres above the ground: the tallest thing on a farmstead
 const HUT_CHIMNEY_HEIGHT := 4.6 ## metres: the woodcutter's chimney, the hut's far landmark
 const CHAPEL_WALL_HEIGHT := 4.2 ## metres: the chapel's nave walls where they still stand full
@@ -274,6 +279,7 @@ static func _roll_parts(r: Dictionary) -> Array:
 			"blind": _blind(out, r, piece)
 			"quarry_face": _quarry_face(out, r, piece)
 			"palisade": _palisade(out, r, piece)
+			"mound_stair": _mound_stair(out, r, piece)
 			"spear_rack": _spear_rack(out, r, piece)
 			"treadwheel": _treadwheel(out, r, piece)
 			"block_stack": _block_stack(out, r, piece)
@@ -3369,6 +3375,89 @@ static func _palisade(out: Array, r: Dictionary, piece: Dictionary) -> void:
 			var a: float = gate + sgn * (gap + 0.03)
 			var at := Vector2.from_angle(a) * rad
 			put.call("gate_post", "RuinRound", Vector3(at.x, 1.6, at.y), Vector3(0.28, 3.2, 0.28), bark.darkened(0.08), Basis.IDENTITY, true)
+
+
+## The timber stair up a castle mound, from its foot along +z: a trodden way, split logs set across
+## it wherever the ground climbs, and a row of posts with a slack hand rope down either side. Every
+## part follows the ground under it, which is what you walk on, so the treads lie nearly flush in
+## the slope. A few treads have rotted out and a few posts are gone, their ropes with them. The
+## posts are drawn far: the way up reads from the fields.
+static func _mound_stair(out: Array, r: Dictionary, piece: Dictionary) -> void:
+	var rng := _rng(piece)
+	var o: Vector2 = piece.pos
+	var rot: float = piece.rot
+	var length: float = piece.length
+	var corners := {}
+	var ground := func(x: float, z: float) -> float: # the higher of the ground walked on and the one drawn
+		var g := RuinLayout.to_world(r, o + Vector2(x, z).rotated(-rot))
+		return maxf(g.y, _drawn_ground(g.x, g.z, corners))
+	# One part laid across the way at z with its top `proud` of the ground, leaning with the hill
+	# both ways, `share` of the climb. Thick enough to reach the ground where the drawn one sags.
+	var lay := func(n: String, layer: String, x: float, z: float, wide: float, deep: float, proud: float, share: float, turn: float, c: Color) -> void:
+		var lo: float = ground.call(x - wide * 0.45, z)
+		var hi: float = ground.call(x + wide * 0.45, z)
+		var up := atan2(ground.call(x, z + 0.4) - ground.call(x, z - 0.4), 0.8)
+		var y := maxf((lo + hi) * 0.5, ground.call(x, z)) + proud - STAIR_THICK * 0.5
+		var tilt := Basis(Vector3.BACK, atan2(hi - lo, wide * 0.9)) * Basis(Vector3.RIGHT, -up * share) * Basis(Vector3.UP, turn)
+		var under := RuinLayout.to_world(r, o + Vector2(x, z).rotated(-rot)).y # _put counts from the ground walked on
+		_put(out, r, o, rot, n, layer, Vector3(x, y - under, z), Vector3(wide, STAIR_THICK, deep / cos(up * share)), c, tilt)
+	var earth := Pal.BARE_EARTH.lerp(Pal.MUD, 0.35)
+	var z := 0.5
+	while z < length:
+		lay.call("trodden_earth", "RuinStone", rng.randf_range(-0.08, 0.08), z, rng.randf_range(1.8, 2.0), 1.04, 0.02, 1.0, 0.0, earth.darkened(rng.randf_range(0.0, 0.08)))
+		z += 1.0
+	z = 0.6
+	while z < length - 0.3:
+		if atan2(ground.call(0.0, z + 0.4) - ground.call(0.0, z - 0.4), 0.8) > STAIR_FROM and rng.randf() > 0.07:
+			# Laid at half the slope: level enough to read as a step, flush enough for the feet.
+			lay.call("stair_tread", "RuinWood", rng.randf_range(-0.05, 0.05), z, rng.randf_range(2.05, 2.3), 0.3, 0.08, 0.5, rng.randf_range(-0.04, 0.04),
+				OLD_PLANK.darkened(rng.randf_range(0.0, 0.16)))
+		z += STAIR_STEP
+	var bark := Pal.TRUNK.lerp(OLD_TIMBER, 0.45)
+	for sx: float in [-1.0, 1.0]:
+		var last := Vector3.INF # the top of the post before, or INF where it is gone
+		z = 0.9
+		while z < length - 0.6:
+			var x := sx * 1.35
+			if rng.randf() < 0.12:
+				last = Vector3.INF
+				z += STAIR_POSTS
+				continue
+			var tall := rng.randf_range(1.15, 1.35)
+			var lean := Basis(Vector3.BACK, rng.randf_range(-0.07, 0.07)) * Basis(Vector3.RIGHT, rng.randf_range(-0.06, 0.06))
+			_put(out, r, o, rot, "stair_post", "RuinRound", Vector3(x, tall * 0.5 - 0.2, z), Vector3(0.15, tall + 0.4, 0.15), bark.darkened(rng.randf_range(0.0, 0.12)), lean, true)
+			var top := Vector3(x, RuinLayout.to_world(r, o + Vector2(x, z).rotated(-rot)).y + tall - 0.18, z)
+			if last != Vector3.INF:
+				# Two straight lengths meeting low in the middle: the sag.
+				var low := (last + top) * 0.5 - Vector3(0.0, rng.randf_range(0.1, 0.2), 0.0)
+				for ends in [[last, low], [low, top]]:
+					var d: Vector3 = ends[1] - ends[0]
+					var m: Vector3 = (ends[0] + ends[1]) * 0.5
+					_put(out, r, o, rot, "stair_rope", "RuinRound", Vector3(m.x, m.y - RuinLayout.to_world(r, o + Vector2(m.x, m.z).rotated(-rot)).y, m.z), Vector3(0.045, d.length() + 0.02, 0.045), OLD_PLANK.darkened(0.1), _along(d))
+			last = top
+			z += STAIR_POSTS
+
+
+## The ground as the client draws it at (x, z): flat triangles between corners DRAWN_CELL apart
+## (TerrainMesh.CELL, from the world's own corner), which on a round slope lie up to a third of a
+## metre off the smooth ground under your feet. The higher of the cell's two ways to split, so
+## nothing laid on it is buried. `corners` keeps the heights read, by grid point.
+static func _drawn_ground(x: float, z: float, corners: Dictionary) -> float:
+	var half := WorldGen.half_size()
+	var gx := (x + half) / DRAWN_CELL
+	var gz := (z + half) / DRAWN_CELL
+	var i := Vector2i(int(floor(gx)), int(floor(gz)))
+	var h: Array[float] = []
+	for k in 4:
+		var q := i + Vector2i(k & 1, k >> 1)
+		if not corners.has(q):
+			corners[q] = Terrain.height(q.x * DRAWN_CELL - half, q.y * DRAWN_CELL - half)
+		h.append(corners[q])
+	var u := gx - i.x
+	var v := gz - i.y
+	var one := h[0] + (h[1] - h[0]) * u + (h[2] - h[0]) * v if u + v < 1.0 else h[3] + (h[2] - h[3]) * (1.0 - u) + (h[1] - h[3]) * (1.0 - v)
+	var other := h[0] + (h[1] - h[0]) * u + (h[3] - h[1]) * v if u > v else h[0] + (h[2] - h[0]) * v + (h[3] - h[2]) * u
+	return maxf(one, other)
 
 
 ## A rack of spears: an A-frame of two crossed poles a side and a bar, three or four spears
