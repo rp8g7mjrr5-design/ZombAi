@@ -129,6 +129,18 @@ Zombai near the camera is a realistic sculpted body (`RealBody`), and the carved
 stays as its far LOD and as the stand-in while a body builds.
 
 **The realistic look** (`RealBody`, `RealSculpt`):
+- **A real human base body for the skin that shows** (owner direction, 2026-12-24: asked "Why
+  cant i get a beautiful looking fully polished model", picked "Free human base model, our
+  clothes"). The near body's head and neck (each face shape, living and dead) and its hands
+  (open, and closed in a fist) are the MakeHuman base mesh (CC0 1.0, no strings), shaped into
+  a young man, posed with its own rig (the fingers relaxed or rolled into a fist, a Zombai's
+  jaw hanging) and fitted to `AvatarSkeleton` offline by `tools/base_body/build_base_body.py`:
+  the head by its landmarks onto the sculpted head's (eyes, nose, lips, chin, crown, ears), so
+  the painted brows, lips and lids, the eyeballs, the hair and the hood still sit right; the
+  hands onto our wrists, palms to the thighs. Simplified to about what the sculpted parts
+  cost (6,200 triangles a head, 2,600 a pair of hands). Everything else below still holds:
+  clothes, hair, eyes and every colour are ours, made in code; the far body and the body under
+  the clothes stay sculpted. The game reads only `game/assets/base_body/base_body.bin`.
 - **Sculpted in code** from signed distance fields (a skull with eye sockets, lids, a nose
   with nostrils, lips, ears, muscles, hands with jointed fingers) and meshed with surface nets.
   Clothes are their own layers over the body: a linen shirt-tunic with folds, a leather jerkin
@@ -137,12 +149,9 @@ stays as its far LOD and as the stand-in while a body builds.
   Skinned to `AvatarSkeleton` (never move its joints), so every clip poses it.
 - **Fingers are whole** (owner, 2026-12-18: "our characters still look like shit kind of the
   fingers and all"). A finger is about 1.8 cm across and the grid meshed hands at about 1.2 cm,
-  so fingers broke into stubs, spikes and webbing. The near body's open hands now take only the
-  palm, the wrist and the ball of the thumb from the grid; the four fingers and the thumb are
-  smooth tubes along the same joints (`RealSculpt.tube`), a little flatter than round, the
-  middle joints a touch proud, a rounded tip and a paler nail on its back. Their first joint is
-  buried in the palm. A fist keeps its grid fingers (rolled tight they press together, as a
-  real fist's do), and so does the far body.
+  so grid fingers broke into stubs, spikes and webbing. Since 2026-12-24 the near hands are the
+  base body's (above); the smooth finger tubes (`RealSculpt.tube`) stay only as the stand-in
+  if its file is missing. The far body keeps its grid hands.
 - **Layers that read as layers** (owner, 2026-12-03: "everything looks too smooth and our arms
   look connected weird to our belt"). The sleeves are a part of their own, meshed apart from
   the shirt's body, so an arm never webs to the side, the hip or the belt; and nothing below
@@ -333,7 +342,8 @@ The *expression* of any particular game is not. Concretely, never:
 - **Assets or lookalikes**: no traced, recreated or "low-poly version of" any existing
   character, creature, building, weapon, landmark or logo. No photographic or hand-painted
   texture look, no realistic PBR materials (and CLAUDE.md hard rule 3 makes all art
-  procedural anyway).
+  procedural anyway, but for the generic CC0 human base body under our own faces' paint and
+  clothes, which is no one's character).
 - **References in public**: patch notes, in-game text and PRs describe *our* look in our words;
   they never say "like <game>".
 When in doubt, push it further toward ember, cold ash, weathered wood and clean sunlight on old

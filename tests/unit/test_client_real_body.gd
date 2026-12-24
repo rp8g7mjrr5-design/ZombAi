@@ -346,6 +346,34 @@ func test_fingers_are_whole_tubes_with_nails() -> void:
 	check(lo < RealBody.WRIST.y - 0.16, "the fingers hang below the palm (lowest %.3f)" % lo)
 
 
+func test_the_near_head_and_hands_are_the_base_body() -> void:
+	# owner, 2026-12-24: "Free human base model, our clothes". The near head, neck and hands
+	# come from the CC0 base body, fitted to our skeleton; the far body stays sculpted.
+	for k in ["head:0:0:", "head:3:1:", "head:1:0:z", "hands:1", "fists:2"]:
+		var g := RealBody._base_part(k)
+		check(not g.is_empty(), "%s: the base body has it" % k)
+		if g.is_empty():
+			continue
+		check_eq((g.normals as PackedVector3Array).size(), (g.verts as PackedVector3Array).size(), "%s: a normal per vertex" % k)
+		var near := RealBody.part_arrays(k, 0)
+		check_eq((near.verts as PackedVector3Array).size(), (g.verts as PackedVector3Array).size(), "%s: the near part is the base body's" % k)
+	check(RealBody._base_part("boots").is_empty(), "the clothes stay ours")
+	var head := RealBody._base_part("head:0:0:")
+	var lo := INF
+	var hi := -INF
+	var near_eye := 0
+	for v in head.verts:
+		lo = minf(lo, (v as Vector3).y)
+		hi = maxf(hi, (v as Vector3).y)
+		if ((v as Vector3) - RealBody.EYE_C).length() < RealBody.EYE_R + 0.012:
+			near_eye += 1
+	check(lo > 1.4 and lo < 1.45, "the neck goes down into the collar (%.3f)" % lo)
+	check(absf(hi - 1.783) < 0.02, "the crown is where the sculpted head's was (%.3f)" % hi)
+	check(near_eye > 10, "the eye socket wraps the eyeball (%d)" % near_eye)
+	var dead := RealBody._base_part("head:0:0:z")
+	check(dead.verts != head.verts, "a Zombai's face is its own (older, the jaw hanging)")
+
+
 func test_the_hands_close_into_fists() -> void:
 	# owner, 2026-12-17: "when we block our hands should be in a fist". A living traveller's
 	# near body carries a fist for each hand as well as the open hand; only one pair shows.

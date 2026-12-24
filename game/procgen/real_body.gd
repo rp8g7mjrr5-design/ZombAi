@@ -149,7 +149,9 @@ static func parts_of(shape: Dictionary) -> Array:
 	var z := "z" if shape.zombai else ""
 	var zb := "zb" if shape.get("brute", false) else z # the brute's limbs and the rags over them
 	var face: int = shape.face
-	var out := ["head:%d:%d:%s" % [face, 1 if shape.beard == 1 else 0, z],
+	# (the head's second field: 1 stubble, painted; 2 a beard over the jaw, which the base
+	# head's jaw tucks under, _tuck)
+	var out := ["head:%d:%d:%s" % [face, 1 if shape.beard == 1 else (2 if shape.beard in [2, 3] else 0), z],
 		"hands:%d" % shape.build,
 		"shirt:%d:%s" % [shape.build, zb], "sleeves:%d:%s" % [shape.build, zb], "belt:%d" % shape.build,
 		"trousers:%d:%s" % [shape.build, zb], "boots", "eyes:%s" % z]
@@ -1287,7 +1289,11 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 			# the far body also casts the near body's shadow, so it sits a few mm inside it:
 			# where its coarser surface bulged out, it shadowed the near body in dark spots
 			shape_fn = func(p: Vector3) -> float: return pdef.fn.call(p) + FAR_INSET
-		if lod == 0 and pdef.has("palm"):
+		var bm := _base_part(key) if lod == 0 else {}
+		if not bm.is_empty():
+			# the near head and hands: the base body's (owner direction, 2026-12-24)
+			geo = _tuck(bm, pdef.fn, a.size() > 2 and a[2] == "2") if name == "head" else bm
+		elif lod == 0 and pdef.has("palm"):
 			# the near hands: the palm from the grid, the fingers and thumb as smooth tubes
 			# (the palm a little coarser than the fingers were: it is a smooth shape, and the
 			# tubes cost what the grid's fingers did and more)
@@ -1353,6 +1359,119 @@ static func part_arrays(key: String, lod: int) -> Dictionary:
 	_mutex.lock()
 	_mesh_cache[ck] = out
 	_mutex.unlock()
+	return out
+
+
+# ------------------------------------------------------------------ the base body
+
+## The near body's skin that shows, from a free human base model (owner direction,
+## 2026-12-24: "Free human base model, our clothes"; the MakeHuman base mesh, CC0 1.0, shaped,
+## posed and fitted to AvatarSkeleton offline by tools/base_body/build_base_body.py): the head
+## and neck for each face shape, living and dead, and the hands open and closed. Clothes, hair,
+## eyes and every colour are still made here in code. Its file holds plain arrays.
+const BASE_BODY := "res://assets/base_body/base_body.bin"
+static var _base := {} ## name -> {verts, normals, tris}; empty until loaded
+static var _base_loaded := false
+
+
+## The base body's mesh for part `key` ({verts, normals, tris} like RealSculpt.mesh), or {}
+## for a part it doesn't make (or with its file missing: the sculpted part stands in).
+static func _base_part(key: String) -> Dictionary:
+	var a := key.split(":")
+	var name := a[0]
+	var want := ""
+	if name == "head":
+		want = ("zhead%d" if key.ends_with(":z") or key.ends_with(":zb") else "head%d") % clampi(int(a[1]), 0, 3)
+	elif name == "hands" or name == "fists":
+		want = name
+	else:
+		return {}
+	_mutex.lock()
+	if not _base_loaded:
+		_base = _load_base(BASE_BODY)
+		_base_loaded = true
+	var out: Dictionary = _base.get(want, {})
+	_mutex.unlock()
+	return out
+
+
+## The base head with its scalp, jaw and neck tucked a millimetre inside the sculpted head's
+## surface (`sculpt`) wherever they stood out past it: the hair, beard, cap and hood were made
+## over the sculpted skull, and the base head's showed through them in patches. The jaw and the
+## neck only under a `beard`: bare, they keep the base body's line. The face's
+## features (eyes, nose, lips, cheeks) and the ears keep the base body's shape; the tuck fades
+## in around them, so it leaves no crease. A vertex moves at most TUCK_MAX.
+const TUCK_MAX := 0.015
+static func _tuck(g: Dictionary, sculpt: Callable, beard: bool) -> Dictionary:
+	var verts: PackedVector3Array = (g.verts as PackedVector3Array).duplicate()
+	var nn: PackedVector3Array = g.normals
+	for i in verts.size():
+		var p: Vector3 = verts[i]
+		# how much of the face (0) or the scalp and jaw (1) a vertex is
+		# (the lips' half as wide as the eyes' and nose's, so a beard covers the cheeks round them)
+		var hw := lerpf(0.026, 0.045, _ss(1.595, 1.615, p.y))
+		var front := _ss(hw + 0.012, hw, absf(p.x)) * _ss(0.02, 0.04, p.z) * _ss(1.568, 1.578, p.y) * _ss(1.725, 1.71, p.y)
+		var face := 1.0 - front
+		if not beard:
+			face *= _ss(1.635, 1.655, p.y) # the scalp only
+		var ear := _ss(0.062, 0.07, absf(p.x)) * _ss(1.625, 1.64, p.y) * _ss(1.715, 1.70, p.y) * _ss(0.035, 0.02, p.z) * _ss(-0.045, -0.03, p.z)
+		var w := face * (1.0 - ear)
+		if w <= 0.0:
+			continue
+		var d: float = sculpt.call(p)
+		if d > -0.001:
+			verts[i] = p - nn[i] * minf(d + 0.001, TUCK_MAX) * w
+	var tris: PackedInt32Array = g.tris
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	for i in range(0, tris.size(), 3):
+		var a: Vector3 = verts[tris[i]]
+		# (wound clockwise seen from outside, so this cross points in)
+		var fn := (verts[tris[i + 2]] - a).cross(verts[tris[i + 1]] - a)
+		for k in 3:
+			normals[tris[i + k]] += fn
+	for i in normals.size():
+		normals[i] = normals[i].normalized()
+	return {"verts": verts, "normals": normals, "tris": tris}
+
+
+## Reads the base body's file: "ZBB1", a count, then per mesh its name, vertex and index
+## counts, float32 positions and uint32 triangle indices (little-endian, wound counter-clockwise
+## seen from outside). Normals are made here, smooth, weighted by each triangle's area.
+static func _load_base(path: String) -> Dictionary:
+	var out := {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null or f.get_buffer(4).get_string_from_ascii() != "ZBB1":
+		return out
+	var n := f.get_32()
+	for m in n:
+		var name := f.get_buffer(f.get_32()).get_string_from_utf8()
+		var nv := f.get_32()
+		var ni := f.get_32()
+		var fv := f.get_buffer(nv * 12).to_float32_array()
+		var verts := PackedVector3Array()
+		verts.resize(nv)
+		for i in nv:
+			verts[i] = Vector3(fv[i * 3], fv[i * 3 + 1], fv[i * 3 + 2])
+		var ti := f.get_buffer(ni * 4).to_int32_array()
+		var normals := PackedVector3Array()
+		normals.resize(nv)
+		var tris := PackedInt32Array()
+		tris.resize(ni)
+		for i in range(0, ni, 3):
+			var a: Vector3 = verts[ti[i]]
+			var fn := (verts[ti[i + 1]] - a).cross(verts[ti[i + 2]] - a)
+			for k in 3:
+				normals[ti[i + k]] += fn
+		for i in range(0, ni, 3):
+			# the file winds counter-clockwise seen from outside (as the normals above were
+			# summed); RealSculpt.mesh and Godot wind clockwise
+			tris[i] = ti[i]
+			tris[i + 1] = ti[i + 2]
+			tris[i + 2] = ti[i + 1]
+		for i in nv:
+			normals[i] = normals[i].normalized()
+		out[name] = {"verts": verts, "normals": normals, "tris": tris}
 	return out
 
 
@@ -1962,11 +2081,6 @@ void fragment() {
 	float amp = 0.00008;
 	if (k == 0) {
 		c = skin_dye.rgb * pat * 2.0; rough = 0.56; spec = 0.45; amp = 0.00022;
-		if (region == %R_FIST% && lp.y < 0.775) {
-			// the creases between the rolled fingers, and the knuckles' lighter ridge
-			float cr = max(max(line1(lp.z - 0.018, 0.0016), line1(lp.z, 0.0016)), line1(lp.z + 0.0175, 0.0016));
-			c *= 1.0 - 0.45 * cr;
-		}
 		if (lp.y > 1.55 && lp.z > 0.05) {
 			// brows the colour of the hair, thinning toward the temple
 			// (a wince draws them down and the inner ends together)

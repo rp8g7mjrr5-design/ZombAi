@@ -1,0 +1,2 @@
+- Survivors and the Zombai have real faces now. Up close, every head, neck and pair of hands is built on a proper human base body instead of being sculpted from blobs: real cheekbones, lips, eyelids and ears, and hands with knuckles, nails and properly rolled fists. Your hair, beard, face shape, skin tone and clothes all carry over exactly as you picked them.
+- The dead look the part too: older, gaunter faces with the jaw hanging slack.
