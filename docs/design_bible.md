@@ -337,6 +337,17 @@ owner-approved exception to CLAUDE.md hard rule 3 (procedural art): it lives onl
 imported on its back. It plays once on each normal launch, any key, click or pad button skips
 it, automated runs skip it, and the engine splash is off with the video's background colour.
 
+### The human base body (owner direction, 2026-12-24)
+The owner asked "Why cant i get a beautiful looking fully polished model" and picked "Free
+human base model, our clothes" over polishing in code alone or buying artist-made characters.
+So the skin that shows near the camera (head, neck, hands) starts from the MakeHuman base mesh,
+released as CC0 1.0 (no permission, credit or payment needed, commercial use allowed): a
+generic human, nobody's character. It is the second owner-approved exception to CLAUDE.md hard
+rule 3, beside the studio intro. Its terms: only the MakeHuman base mesh, its targets and its
+default rig, read by `tools/base_body/` at a pinned commit and converted offline; never
+MakeHuman's program code (AGPL), clothes, hair or skins; clothes, hair, eyes and every colour
+stay ours, made in code; nothing else may be imported on its back.
+
 ### Inspired by, never copied
 We borrow genre mechanics and feel only. Mechanics and feel are free for anyone to use; the
 expression of another game is not. So, always:
@@ -425,6 +436,7 @@ The goal is survival, with no story endgame (owner, 2026-11-24).
 - Database changes are add-only migrations. Every stored field has a default in `CharacterData` so old saves always load.
 
 ## Revision history
+- **Week 05 (2026-12-24, a real base body):** The owner picked "Free human base model, our clothes" on the question of how to get polished characters. The near head, neck and hands are now the MakeHuman base mesh (CC0), fitted to our skeleton and painted and dressed by our own code; hard rule 3 gains this second exception ("The human base body"). Why: the sculpted faces were rough because sculpting a face from blobs is hard, not just because of the grid, and a real base body fixes the face and the hands at once for no money. The far body and the body under the clothes stay sculpted for now.
 - **Week 04 (2026-12-18, whole fingers):** The owner: "our characters still look like shit kind of the fingers and all." The near hands' fingers and thumb are now smooth tubes instead of being meshed from the 1.2 cm grid that broke them into stubs (art bible section 3, "Fingers are whole"). No change of direction: the realistic look stays, this makes it hold up at the hands.
 - **Week 04 (2026-12-17, blows land on what you see):** The owner: "combat in general sucks right now we need to make it more precise." After PR 699 aimed swings through the reticle, the gap left was between what you see and what the server checks: walkers are drawn about 0.3 s behind, and a swing's aim was frozen through a windup the walker could step out of. Now a blow counts a walker where you were shown it over the last half second as well as where it is now, and a swing that settled on a walker turns with it through the windup (at most 40 degrees, at most 120 degrees a second). Precision here means the hit you see is the hit you get, not a bigger hitbox: a blow at empty ground still misses, and the commitment lean (2026-12-16) stands because only the walker you locked is followed.
 - **Week 04 (2026-12-17, the roll flows):** The owner: "The combat roll still feels off really look at arc raiders and copy it." Still a feel reference only (inspired by, never copied). Filming ours showed the fault: the dash eased to a dead stop, the get-up stood you bolt upright, and only then did the run come back. A roll now ends at 60% of its average speed (`Dodge.EXIT_SPEED`), dives in over 0.12 s instead of dropping onto its head, and rises through a low lean that a held run picks straight up. Same distances and seconds, every kind still clears a grab, and the heavy hop still lands and stops, which fits direction 4's weight.

@@ -69,7 +69,7 @@ blend, feet hold the ground, nothing plays twice or snaps.
 ## The look (art bible sections 0, 11, 12)
 Grounded, not cute: real proportions, muted earthy colours (naturals under about 0.45
 saturation), the ember glow only on fire and things you can use (a little magic is fine), clear sunny days and real nights,
-restrained effects and UI. Characters are realistic, slimmed (`RealBody`: sculpted in code,
+restrained effects and UI. Characters are realistic, slimmed (`RealBody`: sculpted in code over a free CC0 human base body for the head and hands, owner 2026-12-24,
 about 20k triangles near, 4k far, the carved figure past 32 m; owner, 2026-11-30; art bible section 3). Everything procedural (`game/procgen/`), colours from
 `palette.gd`, inside the render budget. Nothing named, shaped or laid out after another game.
 If your change shows something on screen, read art bible sections 0, 11 and 12 before you
@@ -86,7 +86,7 @@ start, and put before/after shots in the PR.
 
 ## Hard rules in one breath (CLAUDE.md has the full text)
 Add-only migrations; all tests green before anything lands (CI gates the merge); all art and
-sound procedural; no secrets in code; one small finished feature per PR with auto-merge on
+sound procedural (but the CC0 base body and the studio intro); no secrets in code; one small finished feature per PR with auto-merge on
 and nobody calling merge; never break save compatibility.
 
 ## The owner works on the game too
