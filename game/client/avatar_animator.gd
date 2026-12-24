@@ -137,6 +137,10 @@ const LOOK_RATE := 6.0
 const LOOK_BEHIND := 1.9
 const CROUCH_RATE := 12.0 ## 1/s the body sinks into a crouch and rises out of it (about 0.25 s)
 
+const DUCK_RATE := 14.0 ## 1/s the head dips under a low beam (LowDoor), quick enough at a run
+const DUCK_RISE := 7.0 ## 1/s it comes back up, once you are through
+const RUN_LOW := 0.1 ## m lower a run already carries the head than a walk
+
 # Footsteps (WalkAnim's interface)
 var footsteps := 0
 var stepped := false
@@ -192,6 +196,8 @@ var _soaked := false ## waded in deep enough to shake off on the way out
 var warm := 0.0 ## 0..1: standing at a fire, facing it (AvatarClips._warm), set by the client
 var crouched := false ## held low (Crouch, protocol v28): set by the client from the key or s2c_crouch
 var crouch := 0.0 ## 0..1: how far down the crouch is now, easing to `crouched` (CROUCH_RATE)
+var duck := 0.0 ## m the head is dipped under a low beam now, easing to what LowDoor asks
+var _low_door := LowDoor.new()
 var wounded := 0.0 ## 0..1: how badly hurt this body is (AvatarClips.wounded), set by the client ## 0..1: how chilled (soaked at night: client.gd sets it); standing, they hug themselves (AvatarClips.idle)
 var momentum := Vector2.ZERO ## the momentum lean: x pitch (+ forward), y bank (+ to the left), rad
 var _yaw_rate := 0.0 ## rad/s the body turns, smoothed
@@ -464,6 +470,7 @@ func step(delta: float, ctx: Dictionary) -> void:
 	crouch = lerpf(crouch, 1.0 if crouched and body == "move" else 0.0, 1.0 - exp(-CROUCH_RATE * delta))
 	if absf(crouch - (1.0 if crouched and body == "move" else 0.0)) < 0.002:
 		crouch = 1.0 if crouched and body == "move" else 0.0
+	_ducking(delta)
 	_looking(delta, ctx)
 	# Stride phase: advance with cadence, and only count footsteps while really moving.
 	var before := phase
@@ -721,6 +728,8 @@ func _compose() -> Dictionary:
 	if crouch > 0.0 and body == "move":
 		# Low over whatever the legs are doing; an action keeps its own back and arms.
 		AvatarClips.crouch(p, crouch, 1.0 - action_weight)
+	if duck > 0.0 and body == "move":
+		AvatarClips.duck(p, duck)
 	if _xfade > 0.0 and not _from.is_empty():
 		var k := smoothstep(0.0, 1.0, 1.0 - _xfade / maxf(_xfade_len, 0.0001))
 		p = AvatarClips.blend(_from, p, k)
@@ -793,6 +802,20 @@ func _turning(delta: float) -> void:
 			_turn_t = -1.0
 			feet_yaw = _total_yaw
 			twist = 0.0
+
+
+## The head dips for a low beam over you or just ahead (LowDoor), and comes up past it. A
+## crouch or a run is already that much lower, so it only dips for what is left. Only on real ground
+## (ctx.ground, as the client gives it).
+func _ducking(delta: float) -> void:
+	var want := 0.0
+	if body == "move" and _ground.is_valid():
+		want = _low_door.dip(_pos - Vector3(0.0, height, 0.0), _vel if speed > 0.3 else Vector2.ZERO)
+		var already := AvatarClips.CROUCH_DROP * crouch + RUN_LOW * AvatarClips.run_amount(speed)
+		want = maxf(want - already, 0.0)
+	duck = lerpf(duck, want, 1.0 - exp(-(DUCK_RATE if want > duck else DUCK_RISE) * delta))
+	if absf(duck - want) < 0.002:
+		duck = want
 
 
 ## How out of breath, one step: running winds you, a swing a little more, standing gets it back.

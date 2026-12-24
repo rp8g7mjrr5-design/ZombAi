@@ -384,6 +384,37 @@ static func crouch(p: Dictionary, k: float, upper: float = 1.0) -> void:
 		_add(p, s + "LowerArm", Vector3(-0.55 * u, 0.0, 0.0))
 
 
+## The head dipped `m` metres under a low beam (LowDoor, AvatarAnimator.duck): the knees give a
+## little, the back rolls forward and the chin goes down, on top of whatever the body is doing.
+## The feet stay where the pose had them, so the stride goes on under you.
+const DUCK_DEEPEST := 0.3 ## m the full duck takes off the top of the head
+const DUCK_DROP := 0.12 ## m of it from the hips
+static func duck(p: Dictionary, m: float) -> void:
+	var k := clampf(m / DUCK_DEEPEST, 0.0, 1.0)
+	if k <= 0.0:
+		return
+	var root: Vector3 = p.get("root_pos", Vector3.ZERO)
+	var tip := float((p.get("Hips", Vector3.ZERO) as Vector3).x)
+	var hip := Vector2(root.z, HIP + root.y)
+	var low := hip - Vector2(0.0, DUCK_DROP * k)
+	for s in SIDES:
+		var ul: Vector3 = p.get(s + "UpperLeg", Vector3.ZERO)
+		var ll: Vector3 = p.get(s + "LowerLeg", Vector3.ZERO)
+		var a := leg_ik(low, leg_fk(hip, ul.x + tip, ll.x))
+		p[s + "UpperLeg"] = Vector3(a.x - tip, ul.y, ul.z)
+		p[s + "LowerLeg"] = Vector3(a.y, ll.y, ll.z)
+		_add(p, s + "Foot", Vector3(ul.x + tip + ll.x - a.x - a.y, 0.0, 0.0)) # the sole stays as it was
+	p.root_pos = root - Vector3(0.0, DUCK_DROP * k, 0.0)
+	# The bend's drop grows with its square, so the angles follow the root: half the duck is half the drop.
+	var bend := sqrt(k)
+	_add(p, "Spine", Vector3(0.42 * bend, 0.0, 0.0))
+	_add(p, "Chest", Vector3(0.34 * bend, 0.0, 0.0))
+	_add(p, "Neck", Vector3(0.3 * bend, 0.0, 0.0))
+	_add(p, "Head", Vector3(-0.15 * bend, 0.0, 0.0)) # the eyes on the ground ahead, not your boots
+	for s in SIDES:
+		_add(p, s + "UpperArm", Vector3(-0.5 * bend, 0.0, 0.0)) # the arms hang, not swept back with the chest
+
+
 ## Out of the water (`s` seconds since the body came up out of a deep wade): the arms come
 ## up a little and the forearms flick the water off the hands, the wrists snapping, three or
 ## four quick shakes over SHAKE, the head down to look at them. Laid over the move pose, so a
