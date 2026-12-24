@@ -1,0 +1,1 @@
+- **Mind your head.** Travellers duck under low things now: a log hut's lintel, a sagging floor in a ruined townhouse, a wreck's deck beams, a low apple bough. Your head no longer passes through the log over the door, at a walk or a run.
