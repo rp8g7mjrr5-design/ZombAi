@@ -1,0 +1,1 @@
+- Your axe, pickaxe, club or maul now hangs at your side when your hands are free, so you can actually see it from behind your shoulder. Swing, chop or raise your guard and it comes up into your grip in a blink.
